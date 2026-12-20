@@ -4,6 +4,7 @@ import { formatRelativeDate } from '../utils/date'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
+import MentionText from './MentionText'
 import type { CommentItem, PostItem } from '../types'
 
 interface PostCardProps {
@@ -103,7 +104,7 @@ export default function PostCard({
 
       {post.text && (
         <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95">
-          {post.text}
+          <MentionText text={post.text} onSelectMuse={onSelectMuse} />
         </p>
       )}
 

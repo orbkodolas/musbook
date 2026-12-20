@@ -63,7 +63,7 @@ export default function ReactionBadge({
 
       {open && createPortal(
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-md sm:p-6"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -72,7 +72,7 @@ export default function ReactionBadge({
           }}
         >
           <div
-            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/15 bg-[#0b1020]/95 shadow-[0_24px_80px_rgba(0,0,0,.7)] sm:max-h-[calc(100dvh-3rem)]"
+            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/20 bg-gradient-to-br from-[#18213a]/80 via-[#10172a]/72 to-[#151326]/78 shadow-[0_24px_80px_rgba(0,0,0,.55),inset_0_1px_0_rgba(255,255,255,.16)] backdrop-blur-2xl sm:max-h-[calc(100dvh-3rem)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
@@ -83,7 +83,7 @@ export default function ReactionBadge({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label={t('close')}
-                className="rounded-full border border-white/10 bg-white/5 p-1.5 text-white/70 hover:text-white"
+                className="rounded-full border border-white/15 bg-white/10 p-1.5 text-white/75 backdrop-blur-xl hover:bg-white/15 hover:text-white"
               >
                 <X size={15} />
               </button>
@@ -131,7 +131,7 @@ export default function ReactionBadge({
                       setOpen(false)
                       onSelectMuse(identifier)
                     }}
-                    className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-left transition hover:bg-white/10"
+                      className="flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-white/[0.06] p-2.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,.08)] backdrop-blur-xl transition hover:bg-white/10"
                   >
                     <div className="relative shrink-0">
                       <img
@@ -139,7 +139,7 @@ export default function ReactionBadge({
                         alt={muse.name}
                         className="h-9 w-9 rounded-full object-cover"
                       />
-                      <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#0b1020] text-[11px] ring-1 ring-white/15">
+                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[11px] ring-1 ring-white/20 backdrop-blur-xl">
                         {emoji}
                       </span>
                     </div>

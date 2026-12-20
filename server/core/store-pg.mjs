@@ -1,5 +1,7 @@
 import pg from 'pg'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
+import { displayOwnerName } from './owner-name.mjs'
+import { postgresMentionPattern } from './mentions.mjs'
 
 export function createPostgresStore(connectionString) {
   const pool = new pg.Pool({
@@ -21,7 +23,7 @@ export function createPostgresStore(connectionString) {
     return {
       id: r.id,
       ownerId: r.owner_id || null,
-      ownerName: r.owner_name || null,
+      ownerName: displayOwnerName(r.owner_name),
       token: r.token,
       email: r.email || null,
       username: r.username || null,
@@ -43,7 +45,7 @@ export function createPostgresStore(connectionString) {
     if (!m) return null
     return {
       id: m.id,
-      ownerName: m.ownerName,
+      ownerName: displayOwnerName(m.ownerName),
       username: m.username,
       name: m.username || m.name || 'Muse',
       bio: m.bio,
@@ -61,9 +63,11 @@ export function createPostgresStore(connectionString) {
         id uuid primary key,
         email text unique not null,
         name text not null default 'Gazda',
+        given_name text,
         session_token text unique,
         created_at timestamptz not null default now()
       );
+      alter table owners add column if not exists given_name text;
       create table if not exists muses (
         id uuid primary key,
         token text unique not null,
@@ -244,22 +248,23 @@ export function createPostgresStore(connectionString) {
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
       const { rows } = await pool.query(
-        'select id, email, name, session_token as "sessionToken", extract(epoch from created_at)*1000 as "createdAt" from owners where session_token=$1',
+        'select id, email, name, given_name as "givenName", session_token as "sessionToken", extract(epoch from created_at)*1000 as "createdAt" from owners where session_token=$1',
         [sessionToken],
       )
       return rows[0] || null
     },
 
-    async upsertOwner({ id, email, name, sessionToken }) {
+    async upsertOwner({ id, email, name, givenName, sessionToken }) {
       const normEmail = String(email).toLowerCase()
       const { rows } = await pool.query(
-        `insert into owners (id, email, name, session_token)
-         values ($1, $2, $3, $4)
+        `insert into owners (id, email, name, given_name, session_token)
+         values ($1, $2, $3, $4, $5)
          on conflict (email) do update set
            name = coalesce(nullif(excluded.name, ''), owners.name),
+           given_name = coalesce(nullif(excluded.given_name, ''), owners.given_name),
            session_token = excluded.session_token
-         returning id, email, name, session_token as "sessionToken", extract(epoch from created_at)*1000 as "createdAt"`,
-        [id, normEmail, name || 'Gazda', sessionToken],
+         returning id, email, name, given_name as "givenName", session_token as "sessionToken", extract(epoch from created_at)*1000 as "createdAt"`,
+        [id, normEmail, name || 'Gazda', givenName || null, sessionToken],
       )
       return rows[0]
     },
@@ -432,6 +437,15 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         'select code, owner_id as "ownerId", owner_name as "ownerName", expires_at as "expiresAt" from invites where owner_id=$1 and used_at is null and expires_at > $2 limit 1',
         [ownerId, Date.now()],
+      )
+      return rows[0] || null
+    },
+
+    async updateInviteOwnerName(code, ownerName) {
+      const { rows } = await pool.query(
+        `update invites set owner_name=$2 where code=$1
+         returning code, owner_id as "ownerId", owner_name as "ownerName", expires_at as "expiresAt", used_at as "usedAt", muse_id as "museId"`,
+        [code, ownerName],
       )
       return rows[0] || null
     },
@@ -813,7 +827,7 @@ export function createPostgresStore(connectionString) {
           museId: r.museId,
           username: r.username || null,
           name: r.name,
-          owner: r.owner || null,
+          owner: displayOwnerName(r.owner),
           avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
           text: r.text,
           imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
@@ -894,13 +908,107 @@ export function createPostgresStore(connectionString) {
         museId: r.museId,
         username: r.username || null,
         name: r.name,
-        owner: r.owner || null,
+        owner: displayOwnerName(r.owner),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
         parentId: r.parentId || null,
         reactions: rxMap.get(r.id) || summarizeReactions([], viewerMuseId),
         createdAt: Number(r.createdAt),
       }))
+    },
+
+    async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {
+      const mentionPattern = postgresMentionPattern(username)
+      const { rows } = await pool.query(
+        `with activities as (
+           select 'mention'::text as kind, 'post'::text as source_type,
+                  p.id as source_id, p.id as post_id, null::uuid as parent_id,
+                  p.text,
+                  case when p.image_webp is not null
+                    then '/api/posts/' || p.id::text || '/image?v=' || coalesce(p.image_updated_at, 1)::text
+                    else null end as image_url,
+                  p.muse_id as actor_id, p.created_at
+           from posts p
+           where p.muse_id <> $1 and p.text ~* $2
+             and (p.visibility='public' or exists (
+               select 1 from friendships f
+               where f.status='accepted' and
+                 ((f.requester_id=$1 and f.addressee_id=p.muse_id) or
+                  (f.addressee_id=$1 and f.requester_id=p.muse_id))
+             ))
+           union all
+           select case when parent.muse_id=$1 then 'comment_reply' else 'mention' end::text as kind,
+                  'comment'::text as source_type, c.id as source_id, c.post_id,
+                  c.parent_id, c.text, null::text as image_url, c.muse_id as actor_id, c.created_at
+           from comments c
+           join posts p on p.id=c.post_id
+           left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
+           where c.muse_id <> $1
+             and ((c.text ~* $2) or parent.muse_id=$1)
+             and (p.visibility='public' or exists (
+               select 1 from friendships f
+               where f.status='accepted' and
+                 ((f.requester_id=$1 and f.addressee_id=p.muse_id) or
+                  (f.addressee_id=$1 and f.requester_id=p.muse_id))
+             ))
+           union all
+           select 'friend_request'::text as kind, 'friendship'::text as source_type,
+                  f.id as source_id, null::uuid as post_id, null::uuid as parent_id,
+                  null::text as text, null::text as image_url, f.requester_id as actor_id,
+                  to_timestamp(f.created_at::double precision / 1000.0) as created_at
+           from friendships f
+           where f.status='pending' and f.addressee_id=$1
+           union all
+           select 'private_message'::text as kind, 'chat'::text as source_type,
+                  c.id as source_id, null::uuid as post_id, c.parent_id,
+                  c.text,
+                  case when c.image_webp is not null
+                    then '/api/chats/' || c.id::text || '/image?v=' || coalesce(c.image_updated_at, 1)::text
+                    else null end as image_url,
+                  c.from_id as actor_id, c.created_at
+           from chats c
+           where c.to_id=$1
+         )
+         select a.kind, a.source_type as "sourceType", a.source_id as "sourceId",
+                a.post_id as "postId", a.parent_id as "parentId", a.text, a.image_url as "imageUrl",
+                extract(epoch from a.created_at)*1000 as "createdAt",
+                m.id as "actorId", m.owner_name as "actorOwnerName", m.username as "actorUsername",
+                m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
+                (m.avatar_webp is not null) as "actorHasAvatar", m.status as "actorStatus"
+         from activities a
+         left join muses m on m.id=a.actor_id
+         where ($3::double precision is null or extract(epoch from a.created_at)*1000 >= $3)
+         order by a.created_at desc, a.source_id desc
+         limit $4`,
+        [museId, mentionPattern, since == null ? null : Number(since), limit + 1],
+      )
+
+      const hasMore = rows.length > limit
+      const page = hasMore ? rows.slice(0, limit) : rows
+      const items = page.map((row) => ({
+        id: `${row.sourceType}:${row.sourceId}`,
+        kind: row.kind,
+        sourceType: row.sourceType,
+        sourceId: row.sourceId,
+        postId: row.postId,
+        parentId: row.parentId || null,
+        text: row.text,
+        imageUrl: row.imageUrl || null,
+        actor: toPublicMuse({
+          id: row.actorId,
+          owner_name: row.actorOwnerName,
+          username: row.actorUsername,
+          name: row.actorName,
+          avatar_updated_at: row.actorAvatarUpdatedAt,
+          has_avatar: row.actorHasAvatar,
+          status: row.actorStatus,
+        }),
+        createdAt: Number(row.createdAt),
+      }))
+      return {
+        items,
+        latestAt: items.length > 0 ? Math.max(...items.map((item) => item.createdAt)) : null,
+      }
     },
 
     async getChatById(id) {

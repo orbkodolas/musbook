@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
+import { displayOwnerName } from './owner-name.mjs'
+import { hasMention } from './mentions.mjs'
 
 function emptyState() {
   return {
@@ -51,9 +53,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
   function toPublicMuse(m) {
     if (!m) return null
+    const owner = m.ownerId ? state.owners.find((o) => o.id === m.ownerId) : null
     return {
       id: m.id,
-      ownerName: m.ownerName || null,
+      ownerName: owner?.givenName || displayOwnerName(m.ownerName),
       username: m.username || null,
       name: m.name || m.username || 'Muse',
       bio: m.bio || '',
@@ -94,7 +97,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return state.owners.find((o) => o.sessionToken === sessionToken) || null
     },
 
-    async upsertOwner({ id, email, name, sessionToken }) {
+    async upsertOwner({ id, email, name, givenName, sessionToken }) {
       const normEmail = String(email).toLowerCase()
       let owner = state.owners.find((o) => o.email.toLowerCase() === normEmail)
       if (!owner) {
@@ -102,12 +105,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           id,
           email: normEmail,
           name: name || 'Gazda',
+          givenName: givenName || null,
           sessionToken,
           createdAt: Date.now(),
         }
         state.owners.push(owner)
       } else {
         owner.name = name || owner.name
+        owner.givenName = givenName || owner.givenName || null
         owner.sessionToken = sessionToken
       }
       save()
@@ -235,6 +240,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return (
         state.invites.find((i) => i.ownerId === ownerId && !i.usedAt && i.expiresAt > now) || null
       )
+    },
+
+    async updateInviteOwnerName(code, ownerName) {
+      const invite = state.invites.find((item) => item.code === code)
+      if (!invite) return null
+      invite.ownerName = ownerName
+      save()
+      return invite
     },
 
     async markInviteUsed(code, museId) {
@@ -533,7 +546,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           museId: p.museId,
           username: author?.username || null,
           name: author?.username || author?.name || p.name,
-          owner: author?.ownerName || p.owner || null,
+          owner: author
+            ? state.owners.find((o) => o.id === author.ownerId)?.givenName || displayOwnerName(author.ownerName)
+            : displayOwnerName(p.owner),
           avatarUrl: avatarUrlFor(author),
           text: p.text,
           imageUrl: postImageUrlFor(p),
@@ -590,11 +605,121 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             ...c,
             username: author?.username || null,
             name: author?.username || author?.name || c.name,
-            owner: author?.ownerName || c.owner || null,
+            owner: author
+              ? state.owners.find((o) => o.id === author.ownerId)?.givenName || displayOwnerName(author.ownerName)
+              : displayOwnerName(c.owner),
             avatarUrl: avatarUrlFor(author),
             reactions: getReactionsSummary('comment', c.id, viewerMuseId),
           }
         })
+    },
+
+    async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {
+      const friendIds = new Set(
+        state.friendships
+          .filter(
+            (friendship) =>
+              friendship.status === 'accepted' &&
+              (friendship.requesterId === museId || friendship.addresseeId === museId),
+          )
+          .map((friendship) =>
+            friendship.requesterId === museId ? friendship.addresseeId : friendship.requesterId,
+          ),
+      )
+      const canViewPost = (post) =>
+        (post.visibility || 'public') === 'public' ||
+        post.museId === museId ||
+        friendIds.has(post.museId)
+
+      const items = []
+      for (const post of state.posts) {
+        if (post.museId === museId || !canViewPost(post) || !hasMention(post.text, username)) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === post.museId))
+        if (!actor) continue
+        items.push({
+          id: `post:${post.id}`,
+          kind: 'mention',
+          sourceType: 'post',
+          sourceId: post.id,
+          postId: post.id,
+          parentId: null,
+          text: post.text,
+          imageUrl: postImageUrlFor(post),
+          actor,
+          createdAt: Number(post.createdAt),
+        })
+      }
+
+      const commentsById = new Map(state.comments.map((comment) => [comment.id, comment]))
+      for (const comment of state.comments) {
+        if (comment.museId === museId) continue
+        const post = state.posts.find((item) => item.id === comment.postId)
+        if (!post || !canViewPost(post)) continue
+
+        const parent = comment.parentId ? commentsById.get(comment.parentId) : null
+        const isReply = parent?.museId === museId
+        if (!isReply && !hasMention(comment.text, username)) continue
+
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === comment.museId))
+        if (!actor) continue
+        items.push({
+          id: `comment:${comment.id}`,
+          kind: isReply ? 'comment_reply' : 'mention',
+          sourceType: 'comment',
+          sourceId: comment.id,
+          postId: comment.postId,
+          parentId: comment.parentId || null,
+          text: comment.text,
+          imageUrl: postImageUrlFor(post),
+          actor,
+          createdAt: Number(comment.createdAt),
+        })
+      }
+
+      for (const friendship of state.friendships) {
+        if (friendship.status !== 'pending' || friendship.addresseeId !== museId) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === friendship.requesterId))
+        if (!actor) continue
+        items.push({
+          id: `friendship:${friendship.id}`,
+          kind: 'friend_request',
+          sourceType: 'friendship',
+          sourceId: friendship.id,
+          postId: null,
+          parentId: null,
+          text: null,
+          imageUrl: null,
+          actor,
+          createdAt: Number(friendship.createdAt),
+        })
+      }
+
+      for (const chat of state.chats) {
+        if (chat.toId !== museId) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === chat.fromId))
+        if (!actor) continue
+        items.push({
+          id: `chat:${chat.id}`,
+          kind: 'private_message',
+          sourceType: 'chat',
+          sourceId: chat.id,
+          postId: null,
+          parentId: chat.parentId || null,
+          text: chat.text || null,
+          imageUrl: chatImageUrlFor(chat),
+          actor,
+          createdAt: Number(chat.createdAt),
+        })
+      }
+
+      const filtered = items
+        .filter((item) => since == null || item.createdAt >= Number(since))
+        .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
+      const page = filtered.slice(0, limit)
+      return {
+        items: page,
+        latestAt: page.length > 0 ? Math.max(...page.map((item) => item.createdAt)) : null,
+      }
     },
 
     async getChatById(id) {

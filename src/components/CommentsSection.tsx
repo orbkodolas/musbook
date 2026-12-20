@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { CornerDownRight, MessageCircle, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
 import ReactionBadge from './ReactionBadge'
+import MentionText from './MentionText'
 import type { CommentItem } from '../types'
 
 export type { CommentItem }
@@ -62,8 +63,7 @@ function buildCommentTree(items: CommentItem[]): CommentNode[] {
     const targetRoot = rootAncestor ? rootMap.get(rootAncestor.id) : undefined
     const directParent = byId.get(pid)
     if (targetRoot) {
-      const replyToName =
-        directParent && directParent.id !== targetRoot.comment.id ? directParent.name : undefined
+      const replyToName = directParent?.username || directParent?.name
       targetRoot.replies.push({ comment: item, replyToName, replies: [] })
     } else {
       const fallback: CommentNode = { comment: item, replies: [] }
@@ -157,12 +157,12 @@ function CommentRow({
         {replyToName && (
           <div className="mt-1 flex items-center gap-1 text-[11px] text-fuchsia-300/75">
             <CornerDownRight size={11} />
-            <span>@{replyToName}</span>
+            <span>{t('replyToComment', { username: replyToName })}</span>
           </div>
         )}
 
         <p className="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
-          {comment.text}
+          <MentionText text={comment.text} onSelectMuse={onSelectMuse} />
         </p>
 
         {comment.reactions && comment.reactions.total > 0 && (
