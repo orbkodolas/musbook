@@ -449,6 +449,35 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
+    async updatePost(id, museId, { text, visibility }) {
+      const post = state.posts.find((item) => item.id === id && item.museId === museId)
+      if (!post) return null
+      post.text = text
+      post.visibility = visibility
+      save()
+      return this.getPostById(id)
+    },
+
+    async deletePost(id, museId) {
+      const post = state.posts.find((item) => item.id === id && item.museId === museId)
+      if (!post) return false
+
+      const commentIds = new Set(
+        state.comments.filter((comment) => comment.postId === id).map((comment) => comment.id),
+      )
+      state.posts = state.posts.filter((item) => item.id !== id)
+      state.comments = state.comments.filter((comment) => comment.postId !== id)
+      state.reactions = (state.reactions || []).filter(
+        (reaction) =>
+          !(
+            (reaction.targetType === 'post' && reaction.targetId === id) ||
+            (reaction.targetType === 'comment' && commentIds.has(reaction.targetId))
+          ),
+      )
+      save()
+      return true
+    },
+
     async getPostById(id) {
       const p = state.posts.find((x) => x.id === id)
       if (!p) return null

@@ -695,6 +695,47 @@ export function createPostgresStore(connectionString) {
       }
     },
 
+    async updatePost(id, museId, { text, visibility }) {
+      const { rows } = await pool.query(
+        'update posts set text=$3, visibility=$4 where id=$1 and muse_id=$2 returning id',
+        [id, museId, text, visibility],
+      )
+      if (!rows[0]) return null
+      return this.getPostById(id)
+    },
+
+    async deletePost(id, museId) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          'select id from posts where id=$1 and muse_id=$2 for update',
+          [id, museId],
+        )
+        if (!rows[0]) {
+          await client.query('commit')
+          return false
+        }
+
+        await client.query(
+          `delete from reactions
+           where target_type='comment'
+             and target_id in (select id from comments where post_id=$1)`,
+          [id],
+        )
+        await client.query("delete from reactions where target_type='post' and target_id=$1", [id])
+        await client.query('delete from comments where post_id=$1', [id])
+        await client.query('delete from posts where id=$1 and muse_id=$2', [id, museId])
+        await client.query('commit')
+        return true
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
     async getPostImage(id) {
       const { rows } = await pool.query(
         'select image_webp, visibility, muse_id as "museId" from posts where id=$1 and image_webp is not null',

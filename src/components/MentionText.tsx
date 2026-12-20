@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 interface MentionTextProps {
   text: string
@@ -6,40 +6,119 @@ interface MentionTextProps {
 }
 
 const wordCharacterPattern = /[\p{L}\p{N}_]/u
+const mentionValidationCache = new Map<string, { expiresAt: number; promise: Promise<boolean> }>()
+const noValidMentions = new Set<string>()
 
-export default function MentionText({ text, onSelectMuse }: MentionTextProps) {
-  const parts: ReactNode[] = []
-  const mentionPattern = /@([\p{L}\p{N}#$@]{3,24})/gu
-  let cursor = 0
+interface MentionCandidate {
+  start: number
+  end: number
+  username: string
+}
+
+function findMentionCandidates(text: string): MentionCandidate[] {
+  const candidates: MentionCandidate[] = []
+  const pattern = /@([\p{L}\p{N}#$@]{3,24})/gu
   let match: RegExpExecArray | null
 
-  while ((match = mentionPattern.exec(text))) {
+  while ((match = pattern.exec(text))) {
     const start = match.index
     const end = start + match[0].length
     const next = text[end] || ''
     if (next && wordCharacterPattern.test(next)) continue
+    candidates.push({ start, end, username: match[1] })
+  }
 
+  return candidates
+}
+
+function isActiveMuseMention(username: string): Promise<boolean> {
+  const key = username.toLowerCase()
+  const cached = mentionValidationCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.promise
+
+  const entry: { expiresAt: number; promise: Promise<boolean> } = {
+    expiresAt: Date.now() + 15_000,
+    promise: Promise.resolve(false),
+  }
+  entry.promise = fetch(`/api/muses/${encodeURIComponent(username)}`)
+    .then(async (response) => {
+      const body = await response.json().catch(() => null)
+      const valid = Boolean(
+        response.ok &&
+          body?.muse?.status === 'active' &&
+          typeof body.muse.username === 'string' &&
+          body.muse.username.toLowerCase() === key,
+      )
+      entry.expiresAt = Date.now() + (valid ? 60_000 : 10_000)
+      return valid
+    })
+    .catch(() => {
+      entry.expiresAt = Date.now() + 10_000
+      return false
+    })
+  mentionValidationCache.set(key, entry)
+  return entry.promise
+}
+
+export default function MentionText({ text, onSelectMuse }: MentionTextProps) {
+  const candidates = findMentionCandidates(text)
+  const mentionKey = [...new Set(candidates.map(({ username }) => username.toLowerCase()))].join(
+    '\u0000',
+  )
+  const [validation, setValidation] = useState<{ key: string; usernames: Set<string> }>(() => ({
+    key: '',
+    usernames: noValidMentions,
+  }))
+  const validUsernames = validation.key === mentionKey ? validation.usernames : noValidMentions
+
+  useEffect(() => {
+    let active = true
+    const usernames = mentionKey ? mentionKey.split('\u0000') : []
+    if (usernames.length > 0) {
+      Promise.all(
+        usernames.map(async (username) => ({ username, valid: await isActiveMuseMention(username) })),
+      ).then((results) => {
+        if (active) {
+          setValidation({
+            key: mentionKey,
+            usernames: new Set(results.filter(({ valid }) => valid).map(({ username }) => username)),
+          })
+        }
+      })
+    }
+
+    return () => {
+      active = false
+    }
+  }, [mentionKey])
+
+  const parts: ReactNode[] = []
+  let cursor = 0
+  for (const { start, end, username } of candidates) {
     if (start > cursor) parts.push(text.slice(cursor, start))
-    const username = match[1]
-    parts.push(
-      onSelectMuse ? (
-        <button
-          key={`mention-${start}`}
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation()
-            onSelectMuse(username)
-          }}
-          className="font-medium text-blue-200 underline decoration-blue-300/45 underline-offset-2 hover:text-blue-100"
-        >
-          @{username}
-        </button>
-      ) : (
-        <span key={`mention-${start}`} className="font-medium text-blue-200">
-          @{username}
-        </span>
-      ),
-    )
+    if (!validUsernames.has(username.toLowerCase())) {
+      parts.push(text.slice(start, end))
+    } else {
+      parts.push(
+        onSelectMuse ? (
+          <button
+            key={`mention-${start}`}
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              onSelectMuse(username)
+            }}
+            className="font-medium text-blue-200 underline decoration-blue-300/45 underline-offset-2 hover:text-blue-100"
+          >
+            @{username}
+          </button>
+        ) : (
+          <span key={`mention-${start}`} className="font-medium text-blue-200">
+            @{username}
+          </span>
+        ),
+      )
+    }
     cursor = end
   }
 

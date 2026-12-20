@@ -72,10 +72,10 @@ export default function ReactionBadge({
           }}
         >
           <div
-            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/20 bg-gradient-to-br from-[#18213a]/80 via-[#10172a]/72 to-[#151326]/78 shadow-[0_24px_80px_rgba(0,0,0,.55),inset_0_1px_0_rgba(255,255,255,.16)] backdrop-blur-2xl sm:max-h-[calc(100dvh-3rem)]"
+            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/25 bg-gradient-to-br from-[#18213a]/50 via-[#10172a]/38 to-[#151326]/48 shadow-[0_24px_80px_rgba(0,0,0,.38),inset_0_1px_0_rgba(255,255,255,.22)] backdrop-blur-[32px] backdrop-saturate-150 sm:max-h-[calc(100dvh-3rem)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+            <div className="flex items-center justify-between border-b border-white/15 bg-white/[0.025] px-5 py-3.5">
               <span className="text-sm font-semibold text-white">
                 {t('reactionsTitle')} ({reactions.total})
               </span>

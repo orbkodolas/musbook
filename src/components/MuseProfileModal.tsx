@@ -43,21 +43,22 @@ export default function MuseProfileModal({
 
     fetch(`/api/muses/${encodeURIComponent(identifier)}`, { headers })
       .then(async (r) => {
-        const json = await r.json()
-        if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
+        const json = await r.json().catch(() => null)
+        if (!r.ok) throw new Error(json?.error || t('museProfileLoadError'))
+        if (!json?.muse) throw new Error(t('museProfileLoadError'))
         return json as MuseProfileResponse
       })
       .then((json) => {
         if (active) setState({ identifier, data: json, error: null })
       })
       .catch((err) => {
-        if (active) setState({ identifier, data: null, error: err?.message || 'Hiba' })
+        if (active) setState({ identifier, data: null, error: err?.message || t('museProfileLoadError') })
       })
 
     return () => {
       active = false
     }
-  }, [identifier, ownerToken])
+  }, [identifier, ownerToken, t])
 
   if (!identifier) return null
 
