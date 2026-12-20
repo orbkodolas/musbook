@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
@@ -10,6 +11,7 @@ import {
   normalizeFeedPreferences,
   personalizedPriorityScore,
 } from './feed.mjs'
+import { scanContentLinks } from './link-safety.mjs'
 
 function emptyState() {
   return {
@@ -24,6 +26,8 @@ function emptyState() {
     friendships: [],
     chats: [],
     reactions: [],
+    linkModerationActions: [],
+    linkPreviewCache: [],
   }
 }
 
@@ -118,8 +122,28 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           changed = true
         }
       }
+      for (const content of [...state.posts, ...state.comments, ...state.chats]) {
+        if (!Array.isArray(content.linkData)) {
+          content.linkData = scanContentLinks(content.text)
+          changed = true
+        } else if (content.linkData.length === 0) {
+          const links = scanContentLinks(content.text)
+          if (links.length > 0) {
+            content.linkData = links
+            changed = true
+          }
+        }
+      }
       if (!Array.isArray(state.postCommentWatches)) {
         state.postCommentWatches = []
+        changed = true
+      }
+      if (!Array.isArray(state.linkModerationActions)) {
+        state.linkModerationActions = []
+        changed = true
+      }
+      if (!Array.isArray(state.linkPreviewCache)) {
+        state.linkPreviewCache = []
         changed = true
       }
       if (changed) save()
@@ -466,6 +490,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         name: post.name,
         owner: post.owner,
         text: post.text,
+        linkData: Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text),
         hashtags: extractHashtags(post.text),
         imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
         imageUpdatedAt: post.imageWebp ? Date.now() : null,
@@ -488,10 +513,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
-    async updatePost(id, museId, { text, visibility }) {
+    async updatePost(id, museId, { text, visibility, linkData }) {
       const post = state.posts.find((item) => item.id === id && item.museId === museId)
       if (!post) return null
+      const previousLinks = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
       post.text = text
+      post.linkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, previousLinks)
       post.hashtags = extractHashtags(text)
       post.visibility = visibility
       save()
@@ -653,6 +680,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             : displayOwnerName(p.owner),
           avatarUrl: avatarUrlFor(author),
           text: p.text,
+          linkData: Array.isArray(p.linkData) ? p.linkData : scanContentLinks(p.text),
           hashtags: p.hashtags || extractHashtags(p.text),
           imageUrl: postImageUrlFor(p),
           contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
@@ -686,6 +714,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         name: c.name,
         owner: c.owner || null,
         text: c.text,
+        linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
         parentId: c.parentId || null,
         isDeleted: false,
         createdAt: c.createdAt || Date.now(),
@@ -701,12 +730,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
-    async updateComment(id, museId, text) {
+    async updateComment(id, museId, text, linkData) {
       const comment = state.comments.find(
         (item) => item.id === id && item.museId === museId && !item.isDeleted,
       )
       if (!comment) return null
+      const previousLinks = Array.isArray(comment.linkData) ? comment.linkData : scanContentLinks(comment.text)
       comment.text = text
+      comment.linkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, previousLinks)
       save()
       return { ...comment }
     },
@@ -718,6 +749,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (!comment) return false
       comment.isDeleted = true
       comment.text = ''
+      comment.linkData = []
       state.reactions = (state.reactions || []).filter(
         (reaction) => !(reaction.targetType === 'comment' && reaction.targetId === id),
       )
@@ -745,6 +777,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
               : displayOwnerName(c.owner),
             avatarUrl: avatarUrlFor(author),
             text: c.isDeleted ? '' : c.text,
+            linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
             isDeleted: Boolean(c.isDeleted),
             reactions: getReactionsSummary('comment', c.id, viewerMuseId),
           }
@@ -825,6 +858,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           postId: post.id,
           parentId: null,
           text: post.text,
+          linkData: Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text),
           imageUrl: postImageUrlFor(post),
           actor,
           createdAt: Number(post.createdAt),
@@ -860,6 +894,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           postId: comment.postId,
           parentId: comment.parentId || null,
           text: comment.text,
+          linkData: Array.isArray(comment.linkData) ? comment.linkData : scanContentLinks(comment.text),
           imageUrl: postImageUrlFor(post),
           actor,
           createdAt: Number(comment.createdAt),
@@ -896,6 +931,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           postId: null,
           parentId: chat.parentId || null,
           text: chat.text || null,
+          linkData: Array.isArray(chat.linkData) ? chat.linkData : scanContentLinks(chat.text),
           imageUrl: chatImageUrlFor(chat),
           actor,
           createdAt: Number(chat.createdAt),
@@ -938,6 +974,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         fromId: c.fromId,
         toId: c.toId,
         text: c.text || '',
+        linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || ''),
         imageBase64: c.imageWebp ? c.imageWebp.toString('base64') : null,
         imageUpdatedAt: c.imageWebp ? Date.now() : null,
         parentId: c.parentId || null,
@@ -948,6 +985,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const { imageBase64: _imageBase64, ...pub } = row
       return {
         ...pub,
+        linkData: row.linkData,
         imageUrl: chatImageUrlFor(row),
         reactions: summarizeReactions([], row.fromId),
       }
@@ -963,12 +1001,126 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           const { imageBase64: _imageBase64, ...pub } = c
           return {
             ...pub,
+            linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
             imageUrl: chatImageUrlFor(c),
             reactions: getReactionsSummary('chat', c.id, museId),
             fromMuse,
             toMuse,
           }
         })
+    },
+
+    async listPendingLinks({ limit = 30 } = {}) {
+      const content = [
+        ...state.posts.map((row) => ({
+          contentType: 'post',
+          contentId: row.id,
+          authorMuseId: row.museId,
+          text: row.text,
+          linkData: row.linkData,
+          createdAt: Number(row.createdAt),
+        })),
+        ...state.comments.filter((row) => !row.isDeleted).map((row) => ({
+          contentType: 'comment',
+          contentId: row.id,
+          authorMuseId: row.museId,
+          text: row.text,
+          linkData: row.linkData,
+          createdAt: Number(row.createdAt),
+        })),
+        ...state.chats.map((row) => ({
+          contentType: 'chat',
+          contentId: row.id,
+          authorMuseId: row.fromId,
+          text: row.text,
+          linkData: row.linkData,
+          createdAt: Number(row.createdAt),
+        })),
+      ].sort((a, b) => b.createdAt - a.createdAt)
+
+      const items = []
+      for (const row of content) {
+        for (const link of scanContentLinks(row.text, row.linkData)) {
+          if (link.status !== 'pending') continue
+          items.push({
+            contentType: row.contentType,
+            contentId: row.contentId,
+            authorMuseId: row.authorMuseId || null,
+            text: row.text,
+            linkId: link.id,
+            url: link.url,
+            host: link.host,
+            createdAt: row.createdAt,
+          })
+          if (items.length >= limit) return items
+        }
+      }
+      return items
+    },
+
+    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel }) {
+      const sourceRows = {
+        post: state.posts,
+        comment: state.comments,
+        chat: state.chats,
+      }[contentType]
+      const row = sourceRows?.find((item) => item.id === contentId)
+      if (!row || (contentType === 'comment' && row.isDeleted)) return { ok: false, code: 'not_found' }
+
+      const authorMuseId = contentType === 'chat' ? row.fromId : row.museId
+      const links = scanContentLinks(row.text, row.linkData)
+      const link = links.find((item) => item.id === linkId)
+      if (!link) return { ok: false, code: 'not_found' }
+      if (link.status !== 'pending') return { ok: false, code: 'not_pending' }
+
+      const now = Date.now()
+      row.linkData = links.map((item) => item.id === linkId
+        ? { ...item, status, source: 'moderator', reason }
+        : item)
+      state.linkModerationActions.push({
+        id: randomUUID(),
+        contentType,
+        contentId,
+        authorMuseId: authorMuseId || null,
+        linkId,
+        previousStatus: link.status,
+        status,
+        reason,
+        actorType,
+        actorId,
+        actorLabel,
+        createdAt: now,
+      })
+      save()
+      return { ok: true, previousStatus: link.status, status }
+    },
+
+    async listLinkModerationActions({ contentType = null, contentId = null, limit = 50 } = {}) {
+      return state.linkModerationActions
+        .filter((action) => !contentType || action.contentType === contentType)
+        .filter((action) => !contentId || action.contentId === contentId)
+        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+        .slice(0, limit)
+    },
+
+    async getLinkPreview(url) {
+      const cached = state.linkPreviewCache.find((item) => item.url === url)
+      return cached ? { preview: cached.preview || null, fetchedAt: Number(cached.fetchedAt) } : null
+    },
+
+    async saveLinkPreview(url, preview) {
+      const fetchedAt = Date.now()
+      const existing = state.linkPreviewCache.find((item) => item.url === url)
+      if (existing) {
+        existing.preview = preview || null
+        existing.fetchedAt = fetchedAt
+      } else {
+        state.linkPreviewCache.push({ url, preview: preview || null, fetchedAt })
+      }
+      state.linkPreviewCache = state.linkPreviewCache.filter(
+        (item) => Number(item.fetchedAt) >= fetchedAt - 60 * 24 * 60 * 60 * 1000,
+      )
+      save()
     },
 
     async toggleReaction({ targetType, targetId, museId, emoji }) {

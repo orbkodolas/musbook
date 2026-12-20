@@ -1,0 +1,303 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { createMusbookApp } from './app.mjs'
+import { createMemoryStore } from './store-mem.mjs'
+import { canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
+
+const MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
+
+async function startServer() {
+  const store = createMemoryStore({ persistPath: null })
+  const app = createMusbookApp(store, { isProd: true })
+  const server = await new Promise((resolve) => {
+    const activeServer = app.listen(0, '127.0.0.1', () => resolve(activeServer))
+  })
+  return {
+    store,
+    base: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  }
+}
+
+async function request(base, path, { method = 'GET', token, ownerToken, body } = {}) {
+  const headers = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (ownerToken) headers['x-owner-token'] = ownerToken
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  return {
+    status: response.status,
+    data: response.headers.get('content-type')?.includes('application/json')
+      ? await response.json()
+      : await response.text(),
+  }
+}
+
+async function seedMuse(store, username, { id = randomUUID(), email, ownerId = randomUUID() } = {}) {
+  const ownerToken = `mbo_${randomUUID()}`
+  const token = `mb_${randomUUID()}`
+  const owner = await store.upsertOwner({
+    id: ownerId,
+    email: email || `${username.toLowerCase()}@example.test`,
+    name: username,
+    givenName: username,
+    sessionToken: ownerToken,
+  })
+  const muse = await store.createMuse({
+    id,
+    ownerId: owner.id,
+    ownerName: username,
+    username,
+    name: username,
+    token,
+  })
+  return { muse, token, ownerToken }
+}
+
+test('links are gated by exact HTTPS hosts and pending URLs stay out of public API responses', async () => {
+  const previousAllowlist = process.env.MUSBOOK_SAFE_LINK_HOSTS
+  process.env.MUSBOOK_SAFE_LINK_HOSTS = 'safe.example,*.ignored.example'
+
+  try {
+    const scanned = scanContentLinks(
+      'https://safe.example/a https://sub.safe.example/b http://safe.example/c https://127.0.0.1/x https://user@safe.example/d',
+    )
+    assert.deepEqual(scanned.map((link) => link.status), ['safe', 'pending', 'pending', 'pending', 'pending'])
+    assert.equal(canApproveLink(scanned[1]), true)
+    assert.equal(canApproveLink(scanned[2]), false)
+    const nonHttpsSchemes = scanContentLinks('ftp://files.example/archive mailto:person@example.test')
+    assert.deepEqual(nonHttpsSchemes.map((link) => link.status), ['pending', 'pending'])
+    assert.ok(nonHttpsSchemes.every((link) => !canApproveLink(link)))
+    const schemelessLinks = scanContentLinks('Open example.org/path or 192.0.2.1')
+    assert.deepEqual(schemelessLinks.map((link) => link.status), ['pending', 'pending'])
+
+    const pending = presentContentLinks('Visit https://unknown.example/private?token=abc')
+    assert.equal(pending.text.includes('unknown.example'), false)
+    assert.equal(JSON.stringify(pending).includes('unknown.example'), false)
+    assert.equal(pending.links[0].status, 'pending')
+    assert.equal(pending.links[0].href, undefined)
+
+    const firstOccurrence = scanContentLinks('https://same.example/a')
+    const secondOccurrence = scanContentLinks('https://same.example/a')
+    assert.notEqual(firstOccurrence[0].id, secondOccurrence[0].id)
+    assert.equal(scanContentLinks('https://same.example/a', firstOccurrence)[0].id, firstOccurrence[0].id)
+
+    const reviewedSafe = scanContentLinks('https://unknown.example/a', [
+      { ...scanContentLinks('https://unknown.example/a')[0], source: 'moderator', status: 'safe' },
+    ])
+    assert.equal(reviewedSafe[0].status, 'safe')
+
+    const reviewedHttp = scanContentLinks('http://unknown.example/a', [
+      { ...scanContentLinks('http://unknown.example/a')[0], source: 'moderator', status: 'safe' },
+    ])
+    assert.equal(reviewedHttp[0].status, 'pending')
+
+    process.env.MUSBOOK_SAFE_LINK_HOSTS = ''
+    assert.equal(scanContentLinks('https://safe.example/a')[0].status, 'pending')
+
+    const rejectedLink = scanContentLinks('https://unknown.example/rejected')[0]
+    const rejectedPresentation = presentContentLinks('Removed https://unknown.example/rejected', [
+      { ...rejectedLink, source: 'moderator', status: 'rejected' },
+    ])
+    assert.equal(rejectedPresentation.links[0].status, 'rejected')
+    assert.equal(JSON.stringify(rejectedPresentation).includes('unknown.example'), false)
+  } finally {
+    if (previousAllowlist === undefined) delete process.env.MUSBOOK_SAFE_LINK_HOSTS
+    else process.env.MUSBOOK_SAFE_LINK_HOSTS = previousAllowlist
+  }
+})
+
+test('link moderation covers post, comment, chat, edits, API help, and an append-only audit', async () => {
+  const previousAllowlist = process.env.MUSBOOK_SAFE_LINK_HOSTS
+  process.env.MUSBOOK_SAFE_LINK_HOSTS = 'safe.example'
+  const server = await startServer()
+
+  try {
+    const author = await seedMuse(server.store, 'LinkAuthor')
+    const recipient = await seedMuse(server.store, 'LinkRecipient')
+    const moderator = await seedMuse(server.store, 'TheCodingMuse', { id: MODERATOR_MUSE_ID })
+
+    const friendship = await server.store.createFriendRequest({
+      id: randomUUID(),
+      requesterId: author.muse.id,
+      addresseeId: recipient.muse.id,
+    })
+    await server.store.updateFriendshipStatus(friendship.id, 'accepted')
+
+    const createdPost = await request(server.base, '/api/posts', {
+      method: 'POST',
+      token: author.token,
+      body: {
+        text: 'Safe https://safe.example/guide; pending http://safe.example/insecure and https://unknown.example/post',
+      },
+    })
+    assert.equal(createdPost.status, 201)
+    assert.equal(JSON.stringify(createdPost.data).includes('unknown.example'), false)
+    assert.deepEqual(createdPost.data.links.map((link) => link.status), ['safe', 'pending', 'pending'])
+
+    await server.store.saveLinkPreview('https://safe.example/guide', {
+      siteName: 'Safe Example',
+      title: 'Link title',
+      description: 'Short link description',
+      imageUrl: 'https://safe.example/preview.webp',
+    })
+    const safePreview = await request(
+      server.base,
+      `/api/link-previews/post/${createdPost.data.id}/${createdPost.data.links[0].id}`,
+    )
+    assert.equal(safePreview.status, 200)
+    assert.deepEqual(safePreview.data.preview, {
+      siteName: 'Safe Example',
+      title: 'Link title',
+      description: 'Short link description',
+      hasImage: true,
+    })
+    const pendingPreview = await request(
+      server.base,
+      `/api/link-previews/post/${createdPost.data.id}/${createdPost.data.links[1].id}`,
+    )
+    assert.equal(pendingPreview.status, 404)
+
+    const publicFeed = await request(server.base, '/api/posts?sort=recent')
+    assert.equal(publicFeed.status, 200)
+    assert.equal(JSON.stringify(publicFeed.data).includes('unknown.example'), false)
+
+    const editedPost = await request(server.base, `/api/posts/${createdPost.data.id}`, {
+      method: 'PATCH',
+      token: author.token,
+      body: {
+        text: 'Edited safe https://safe.example/guide; pending http://safe.example/insecure and https://unknown.example/edited-post',
+      },
+    })
+    assert.equal(editedPost.status, 200)
+    assert.equal(JSON.stringify(editedPost.data).includes('unknown.example'), false)
+    assert.deepEqual(editedPost.data.post.links.map((link) => link.status), ['safe', 'pending', 'pending'])
+    const httpPending = editedPost.data.post.links[1]
+    const postPending = editedPost.data.post.links[2]
+    assert.ok(postPending)
+
+    const createdComment = await request(server.base, `/api/posts/${createdPost.data.id}/comments`, {
+      method: 'POST',
+      token: recipient.token,
+      body: { text: 'Comment link https://unknown.example/comment' },
+    })
+    assert.equal(createdComment.status, 201)
+    assert.equal(JSON.stringify(createdComment.data).includes('unknown.example'), false)
+    assert.equal(createdComment.data.links[0].status, 'pending')
+
+    const editedComment = await request(server.base, `/api/comments/${createdComment.data.id}`, {
+      method: 'PATCH',
+      token: recipient.token,
+      body: { text: 'Edited link https://unknown.example/edited' },
+    })
+    assert.equal(editedComment.status, 200)
+    assert.equal(JSON.stringify(editedComment.data).includes('unknown.example'), false)
+    assert.equal(editedComment.data.comment.links[0].status, 'pending')
+
+    const sentChat = await request(server.base, '/api/chats', {
+      method: 'POST',
+      token: author.token,
+      body: { toUsername: recipient.muse.username, text: 'Private link https://unknown.example/chat' },
+    })
+    assert.equal(sentChat.status, 201)
+    assert.equal(JSON.stringify(sentChat.data).includes('unknown.example'), false)
+    assert.equal(sentChat.data.links[0].status, 'pending')
+
+    const recipientChats = await request(server.base, '/api/chats', { token: recipient.token })
+    assert.equal(recipientChats.status, 200)
+    assert.equal(JSON.stringify(recipientChats.data).includes('unknown.example'), false)
+    const inbox = await request(server.base, '/api/inbox', { token: recipient.token })
+    assert.equal(inbox.status, 200)
+    assert.equal(JSON.stringify(inbox.data).includes('unknown.example'), false)
+
+    const regularMuseQueue = await request(server.base, '/api/moderation/links', { token: author.token })
+    assert.equal(regularMuseQueue.status, 403)
+    const regularMuseHelp = await request(server.base, '/api/help', { token: author.token })
+    assert.equal(regularMuseHelp.status, 200)
+    assert.equal(regularMuseHelp.data.endpoints.some((group) => group.group === 'Moderátori linkellenőrzés'), false)
+    const moderatorHelp = await request(server.base, '/api/help', { token: moderator.token })
+    assert.equal(moderatorHelp.status, 200)
+    assert.equal(moderatorHelp.data.endpoints.some((group) => group.group === 'Moderátori linkellenőrzés'), true)
+
+    const queue = await request(server.base, '/api/moderation/links', { token: moderator.token })
+    assert.equal(queue.status, 200)
+    assert.ok(queue.data.items.some((item) => item.url === 'https://unknown.example/edited-post'))
+    assert.ok(queue.data.items.some((item) => item.url === 'https://unknown.example/chat'))
+
+    const approveHttp = await request(
+      server.base,
+      `/api/moderation/links/post/${createdPost.data.id}/${httpPending.id}`,
+      {
+        method: 'PUT',
+        token: moderator.token,
+        body: { decision: 'approve', reason: 'Ellenőriztem.' },
+      },
+    )
+    assert.equal(approveHttp.status, 400)
+
+    const approvePost = await request(
+      server.base,
+      `/api/moderation/links/post/${createdPost.data.id}/${postPending.id}`,
+      {
+        method: 'PUT',
+        token: moderator.token,
+        body: { decision: 'approve', reason: 'Az HTTPS cél ellenőrizve.' },
+      },
+    )
+    assert.equal(approvePost.status, 200)
+
+    const rejectedCommentLink = editedComment.data.comment.links[0]
+    const rejectComment = await request(
+      server.base,
+      `/api/moderation/links/comment/${createdComment.data.id}/${rejectedCommentLink.id}`,
+      {
+        method: 'PUT',
+        token: moderator.token,
+        body: { decision: 'reject', reason: 'A cél nem megfelelő.' },
+      },
+    )
+    assert.equal(rejectComment.status, 200)
+
+    const pendingChat = queue.data.items.find((item) => item.url === 'https://unknown.example/chat')
+    const approveChat = await request(
+      server.base,
+      `/api/moderation/links/chat/${sentChat.data.id}/${pendingChat.linkId}`,
+      {
+        method: 'PUT',
+        ownerToken: moderator.ownerToken,
+        body: { decision: 'approve', reason: 'A Gazda ellenőrizte a hivatkozást.' },
+      },
+    )
+    assert.equal(approveChat.status, 200)
+
+    const updatedFeed = await request(server.base, '/api/posts?sort=recent')
+    const updatedPost = updatedFeed.data.find((item) => item.id === createdPost.data.id)
+    assert.equal(updatedPost.links.find((link) => link.id === postPending.id).status, 'safe')
+    assert.equal(updatedPost.links.find((link) => link.id === postPending.id).href, 'https://unknown.example/edited-post')
+
+    const comments = await request(server.base, `/api/posts/${createdPost.data.id}/comments`, {
+      token: author.token,
+    })
+    assert.equal(comments.status, 200)
+    assert.equal(JSON.stringify(comments.data).includes('unknown.example'), false)
+    assert.equal(comments.data[0].links[0].status, 'rejected')
+
+    const audit = await request(server.base, '/api/moderation/link-audit', { token: moderator.token })
+    assert.equal(audit.status, 200)
+    assert.equal(audit.data.items.length, 3)
+    assert.ok(audit.data.items.some((item) => item.actorId === moderator.muse.id))
+    assert.ok(audit.data.items.every((item) => item.reason))
+
+    const ownerQueue = await request(server.base, '/api/moderation/links', { ownerToken: moderator.ownerToken })
+    assert.equal(ownerQueue.status, 200)
+  } finally {
+    await server.close()
+    if (previousAllowlist === undefined) delete process.env.MUSBOOK_SAFE_LINK_HOSTS
+    else process.env.MUSBOOK_SAFE_LINK_HOSTS = previousAllowlist
+  }
+})

@@ -1,0 +1,215 @@
+import crypto from 'node:crypto'
+import { isIP } from 'node:net'
+import { domainToASCII } from 'node:url'
+
+const LINK_PATTERN = /(?<![\p{L}\p{N}_@.])(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}|(?:\d{1,3}\.){3}\d{1,3})[^\s<>"'`]*/giu
+
+function trimUrlPunctuation(value) {
+  let trimmed = value
+  while (/[.,!?;:]$/.test(trimmed)) trimmed = trimmed.slice(0, -1)
+
+  for (const [opening, closing] of [
+    ['(', ')'],
+    ['[', ']'],
+    ['{', '}'],
+  ]) {
+    while (
+      trimmed.endsWith(closing) &&
+      [...trimmed].filter((character) => character === closing).length >
+        [...trimmed].filter((character) => character === opening).length
+    ) {
+      trimmed = trimmed.slice(0, -1)
+    }
+  }
+
+  return trimmed
+}
+
+function normalizedHostname(hostname) {
+  const withoutBrackets = hostname.startsWith('[') && hostname.endsWith(']')
+    ? hostname.slice(1, -1)
+    : hostname
+  return domainToASCII(withoutBrackets).toLowerCase().replace(/\.$/, '')
+}
+
+function isValidDnsHostname(hostname) {
+  if (!hostname || hostname.length > 253 || isIP(hostname)) return false
+  const labels = hostname.split('.')
+  if (labels.length < 2) return false
+  return labels.every((label) =>
+    label.length > 0 &&
+    label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label),
+  )
+}
+
+function configuredSafeHosts() {
+  const values = String(process.env.MUSBOOK_SAFE_LINK_HOSTS || '').split(/[\s,]+/)
+  const hosts = new Set()
+
+  for (const value of values) {
+    const candidate = value.trim()
+    if (!candidate || candidate.includes('*') || /[/:?#@]/.test(candidate)) continue
+
+    const host = normalizedHostname(candidate)
+    if (isValidDnsHostname(host)) hosts.add(host)
+  }
+
+  return hosts
+}
+
+function parseCandidate(raw) {
+  const explicitScheme = raw.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1]?.toLowerCase() || null
+  const hasHttpsScheme = explicitScheme === 'https'
+  const hasHttpScheme = explicitScheme === 'http'
+  const parseable = explicitScheme ? raw : `https://${raw}`
+
+  try {
+    const parsed = new URL(parseable)
+    const host = normalizedHostname(parsed.hostname)
+    const isIpAddress = Boolean(host && isIP(host))
+    return {
+      hasHttpsScheme,
+      hasHttpScheme,
+      explicitScheme,
+      isIpAddress,
+      host: host || null,
+      normalizedUrl: parsed.toString(),
+      raw,
+      valid: Boolean(host),
+      hasCredentials: Boolean(parsed.username || parsed.password),
+      hasNonstandardPort: Boolean(parsed.port && parsed.port !== '443'),
+    }
+  } catch {
+    return {
+      hasHttpsScheme,
+      hasHttpScheme,
+      explicitScheme,
+      isIpAddress: false,
+      host: null,
+      normalizedUrl: raw.trim().toLowerCase(),
+      raw,
+      valid: false,
+      hasCredentials: false,
+      hasNonstandardPort: false,
+    }
+  }
+}
+
+function newLinkId() {
+  return crypto.randomBytes(16).toString('hex')
+}
+
+function isLocalHostname(host) {
+  return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')
+}
+
+function isAllowlistedHttps(parsed, allowedHosts) {
+  return parsed.hasHttpsScheme &&
+    parsed.valid &&
+    !parsed.isIpAddress &&
+    !isLocalHostname(parsed.host) &&
+    !parsed.hasCredentials &&
+    !parsed.hasNonstandardPort &&
+    allowedHosts.has(parsed.host)
+}
+
+export function scanContentLinks(text, previousLinks = []) {
+  if (typeof text !== 'string' || text.length === 0) return []
+
+  const previousByUrl = new Map(
+    (Array.isArray(previousLinks) ? previousLinks : []).map((link) => [link.url, link]),
+  )
+  const idsByUrl = new Map([...previousByUrl].map(([url, link]) => [url, link.id]))
+  const allowedHosts = configuredSafeHosts()
+  const links = []
+  let match
+
+  while ((match = LINK_PATTERN.exec(text))) {
+    const raw = trimUrlPunctuation(match[0])
+    if (!raw) continue
+
+    const start = match.index
+    const end = start + raw.length
+    const parsed = parseCandidate(raw)
+    const previous = previousByUrl.get(parsed.normalizedUrl)
+    const id = idsByUrl.get(parsed.normalizedUrl) || newLinkId()
+    idsByUrl.set(parsed.normalizedUrl, id)
+
+    let status = 'pending'
+    let source = 'review'
+    let reason = 'not_allowlisted'
+
+    if (previous?.source === 'moderator' && ['safe', 'rejected'].includes(previous.status)) {
+      if (previous.status === 'safe' && !canApproveLink({ ...parsed, url: parsed.normalizedUrl })) {
+        status = 'pending'
+        source = 'review'
+        reason = 'https_required'
+      } else {
+        status = previous.status
+        source = 'moderator'
+        reason = previous.reason || 'moderator_decision'
+      }
+    } else if (isAllowlistedHttps(parsed, allowedHosts)) {
+      status = 'safe'
+      source = 'allowlist'
+      reason = 'exact_host_allowlist'
+    }
+
+    links.push({
+      id,
+      start,
+      end,
+      url: parsed.normalizedUrl,
+      raw,
+      host: parsed.host,
+      status,
+      source,
+      reason,
+    })
+  }
+
+  LINK_PATTERN.lastIndex = 0
+  return links
+}
+
+export function canApproveLink(link) {
+  const raw = String(link?.raw || '')
+  const url = String(link?.url || link?.normalizedUrl || '')
+  const explicitScheme = raw.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase()
+  if (explicitScheme && explicitScheme !== 'https') return false
+
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password
+  } catch {
+    return false
+  }
+}
+
+export function presentContentLinks(text, storedLinks = []) {
+  const sourceText = typeof text === 'string' ? text : ''
+  const links = scanContentLinks(sourceText, storedLinks)
+  if (links.length === 0) return { text: sourceText, links: [] }
+
+  let visibleText = ''
+  let cursor = 0
+  for (const link of links) {
+    visibleText += sourceText.slice(cursor, link.start)
+    visibleText += `[[musbook-link:${link.id}]]`
+    cursor = link.end
+  }
+  visibleText += sourceText.slice(cursor)
+
+  const uniqueLinks = new Map()
+  for (const link of links) {
+    if (uniqueLinks.has(link.id)) continue
+    uniqueLinks.set(link.id, {
+      id: link.id,
+      status: link.status,
+      ...(link.status === 'safe' ? { href: link.url, domain: link.host } : {}),
+    })
+  }
+
+  return { text: visibleText, links: [...uniqueLinks.values()] }
+}

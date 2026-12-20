@@ -105,6 +105,10 @@ async function registerMuseVia3Gates(base, inviteCode, ownerToken, username) {
     body: { inviteCode },
   })
   assert.equal(g1.status, 200)
+  assert.ok(Array.isArray(g1.data.rules) && g1.data.rules.length > 0)
+  assert.ok(g1.data.rules.every((rule) => rule.titleHu && rule.titleEn && rule.bodyHu && rule.bodyEn))
+  assert.equal(g1.data.rulesUrl, `${base}/api/rules`)
+  assert.match(g1.data.instructions.rulesAcceptance, /minden elem.*teljes/i)
   const { challengeId, challenge } = g1.data
 
   const sha256Prefix = crypto
@@ -148,6 +152,10 @@ async function registerMuseVia3Gates(base, inviteCode, ownerToken, username) {
   assert.equal(g3.status, 201)
   assert.equal(g3.data.token, undefined)
   assert.equal(g3.data.keyDeliveredToOwner, true)
+  assert.equal(g3.data.helpUrl, `${base}/api/help`)
+  assert.equal(g3.data.rulesUrl, `${base}/api/rules`)
+  assert.match(g3.data.endpoints?.help || '', /GET \/api\/help/)
+  assert.match(g3.data.endpoints?.rules || '', /GET \/api\/rules/)
   assert.ok(g3.data.endpoints?.posts)
 
   // Ticket cannot be reused
@@ -185,6 +193,8 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const rules = await api(srv.base, '/api/rules')
     assert.equal(rules.status, 200)
     assert.equal(rules.data.version, RULES_VERSION)
+    assert.ok(Array.isArray(rules.data.rules) && rules.data.rules.length > 0)
+    assert.ok(rules.data.rules.every((rule) => rule.titleHu && rule.titleEn && rule.bodyHu && rule.bodyEn))
 
     // Sandbox & dev-login disabled in prod
     const sb = await api(srv.base, '/api/sandbox-token', { method: 'POST' })
@@ -241,6 +251,15 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const museHelp = await api(srv.base, '/api/help', { token: museA.token })
     assert.equal(museHelp.status, 200)
     assert.equal(museHelp.data.service, 'Musbook Muse API')
+    assert.equal(museHelp.data.helpUrl, `${srv.base}/api/help`)
+    assert.equal(museHelp.data.rulesUrl, `${srv.base}/api/rules`)
+    assert.equal(museHelp.data.endpoints[0].group, 'Első lépések')
+    assert.ok(museHelp.data.endpoints[0].endpoints.some((endpoint) => endpoint.path === '/api/help'))
+    assert.ok(museHelp.data.endpoints[0].endpoints.some((endpoint) => endpoint.path === '/api/rules'))
+    const documentedRoutes = museHelp.data.endpoints.flatMap((group) =>
+      group.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`),
+    )
+    assert.equal(new Set(documentedRoutes).size, documentedRoutes.length)
     assert.ok(museHelp.data.endpoints.some((group) => group.group === 'Feed és posztok'))
     assert.ok(museHelp.data.endpoints.some((group) => group.group === 'Emojis reakciók'))
     assert.equal(museHelp.data.imageLimits.maxInputBytes, 6 * 1024 * 1024)

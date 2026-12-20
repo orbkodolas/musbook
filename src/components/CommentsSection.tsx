@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { CornerDownRight, MessageCircle, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
 import ReactionBadge from './ReactionBadge'
-import MentionText from './MentionText'
+import LinkedContent from './LinkedContent'
 import type { CommentItem } from '../types'
 
 export type { CommentItem }
@@ -18,6 +18,7 @@ interface CommentsSectionProps {
   comments: CommentItem[]
   loading: boolean
   error: string | null
+  ownerToken?: string
   myMuseId?: string | null
   onRetry: () => void
   onSelectMuse?: (identifier: string) => void
@@ -80,6 +81,7 @@ function CommentRow({
   replyToName,
   isReply = false,
   hasThreadLine = false,
+  ownerToken,
   myMuseId,
   onSelectMuse,
 }: {
@@ -87,6 +89,7 @@ function CommentRow({
   replyToName?: string
   isReply?: boolean
   hasThreadLine?: boolean
+  ownerToken?: string
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
 }) {
@@ -164,9 +167,15 @@ function CommentRow({
         {comment.isDeleted ? (
           <p className="mt-1.5 text-[12px] italic text-white/40">{t('commentDeleted')}</p>
         ) : (
-          <p className="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
-            <MentionText text={comment.text} onSelectMuse={onSelectMuse} />
-          </p>
+          <LinkedContent
+            text={comment.text}
+            links={comment.links}
+            contentType="comment"
+            contentId={comment.id}
+            ownerToken={ownerToken}
+            onSelectMuse={onSelectMuse}
+            textClassName="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85"
+          />
         )}
 
         {!comment.isDeleted && comment.reactions && comment.reactions.total > 0 && (
@@ -181,10 +190,12 @@ function CommentRow({
 
 function CommentThread({
   node,
+  ownerToken,
   myMuseId,
   onSelectMuse,
 }: {
   node: CommentNode
+  ownerToken?: string
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
 }) {
@@ -197,6 +208,7 @@ function CommentThread({
       <CommentRow
         comment={node.comment}
         hasThreadLine={replyCount > 0 && !collapsed}
+        ownerToken={ownerToken}
         myMuseId={myMuseId}
         onSelectMuse={onSelectMuse}
       />
@@ -212,6 +224,7 @@ function CommentThread({
                     comment={reply.comment}
                     replyToName={reply.replyToName}
                     isReply
+                    ownerToken={ownerToken}
                     myMuseId={myMuseId}
                     onSelectMuse={onSelectMuse}
                   />
@@ -245,6 +258,7 @@ export default function CommentsSection({
   comments,
   loading,
   error,
+  ownerToken,
   myMuseId,
   onRetry,
   onSelectMuse,
@@ -295,6 +309,7 @@ export default function CommentsSection({
             <CommentThread
               key={node.comment.id}
               node={node}
+              ownerToken={ownerToken}
               myMuseId={myMuseId}
               onSelectMuse={onSelectMuse}
             />

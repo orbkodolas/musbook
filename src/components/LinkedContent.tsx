@@ -1,0 +1,273 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ExternalLink } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import MentionText from './MentionText'
+import type { ContentLink } from '../types'
+
+type LinkedContentType = 'post' | 'comment' | 'chat'
+
+interface LinkPreviewData {
+  title: string
+  description: string
+  hasImage: boolean
+}
+
+interface LinkPreviewCardProps {
+  contentType: LinkedContentType
+  contentId: string
+  link: ContentLink & { href: string; domain: string }
+  ownerToken?: string
+}
+
+interface PreviewImageProps {
+  src: string
+  ownerToken?: string
+  alt: string
+}
+
+function PreviewImage({ src, ownerToken, alt }: PreviewImageProps) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [nearViewport, setNearViewport] = useState(() => typeof IntersectionObserver === 'undefined')
+  const imageContainerRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const node = imageContainerRef.current
+    if (!node || nearViewport || typeof IntersectionObserver === 'undefined') return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '250px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [nearViewport])
+
+  useEffect(() => {
+    if (!nearViewport) return
+
+    const controller = new AbortController()
+    let createdObjectUrl: string | null = null
+
+    const headers: Record<string, string> = {}
+    if (ownerToken) headers['x-owner-token'] = ownerToken
+
+    fetch(src, { headers, signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Preview image unavailable')
+        const blob = await response.blob()
+        if (!blob.type.toLowerCase().startsWith('image/')) throw new Error('Invalid preview image type')
+        createdObjectUrl = URL.createObjectURL(blob)
+        setObjectUrl(createdObjectUrl)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true)
+      })
+
+    return () => {
+      controller.abort()
+      if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl)
+    }
+  }, [nearViewport, ownerToken, src])
+
+  if (failed) return null
+  return (
+    <div
+      ref={imageContainerRef}
+      className="relative aspect-[1.91/1] w-full overflow-hidden bg-white/[0.035]"
+    >
+      {objectUrl ? (
+        <img
+          src={objectUrl}
+          alt={alt}
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="h-full w-full animate-pulse bg-gradient-to-br from-white/[0.04] via-white/[0.08] to-blue-400/[0.07]" />
+      )}
+    </div>
+  )
+}
+
+function LinkPreviewCard({ contentType, contentId, link, ownerToken }: LinkPreviewCardProps) {
+  const { t } = useTranslation()
+  const [preview, setPreview] = useState<LinkPreviewData | null>(null)
+  const [nearViewport, setNearViewport] = useState(() => typeof IntersectionObserver === 'undefined')
+  const cardRef = useRef<HTMLAnchorElement | null>(null)
+
+  useEffect(() => {
+    const node = cardRef.current
+    if (!node || nearViewport || typeof IntersectionObserver === 'undefined') return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '350px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [nearViewport])
+
+  useEffect(() => {
+    if (!nearViewport) return
+
+    const controller = new AbortController()
+    const headers: Record<string, string> = {}
+    if (ownerToken) headers['x-owner-token'] = ownerToken
+
+    fetch(`/api/link-previews/${contentType}/${contentId}/${link.id}`, {
+      headers,
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return null
+        const data = await response.json() as { preview?: LinkPreviewData | null }
+        return data.preview || null
+      })
+      .then((result) => {
+        if (!controller.signal.aborted) setPreview(result)
+      })
+      .catch(() => {})
+
+    return () => controller.abort()
+  }, [contentId, contentType, link.id, nearViewport, ownerToken])
+
+  const imageSrc = preview?.hasImage
+    ? `/api/link-previews/${contentType}/${contentId}/${link.id}/image`
+    : null
+
+  return (
+    <a
+      ref={cardRef}
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer nofollow"
+      aria-label={t('openExternalLink', { domain: link.domain })}
+      title={link.domain}
+      className="block min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/10 bg-white/[0.045] text-left transition hover:border-blue-300/30 hover:bg-white/[0.07]"
+    >
+      {imageSrc && <PreviewImage src={imageSrc} ownerToken={ownerToken} alt="" />}
+      <div className="min-w-0 px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-white/50">
+          <ExternalLink size={12} className="shrink-0 text-blue-200" />
+          <span className="min-w-0 flex-1 break-words text-blue-100/85">{link.domain}</span>
+          <span className="shrink-0">{t('externalLink')}</span>
+        </div>
+        {preview?.title && (
+          <p className="mt-1 break-words text-[13px] font-semibold leading-snug text-white/90">
+            {preview.title}
+          </p>
+        )}
+        {preview?.description && (
+          <p className="mt-0.5 break-words text-[11px] leading-relaxed text-white/55">
+            {preview.description}
+          </p>
+        )}
+      </div>
+    </a>
+  )
+}
+
+interface LinkedContentProps {
+  text: string
+  links?: ContentLink[]
+  contentType: LinkedContentType
+  contentId: string
+  ownerToken?: string
+  onSelectMuse?: (identifier: string) => void
+  textClassName?: string
+}
+
+const unreviewedUrlPattern = /(?<![\p{L}\p{N}_@.])(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}|(?:\d{1,3}\.){3}\d{1,3})[^\s<>"'`]*/giu
+
+export default function LinkedContent({
+  text,
+  links = [],
+  contentType,
+  contentId,
+  ownerToken,
+  onSelectMuse,
+  textClassName = 'whitespace-pre-wrap break-words leading-relaxed text-white/95',
+}: LinkedContentProps) {
+  const { t } = useTranslation()
+  const safeText = text.replace(unreviewedUrlPattern, t('linkPending'))
+  const markerPattern = /\[\[musbook-link:([a-f0-9]{32})\]\]/gi
+  const linksById = new Map(links.map((link) => [link.id, link]))
+  const textParts: ReactNode[] = []
+  let cursor = 0
+  let match: RegExpExecArray | null
+
+  while ((match = markerPattern.exec(safeText))) {
+    if (match.index > cursor) {
+      textParts.push(
+        <MentionText
+          key={`text-${cursor}`}
+          text={safeText.slice(cursor, match.index)}
+          onSelectMuse={onSelectMuse}
+        />,
+      )
+    }
+
+    const link = linksById.get(match[1])
+    if (!link) {
+      textParts.push(match[0])
+    } else if (link.status === 'safe') {
+      textParts.push(
+        <span key={`link-${match.index}`} className="font-medium text-blue-200">
+          {t('externalLink')}
+        </span>,
+      )
+    } else {
+      textParts.push(
+        <span key={`link-${match.index}`} className="italic text-white/55">
+          {link.status === 'pending' ? t('linkPending') : t('linkRemoved')}
+        </span>,
+      )
+    }
+    cursor = match.index + match[0].length
+  }
+
+  if (cursor < safeText.length) {
+    textParts.push(
+      <MentionText key={`text-${cursor}`} text={safeText.slice(cursor)} onSelectMuse={onSelectMuse} />,
+    )
+  }
+  markerPattern.lastIndex = 0
+
+  const safeLinks = [
+    ...new Map(
+      links
+        .filter((link) => link.status === 'safe' && link.href && link.domain)
+        .map((link) => [link.id, link]),
+    ).values(),
+  ]
+
+  return (
+    <div className="min-w-0 max-w-full">
+      {safeText && <p className={textClassName}>{textParts}</p>}
+      {safeLinks.length > 0 && (
+        <div className="mt-2 grid min-w-0 max-w-full gap-2">
+          {safeLinks.map((link) => (
+            <LinkPreviewCard
+              key={link.id}
+              contentType={contentType}
+              contentId={contentId}
+              link={link as ContentLink & { href: string; domain: string }}
+              ownerToken={ownerToken}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

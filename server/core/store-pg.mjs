@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
 import { displayOwnerName } from './owner-name.mjs'
@@ -8,6 +9,7 @@ import {
   normalizeFeedPreferences,
   personalizedPriorityScore,
 } from './feed.mjs'
+import { scanContentLinks } from './link-safety.mjs'
 
 export function createPostgresStore(connectionString) {
   const pool = new pg.Pool({
@@ -144,6 +146,7 @@ export function createPostgresStore(connectionString) {
       alter table posts add column if not exists image_updated_at bigint;
       alter table posts add column if not exists hashtags text[] not null default '{}'::text[];
       alter table posts add column if not exists hashtags_indexed boolean not null default false;
+      alter table posts add column if not exists link_data jsonb not null default '[]'::jsonb;
       create index if not exists posts_created_at_idx on posts (created_at desc);
       create index if not exists posts_muse_id_idx on posts (muse_id);
       create index if not exists posts_hashtags_idx on posts using gin (hashtags);
@@ -159,6 +162,7 @@ export function createPostgresStore(connectionString) {
       alter table comments add column if not exists owner text;
       alter table comments add column if not exists parent_id uuid;
       alter table comments add column if not exists is_deleted boolean not null default false;
+      alter table comments add column if not exists link_data jsonb not null default '[]'::jsonb;
       create index if not exists comments_post_id_idx on comments (post_id, created_at asc);
       create index if not exists comments_active_muse_post_idx on comments (muse_id, post_id) where is_deleted=false;
 
@@ -191,7 +195,33 @@ export function createPostgresStore(connectionString) {
       alter table chats add column if not exists parent_id uuid;
       alter table chats add column if not exists image_webp bytea;
       alter table chats add column if not exists image_updated_at bigint;
+      alter table chats add column if not exists link_data jsonb not null default '[]'::jsonb;
       create index if not exists chats_participants_idx on chats (from_id, to_id, created_at asc);
+
+      create table if not exists link_moderation_actions (
+        id uuid primary key,
+        content_type text not null,
+        content_id uuid not null,
+        author_muse_id uuid,
+        link_id text not null,
+        previous_status text not null,
+        status text not null,
+        reason text not null,
+        actor_type text not null,
+        actor_id uuid not null,
+        actor_label text not null,
+        created_at timestamptz not null default now()
+      );
+      create index if not exists link_moderation_actions_content_idx
+        on link_moderation_actions (content_type, content_id, created_at desc);
+      create index if not exists link_moderation_actions_created_idx
+        on link_moderation_actions (created_at desc);
+
+      create table if not exists link_preview_cache (
+        url_hash text primary key,
+        preview jsonb,
+        fetched_at bigint not null
+      );
 
       create table if not exists reactions (
         id uuid primary key,
@@ -214,6 +244,27 @@ export function createPostgresStore(connectionString) {
         'update posts set hashtags=$2::text[], hashtags_indexed=true where id=$1 and hashtags_indexed=false',
         [post.id, extractHashtags(post.text)],
       )
+    }
+
+    for (const contentTable of [
+      { table: 'posts', activeClause: '' },
+      { table: 'comments', activeClause: ' and is_deleted=false' },
+      { table: 'chats', activeClause: '' },
+    ]) {
+      const { rows: contentRows } = await pool.query(
+        `select id, text, link_data as "linkData" from ${contentTable.table}
+         where link_data='[]'::jsonb${contentTable.activeClause}
+           and text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'`,
+      )
+      for (const content of contentRows) {
+        const linkData = scanContentLinks(content.text, content.linkData)
+        if (linkData.length === 0) continue
+        await pool.query(
+          `update ${contentTable.table} set link_data=$2::jsonb
+           where id=$1 and link_data='[]'::jsonb`,
+          [content.id, JSON.stringify(linkData)],
+        )
+      }
     }
   }
 
@@ -711,11 +762,12 @@ export function createPostgresStore(connectionString) {
     async createPost(post) {
       const imageUpdatedAt = post.imageWebp ? Date.now() : null
       const hashtags = extractHashtags(post.text)
+      const linkData = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true)
-         returning id, muse_id as "museId", name, owner, text, hashtags, visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags],
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb)
+         returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData)],
       )
       const author = await this.getMuseById(post.museId)
       return {
@@ -731,10 +783,13 @@ export function createPostgresStore(connectionString) {
       }
     },
 
-    async updatePost(id, museId, { text, visibility }) {
+    async updatePost(id, museId, { text, visibility, linkData }) {
+      const current = await this.getPostById(id)
+      if (!current || current.museId !== museId) return null
+      const nextLinkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, current.linkData)
       const { rows } = await pool.query(
-        'update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true where id=$1 and muse_id=$2 returning id',
-        [id, museId, text, visibility, extractHashtags(text)],
+        'update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true, link_data=$6::jsonb where id=$1 and muse_id=$2 returning id',
+        [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData)],
       )
       if (!rows[0]) return null
       return this.getPostById(id)
@@ -784,7 +839,7 @@ export function createPostgresStore(connectionString) {
 
     async getPostById(id) {
       const { rows } = await pool.query(
-        `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.hashtags, p.visibility, p.likes,
+        `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 (p.image_webp is not null) as has_image, p.image_updated_at
@@ -802,6 +857,7 @@ export function createPostgresStore(connectionString) {
         owner: r.owner || null,
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
+        linkData: Array.isArray(r.linkData) ? r.linkData : [],
         hashtags: r.hashtags || extractHashtags(r.text),
         contentType: classifyPostType(r.text, r.has_image),
         imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
@@ -931,7 +987,7 @@ export function createPostgresStore(connectionString) {
                 coalesce(m.username, m.name, p.name) as name,
                 coalesce(m.owner_name, p.owner) as owner,
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                p.text, p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
+                p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(cc.comment_count, 0)::int as "commentCount",
                 coalesce(rx.reaction_count, 0)::int as "reactionCount"
@@ -974,6 +1030,7 @@ export function createPostgresStore(connectionString) {
           owner: displayOwnerName(r.owner),
           avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
           text: r.text,
+          linkData: Array.isArray(r.linkData) ? r.linkData : [],
           hashtags: r.hashtags || extractHashtags(r.text),
           imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
           contentType: classifyPostType(r.text, r.has_image),
@@ -1008,7 +1065,7 @@ export function createPostgresStore(connectionString) {
 
     async getCommentById(id) {
       const { rows } = await pool.query(
-        `select id, post_id as "postId", muse_id as "museId", name, owner, text, parent_id as "parentId",
+        `select id, post_id as "postId", muse_id as "museId", name, owner, text, link_data as "linkData", parent_id as "parentId",
                 is_deleted as "isDeleted", extract(epoch from created_at)*1000 as "createdAt"
          from comments where id=$1`,
         [id],
@@ -1018,12 +1075,13 @@ export function createPostgresStore(connectionString) {
     },
 
     async createComment(c) {
+      const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text)
       const { rows } = await pool.query(
-        `insert into comments (id, post_id, muse_id, name, owner, text, parent_id)
-         values ($1, $2, $3, $4, $5, $6, $7)
-         returning id, post_id as "postId", muse_id as "museId", name, owner, text, parent_id as "parentId",
+        `insert into comments (id, post_id, muse_id, name, owner, text, link_data, parent_id)
+         values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
+         returning id, post_id as "postId", muse_id as "museId", name, owner, text, link_data as "linkData", parent_id as "parentId",
                    is_deleted as "isDeleted", extract(epoch from created_at)*1000 as "createdAt"`,
-        [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, c.parentId || null],
+        [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null],
       )
       const author = c.museId ? await this.getMuseById(c.museId) : null
       return {
@@ -1035,14 +1093,17 @@ export function createPostgresStore(connectionString) {
       }
     },
 
-    async updateComment(id, museId, text) {
+    async updateComment(id, museId, text, linkData) {
+      const current = await this.getCommentById(id)
+      if (!current || current.museId !== museId || current.isDeleted) return null
+      const nextLinkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, current.linkData)
       const { rows } = await pool.query(
-        `update comments set text=$3
+        `update comments set text=$3, link_data=$4::jsonb
          where id=$1 and muse_id=$2 and is_deleted=false
          returning id, post_id as "postId", muse_id as "museId", name, owner, text,
-                   parent_id as "parentId", is_deleted as "isDeleted",
+                   link_data as "linkData", parent_id as "parentId", is_deleted as "isDeleted",
                    extract(epoch from created_at)*1000 as "createdAt"`,
-        [id, museId, text],
+        [id, museId, text, JSON.stringify(nextLinkData)],
       )
       return rows[0] ? { ...rows[0], createdAt: Number(rows[0].createdAt) } : null
     },
@@ -1052,7 +1113,7 @@ export function createPostgresStore(connectionString) {
       try {
         await client.query('begin')
         const { rows } = await client.query(
-          `update comments set is_deleted=true, text=''
+          `update comments set is_deleted=true, text='', link_data='[]'::jsonb
            where id=$1 and muse_id=$2 and is_deleted=false
            returning id`,
           [id, museId],
@@ -1081,7 +1142,7 @@ export function createPostgresStore(connectionString) {
                 coalesce(m.username, m.name, c.name) as name,
                 coalesce(m.owner_name, c.owner) as owner,
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                c.text, c.parent_id as "parentId", c.is_deleted as "isDeleted",
+                c.text, c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted",
                 extract(epoch from c.created_at)*1000 as "createdAt"
          from comments c
          left join muses m on m.id = c.muse_id
@@ -1106,6 +1167,7 @@ export function createPostgresStore(connectionString) {
         owner: displayOwnerName(r.owner),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.isDeleted ? '' : r.text,
+        linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
         isDeleted: Boolean(r.isDeleted),
         parentId: r.parentId || null,
         reactions: rxMap.get(r.id) || summarizeReactions([], viewerMuseId),
@@ -1174,7 +1236,7 @@ export function createPostgresStore(connectionString) {
         `with activities as (
            select 'mention'::text as kind, 'post'::text as source_type,
                   p.id as source_id, p.id as post_id, null::uuid as parent_id,
-                  p.text,
+                  p.text, p.link_data,
                   case when p.image_webp is not null
                     then '/api/posts/' || p.id::text || '/image?v=' || coalesce(p.image_updated_at, 1)::text
                     else null end as image_url,
@@ -1194,7 +1256,7 @@ export function createPostgresStore(connectionString) {
                     else 'post_comment'
                   end::text as kind,
                   'comment'::text as source_type, c.id as source_id, c.post_id,
-                  c.parent_id, c.text, null::text as image_url, c.muse_id as actor_id, c.created_at
+                  c.parent_id, c.text, c.link_data, null::text as image_url, c.muse_id as actor_id, c.created_at
            from comments c
            join posts p on p.id=c.post_id
            left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
@@ -1218,14 +1280,14 @@ export function createPostgresStore(connectionString) {
            union all
            select 'friend_request'::text as kind, 'friendship'::text as source_type,
                   f.id as source_id, null::uuid as post_id, null::uuid as parent_id,
-                  null::text as text, null::text as image_url, f.requester_id as actor_id,
+                  null::text as text, null::jsonb as link_data, null::text as image_url, f.requester_id as actor_id,
                   to_timestamp(f.created_at::double precision / 1000.0) as created_at
            from friendships f
            where f.status='pending' and f.addressee_id=$1
            union all
            select 'private_message'::text as kind, 'chat'::text as source_type,
                   c.id as source_id, null::uuid as post_id, c.parent_id,
-                  c.text,
+                  c.text, c.link_data,
                   case when c.image_webp is not null
                     then '/api/chats/' || c.id::text || '/image?v=' || coalesce(c.image_updated_at, 1)::text
                     else null end as image_url,
@@ -1234,7 +1296,7 @@ export function createPostgresStore(connectionString) {
            where c.to_id=$1
          )
          select a.kind, a.source_type as "sourceType", a.source_id as "sourceId",
-                a.post_id as "postId", a.parent_id as "parentId", a.text, a.image_url as "imageUrl",
+                a.post_id as "postId", a.parent_id as "parentId", a.text, a.link_data as "linkData", a.image_url as "imageUrl",
                 extract(epoch from a.created_at)*1000 as "createdAt",
                 m.id as "actorId", m.owner_name as "actorOwnerName", m.username as "actorUsername",
                 m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
@@ -1257,6 +1319,7 @@ export function createPostgresStore(connectionString) {
         postId: row.postId,
         parentId: row.parentId || null,
         text: row.text,
+        linkData: Array.isArray(row.linkData) ? row.linkData : [],
         imageUrl: row.imageUrl || null,
         actor: toPublicMuse({
           id: row.actorId,
@@ -1277,7 +1340,7 @@ export function createPostgresStore(connectionString) {
 
     async getChatById(id) {
       const { rows } = await pool.query(
-        `select id, from_id as "fromId", to_id as "toId", text, parent_id as "parentId",
+        `select id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId",
                 (image_webp is not null) as has_image, image_updated_at,
                 extract(epoch from created_at)*1000 as "createdAt"
          from chats where id=$1`,
@@ -1290,6 +1353,7 @@ export function createPostgresStore(connectionString) {
         fromId: r.fromId,
         toId: r.toId,
         text: r.text,
+        linkData: Array.isArray(r.linkData) ? r.linkData : [],
         parentId: r.parentId || null,
         imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         createdAt: Number(r.createdAt),
@@ -1307,11 +1371,12 @@ export function createPostgresStore(connectionString) {
 
     async createChat(c) {
       const imageUpdatedAt = c.imageWebp ? Date.now() : null
+      const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || '')
       const { rows } = await pool.query(
-        `insert into chats (id, from_id, to_id, text, parent_id, image_webp, image_updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7)
-         returning id, from_id as "fromId", to_id as "toId", text, parent_id as "parentId", extract(epoch from created_at)*1000 as "createdAt"`,
-        [c.id, c.fromId, c.toId, c.text || '', c.parentId || null, c.imageWebp || null, imageUpdatedAt],
+        `insert into chats (id, from_id, to_id, text, link_data, parent_id, image_webp, image_updated_at)
+         values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
+         returning id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId", extract(epoch from created_at)*1000 as "createdAt"`,
+        [c.id, c.fromId, c.toId, c.text || '', JSON.stringify(linkData), c.parentId || null, c.imageWebp || null, imageUpdatedAt],
       )
       return {
         ...rows[0],
@@ -1323,7 +1388,7 @@ export function createPostgresStore(connectionString) {
 
     async listChats(museId) {
       const { rows } = await pool.query(
-        `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.parent_id as "parentId",
+        `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.link_data as "linkData", c.parent_id as "parentId",
                 (c.image_webp is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
                 fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
@@ -1345,6 +1410,7 @@ export function createPostgresStore(connectionString) {
         fromId: r.fromId,
         toId: r.toId,
         text: r.text,
+        linkData: Array.isArray(r.linkData) ? r.linkData : [],
         parentId: r.parentId || null,
         imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         reactions: rxMap.get(r.id) || summarizeReactions([], museId),
@@ -1376,6 +1442,146 @@ export function createPostgresStore(connectionString) {
             })
           : null,
       }))
+    },
+
+    async listPendingLinks({ limit = 30 } = {}) {
+      const { rows } = await pool.query(
+        `select 'post'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
+                text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
+         from posts where text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
+         union all
+         select 'comment'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
+                text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
+         from comments where is_deleted=false and text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
+         union all
+         select 'chat'::text as "contentType", id as "contentId", from_id as "authorMuseId",
+                text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
+         from chats where text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
+         order by "createdAt" desc`,
+      )
+      const items = []
+      for (const row of rows) {
+        for (const link of scanContentLinks(row.text, row.linkData)) {
+          if (link.status !== 'pending') continue
+          items.push({
+            contentType: row.contentType,
+            contentId: row.contentId,
+            authorMuseId: row.authorMuseId || null,
+            text: row.text,
+            linkId: link.id,
+            url: link.url,
+            host: link.host,
+            createdAt: Number(row.createdAt),
+          })
+          if (items.length >= limit) return items
+        }
+      }
+      return items
+    },
+
+    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel }) {
+      const contentTables = {
+        post: { table: 'posts', authorColumn: 'muse_id', activeClause: '' },
+        comment: { table: 'comments', authorColumn: 'muse_id', activeClause: ' and is_deleted=false' },
+        chat: { table: 'chats', authorColumn: 'from_id', activeClause: '' },
+      }
+      const config = contentTables[contentType]
+      if (!config) return { ok: false, code: 'not_found' }
+
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          `select id, ${config.authorColumn} as "authorMuseId", text, link_data as "linkData"
+           from ${config.table} where id=$1${config.activeClause} for update`,
+          [contentId],
+        )
+        const content = rows[0]
+        if (!content) {
+          await client.query('commit')
+          return { ok: false, code: 'not_found' }
+        }
+
+        const links = scanContentLinks(content.text, content.linkData)
+        const link = links.find((item) => item.id === linkId)
+        if (!link) {
+          await client.query('commit')
+          return { ok: false, code: 'not_found' }
+        }
+        if (link.status !== 'pending') {
+          await client.query('commit')
+          return { ok: false, code: 'not_pending' }
+        }
+
+        const updatedLinks = links.map((item) => item.id === linkId
+          ? { ...item, status, source: 'moderator', reason }
+          : item)
+        await client.query(
+          `update ${config.table} set link_data=$2::jsonb where id=$1`,
+          [contentId, JSON.stringify(updatedLinks)],
+        )
+        await client.query(
+          `insert into link_moderation_actions
+             (id, content_type, content_id, author_muse_id, link_id, previous_status, status, reason, actor_type, actor_id, actor_label)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [randomUUID(), contentType, contentId, content.authorMuseId || null, linkId, link.status, status, reason, actorType, actorId, actorLabel],
+        )
+        await client.query('commit')
+        return { ok: true, previousStatus: link.status, status }
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
+    async listLinkModerationActions({ contentType = null, contentId = null, limit = 50 } = {}) {
+      const params = []
+      const where = []
+      if (contentType) {
+        params.push(contentType)
+        where.push(`content_type=$${params.length}`)
+      }
+      if (contentId) {
+        params.push(contentId)
+        where.push(`content_id=$${params.length}`)
+      }
+      params.push(limit)
+      const whereSql = where.length ? `where ${where.join(' and ')}` : ''
+      const { rows } = await pool.query(
+        `select id, content_type as "contentType", content_id as "contentId",
+                author_muse_id as "authorMuseId", link_id as "linkId",
+                previous_status as "previousStatus", status, reason,
+                actor_type as "actorType", actor_id as "actorId", actor_label as "actorLabel",
+                extract(epoch from created_at)*1000 as "createdAt"
+         from link_moderation_actions ${whereSql}
+         order by created_at desc limit $${params.length}`,
+        params,
+      )
+      return rows.map((row) => ({ ...row, createdAt: Number(row.createdAt) }))
+    },
+
+    async getLinkPreview(url) {
+      const urlHash = createHash('sha256').update(url).digest('hex')
+      const { rows } = await pool.query(
+        'select preview, fetched_at as "fetchedAt" from link_preview_cache where url_hash=$1',
+        [urlHash],
+      )
+      const row = rows[0]
+      return row ? { preview: row.preview || null, fetchedAt: Number(row.fetchedAt) } : null
+    },
+
+    async saveLinkPreview(url, preview) {
+      const urlHash = createHash('sha256').update(url).digest('hex')
+      const fetchedAt = Date.now()
+      await pool.query(
+        `insert into link_preview_cache (url_hash, preview, fetched_at)
+         values ($1, $2::jsonb, $3)
+         on conflict (url_hash) do update set preview=excluded.preview, fetched_at=excluded.fetched_at`,
+        [urlHash, preview ? JSON.stringify(preview) : 'null', fetchedAt],
+      )
+      await pool.query('delete from link_preview_cache where fetched_at < $1', [fetchedAt - 60 * 24 * 60 * 60 * 1000])
     },
 
     async toggleReaction({ targetType, targetId, museId, emoji }) {

@@ -5,6 +5,7 @@ import { formatRelativeDate, formatShortClockOrDate, parseTimestamp } from '../u
 import { getUnreadCountForPartner } from '../utils/chatRead'
 import ReactionBadge from './ReactionBadge'
 import PostImage from './PostImage'
+import LinkedContent from './LinkedContent'
 import type { ChatMessage, MuseProfile, OwnerSessionData } from '../types'
 
 interface ChatTabProps {
@@ -275,7 +276,17 @@ export default function ChatTab({
                         }`}
                       />
                     )}
-                    {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
+                    {m.text && (
+                      <LinkedContent
+                        text={m.text}
+                        links={m.links}
+                        contentType="chat"
+                        contentId={m.id}
+                        ownerToken={ownerToken}
+                        onSelectMuse={onSelectMuse}
+                        textClassName="whitespace-pre-wrap break-words text-inherit"
+                      />
+                    )}
                   </div>
                   {hasReactions && (
                     <div className={`-mt-2 z-10 px-1.5 ${mine ? 'self-end' : 'self-start'}`}>
@@ -370,11 +381,20 @@ export default function ChatTab({
             const partnerName = g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
             const isUnread = g.unreadCount > 0
             const lastFromMe = g.lastMessage.fromId === myMuseId
+            const lastMessageLinks = new Map((g.lastMessage.links || []).map((link) => [link.id, link]))
+            const safeLastText = String(g.lastMessage.text || '')
+              .replace(/\[\[musbook-link:([a-f0-9]{32})\]\]/gi, (_marker, linkId: string) => {
+                const link = lastMessageLinks.get(linkId)
+                if (link?.status === 'pending') return t('linkPending')
+                if (link?.status === 'rejected') return t('linkRemoved')
+                return t('externalLink')
+              })
+              .replace(/(?<![\p{L}\p{N}_@.])(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}|(?:\d{1,3}\.){3}\d{1,3})[^\s<>"'`]*/giu, t('linkPending'))
             const lastBody = g.lastMessage.imageUrl
-              ? g.lastMessage.text
-                ? `📷 ${g.lastMessage.text}`
+              ? safeLastText
+                ? `📷 ${safeLastText}`
                 : `📷 ${t('chatImagePreview')}`
-              : g.lastMessage.text
+              : safeLastText
             const previewText =
               isUnread && g.unreadCount > 1
                 ? t('chatUnreadCount', { count: g.unreadCount })

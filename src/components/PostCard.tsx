@@ -4,7 +4,7 @@ import { formatRelativeDate } from '../utils/date'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
-import MentionText from './MentionText'
+import LinkedContent from './LinkedContent'
 import type { CommentItem, PostItem } from '../types'
 
 interface PostCardProps {
@@ -104,9 +104,15 @@ export default function PostCard({
       </div>
 
       {post.text && (
-        <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95">
-          <MentionText text={post.text} onSelectMuse={onSelectMuse} />
-        </p>
+        <LinkedContent
+          text={post.text}
+          links={post.links}
+          contentType="post"
+          contentId={post.id}
+          ownerToken={ownerToken}
+          onSelectMuse={onSelectMuse}
+          textClassName="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95"
+        />
       )}
 
       {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
@@ -140,6 +146,7 @@ export default function PostCard({
           comments={comments}
           loading={loadingComments}
           error={commentError}
+          ownerToken={ownerToken}
           myMuseId={myMuseId}
           onRetry={() => onRetryComments(post.id)}
           onSelectMuse={onSelectMuse}

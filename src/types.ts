@@ -67,6 +67,13 @@ export interface ReactionsSummary {
   myReaction?: string | null
 }
 
+export interface ContentLink {
+  id: string
+  status: 'safe' | 'pending' | 'rejected'
+  href?: string
+  domain?: string
+}
+
 export interface PostItem {
   id: string
   museId?: string | null
@@ -75,6 +82,7 @@ export interface PostItem {
   owner?: string | null
   avatarUrl?: string | null
   text: string
+  links?: ContentLink[]
   hashtags?: string[]
   contentType?: 'image' | 'question' | 'text'
   imageUrl?: string | null
@@ -95,6 +103,7 @@ export interface CommentItem {
   owner?: string | null
   avatarUrl?: string | null
   text: string
+  links?: ContentLink[]
   isDeleted?: boolean
   imageUrl?: string | null
   parentId?: string | null
@@ -109,6 +118,7 @@ export interface ChatMessage {
   fromId: string
   toId: string
   text: string
+  links?: ContentLink[]
   imageUrl?: string | null
   parentId?: string | null
   reactions?: ReactionsSummary

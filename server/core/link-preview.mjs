@@ -1,0 +1,313 @@
+import dns from 'node:dns/promises'
+import https from 'node:https'
+import { isIP } from 'node:net'
+
+const HTML_MAX_BYTES = 512 * 1024
+const IMAGE_MAX_BYTES = 2 * 1024 * 1024
+const REQUEST_TIMEOUT_MS = 5000
+const MAX_REDIRECTS = 3
+const IMAGE_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
+
+function isPublicIpv4(address) {
+  if (isIP(address) !== 4) return false
+  const octets = address.split('.').map(Number)
+  const [a, b, c] = octets
+  if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false
+
+  return !(
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 192 && b === 0 && c === 2) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
+  )
+}
+
+function validateHttpsUrl(value) {
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    return null
+  }
+
+  const host = url.hostname.toLowerCase().replace(/\.$/, '')
+  if (
+    url.protocol !== 'https:' ||
+    !host ||
+    isIP(host) ||
+    url.username ||
+    url.password ||
+    (url.port && url.port !== '443') ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) return null
+
+  url.hash = ''
+  return url
+}
+
+async function lookupPublicIpv4(hostname) {
+  let timeout
+  const results = await Promise.race([
+    dns.lookup(hostname, { all: true, verbatim: true }).catch(() => null),
+    new Promise((resolve) => {
+      timeout = setTimeout(() => resolve(null), 2000)
+    }),
+  ])
+  clearTimeout(timeout)
+  if (!results) return null
+  const ipv4 = results.filter((result) => result.family === 4)
+  if (ipv4.length === 0 || ipv4.some((result) => !isPublicIpv4(result.address))) return null
+  return ipv4[0]
+}
+
+function requestHttps(url, address, maxBytes, acceptedContentType) {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (callback, value) => {
+      if (settled) return
+      settled = true
+      callback(value)
+    }
+
+    const request = https.request({
+      hostname: url.hostname,
+      port: url.port || 443,
+      path: `${url.pathname || '/'}${url.search}`,
+      method: 'GET',
+      servername: url.hostname,
+      lookup: (_hostname, options, callback) => {
+        if (options?.all) callback(null, [address])
+        else callback(null, address.address, address.family)
+      },
+      headers: {
+        Accept: '*/*',
+        'Accept-Encoding': 'identity',
+        'User-Agent': 'MusbookLinkPreview/1.0',
+      },
+    }, (response) => {
+      const status = Number(response.statusCode || 0)
+      const location = response.headers.location
+      if ([301, 302, 303, 307, 308].includes(status) && location) {
+        response.resume()
+        finish(resolve, { redirect: location, status })
+        return
+      }
+
+      const contentType = String(response.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase()
+      const contentEncoding = String(response.headers['content-encoding'] || '').toLowerCase()
+      const contentLength = Number(response.headers['content-length'] || 0)
+      if (
+        status < 200 || status >= 300 ||
+        !acceptedContentType(contentType) ||
+        (contentEncoding && contentEncoding !== 'identity') ||
+        (contentLength > 0 && contentLength > maxBytes)
+      ) {
+        response.resume()
+        finish(resolve, null)
+        return
+      }
+
+      const chunks = []
+      let totalBytes = 0
+      response.on('data', (chunk) => {
+        totalBytes += chunk.length
+        if (totalBytes > maxBytes) {
+          request.destroy(new Error('Preview response too large'))
+          return
+        }
+        chunks.push(chunk)
+      })
+      response.on('end', () => {
+        finish(resolve, {
+          body: Buffer.concat(chunks, totalBytes),
+          contentType,
+          status,
+        })
+      })
+      response.on('error', (error) => finish(reject, error))
+    })
+
+    const timeout = setTimeout(() => request.destroy(new Error('Preview request timed out')), REQUEST_TIMEOUT_MS)
+    request.on('close', () => clearTimeout(timeout))
+    request.on('error', (error) => finish(reject, error))
+    request.end()
+  })
+}
+
+async function requestWithSafeRedirects(startUrl, maxBytes, acceptedContentType) {
+  let url = validateHttpsUrl(startUrl)
+  if (!url) return null
+  const originalHost = url.hostname.toLowerCase()
+
+  for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount += 1) {
+    if (url.hostname.toLowerCase() !== originalHost) return null
+    const address = await lookupPublicIpv4(url.hostname)
+    if (!address) return null
+
+    const response = await requestHttps(url, address, maxBytes, acceptedContentType)
+    if (!response?.redirect) return response ? { ...response, url: url.toString() } : null
+    if (redirectCount === MAX_REDIRECTS) return null
+
+    let redirectedUrl
+    try {
+      redirectedUrl = new URL(response.redirect, url)
+    } catch {
+      return null
+    }
+    url = validateHttpsUrl(redirectedUrl.toString())
+    if (!url || url.hostname.toLowerCase() !== originalHost) return null
+  }
+
+  return null
+}
+
+function decodeHtmlEntities(value) {
+  const named = {
+    amp: '&',
+    apos: "'",
+    gt: '>',
+    lt: '<',
+    nbsp: ' ',
+    quot: '"',
+  }
+  return String(value || '').replace(/&(#x[\da-f]+|#\d+|[a-z]+);?/gi, (whole, entity) => {
+    if (entity[0] === '#') {
+      const isHex = entity[1]?.toLowerCase() === 'x'
+      const point = Number.parseInt(entity.slice(isHex ? 2 : 1), isHex ? 16 : 10)
+      if (Number.isFinite(point) && point > 0 && point <= 0x10ffff) {
+        try {
+          return String.fromCodePoint(point)
+        } catch {
+          return whole
+        }
+      }
+      return whole
+    }
+    return named[entity.toLowerCase()] ?? whole
+  })
+}
+
+function cleanText(value, maxLength) {
+  return decodeHtmlEntities(String(value || '').replace(/<[^>]*>/g, ' '))
+    .split('')
+    .filter((character) => {
+      const code = character.charCodeAt(0)
+      return code >= 0x20 && code !== 0x7f
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+}
+
+function parseAttributes(tag) {
+  const attributes = new Map()
+  const opening = tag.match(/^<[a-z][a-z0-9:-]*/i)?.[0] || '<meta'
+  const source = tag.slice(opening.length).replace(/\/?\s*>$/, '')
+  const attributePattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+  let match
+  while ((match = attributePattern.exec(source))) {
+    const key = match[1].toLowerCase()
+    const value = match[2] ?? match[3] ?? match[4] ?? ''
+    if (!attributes.has(key)) attributes.set(key, value)
+  }
+  return attributes
+}
+
+function validImageUrl(rawValue, pageUrl) {
+  if (!rawValue) return null
+  try {
+    const imageUrl = new URL(decodeHtmlEntities(rawValue), pageUrl)
+    return validateHttpsUrl(imageUrl.toString())?.toString() || null
+  } catch {
+    return null
+  }
+}
+
+function extractMetadata(html, pageUrl) {
+  const meta = new Map()
+  for (const tag of String(html).match(/<meta\b[^>]*>/gi) || []) {
+    const attrs = parseAttributes(tag)
+    const key = String(attrs.get('property') || attrs.get('name') || '').toLowerCase()
+    const value = attrs.get('content')
+    if (key && value && !meta.has(key)) meta.set(key, value)
+  }
+
+  const titleTag = String(html).match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] || ''
+  const title = cleanText(meta.get('og:title') || meta.get('twitter:title') || titleTag, 180)
+  const description = cleanText(
+    meta.get('og:description') || meta.get('description') || meta.get('twitter:description'),
+    280,
+  )
+  const siteName = cleanText(meta.get('og:site_name'), 80)
+  const imageUrl = validImageUrl(meta.get('og:image') || meta.get('twitter:image'), pageUrl)
+
+  if (!title && !description && !imageUrl) return null
+  return { title, description, siteName, imageUrl }
+}
+
+function matchesImageSignature(buffer, contentType) {
+  if (contentType === 'image/jpeg') {
+    return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
+  }
+  if (contentType === 'image/png') {
+    return buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  }
+  if (contentType === 'image/gif') {
+    const signature = buffer.subarray(0, 6).toString('ascii')
+    return signature === 'GIF87a' || signature === 'GIF89a'
+  }
+  if (contentType === 'image/webp') {
+    return buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  }
+  if (contentType === 'image/avif') {
+    const brand = buffer.length >= 12 ? buffer.subarray(8, 12).toString('ascii') : ''
+    return buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp' && ['avif', 'avis', 'av01'].includes(brand)
+  }
+  return false
+}
+
+export async function fetchLinkPreview(url) {
+  try {
+    const response = await requestWithSafeRedirects(
+      url,
+      HTML_MAX_BYTES,
+      (contentType) => contentType === 'text/html' || contentType === 'application/xhtml+xml',
+    )
+    if (!response?.body) return null
+
+    const pageUrl = new URL(response.url)
+    const metadata = extractMetadata(response.body.toString('utf8'), pageUrl)
+    return metadata
+  } catch {
+    return null
+  }
+}
+
+export async function fetchPreviewImage(url) {
+  try {
+    const response = await requestWithSafeRedirects(
+      url,
+      IMAGE_MAX_BYTES,
+      (contentType) => IMAGE_TYPES.has(contentType),
+    )
+    if (!response?.body || !IMAGE_TYPES.has(response.contentType)) return null
+    if (!matchesImageSignature(response.body, response.contentType)) return null
+    return { buffer: response.body, contentType: response.contentType }
+  } catch {
+    return null
+  }
+}
