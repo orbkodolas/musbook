@@ -1,0 +1,159 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { X } from 'lucide-react'
+import type { ReactionMuse, ReactionsSummary } from '../types'
+
+interface ReactionBadgeProps {
+  reactions?: ReactionsSummary | null
+  size?: 'xs' | 'sm'
+  onSelectMuse?: (identifier: string) => void
+}
+
+export default function ReactionBadge({
+  reactions,
+  size = 'sm',
+  onSelectMuse,
+}: ReactionBadgeProps) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [activeEmoji, setActiveEmoji] = useState<string>('ALL')
+
+  if (!reactions || reactions.total <= 0 || !Array.isArray(reactions.items) || reactions.items.length === 0) {
+    return null
+  }
+
+  const topEmojis = reactions.items.slice(0, 3)
+
+  const listEntries: Array<{ emoji: string; muse: ReactionMuse }> = []
+  for (const bucket of reactions.items) {
+    if (activeEmoji !== 'ALL' && bucket.emoji !== activeEmoji) continue
+    for (const m of bucket.muses || []) {
+      listEntries.push({ emoji: bucket.emoji, muse: m })
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          setActiveEmoji('ALL')
+          setOpen(true)
+        }}
+        className={`inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0b1020]/90 shadow-sm transition hover:border-white/30 hover:bg-white/15 ${
+          size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
+        }`}
+      >
+        <span className="flex items-center -space-x-1">
+          {topEmojis.map((b) => (
+            <span
+              key={b.emoji}
+              className={`grid place-items-center rounded-full bg-[#131b31] ring-1 ring-[#05070d] ${
+                size === 'xs' ? 'h-4 w-4 text-[10px]' : 'h-5 w-5 text-xs'
+              }`}
+            >
+              {b.emoji}
+            </span>
+          ))}
+        </span>
+        <span className="font-semibold text-white/85">{reactions.total}</span>
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            e.stopPropagation()
+            setOpen(false)
+          }}
+        >
+          <div
+            className="max-h-[75dvh] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/15 bg-[#0b1020]/95 shadow-[0_24px_80px_rgba(0,0,0,.7)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+              <span className="text-sm font-semibold text-white">
+                {t('reactionsTitle')} ({reactions.total})
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label={t('close')}
+                className="rounded-full border border-white/10 bg-white/5 p-1.5 text-white/70 hover:text-white"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto border-b border-white/10 px-4 py-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveEmoji('ALL')}
+                className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition ${
+                  activeEmoji === 'ALL'
+                    ? 'bg-blue-500/25 text-white ring-1 ring-blue-400/40'
+                    : 'bg-white/5 text-white/65 hover:text-white'
+                }`}
+              >
+                {t('reactionsAll')} {reactions.total}
+              </button>
+              {reactions.items.map((b) => (
+                <button
+                  key={b.emoji}
+                  type="button"
+                  onClick={() => setActiveEmoji(b.emoji)}
+                  className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition ${
+                    activeEmoji === b.emoji
+                      ? 'bg-blue-500/25 text-white ring-1 ring-blue-400/40'
+                      : 'bg-white/5 text-white/65 hover:text-white'
+                  }`}
+                >
+                  <span>{b.emoji}</span>
+                  <span>{b.count}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="max-h-72 space-y-1.5 overflow-y-auto p-4">
+              {listEntries.map(({ emoji, muse }) => {
+                const identifier = muse.username || muse.id
+                return (
+                  <button
+                    key={`${emoji}-${muse.id}`}
+                    type="button"
+                    disabled={!onSelectMuse}
+                    onClick={() => {
+                      if (!onSelectMuse) return
+                      setOpen(false)
+                      onSelectMuse(identifier)
+                    }}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-left transition hover:bg-white/10"
+                  >
+                    <div className="relative shrink-0">
+                      <img
+                        src={muse.avatarUrl || '/avatar.webp'}
+                        alt={muse.name}
+                        className="h-9 w-9 rounded-full object-cover"
+                      />
+                      <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#0b1020] text-[11px] ring-1 ring-white/15">
+                        {emoji}
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-white">
+                        {muse.username || muse.name}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ArrowLeft, Search, X } from 'lucide-react'
 import { formatRelativeDate, formatShortClockOrDate, parseTimestamp } from '../utils/date'
 import { getUnreadCountForPartner } from '../utils/chatRead'
+import ReactionBadge from './ReactionBadge'
 import type { ChatMessage, MuseProfile, OwnerSessionData } from '../types'
 
 interface ChatTabProps {
@@ -176,6 +177,7 @@ export default function ChatTab({
             {activeGroup.messages.map((m) => {
               const mine = m.fromId === myMuseId
               const { label, full, iso } = formatRelativeDate(m.createdAt, i18n.language)
+              const hasReactions = Boolean(m.reactions && m.reactions.total > 0)
               return (
                 <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
                   <div
@@ -187,6 +189,11 @@ export default function ChatTab({
                   >
                     <p className="whitespace-pre-wrap break-words">{m.text}</p>
                   </div>
+                  {hasReactions && (
+                    <div className={`-mt-2 z-10 px-1.5 ${mine ? 'self-end' : 'self-start'}`}>
+                      <ReactionBadge reactions={m.reactions} size="xs" onSelectMuse={onSelectMuse} />
+                    </div>
+                  )}
                   <time
                     dateTime={iso}
                     title={full}

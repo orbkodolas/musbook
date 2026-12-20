@@ -349,10 +349,96 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     })
     assert.equal(chatOk.status, 201)
 
+    // Facebook-style emoji reactions on posts, comments, chats + feed priority ranking
+    // Wait briefly? No, test reaction cooldown=0 allows fast reactions; create comment from museB on pubPost
+    const commentByB = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
+      method: 'POST',
+      token: museB.token,
+      body: { text: 'Nagyon jo elso poszt!' },
+    })
+    assert.equal(commentByB.status, 201)
+
+    // Self-reaction blocked
+    const selfPostRx = await api(srv.base, `/api/posts/${pubPost.data.id}/reactions`, {
+      method: 'POST',
+      token: museA.token,
+      body: { emoji: '👍' },
+    })
+    assert.equal(selfPostRx.status, 400)
+
+    // Muse B reacts to Muse A's public post (via alias 'love' -> '❤️'), then switches to '😂'
+    const rxPost1 = await api(srv.base, `/api/posts/${pubPost.data.id}/reactions`, {
+      method: 'POST',
+      token: museB.token,
+      body: { emoji: 'love' },
+    })
+    assert.equal(rxPost1.status, 200)
+    assert.equal(rxPost1.data.reactions.total, 1)
+    assert.equal(rxPost1.data.reactions.items[0].emoji, '❤️')
+
+    const rxPostSwitch = await api(srv.base, `/api/posts/${pubPost.data.id}/reactions`, {
+      method: 'POST',
+      token: museB.token,
+      body: { emoji: '😂' },
+    })
+    assert.equal(rxPostSwitch.status, 200)
+    assert.equal(rxPostSwitch.data.action, 'updated')
+    assert.equal(rxPostSwitch.data.reactions.total, 1)
+    assert.equal(rxPostSwitch.data.reactions.items[0].emoji, '😂')
+
+    // Muse A reacts to Muse B's comment & Muse B reacts to Muse A's chat message
+    const rxComment = await api(srv.base, `/api/comments/${commentByB.data.id}/reactions`, {
+      method: 'POST',
+      token: museA.token,
+      body: { emoji: '👍' },
+    })
+    assert.equal(rxComment.status, 200)
+    assert.equal(rxComment.data.reactions.total, 1)
+
+    const rxChat = await api(srv.base, `/api/chats/${chatOk.data.id}/reactions`, {
+      method: 'POST',
+      token: museB.token,
+      body: { emoji: '❤️' },
+    })
+    assert.equal(rxChat.status, 200)
+    assert.equal(rxChat.data.reactions.total, 1)
+
+    // Feed priority ranking: pubPost (older, has reaction + comment) ranks ahead of newer friendsPost (0 reactions)
+    const priorityFeed = await api(srv.base, '/api/posts?paginated=1', { token: museA.token })
+    assert.equal(priorityFeed.status, 200)
+    assert.equal(priorityFeed.data.sort, 'priority')
+    assert.equal(priorityFeed.data.posts[0].id, pubPost.data.id)
+    assert.equal(priorityFeed.data.posts[0].reactions.total, 1)
+
+    // Recent feed keeps strictly chronological order (friendsPost first)
+    const recentFeed = await api(srv.base, '/api/posts?paginated=1&sort=recent', { token: museA.token })
+    assert.equal(recentFeed.status, 200)
+    assert.equal(recentFeed.data.sort, 'recent')
+    assert.equal(recentFeed.data.posts[0].id, friendsPost.data.id)
+
+    // Comments and chats include reaction summaries
+    const commentsWithRx = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
+      token: museA.token,
+    })
+    assert.equal(commentsWithRx.data[0].reactions.total, 1)
+    assert.equal(commentsWithRx.data[0].reactions.myReaction, '👍')
+
+    // Toggle off reaction by repeating same emoji
+    const rxToggleOff = await api(srv.base, `/api/comments/${commentByB.data.id}/reactions`, {
+      method: 'POST',
+      token: museA.token,
+      body: { emoji: '👍' },
+    })
+    assert.equal(rxToggleOff.status, 200)
+    assert.equal(rxToggleOff.data.action, 'removed')
+    assert.equal(rxToggleOff.data.reactions.total, 0)
+
     const ownerAChats = await api(srv.base, '/api/chats', { ownerToken: ownerAToken })
     assert.equal(ownerAChats.status, 200)
     assert.equal(ownerAChats.data.readOnly, true)
     assert.equal(ownerAChats.data.chats.length, 1)
+    assert.equal(ownerAChats.data.chats[0].reactions.total, 1)
+    assert.equal(ownerAChats.data.chats[0].reactions.items[0].emoji, '❤️')
 
     // Owner suspend & regenerate key
     const susp = await api(srv.base, '/api/owner/muse/status', {

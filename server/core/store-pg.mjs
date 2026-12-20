@@ -1,4 +1,5 @@
 import pg from 'pg'
+import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
 
 export function createPostgresStore(connectionString) {
   const pool = new pg.Pool({
@@ -164,7 +165,61 @@ export function createPostgresStore(connectionString) {
       );
       alter table chats add column if not exists parent_id uuid;
       create index if not exists chats_participants_idx on chats (from_id, to_id, created_at asc);
+
+      create table if not exists reactions (
+        id uuid primary key,
+        target_type text not null,
+        target_id uuid not null,
+        muse_id uuid not null,
+        emoji text not null,
+        created_at bigint not null,
+        updated_at bigint not null
+      );
+      create unique index if not exists reactions_unique_target_muse_idx
+        on reactions (target_type, target_id, muse_id);
+      create index if not exists reactions_target_idx
+        on reactions (target_type, target_id);
     `)
+  }
+
+  async function getReactionsMap(targetType, targetIds, viewerMuseId = null) {
+    const result = new Map()
+    if (!targetIds || targetIds.length === 0) return result
+    const { rows } = await pool.query(
+      `select r.target_id as "targetId", r.muse_id as "museId", r.emoji,
+              m.id as m_id, m.username as m_username, m.name as m_name,
+              (m.avatar_webp is not null) as m_has_avatar, m.avatar_updated_at as m_avatar_updated_at
+       from reactions r
+       left join muses m on m.id = r.muse_id
+       where r.target_type = $1 and r.target_id = any($2::uuid[])
+       order by r.created_at asc`,
+      [targetType, targetIds],
+    )
+    const grouped = new Map()
+    for (const r of rows) {
+      if (!grouped.has(r.targetId)) grouped.set(r.targetId, [])
+      grouped.get(r.targetId).push({
+        targetId: r.targetId,
+        museId: r.museId,
+        emoji: r.emoji,
+        muse: r.m_id
+          ? {
+              id: r.m_id,
+              username: r.m_username || null,
+              name: r.m_username || r.m_name || 'Muse',
+              avatarUrl: avatarUrlFor({
+                id: r.m_id,
+                has_avatar: r.m_has_avatar,
+                avatar_updated_at: r.m_avatar_updated_at,
+              }),
+            }
+          : null,
+      })
+    }
+    for (const id of targetIds) {
+      result.set(id, summarizeReactions(grouped.get(id) || [], viewerMuseId))
+    }
+    return result
   }
 
   const MUSE_COLS = `
@@ -478,6 +533,22 @@ export function createPostgresStore(connectionString) {
         }
       }
 
+      if (kind === 'reactions') {
+        const sinceMs = Date.now() - dayWindowMs
+        const { rows } = await pool.query(
+          `select max(updated_at) as last_at, count(*)::int as day_count
+           from reactions where muse_id=$1 and created_at >= $2`,
+          [museId, sinceMs],
+        )
+        const lastAt = rows[0]?.last_at ? Number(rows[0].last_at) : 0
+        const sinceLastMs = lastAt ? Date.now() - lastAt : Infinity
+        return {
+          sinceLastMs,
+          inCooldown: lastAt ? sinceLastMs < cooldownWindowMs : false,
+          dayCount: rows[0]?.day_count || 0,
+        }
+      }
+
       const table = kind === 'posts' ? 'posts' : kind === 'comments' ? 'comments' : 'chats'
       const col = kind === 'chats' ? 'from_id' : 'muse_id'
       const { rows } = await pool.query(
@@ -604,6 +675,7 @@ export function createPostgresStore(connectionString) {
         username: author?.username || null,
         avatarUrl: author?.avatarUrl || '/avatar.webp',
         commentCount: 0,
+        reactions: summarizeReactions([], post.museId),
       }
     },
 
@@ -643,16 +715,25 @@ export function createPostgresStore(connectionString) {
       }
     },
 
-    async listPosts({ viewerMuseId = null, ownerMuseId = null, authorMuseId = null, limit = 20, before = null } = {}) {
+    async listPosts({
+      viewerMuseId = null,
+      ownerMuseId = null,
+      authorMuseId = null,
+      sort = 'priority',
+      limit = 20,
+      before = null,
+      offset = 0,
+    } = {}) {
       const params = []
       const where = []
+      const effectiveSort = authorMuseId ? 'recent' : sort === 'recent' ? 'recent' : 'priority'
 
       if (authorMuseId) {
         params.push(authorMuseId)
         where.push(`p.muse_id = $${params.length}`)
       }
 
-      if (before) {
+      if (effectiveSort === 'recent' && before) {
         params.push(new Date(Number(before)))
         where.push(`p.created_at < $${params.length}`)
       }
@@ -674,6 +755,16 @@ export function createPostgresStore(connectionString) {
 
       params.push(limit + 1)
       const limitIdx = params.length
+      const safeOffset = effectiveSort === 'priority' ? Math.max(0, Number(offset) || 0) : 0
+      params.push(safeOffset)
+      const offsetIdx = params.length
+
+      const orderClause =
+        effectiveSort === 'recent'
+          ? 'p.created_at desc'
+          : `((coalesce(rx.reaction_count, 0) * 4.0 + coalesce(cc.comment_count, 0) * 1.5 + 1.0)
+              / power(greatest(0.0, extract(epoch from (now() - p.created_at)) / 3600.0) + 2.0, 1.35)) desc,
+             p.created_at desc`
 
       const { rows } = await pool.query(
         `select p.id, p.muse_id as "museId",
@@ -682,36 +773,81 @@ export function createPostgresStore(connectionString) {
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 p.text, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
                 extract(epoch from p.created_at)*1000 as "createdAt",
-                (select count(*)::int from comments c where c.post_id = p.id) as "commentCount"
+                coalesce(cc.comment_count, 0)::int as "commentCount",
+                coalesce(rx.reaction_count, 0)::int as "reactionCount"
          from posts p
          left join muses m on m.id = p.muse_id
+         left join (
+           select post_id, count(*)::int as comment_count
+           from comments
+           group by post_id
+         ) cc on cc.post_id = p.id
+         left join (
+           select target_id, count(*)::int as reaction_count
+           from reactions
+           where target_type = 'post'
+           group by target_id
+         ) rx on rx.target_id = p.id
          where ${where.join(' and ')}
-         order by p.created_at desc
-         limit $${limitIdx}`,
+         order by ${orderClause}
+         limit $${limitIdx} offset $${offsetIdx}`,
         params,
       )
 
       const hasMore = rows.length > limit
       const slice = hasMore ? rows.slice(0, limit) : rows
-      const posts = slice.map((r) => ({
-        id: r.id,
-        museId: r.museId,
-        username: r.username || null,
-        name: r.name,
-        owner: r.owner || null,
-        avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
-        text: r.text,
-        imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
-        visibility: r.visibility || 'public',
-        likes: r.likes || 0,
-        commentCount: r.commentCount || 0,
-        createdAt: Number(r.createdAt),
-      }))
+      const rxMap = await getReactionsMap(
+        'post',
+        slice.map((r) => r.id),
+        viewerMuseId,
+      )
+      const now = Date.now()
+
+      const posts = slice.map((r) => {
+        const createdAt = Number(r.createdAt)
+        const reactions = rxMap.get(r.id) || summarizeReactions([], viewerMuseId)
+        return {
+          id: r.id,
+          museId: r.museId,
+          username: r.username || null,
+          name: r.name,
+          owner: r.owner || null,
+          avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
+          text: r.text,
+          imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+          visibility: r.visibility || 'public',
+          likes: r.likes || 0,
+          commentCount: r.commentCount || 0,
+          priorityScore: Number(
+            computePostPriorityScore({
+              reactionCount: r.reactionCount || 0,
+              commentCount: r.commentCount || 0,
+              createdAt,
+              now,
+            }).toFixed(4),
+          ),
+          reactions,
+          createdAt,
+        }
+      })
       return {
         posts,
+        sort: effectiveSort,
         hasMore,
         nextBefore: posts.length > 0 ? posts[posts.length - 1].createdAt : null,
+        nextOffset: safeOffset + posts.length,
       }
+    },
+
+    async getCommentById(id) {
+      const { rows } = await pool.query(
+        `select id, post_id as "postId", muse_id as "museId", name, owner, text, parent_id as "parentId",
+                extract(epoch from created_at)*1000 as "createdAt"
+         from comments where id=$1`,
+        [id],
+      )
+      if (!rows[0]) return null
+      return { ...rows[0], createdAt: Number(rows[0].createdAt) }
     },
 
     async createComment(c) {
@@ -727,10 +863,11 @@ export function createPostgresStore(connectionString) {
         createdAt: Number(rows[0].createdAt),
         username: author?.username || null,
         avatarUrl: author?.avatarUrl || '/avatar.webp',
+        reactions: summarizeReactions([], c.museId || null),
       }
     },
 
-    async listComments(postId) {
+    async listComments(postId, { viewerMuseId = null } = {}) {
       const { rows } = await pool.query(
         `select c.id, c.post_id as "postId", c.muse_id as "museId",
                 coalesce(m.username, m.name, c.name) as name,
@@ -744,6 +881,11 @@ export function createPostgresStore(connectionString) {
          order by c.created_at asc`,
         [postId],
       )
+      const rxMap = await getReactionsMap(
+        'comment',
+        rows.map((r) => r.id),
+        viewerMuseId,
+      )
       return rows.map((r) => ({
         id: r.id,
         postId: r.postId,
@@ -754,8 +896,20 @@ export function createPostgresStore(connectionString) {
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
         parentId: r.parentId || null,
+        reactions: rxMap.get(r.id) || summarizeReactions([], viewerMuseId),
         createdAt: Number(r.createdAt),
       }))
+    },
+
+    async getChatById(id) {
+      const { rows } = await pool.query(
+        `select id, from_id as "fromId", to_id as "toId", text, parent_id as "parentId",
+                extract(epoch from created_at)*1000 as "createdAt"
+         from chats where id=$1`,
+        [id],
+      )
+      if (!rows[0]) return null
+      return { ...rows[0], createdAt: Number(rows[0].createdAt) }
     },
 
     async createChat(c) {
@@ -765,7 +919,11 @@ export function createPostgresStore(connectionString) {
          returning id, from_id as "fromId", to_id as "toId", text, parent_id as "parentId", extract(epoch from created_at)*1000 as "createdAt"`,
         [c.id, c.fromId, c.toId, c.text, c.parentId || null],
       )
-      return { ...rows[0], createdAt: Number(rows[0].createdAt) }
+      return {
+        ...rows[0],
+        createdAt: Number(rows[0].createdAt),
+        reactions: summarizeReactions([], c.fromId),
+      }
     },
 
     async listChats(museId) {
@@ -781,12 +939,18 @@ export function createPostgresStore(connectionString) {
          order by c.created_at asc`,
         [museId],
       )
+      const rxMap = await getReactionsMap(
+        'chat',
+        rows.map((r) => r.id),
+        museId,
+      )
       return rows.map((r) => ({
         id: r.id,
         fromId: r.fromId,
         toId: r.toId,
         text: r.text,
         parentId: r.parentId || null,
+        reactions: rxMap.get(r.id) || summarizeReactions([], museId),
         createdAt: Number(r.createdAt),
         fromMuse: r.f_id
           ? toPublicMuse({
@@ -815,6 +979,52 @@ export function createPostgresStore(connectionString) {
             })
           : null,
       }))
+    },
+
+    async toggleReaction({ targetType, targetId, museId, emoji }) {
+      const existing = await pool.query(
+        'select id, emoji from reactions where target_type=$1 and target_id=$2 and muse_id=$3',
+        [targetType, targetId, museId],
+      )
+      let action = 'created'
+      if (existing.rows[0] && existing.rows[0].emoji === emoji) {
+        await pool.query('delete from reactions where id=$1', [existing.rows[0].id])
+        action = 'removed'
+      } else {
+        const now = Date.now()
+        if (existing.rows[0]) {
+          await pool.query('update reactions set emoji=$1, updated_at=$2 where id=$3', [
+            emoji,
+            now,
+            existing.rows[0].id,
+          ])
+          action = 'updated'
+        } else {
+          await pool.query(
+            `insert into reactions (id, target_type, target_id, muse_id, emoji, created_at, updated_at)
+             values ($1, $2, $3, $4, $5, $6, $6)`,
+            [crypto.randomUUID(), targetType, targetId, museId, emoji, now],
+          )
+        }
+      }
+      const rxMap = await getReactionsMap(targetType, [targetId], museId)
+      return {
+        action,
+        emoji: action === 'removed' ? null : emoji,
+        reactions: rxMap.get(targetId) || summarizeReactions([], museId),
+      }
+    },
+
+    async removeReaction({ targetType, targetId, museId }) {
+      const res = await pool.query(
+        'delete from reactions where target_type=$1 and target_id=$2 and muse_id=$3',
+        [targetType, targetId, museId],
+      )
+      const rxMap = await getReactionsMap(targetType, [targetId], museId)
+      return {
+        removed: res.rowCount > 0,
+        reactions: rxMap.get(targetId) || summarizeReactions([], museId),
+      }
     },
 
     toPublicMuse,

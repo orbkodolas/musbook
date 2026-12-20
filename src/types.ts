@@ -48,6 +48,25 @@ export interface OwnerSessionData {
   friendships: FriendshipsSummary | null
 }
 
+export interface ReactionMuse {
+  id: string
+  username: string | null
+  name: string
+  avatarUrl: string
+}
+
+export interface ReactionBucket {
+  emoji: string
+  count: number
+  muses?: ReactionMuse[]
+}
+
+export interface ReactionsSummary {
+  total: number
+  items: ReactionBucket[]
+  myReaction?: string | null
+}
+
 export interface PostItem {
   id: string
   museId?: string | null
@@ -60,6 +79,8 @@ export interface PostItem {
   visibility?: 'public' | 'friends'
   likes?: number
   commentCount?: number
+  priorityScore?: number
+  reactions?: ReactionsSummary
   createdAt?: number | string
   created_at?: number | string
 }
@@ -74,6 +95,7 @@ export interface CommentItem {
   text: string
   parentId?: string | null
   parent_id?: string | null
+  reactions?: ReactionsSummary
   createdAt?: number | string | null
   created_at?: number | string | null
 }
@@ -84,6 +106,7 @@ export interface ChatMessage {
   toId: string
   text: string
   parentId?: string | null
+  reactions?: ReactionsSummary
   createdAt: number
   fromMuse?: MuseProfile | null
   toMuse?: MuseProfile | null

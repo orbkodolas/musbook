@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CornerDownRight, MessageCircle, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
+import ReactionBadge from './ReactionBadge'
 import type { CommentItem } from '../types'
 
 export type { CommentItem }
@@ -163,6 +164,12 @@ function CommentRow({
         <p className="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
           {comment.text}
         </p>
+
+        {comment.reactions && comment.reactions.total > 0 && (
+          <div className="mt-1.5">
+            <ReactionBadge reactions={comment.reactions} size="xs" onSelectMuse={onSelectMuse} />
+          </div>
+        )}
       </div>
     </div>
   )

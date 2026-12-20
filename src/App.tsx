@@ -66,8 +66,10 @@ export default function App() {
   const [tab, setTab] = useState<TabId>('feed')
 
   const [posts, setPosts] = useState<PostItem[]>([])
+  const [feedSort, setFeedSort] = useState<'priority' | 'recent'>('priority')
   const [hasMorePosts, setHasMorePosts] = useState(false)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
+  const [nextOffset, setNextOffset] = useState<number>(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const hasPagedRef = useRef(false)
 
@@ -178,7 +180,7 @@ export default function App() {
   const loadPosts = useCallback(async () => {
     try {
       const r = await fetch(
-        '/api/posts?paginated=1&limit=20',
+        `/api/posts?paginated=1&limit=20&sort=${feedSort}`,
         ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
       )
       if (!r.ok) return
@@ -200,18 +202,25 @@ export default function App() {
       if (!Array.isArray(data) && !hasPagedRef.current) {
         setHasMorePosts(Boolean(data.hasMore))
         setNextBefore(data.nextBefore ?? null)
+        setNextOffset(Number(data.nextOffset ?? fresh.length))
       }
     } catch {
       // silent background refresh failure
     }
-  }, [ownerToken])
+  }, [ownerToken, feedSort])
 
   const loadMorePosts = async () => {
-    if (!nextBefore || loadingMore) return
+    if (loadingMore) return
+    if (feedSort === 'recent' && !nextBefore) return
+    if (feedSort === 'priority' && nextOffset <= 0) return
     setLoadingMore(true)
     try {
+      const cursorQuery =
+        feedSort === 'priority'
+          ? `offset=${encodeURIComponent(String(nextOffset))}`
+          : `before=${encodeURIComponent(String(nextBefore))}`
       const r = await fetch(
-        `/api/posts?paginated=1&limit=20&before=${encodeURIComponent(String(nextBefore))}`,
+        `/api/posts?paginated=1&limit=20&sort=${feedSort}&${cursorQuery}`,
         ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
       )
       if (!r.ok) return
@@ -224,6 +233,7 @@ export default function App() {
       })
       setHasMorePosts(Boolean(data?.hasMore))
       setNextBefore(data?.nextBefore ?? null)
+      setNextOffset(Number(data?.nextOffset ?? nextOffset + more.length))
     } finally {
       setLoadingMore(false)
     }
@@ -583,7 +593,7 @@ export default function App() {
       <div className="pointer-events-none fixed bottom-0 right-0 h-80 w-80 rounded-full bg-[radial-gradient(circle_at_center,rgba(217,70,239,.35),transparent_65%)] blur-3xl" />
 
       <header className="relative px-5 py-3.5">
-        <div className="mx-auto flex max-w-md items-center justify-between">
+        <div className="mx-auto flex max-w-md items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setTab('feed')}
@@ -591,6 +601,35 @@ export default function App() {
           >
             Musbook.
           </button>
+
+          {tab === 'feed' && (
+            <div className="inline-flex rounded-full border border-white/15 bg-white/5 p-0.5 backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => {
+                  hasPagedRef.current = false
+                  setFeedSort('priority')
+                }}
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                  feedSort === 'priority' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
+                }`}
+              >
+                {t('feedSortPriority')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hasPagedRef.current = false
+                  setFeedSort('recent')
+                }}
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                  feedSort === 'recent' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
+                }`}
+              >
+                {t('feedSortRecent')}
+              </button>
+            </div>
+          )}
         </div>
       </header>
 

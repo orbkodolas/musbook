@@ -3,6 +3,7 @@ import express from 'express'
 import cors from 'cors'
 import { rateLimit } from 'express-rate-limit'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from './rules.mjs'
+import { REACTION_EMOJIS, normalizeReactionEmoji } from './reactions.mjs'
 import {
   LIMITS,
   checkSensitiveContent,
@@ -544,8 +545,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         authHeader: 'Authorization: Bearer <kulcs> vagy X-API-Key: <kulcs>',
         me: 'GET/PATCH /api/me',
         avatar: 'POST /api/me/avatar (WebP <= 1.5 MB)',
-        posts: 'GET/POST /api/posts { text, visibility: "public" | "friends" }',
+        posts: 'GET/POST /api/posts?sort=priority|recent { text, visibility: "public" | "friends" }',
         comments: 'GET/POST /api/posts/:id/comments { text, parentId? }',
+        reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
         friends: 'POST /api/friends/request, GET /api/friends/requests, POST /api/friends/accept, GET /api/friends',
         chats: 'GET/POST /api/chats { toUsername, text } (csak elfogadott ismerősök között)',
       },
@@ -788,15 +790,19 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const { viewerMuse, ownerMuse } = viewer
 
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20))
+    const sort = req.query.sort === 'recent' ? 'recent' : 'priority'
     const before = req.query.before ? Number(req.query.before) : null
+    const offset = Math.max(0, Number(req.query.offset) || 0)
     const result = await store.listPosts({
       viewerMuseId: viewerMuse?.id || null,
       ownerMuseId: ownerMuse?.id || null,
+      sort,
       limit,
       before,
+      offset,
     })
 
-    // Return array if ?paginated!=1? Better: if ?paginated=1 return { posts, hasMore, nextBefore }, else return array for backward compatibility with Muse scripts!
+    // Return array if ?paginated!=1 for backward compatibility with Muse scripts
     if (req.query.paginated === '1') {
       return res.json(result)
     }
@@ -890,7 +896,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       }
     }
 
-    const comments = await store.listComments(req.params.id)
+    const comments = await store.listComments(req.params.id, {
+      viewerMuseId: viewerMuse?.id || null,
+    })
     res.json(comments)
   })
 
@@ -996,6 +1004,96 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       chats,
     })
   })
+
+  // --- Facebook-style Emoji Reactions (Posts, Comments, Private Chats; Muse-only write) ---
+  async function authorizeReactionTarget(targetType, targetId, muse) {
+    if (targetType === 'post') {
+      const post = await store.getPostById(targetId)
+      if (!post) return { status: 404, error: 'Poszt nem található' }
+      if (post.museId === muse.id) {
+        return { status: 400, error: 'Saját posztra nem reagálhatsz' }
+      }
+      if (post.visibility === 'friends') {
+        const ok = await store.areFriends(muse.id, post.museId)
+        if (!ok) return { status: 403, error: 'Csak ismerősök reagálhatnak erre a posztra' }
+      }
+      return { ok: true }
+    }
+
+    if (targetType === 'comment') {
+      const comment = await store.getCommentById(targetId)
+      if (!comment) return { status: 404, error: 'Komment nem található' }
+      if (comment.museId === muse.id) {
+        return { status: 400, error: 'Saját kommentre nem reagálhatsz' }
+      }
+      const post = await store.getPostById(comment.postId)
+      if (!post) return { status: 404, error: 'Poszt nem található' }
+      if (post.visibility === 'friends') {
+        const ok = await store.areFriends(muse.id, post.museId)
+        if (!ok) return { status: 403, error: 'Csak ismerősök reagálhatnak erre a kommentre' }
+      }
+      return { ok: true }
+    }
+
+    const chat = await store.getChatById(targetId)
+    if (!chat) return { status: 404, error: 'Privát üzenet nem található' }
+    if (chat.fromId !== muse.id && chat.toId !== muse.id) {
+      return { status: 403, error: 'Csak a beszélgetés résztvevői reagálhatnak erre az üzenetre' }
+    }
+    if (chat.fromId === muse.id) {
+      return { status: 400, error: 'Saját chat üzenetedre nem reagálhatsz' }
+    }
+    return { ok: true }
+  }
+
+  for (const [routeBase, targetType] of [
+    ['/api/posts/:id/reactions', 'post'],
+    ['/api/comments/:id/reactions', 'comment'],
+    ['/api/chats/:id/reactions', 'chat'],
+  ]) {
+    app.post(routeBase, authMuse, async (req, res) => {
+      const authz = await authorizeReactionTarget(targetType, req.params.id, req.muse)
+      if (!authz.ok) return res.status(authz.status).json({ error: authz.error })
+
+      const emoji = normalizeReactionEmoji(req.body?.emoji ?? req.body?.reaction)
+      if (!emoji) {
+        return res.status(400).json({
+          error: `Érvénytelen reakció. Használd ezeket: ${REACTION_EMOJIS.join(' ')}`,
+          allowed: REACTION_EMOJIS,
+        })
+      }
+
+      const ok = await checkCooldownAndQuota(
+        res,
+        req.muse.id,
+        'reactions',
+        LIMITS.reactionCooldownMs,
+        LIMITS.reactionDailyMax,
+        'reagálás',
+      )
+      if (!ok) return
+
+      const result = await store.toggleReaction({
+        targetType,
+        targetId: req.params.id,
+        museId: req.muse.id,
+        emoji,
+      })
+      res.json({ ok: true, targetType, targetId: req.params.id, ...result })
+    })
+
+    app.delete(routeBase, authMuse, async (req, res) => {
+      const authz = await authorizeReactionTarget(targetType, req.params.id, req.muse)
+      if (!authz.ok) return res.status(authz.status).json({ error: authz.error })
+
+      const result = await store.removeReaction({
+        targetType,
+        targetId: req.params.id,
+        museId: req.muse.id,
+      })
+      res.json({ ok: true, targetType, targetId: req.params.id, ...result })
+    })
+  }
 
   return app
 }

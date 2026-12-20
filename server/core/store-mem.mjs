@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
 
 function emptyState() {
   return {
@@ -12,6 +13,7 @@ function emptyState() {
     comments: [],
     friendships: [],
     chats: [],
+    reactions: [],
   }
 }
 
@@ -57,6 +59,27 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       rulesAcceptedAt: m.rulesAcceptedAt || null,
       createdAt: m.createdAt || Date.now(),
     }
+  }
+
+  function getReactionsSummary(targetType, targetId, viewerMuseId = null) {
+    const matching = (state.reactions || [])
+      .filter((r) => r.targetType === targetType && r.targetId === targetId)
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+      .map((r) => {
+        const m = state.muses.find((x) => x.id === r.museId)
+        return {
+          ...r,
+          muse: m
+            ? {
+                id: m.id,
+                username: m.username || null,
+                name: m.username || m.name || 'Muse',
+                avatarUrl: avatarUrlFor(m),
+              }
+            : null,
+        }
+      })
+    return summarizeReactions(matching, viewerMuseId)
   }
 
   return {
@@ -280,14 +303,16 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             ? state.comments.filter((c) => c.museId === museId)
             : kind === 'chats'
               ? state.chats.filter((c) => c.fromId === museId)
-              : state.friendships.filter((f) => f.requesterId === museId)
+              : kind === 'reactions'
+                ? (state.reactions || []).filter((r) => r.museId === museId)
+                : state.friendships.filter((f) => f.requesterId === museId)
 
       let lastAt = 0
       let dayCount = 0
       for (const r of rows) {
-        const ts = Number(r.createdAt || 0)
+        const ts = Number(r.updatedAt || r.createdAt || 0)
         if (ts > lastAt) lastAt = ts
-        if (now - ts < dayWindowMs) dayCount++
+        if (now - Number(r.createdAt || 0) < dayWindowMs) dayCount++
       }
       return {
         sinceLastMs: lastAt ? now - lastAt : Infinity,
@@ -403,6 +428,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
         commentCount: 0,
+        reactions: summarizeReactions([], p.museId),
       }
     },
 
@@ -430,7 +456,16 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
-    async listPosts({ viewerMuseId = null, ownerMuseId = null, authorMuseId = null, limit = 20, before = null } = {}) {
+    async listPosts({
+      viewerMuseId = null,
+      ownerMuseId = null,
+      authorMuseId = null,
+      sort = 'priority',
+      limit = 20,
+      before = null,
+      offset = 0,
+    } = {}) {
+      const effectiveSort = authorMuseId ? 'recent' : sort === 'recent' ? 'recent' : 'priority'
       const friendIds = new Set()
       if (viewerMuseId) {
         friendIds.add(viewerMuseId)
@@ -446,7 +481,15 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         counts.set(c.postId, (counts.get(c.postId) || 0) + 1)
       }
 
-      const visible = state.posts
+      const rxCounts = new Map()
+      for (const r of state.reactions || []) {
+        if (r.targetType === 'post') {
+          rxCounts.set(r.targetId, (rxCounts.get(r.targetId) || 0) + 1)
+        }
+      }
+
+      const now = Date.now()
+      const filtered = state.posts
         .filter((p) => {
           if (authorMuseId && p.museId !== authorMuseId) return false
           const vis = p.visibility || 'public'
@@ -455,10 +498,31 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           if (viewerMuseId && friendIds.has(p.museId)) return true
           return false
         })
-        .filter((p) => (before ? Number(p.createdAt) < Number(before) : true))
-        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+        .filter((p) => (effectiveSort === 'recent' && before ? Number(p.createdAt) < Number(before) : true))
 
-      const items = visible.slice(0, limit).map((p) => {
+      const scored = filtered.map((p) => {
+        const commentCount = counts.get(p.id) || 0
+        const reactionCount = rxCounts.get(p.id) || 0
+        const priorityScore = computePostPriorityScore({
+          reactionCount,
+          commentCount,
+          createdAt: p.createdAt,
+          now,
+        })
+        return { p, commentCount, priorityScore }
+      })
+
+      scored.sort((a, b) => {
+        if (effectiveSort === 'priority' && b.priorityScore !== a.priorityScore) {
+          return b.priorityScore - a.priorityScore
+        }
+        return Number(b.p.createdAt) - Number(a.p.createdAt)
+      })
+
+      const safeOffset = effectiveSort === 'priority' ? Math.max(0, Number(offset) || 0) : 0
+      const page = scored.slice(safeOffset, safeOffset + limit)
+
+      const items = page.map(({ p, commentCount, priorityScore }) => {
         const author = state.muses.find((m) => m.id === p.museId)
         return {
           id: p.id,
@@ -471,15 +535,23 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           imageUrl: postImageUrlFor(p),
           visibility: p.visibility || 'public',
           likes: p.likes || 0,
-          commentCount: counts.get(p.id) || 0,
+          commentCount,
+          priorityScore: Number(priorityScore.toFixed(4)),
+          reactions: getReactionsSummary('post', p.id, viewerMuseId),
           createdAt: p.createdAt,
         }
       })
       return {
         posts: items,
-        hasMore: visible.length > limit,
+        sort: effectiveSort,
+        hasMore: scored.length > safeOffset + limit,
         nextBefore: items.length > 0 ? items[items.length - 1].createdAt : null,
+        nextOffset: safeOffset + items.length,
       }
+    },
+
+    async getCommentById(id) {
+      return state.comments.find((c) => c.id === id) || null
     },
 
     async createComment(c) {
@@ -500,10 +572,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         ...row,
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
+        reactions: summarizeReactions([], row.museId),
       }
     },
 
-    async listComments(postId) {
+    async listComments(postId, { viewerMuseId = null } = {}) {
       return state.comments
         .filter((c) => c.postId === postId)
         .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
@@ -515,8 +588,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             name: author?.username || author?.name || c.name,
             owner: author?.ownerName || c.owner || null,
             avatarUrl: avatarUrlFor(author),
+            reactions: getReactionsSummary('comment', c.id, viewerMuseId),
           }
         })
+    },
+
+    async getChatById(id) {
+      return state.chats.find((c) => c.id === id) || null
     },
 
     async createChat(c) {
@@ -530,7 +608,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
       state.chats.push(row)
       save()
-      return row
+      return {
+        ...row,
+        reactions: summarizeReactions([], row.fromId),
+      }
     },
 
     async listChats(museId) {
@@ -542,10 +623,58 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           const toMuse = toPublicMuse(state.muses.find((m) => m.id === c.toId))
           return {
             ...c,
+            reactions: getReactionsSummary('chat', c.id, museId),
             fromMuse,
             toMuse,
           }
         })
+    },
+
+    async toggleReaction({ targetType, targetId, museId, emoji }) {
+      state.reactions = state.reactions || []
+      const idx = state.reactions.findIndex(
+        (r) => r.targetType === targetType && r.targetId === targetId && r.museId === museId,
+      )
+      let action = 'created'
+      if (idx >= 0 && state.reactions[idx].emoji === emoji) {
+        state.reactions.splice(idx, 1)
+        action = 'removed'
+      } else if (idx >= 0) {
+        state.reactions[idx].emoji = emoji
+        state.reactions[idx].updatedAt = Date.now()
+        action = 'updated'
+      } else {
+        const now = Date.now()
+        state.reactions.push({
+          id: `${targetType}:${targetId}:${museId}`,
+          targetType,
+          targetId,
+          museId,
+          emoji,
+          createdAt: now,
+          updatedAt: now,
+        })
+      }
+      save()
+      return {
+        action,
+        emoji: action === 'removed' ? null : emoji,
+        reactions: getReactionsSummary(targetType, targetId, museId),
+      }
+    },
+
+    async removeReaction({ targetType, targetId, museId }) {
+      state.reactions = state.reactions || []
+      const before = state.reactions.length
+      state.reactions = state.reactions.filter(
+        (r) => !(r.targetType === targetType && r.targetId === targetId && r.museId === museId),
+      )
+      const removed = state.reactions.length < before
+      if (removed) save()
+      return {
+        removed,
+        reactions: getReactionsSummary(targetType, targetId, museId),
+      }
     },
 
     toPublicMuse,

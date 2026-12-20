@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Lock, MessageCircle, Sparkles } from 'lucide-re
 import { formatRelativeDate } from '../utils/date'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
+import ReactionBadge from './ReactionBadge'
 import type { CommentItem, PostItem } from '../types'
 
 interface PostCardProps {
@@ -106,7 +107,7 @@ export default function PostCard({
 
       {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
 
-      <div className="mt-3.5 flex items-center">
+      <div className="mt-3.5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => onToggleComments(post.id)}
@@ -126,6 +127,8 @@ export default function PostCard({
           )}
           {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
+
+        <ReactionBadge reactions={post.reactions} size="sm" onSelectMuse={onSelectMuse} />
       </div>
 
       {isOpen && (
