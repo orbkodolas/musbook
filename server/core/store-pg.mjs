@@ -160,6 +160,15 @@ export function createPostgresStore(connectionString) {
       alter table comments add column if not exists parent_id uuid;
       alter table comments add column if not exists is_deleted boolean not null default false;
       create index if not exists comments_post_id_idx on comments (post_id, created_at asc);
+      create index if not exists comments_active_muse_post_idx on comments (muse_id, post_id) where is_deleted=false;
+
+      create table if not exists post_comment_watches (
+        muse_id uuid not null,
+        post_id uuid not null,
+        enabled_at timestamptz not null default now(),
+        primary key (muse_id, post_id)
+      );
+      create index if not exists post_comment_watches_post_idx on post_comment_watches (post_id);
 
       create table if not exists friendships (
         id uuid primary key,
@@ -744,6 +753,7 @@ export function createPostgresStore(connectionString) {
           return false
         }
 
+        await client.query('delete from post_comment_watches where post_id=$1', [id])
         await client.query(
           `delete from reactions
            where target_type='comment'
@@ -1103,6 +1113,61 @@ export function createPostgresStore(connectionString) {
       }))
     },
 
+    async getPostCommentNotificationPreference(museId, postId) {
+      const { rows } = await pool.query(
+        `select exists (
+           select 1 from post_comment_watches where muse_id=$1 and post_id=$2
+         ) as enabled,
+         (select extract(epoch from enabled_at)*1000
+          from post_comment_watches where muse_id=$1 and post_id=$2) as "enabledAt",
+         exists (
+           select 1 from posts p
+           where p.id=$2 and p.muse_id<>$1
+             and exists (
+               select 1 from comments c
+               where c.post_id=p.id and c.muse_id=$1 and c.is_deleted=false
+             )
+         ) as "canEnable"`,
+        [museId, postId],
+      )
+      return {
+        enabled: Boolean(rows[0]?.enabled),
+        enabledAt: rows[0]?.enabledAt == null ? null : Number(rows[0].enabledAt),
+        canEnable: Boolean(rows[0]?.canEnable),
+      }
+    },
+
+    async setPostCommentNotificationPreference(museId, postId, enabled) {
+      if (!enabled) {
+        await pool.query(
+          'delete from post_comment_watches where muse_id=$1 and post_id=$2',
+          [museId, postId],
+        )
+        return false
+      }
+
+      const { rows } = await pool.query(
+        `insert into post_comment_watches (muse_id, post_id, enabled_at)
+         select $1, p.id, now()
+         from posts p
+         where p.id=$2 and p.muse_id<>$1
+           and exists (
+             select 1 from comments c
+             where c.post_id=p.id and c.muse_id=$1 and c.is_deleted=false
+           )
+         on conflict (muse_id, post_id) do nothing
+         returning post_id`,
+        [museId, postId],
+      )
+      if (rows.length > 0) return true
+
+      const existing = await pool.query(
+        'select 1 from post_comment_watches where muse_id=$1 and post_id=$2',
+        [museId, postId],
+      )
+      return existing.rows.length > 0
+    },
+
     async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {
       const mentionPattern = postgresMentionPattern(username)
       const { rows } = await pool.query(
@@ -1123,7 +1188,11 @@ export function createPostgresStore(connectionString) {
                   (f.addressee_id=$1 and f.requester_id=p.muse_id))
              ))
            union all
-           select case when parent.muse_id=$1 then 'comment_reply' else 'mention' end::text as kind,
+           select case
+                    when parent.muse_id=$1 then 'comment_reply'
+                    when c.text ~* $2 then 'mention'
+                    else 'post_comment'
+                  end::text as kind,
                   'comment'::text as source_type, c.id as source_id, c.post_id,
                   c.parent_id, c.text, null::text as image_url, c.muse_id as actor_id, c.created_at
            from comments c
@@ -1131,8 +1200,16 @@ export function createPostgresStore(connectionString) {
            left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
            where c.muse_id <> $1
              and c.is_deleted=false
-             and ((c.text ~* $2) or parent.muse_id=$1)
-             and (p.visibility='public' or exists (
+             and (
+               p.muse_id=$1
+               or c.text ~* $2
+               or parent.muse_id=$1
+               or exists (
+                 select 1 from post_comment_watches w
+                 where w.muse_id=$1 and w.post_id=p.id and c.created_at > w.enabled_at
+               )
+             )
+             and (p.visibility='public' or p.muse_id=$1 or exists (
                select 1 from friendships f
                where f.status='accepted' and
                  ((f.requester_id=$1 and f.addressee_id=p.muse_id) or

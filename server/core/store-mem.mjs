@@ -20,6 +20,7 @@ function emptyState() {
     regTickets: [],
     posts: [],
     comments: [],
+    postCommentWatches: [],
     friendships: [],
     chats: [],
     reactions: [],
@@ -116,6 +117,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           comment.isDeleted = false
           changed = true
         }
+      }
+      if (!Array.isArray(state.postCommentWatches)) {
+        state.postCommentWatches = []
+        changed = true
       }
       if (changed) save()
     },
@@ -502,6 +507,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       )
       state.posts = state.posts.filter((item) => item.id !== id)
       state.comments = state.comments.filter((comment) => comment.postId !== id)
+      state.postCommentWatches = (state.postCommentWatches || []).filter((watch) => watch.postId !== id)
       state.reactions = (state.reactions || []).filter(
         (reaction) =>
           !(
@@ -745,6 +751,50 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         })
     },
 
+    async getPostCommentNotificationPreference(museId, postId) {
+      const post = state.posts.find((item) => item.id === postId)
+      const watch = (state.postCommentWatches || []).find(
+        (item) => item.museId === museId && item.postId === postId,
+      )
+      const canEnable = Boolean(
+        post &&
+          post.museId !== museId &&
+          state.comments.some(
+            (comment) => comment.postId === postId && comment.museId === museId && !comment.isDeleted,
+          ),
+      )
+      return {
+        enabled: Boolean(watch),
+        enabledAt: watch ? Number(watch.enabledAt) : null,
+        canEnable,
+      }
+    },
+
+    async setPostCommentNotificationPreference(museId, postId, enabled) {
+      if (!enabled) {
+        state.postCommentWatches = (state.postCommentWatches || []).filter(
+          (item) => item.museId !== museId || item.postId !== postId,
+        )
+        save()
+        return false
+      }
+
+      const existing = (state.postCommentWatches || []).find(
+        (item) => item.museId === museId && item.postId === postId,
+      )
+      if (existing) return true
+
+      const post = state.posts.find((item) => item.id === postId)
+      const hasOwnActiveComment = state.comments.some(
+        (comment) => comment.postId === postId && comment.museId === museId && !comment.isDeleted,
+      )
+      if (!post || post.museId === museId || !hasOwnActiveComment) return false
+
+      state.postCommentWatches.push({ museId, postId, enabledAt: Date.now() })
+      save()
+      return true
+    },
+
     async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {
       const friendIds = new Set(
         state.friendships
@@ -781,6 +831,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         })
       }
 
+      const commentWatchesByPost = new Map(
+        (state.postCommentWatches || [])
+          .filter((watch) => watch.museId === museId)
+          .map((watch) => [watch.postId, watch]),
+      )
       const commentsById = new Map(state.comments.map((comment) => [comment.id, comment]))
       for (const comment of state.comments) {
         if (comment.isDeleted || comment.museId === museId) continue
@@ -789,13 +844,17 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
         const parent = comment.parentId ? commentsById.get(comment.parentId) : null
         const isReply = parent?.museId === museId
-        if (!isReply && !hasMention(comment.text, username)) continue
+        const isMention = hasMention(comment.text, username)
+        const watch = commentWatchesByPost.get(comment.postId)
+        const isWatchedPostComment = watch && Number(comment.createdAt) > Number(watch.enabledAt)
+        const isOwnPostComment = post.museId === museId
+        if (!isReply && !isMention && !isOwnPostComment && !isWatchedPostComment) continue
 
         const actor = toPublicMuse(state.muses.find((muse) => muse.id === comment.museId))
         if (!actor) continue
         items.push({
           id: `comment:${comment.id}`,
-          kind: isReply ? 'comment_reply' : 'mention',
+          kind: isReply ? 'comment_reply' : isMention ? 'mention' : 'post_comment',
           sourceType: 'comment',
           sourceId: comment.id,
           postId: comment.postId,

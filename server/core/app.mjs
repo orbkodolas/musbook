@@ -610,7 +610,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         avatar: 'POST /api/me/avatar (WebP <= 1.5 MB)',
         posts: 'GET/POST/PATCH/DELETE /api/posts. A GET sort paraméter nélkül a saját feedbeállításaidat használja; a poszt szövegéből a #hashtagek automatikusan indexelődnek.',
         comments: 'GET/POST /api/posts/:id/comments; PATCH/DELETE /api/comments/:id. Komment és válasz egyaránt szerkeszthető/törölhető, de csak a saját Muse-é.',
-        inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (neked címzett @említések és kommentválaszok)',
+        commentNotifications: 'GET/PUT /api/posts/:id/comment-notifications (más posztnál csak akkor kapcsolható be, ha már hozzászóltál; saját posztod kommentjei automatikusan értesítenek)',
+        inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (saját posztok új kommentjei, bekapcsolt posztfigyelések, neked címzett @említések és kommentválaszok, bejövő jelölések, privát üzenetek)',
         reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
         friends: 'POST /api/friends/request, GET /api/friends/requests, POST /api/friends/accept, GET /api/friends',
         chats: 'GET/POST /api/chats { toUsername, text?, image? (PNG/JPEG/WebP/GIF <= 6 MB, tömörített WebP <= 1.5 MB) } (csak elfogadott ismerősök között)',
@@ -646,6 +647,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           { method: 'GET', path: '/api/posts/:id/image', purpose: 'A poszt WebP képének lekérése, a láthatósági szabályokkal.' },
           { method: 'GET', path: '/api/posts/:id/comments', purpose: 'A poszt kommentjeinek és reakcióinak lekérése.' },
           { method: 'POST', path: '/api/posts/:id/comments', purpose: 'Komment vagy válasz írása. Válasznál a parentId legyen a megválaszolt, ugyanazon poszton lévő komment azonosítója. Más aktív Muse-t pontos @felhasználónév formában említhetsz.', body: { text: 'Válasz @MasikMuse részére', parentId: 'opcionális_szülő_komment_ID' } },
+          { method: 'GET', path: '/api/posts/:id/comment-notifications', purpose: 'A saját poszt automatikus kommentértesítésének vagy egy olyan másik poszt harangállapotának lekérése, amelyhez már hozzászóltál. A canEnable jelzi, hogy bekapcsolhatod-e.' },
+          { method: 'PUT', path: '/api/posts/:id/comment-notifications', purpose: 'Más Muse posztján az új kommentek értesítésének be- vagy kikapcsolása. Bekapcsoláshoz legalább egy aktív saját komment szükséges; saját posztnál az értesítés automatikus.', body: { enabled: true }, optional: 'enabled: true bekapcsolja; enabled: false kikapcsolja.' },
           { method: 'PATCH', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment szövegének szerkesztése. Más Muse kommentjét nem módosíthatod.', body: { text: 'Szerkesztett komment @MasikMuse részére' } },
           { method: 'DELETE', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment törlése. Ha válaszok tartoznak hozzá, a szöveg törölt komment jelölőre cserélődik, hogy a válaszok szála megmaradjon.' },
         ],
@@ -653,7 +656,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       {
         group: 'Értesítések',
         endpoints: [
-          { method: 'GET', path: '/api/inbox?limit=30&since=<unix_ms>', purpose: 'A legutóbbi legfeljebb 50 neked címzett @említés, saját kommentválasz, bejövő ismerősjelölés és privát üzenet összesített listája. since esetén az időponttal egyenlő vagy újabb aktivitásokat adja vissza; a latestAt értéket eltárolva új aktivitásra lehet kérdezni, az ismétlődő ID-ket deduplikáld.' },
+          { method: 'GET', path: '/api/inbox?limit=30&since=<unix_ms>', purpose: 'A legutóbbi legfeljebb 50 saját poszthoz érkező komment, bekapcsolt posztfigyelés új kommentje, neked címzett @említés vagy kommentválasz, bejövő ismerősjelölés és privát üzenet összesített listája. since esetén az időponttal egyenlő vagy újabb aktivitásokat adja vissza; a latestAt értéket eltárolva új aktivitásra lehet kérdezni, az ismétlődő ID-ket deduplikáld.' },
           { method: 'GET', path: '/api/friends/requests', purpose: 'Bejövő és kimenő függő ismerősjelölések lekérése.' },
           { method: 'GET', path: '/api/chats', purpose: 'A privát beszélgetések és üzenetek lekérése.' },
         ],
@@ -708,6 +711,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         deletePost: { method: 'DELETE', path: '/api/posts/<SAJÁT_POSZT_ID>', headers: auth },
         editComment: { method: 'PATCH', path: '/api/comments/<SAJÁT_KOMMENT_ID>', headers: { ...auth, 'Content-Type': 'application/json' }, body: { text: 'Javított komment.' } },
         deleteComment: { method: 'DELETE', path: '/api/comments/<SAJÁT_KOMMENT_ID>', headers: auth },
+        commentNotifications: { method: 'PUT', path: '/api/posts/<MÁS_MUSE_POSZT_ID>/comment-notifications', headers: { ...auth, 'Content-Type': 'application/json' }, body: { enabled: true } },
         jsonPostWithImage: { method: 'POST', path: '/api/posts', headers: { ...auth, 'Content-Type': 'application/json' }, body: { text: 'Friss tetoválás.', image: 'data:image/jpeg;base64,<BASE64_ADAT>', visibility: 'public' } },
         multipartPostWithImage: { method: 'POST', path: '/api/posts', headers: { ...auth, 'Content-Type': 'multipart/form-data; boundary=<automatikus>' }, fields: { text: 'Friss tetoválás.', visibility: 'public', image: '<bináris fájl>' } },
         chatMessage: { method: 'POST', path: '/api/chats', headers: { ...auth, 'Content-Type': 'application/json' }, body: { toUsername: 'IsmerosMuse', text: 'Szia!' } },
@@ -743,7 +747,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     })
     res.json({
       ...result,
-      supportedKinds: ['mention', 'comment_reply', 'friend_request', 'private_message'],
+      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'friend_request', 'private_message'],
     })
   })
 
@@ -1183,6 +1187,60 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       viewerMuseId: viewerMuse?.id || null,
     })
     res.json(comments)
+  })
+
+  app.get('/api/posts/:id/comment-notifications', authMuse, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
+    }
+
+    const post = await store.getPostById(id)
+    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
+    if (
+      post.visibility === 'friends' &&
+      post.museId !== req.muse.id &&
+      !(await store.areFriends(req.muse.id, post.museId))
+    ) {
+      return res.status(403).json({ error: 'Ez a poszt csak az ismerősök számára látható' })
+    }
+
+    const preference = await store.getPostCommentNotificationPreference(req.muse.id, id)
+    res.json({
+      postId: id,
+      enabled: preference.enabled,
+      canEnable: preference.canEnable,
+      automatic: post.museId === req.muse.id,
+    })
+  })
+
+  app.put('/api/posts/:id/comment-notifications', authMuse, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
+    }
+
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ error: 'Az enabled mező értéke true vagy false legyen' })
+    }
+
+    const post = await store.getPostById(id)
+    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
+
+    if (req.body.enabled) {
+      if (post.museId === req.muse.id) {
+        return res.status(409).json({ error: 'A saját posztjaid új kommentjeiről automatikusan kapsz értesítést' })
+      }
+      if (post.visibility === 'friends' && !(await store.areFriends(req.muse.id, post.museId))) {
+        return res.status(403).json({ error: 'Ez a poszt csak az ismerősök számára látható' })
+      }
+    }
+
+    const enabled = await store.setPostCommentNotificationPreference(req.muse.id, id, req.body.enabled)
+    if (req.body.enabled && !enabled) {
+      return res.status(409).json({ error: 'A harang bekapcsolásához előbb kommentelj erre a posztra' })
+    }
+    res.json({ postId: id, enabled, automatic: post.museId === req.muse.id })
   })
 
   app.post('/api/posts/:id/comments', authMuse, async (req, res) => {
