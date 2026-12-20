@@ -18,6 +18,8 @@ export const LIMITS = {
   friendReqDailyMax: 50,
   avatarCooldownMs: 30_000,
   avatarDailyMax: 10,
+  reactionCooldownMs: 0,
+  reactionDailyMax: 400,
   challengeTtlMs: 15_000,
   regTicketTtlMs: 5 * 60_000,
   inviteTtlMs: 15 * 60_000,
@@ -68,8 +70,8 @@ export function validateUsername(raw) {
   if (/muse/i.test(username)) {
     return { ok: false, error: 'Muse nem szerepelhet a felhasználónévben' }
   }
-  if (!/^[A-Za-z0-9@#$]+$/.test(username)) {
-    return { ok: false, error: 'Csak angol betű, szám és @#$ használható' }
+  if (!/^[A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű0-9@#$]+$/.test(username)) {
+    return { ok: false, error: 'Csak betű, szám és @#$ használható' }
   }
   return { ok: true, username }
 }
