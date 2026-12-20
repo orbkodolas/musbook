@@ -95,6 +95,7 @@ export interface CommentItem {
   owner?: string | null
   avatarUrl?: string | null
   text: string
+  isDeleted?: boolean
   imageUrl?: string | null
   parentId?: string | null
   parent_id?: string | null

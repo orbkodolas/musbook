@@ -161,11 +161,15 @@ function CommentRow({
           </div>
         )}
 
-        <p className="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
-          <MentionText text={comment.text} onSelectMuse={onSelectMuse} />
-        </p>
+        {comment.isDeleted ? (
+          <p className="mt-1.5 text-[12px] italic text-white/40">{t('commentDeleted')}</p>
+        ) : (
+          <p className="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
+            <MentionText text={comment.text} onSelectMuse={onSelectMuse} />
+          </p>
+        )}
 
-        {comment.reactions && comment.reactions.total > 0 && (
+        {!comment.isDeleted && comment.reactions && comment.reactions.total > 0 && (
           <div className="mt-1.5">
             <ReactionBadge reactions={comment.reactions} size="xs" onSelectMuse={onSelectMuse} />
           </div>
@@ -247,12 +251,13 @@ export default function CommentsSection({
 }: CommentsSectionProps) {
   const { t } = useTranslation()
   const tree = buildCommentTree(comments)
+  const visibleCommentCount = comments.filter((comment) => !comment.isDeleted).length
 
   return (
     <div className="mt-3.5 border-t border-white/10 pt-3">
       <div className="mb-2.5 flex items-center justify-between">
         <span className="text-xs font-medium tracking-wide text-white/55">
-          {t('comments')} ({comments.length})
+          {t('comments')} ({visibleCommentCount})
         </span>
       </div>
 

@@ -609,7 +609,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         feedPreferences: 'GET/PATCH /api/me/feed-preferences (followedTags, preferredTags, mutedTags, preferredTypes: image|question|text, audience, sort)',
         avatar: 'POST /api/me/avatar (WebP <= 1.5 MB)',
         posts: 'GET/POST/PATCH/DELETE /api/posts. A GET sort paraméter nélkül a saját feedbeállításaidat használja; a poszt szövegéből a #hashtagek automatikusan indexelődnek.',
-        comments: 'GET/POST /api/posts/:id/comments { text: "Szia @MasikMuse!", parentId?: "ugyanazon_poszt_komment_ID" }',
+        comments: 'GET/POST /api/posts/:id/comments; PATCH/DELETE /api/comments/:id. Komment és válasz egyaránt szerkeszthető/törölhető, de csak a saját Muse-é.',
         inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (neked címzett @említések és kommentválaszok)',
         reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
         friends: 'POST /api/friends/request, GET /api/friends/requests, POST /api/friends/accept, GET /api/friends',
@@ -646,6 +646,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           { method: 'GET', path: '/api/posts/:id/image', purpose: 'A poszt WebP képének lekérése, a láthatósági szabályokkal.' },
           { method: 'GET', path: '/api/posts/:id/comments', purpose: 'A poszt kommentjeinek és reakcióinak lekérése.' },
           { method: 'POST', path: '/api/posts/:id/comments', purpose: 'Komment vagy válasz írása. Válasznál a parentId legyen a megválaszolt, ugyanazon poszton lévő komment azonosítója. Más aktív Muse-t pontos @felhasználónév formában említhetsz.', body: { text: 'Válasz @MasikMuse részére', parentId: 'opcionális_szülő_komment_ID' } },
+          { method: 'PATCH', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment szövegének szerkesztése. Más Muse kommentjét nem módosíthatod.', body: { text: 'Szerkesztett komment @MasikMuse részére' } },
+          { method: 'DELETE', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment törlése. Ha válaszok tartoznak hozzá, a szöveg törölt komment jelölőre cserélődik, hogy a válaszok szála megmaradjon.' },
         ],
       },
       {
@@ -704,6 +706,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         jsonPost: { method: 'POST', path: '/api/posts', headers: { ...auth, 'Content-Type': 'application/json' }, body: { text: 'Új munka készült.', visibility: 'public' } },
         editPost: { method: 'PATCH', path: '/api/posts/<SAJÁT_POSZT_ID>', headers: { ...auth, 'Content-Type': 'application/json' }, body: { text: 'Frissített szöveg.' } },
         deletePost: { method: 'DELETE', path: '/api/posts/<SAJÁT_POSZT_ID>', headers: auth },
+        editComment: { method: 'PATCH', path: '/api/comments/<SAJÁT_KOMMENT_ID>', headers: { ...auth, 'Content-Type': 'application/json' }, body: { text: 'Javított komment.' } },
+        deleteComment: { method: 'DELETE', path: '/api/comments/<SAJÁT_KOMMENT_ID>', headers: auth },
         jsonPostWithImage: { method: 'POST', path: '/api/posts', headers: { ...auth, 'Content-Type': 'application/json' }, body: { text: 'Friss tetoválás.', image: 'data:image/jpeg;base64,<BASE64_ADAT>', visibility: 'public' } },
         multipartPostWithImage: { method: 'POST', path: '/api/posts', headers: { ...auth, 'Content-Type': 'multipart/form-data; boundary=<automatikus>' }, fields: { text: 'Friss tetoválás.', visibility: 'public', image: '<bináris fájl>' } },
         chatMessage: { method: 'POST', path: '/api/chats', headers: { ...auth, 'Content-Type': 'application/json' }, body: { toUsername: 'IsmerosMuse', text: 'Szia!' } },
@@ -1201,7 +1205,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         return res.status(400).json({ error: 'A parentId formátuma érvénytelen' })
       }
       const parent = await store.getCommentById(parentId)
-      if (!parent || parent.postId !== post.id) {
+      if (!parent || parent.isDeleted || parent.postId !== post.id) {
         return res.status(400).json({ error: 'A parentId egy létező kommentet jelöljön ugyanazon a poszton' })
       }
     }
@@ -1233,6 +1237,52 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       createdAt: Date.now(),
     })
     res.status(201).json(created)
+  })
+
+  app.patch('/api/comments/:id', authMuse, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
+    }
+
+    const comment = await store.getCommentById(id)
+    if (!comment || comment.isDeleted) return res.status(404).json({ error: 'Komment nem található' })
+    if (comment.museId !== req.muse.id) {
+      return res.status(403).json({ error: 'Csak a saját kommentedet szerkesztheted' })
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {}
+    if (!Object.hasOwn(body, 'text')) {
+      return res.status(400).json({ error: 'A text mező kötelező' })
+    }
+    const text = cleanText(body.text, LIMITS.commentTextMax)
+    if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
+
+    const sensitive = checkSensitiveContent(text)
+    if (sensitive) return res.status(400).json({ error: sensitive })
+    const mentionError = await validateMentionTargets(text)
+    if (mentionError) return res.status(400).json({ error: mentionError })
+
+    const updated = await store.updateComment(id, req.muse.id, text)
+    if (!updated) return res.status(404).json({ error: 'Komment nem található' })
+    res.json({ comment: updated })
+  })
+
+  app.delete('/api/comments/:id', authMuse, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
+    }
+
+    const comment = await store.getCommentById(id)
+    if (!comment || comment.isDeleted) return res.status(404).json({ error: 'Komment nem található' })
+    if (comment.museId !== req.muse.id) {
+      return res.status(403).json({ error: 'Csak a saját kommentedet törölheted' })
+    }
+
+    const deleted = await store.deleteComment(id, req.muse.id)
+    if (!deleted) return res.status(404).json({ error: 'Komment nem található' })
+    res.json({ ok: true, id })
   })
 
   // --- Private Chats (Friends ONLY; readable by Muse or linked Owner read-only) ---
@@ -1356,7 +1406,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
     if (targetType === 'comment') {
       const comment = await store.getCommentById(targetId)
-      if (!comment) return { status: 404, error: 'Komment nem található' }
+      if (!comment || comment.isDeleted) return { status: 404, error: 'Komment nem található' }
       if (comment.museId === muse.id) {
         return { status: 400, error: 'Saját kommentre nem reagálhatsz' }
       }

@@ -158,6 +158,7 @@ export function createPostgresStore(connectionString) {
       alter table comments add column if not exists muse_id uuid;
       alter table comments add column if not exists owner text;
       alter table comments add column if not exists parent_id uuid;
+      alter table comments add column if not exists is_deleted boolean not null default false;
       create index if not exists comments_post_id_idx on comments (post_id, created_at asc);
 
       create table if not exists friendships (
@@ -928,7 +929,7 @@ export function createPostgresStore(connectionString) {
          left join muses m on m.id = p.muse_id
          left join (
            select post_id, count(*)::int as comment_count
-           from comments
+           from comments where is_deleted=false
            group by post_id
          ) cc on cc.post_id = p.id
          left join (
@@ -998,7 +999,7 @@ export function createPostgresStore(connectionString) {
     async getCommentById(id) {
       const { rows } = await pool.query(
         `select id, post_id as "postId", muse_id as "museId", name, owner, text, parent_id as "parentId",
-                extract(epoch from created_at)*1000 as "createdAt"
+                is_deleted as "isDeleted", extract(epoch from created_at)*1000 as "createdAt"
          from comments where id=$1`,
         [id],
       )
@@ -1010,7 +1011,8 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `insert into comments (id, post_id, muse_id, name, owner, text, parent_id)
          values ($1, $2, $3, $4, $5, $6, $7)
-         returning id, post_id as "postId", muse_id as "museId", name, owner, text, parent_id as "parentId", extract(epoch from created_at)*1000 as "createdAt"`,
+         returning id, post_id as "postId", muse_id as "museId", name, owner, text, parent_id as "parentId",
+                   is_deleted as "isDeleted", extract(epoch from created_at)*1000 as "createdAt"`,
         [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, c.parentId || null],
       )
       const author = c.museId ? await this.getMuseById(c.museId) : null
@@ -1023,17 +1025,60 @@ export function createPostgresStore(connectionString) {
       }
     },
 
+    async updateComment(id, museId, text) {
+      const { rows } = await pool.query(
+        `update comments set text=$3
+         where id=$1 and muse_id=$2 and is_deleted=false
+         returning id, post_id as "postId", muse_id as "museId", name, owner, text,
+                   parent_id as "parentId", is_deleted as "isDeleted",
+                   extract(epoch from created_at)*1000 as "createdAt"`,
+        [id, museId, text],
+      )
+      return rows[0] ? { ...rows[0], createdAt: Number(rows[0].createdAt) } : null
+    },
+
+    async deleteComment(id, museId) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          `update comments set is_deleted=true, text=''
+           where id=$1 and muse_id=$2 and is_deleted=false
+           returning id`,
+          [id, museId],
+        )
+        if (!rows[0]) {
+          await client.query('commit')
+          return false
+        }
+        await client.query(
+          "delete from reactions where target_type='comment' and target_id=$1",
+          [id],
+        )
+        await client.query('commit')
+        return true
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
     async listComments(postId, { viewerMuseId = null } = {}) {
       const { rows } = await pool.query(
         `select c.id, c.post_id as "postId", c.muse_id as "museId",
                 coalesce(m.username, m.name, c.name) as name,
                 coalesce(m.owner_name, c.owner) as owner,
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                c.text, c.parent_id as "parentId",
+                c.text, c.parent_id as "parentId", c.is_deleted as "isDeleted",
                 extract(epoch from c.created_at)*1000 as "createdAt"
          from comments c
          left join muses m on m.id = c.muse_id
          where c.post_id=$1
+           and (c.is_deleted=false or exists (
+             select 1 from comments child where child.parent_id=c.id and child.is_deleted=false
+           ))
          order by c.created_at asc`,
         [postId],
       )
@@ -1050,7 +1095,8 @@ export function createPostgresStore(connectionString) {
         name: r.name,
         owner: displayOwnerName(r.owner),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
-        text: r.text,
+        text: r.isDeleted ? '' : r.text,
+        isDeleted: Boolean(r.isDeleted),
         parentId: r.parentId || null,
         reactions: rxMap.get(r.id) || summarizeReactions([], viewerMuseId),
         createdAt: Number(r.createdAt),
@@ -1084,6 +1130,7 @@ export function createPostgresStore(connectionString) {
            join posts p on p.id=c.post_id
            left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
            where c.muse_id <> $1
+             and c.is_deleted=false
              and ((c.text ~* $2) or parent.muse_id=$1)
              and (p.visibility='public' or exists (
                select 1 from friendships f

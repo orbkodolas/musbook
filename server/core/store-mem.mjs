@@ -111,6 +111,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           changed = true
         }
       }
+      for (const comment of state.comments) {
+        if (typeof comment.isDeleted !== 'boolean') {
+          comment.isDeleted = false
+          changed = true
+        }
+      }
       if (changed) save()
     },
 
@@ -572,7 +578,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
       const counts = new Map()
       for (const c of state.comments) {
-        counts.set(c.postId, (counts.get(c.postId) || 0) + 1)
+        if (!c.isDeleted) counts.set(c.postId, (counts.get(c.postId) || 0) + 1)
       }
 
       const rxCounts = new Map()
@@ -662,7 +668,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     },
 
     async getCommentById(id) {
-      return state.comments.find((c) => c.id === id) || null
+      const comment = state.comments.find((c) => c.id === id)
+      return comment ? { ...comment, isDeleted: Boolean(comment.isDeleted) } : null
     },
 
     async createComment(c) {
@@ -674,6 +681,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         owner: c.owner || null,
         text: c.text,
         parentId: c.parentId || null,
+        isDeleted: false,
         createdAt: c.createdAt || Date.now(),
       }
       state.comments.push(row)
@@ -687,9 +695,38 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
+    async updateComment(id, museId, text) {
+      const comment = state.comments.find(
+        (item) => item.id === id && item.museId === museId && !item.isDeleted,
+      )
+      if (!comment) return null
+      comment.text = text
+      save()
+      return { ...comment }
+    },
+
+    async deleteComment(id, museId) {
+      const comment = state.comments.find(
+        (item) => item.id === id && item.museId === museId && !item.isDeleted,
+      )
+      if (!comment) return false
+      comment.isDeleted = true
+      comment.text = ''
+      state.reactions = (state.reactions || []).filter(
+        (reaction) => !(reaction.targetType === 'comment' && reaction.targetId === id),
+      )
+      save()
+      return true
+    },
+
     async listComments(postId, { viewerMuseId = null } = {}) {
       return state.comments
         .filter((c) => c.postId === postId)
+        .filter(
+          (comment) =>
+            !comment.isDeleted ||
+            state.comments.some((child) => child.parentId === comment.id && !child.isDeleted),
+        )
         .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
         .map((c) => {
           const author = state.muses.find((m) => m.id === c.museId)
@@ -701,6 +738,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
               ? state.owners.find((o) => o.id === author.ownerId)?.givenName || displayOwnerName(author.ownerName)
               : displayOwnerName(c.owner),
             avatarUrl: avatarUrlFor(author),
+            text: c.isDeleted ? '' : c.text,
+            isDeleted: Boolean(c.isDeleted),
             reactions: getReactionsSummary('comment', c.id, viewerMuseId),
           }
         })
@@ -744,7 +783,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
       const commentsById = new Map(state.comments.map((comment) => [comment.id, comment]))
       for (const comment of state.comments) {
-        if (comment.museId === museId) continue
+        if (comment.isDeleted || comment.museId === museId) continue
         const post = state.posts.find((item) => item.id === comment.postId)
         if (!post || !canViewPost(post)) continue
 

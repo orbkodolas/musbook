@@ -33,7 +33,8 @@ export default function PostCard({
   onSelectMuse,
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
-  const count = comments.length > 0 || isOpen ? comments.length : post.commentCount
+  const visibleCommentCount = comments.filter((comment) => !comment.isDeleted).length
+  const count = visibleCommentCount > 0 || isOpen ? visibleCommentCount : post.commentCount
   const museIdentifier = post.username || post.museId || post.name
   const isOwnMuse = Boolean(myMuseId && post.museId && post.museId === myMuseId)
   const { label, full, iso } = formatRelativeDate(post.createdAt ?? post.created_at, i18n.language)

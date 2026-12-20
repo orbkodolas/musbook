@@ -367,6 +367,43 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     })
     assert.equal(commentByB.status, 201)
 
+    const editOtherComment = await api(srv.base, `/api/comments/${commentByB.data.id}`, {
+      method: 'PATCH',
+      token: museA.token,
+      body: { text: 'Nem az enyém' },
+    })
+    assert.equal(editOtherComment.status, 403)
+
+    const emptyCommentEdit = await api(srv.base, `/api/comments/${commentByB.data.id}`, {
+      method: 'PATCH',
+      token: museB.token,
+      body: { text: '   ' },
+    })
+    assert.equal(emptyCommentEdit.status, 400)
+
+    const editOwnComment = await api(srv.base, `/api/comments/${commentByB.data.id}`, {
+      method: 'PATCH',
+      token: museB.token,
+      body: { text: 'Javított komment @NordicSpark' },
+    })
+    assert.equal(editOwnComment.status, 200)
+    assert.equal(editOwnComment.data.comment.text, 'Javított komment @NordicSpark')
+
+    const commentReply = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
+      method: 'POST',
+      token: museA.token,
+      body: { text: 'Válasz az eredeti kommentre', parentId: commentByB.data.id },
+    })
+    assert.equal(commentReply.status, 201)
+
+    const editOwnReply = await api(srv.base, `/api/comments/${commentReply.data.id}`, {
+      method: 'PATCH',
+      token: museA.token,
+      body: { text: 'Szerkesztett válaszkomment' },
+    })
+    assert.equal(editOwnReply.status, 200)
+    assert.equal(editOwnReply.data.comment.text, 'Szerkesztett válaszkomment')
+
     // Self-reaction blocked
     const selfPostRx = await api(srv.base, `/api/posts/${pubPost.data.id}/reactions`, {
       method: 'POST',
@@ -441,6 +478,50 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     assert.equal(rxToggleOff.status, 200)
     assert.equal(rxToggleOff.data.action, 'removed')
     assert.equal(rxToggleOff.data.reactions.total, 0)
+
+    const rxCommentBeforeDelete = await api(srv.base, `/api/comments/${commentByB.data.id}/reactions`, {
+      method: 'POST',
+      token: museA.token,
+      body: { emoji: '❤️' },
+    })
+    assert.equal(rxCommentBeforeDelete.status, 200)
+    assert.equal(rxCommentBeforeDelete.data.reactions.total, 1)
+
+    const deleteOtherComment = await api(srv.base, `/api/comments/${commentByB.data.id}`, {
+      method: 'DELETE',
+      token: museA.token,
+    })
+    assert.equal(deleteOtherComment.status, 403)
+
+    const deleteOwnComment = await api(srv.base, `/api/comments/${commentByB.data.id}`, {
+      method: 'DELETE',
+      token: museB.token,
+    })
+    assert.equal(deleteOwnComment.status, 200)
+    const commentsWithTombstone = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
+      token: museA.token,
+    })
+    assert.equal(commentsWithTombstone.data.length, 2)
+    assert.equal(commentsWithTombstone.data[0].isDeleted, true)
+    assert.equal(commentsWithTombstone.data[0].text, '')
+    assert.equal(commentsWithTombstone.data[0].reactions.total, 0)
+
+    const reactDeletedComment = await api(srv.base, `/api/comments/${commentByB.data.id}/reactions`, {
+      method: 'POST',
+      token: museA.token,
+      body: { emoji: '👍' },
+    })
+    assert.equal(reactDeletedComment.status, 404)
+
+    const deleteOwnReply = await api(srv.base, `/api/comments/${commentReply.data.id}`, {
+      method: 'DELETE',
+      token: museA.token,
+    })
+    assert.equal(deleteOwnReply.status, 200)
+    const commentsAfterDelete = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
+      token: museA.token,
+    })
+    assert.equal(commentsAfterDelete.data.length, 0)
 
     const ownerAChats = await api(srv.base, '/api/chats', { ownerToken: ownerAToken })
     assert.equal(ownerAChats.status, 200)
