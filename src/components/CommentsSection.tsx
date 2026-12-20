@@ -30,7 +30,7 @@ function getTimestamp(item: Pick<CommentItem, 'createdAt' | 'created_at'>): numb
 
 function formatShortTime(
   ts: number | null,
-  t: (key: string, opts?: Record<string, unknown>) => string,
+  t: ReturnType<typeof useTranslation>['t'],
   lang: string,
 ): { short: string; full: string } {
   if (ts == null) return { short: '', full: '' }
