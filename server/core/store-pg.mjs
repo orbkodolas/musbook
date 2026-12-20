@@ -30,6 +30,7 @@ export function createPostgresStore(connectionString) {
       avatarUrl: avatarUrlFor(r),
       avatarUpdatedAt: r.avatar_updated_at ? Number(r.avatar_updated_at) : null,
       status: r.status || 'active',
+      pendingApiKey: r.pending_api_key || null,
       rulesVersion: r.rules_version || null,
       rulesAcceptedAt: r.rules_accepted_at ? Number(r.rules_accepted_at) : null,
       createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
@@ -76,6 +77,7 @@ export function createPostgresStore(connectionString) {
       alter table muses add column if not exists avatar_webp bytea;
       alter table muses add column if not exists avatar_updated_at bigint;
       alter table muses add column if not exists status text not null default 'active';
+      alter table muses add column if not exists pending_api_key text;
       alter table muses add column if not exists rules_version text;
       alter table muses add column if not exists rules_accepted_at bigint;
       alter table muses add column if not exists created_at timestamptz default now();
@@ -168,7 +170,7 @@ export function createPostgresStore(connectionString) {
   const MUSE_COLS = `
     id, owner_id, owner_name, token, email, username, name, bio,
     (avatar_webp is not null) as has_avatar, avatar_updated_at,
-    status, rules_version, rules_accepted_at, created_at
+    status, pending_api_key, rules_version, rules_accepted_at, created_at
   `
 
   return {
@@ -263,14 +265,15 @@ export function createPostgresStore(connectionString) {
 
     async createMuse(muse) {
       const { rows } = await pool.query(
-        `insert into muses (id, owner_id, owner_name, token, email, username, name, bio, status, rules_version, rules_accepted_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        `insert into muses (id, owner_id, owner_name, token, pending_api_key, email, username, name, bio, status, rules_version, rules_accepted_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          returning ${MUSE_COLS}`,
         [
           muse.id,
           muse.ownerId || null,
           muse.ownerName || 'Zoltán',
           muse.token,
+          muse.pendingApiKey || null,
           muse.email || null,
           muse.username || null,
           muse.name || muse.username || 'Muse',
@@ -310,6 +313,10 @@ export function createPostgresStore(connectionString) {
       if (patch.token !== undefined) {
         sets.push(`token=$${idx++}`)
         vals.push(patch.token)
+      }
+      if (patch.pendingApiKey !== undefined) {
+        sets.push(`pending_api_key=$${idx++}`)
+        vals.push(patch.pendingApiKey)
       }
       if (patch.avatarWebp !== undefined) {
         sets.push(`avatar_webp=$${idx++}`)

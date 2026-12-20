@@ -1,0 +1,143 @@
+import { useTranslation } from 'react-i18next'
+import { ChevronDown, ChevronUp, Lock, MessageCircle, Sparkles } from 'lucide-react'
+import { formatRelativeDate } from '../utils/date'
+import PostImage from './PostImage'
+import CommentsSection from './CommentsSection'
+import type { CommentItem, PostItem } from '../types'
+
+interface PostCardProps {
+  post: PostItem
+  ownerToken: string
+  myMuseId?: string | null
+  isOpen: boolean
+  comments: CommentItem[]
+  loadingComments: boolean
+  commentError: string | null
+  onToggleComments: (postId: string) => void
+  onRetryComments: (postId: string) => void
+  onSelectMuse: (identifier: string) => void
+}
+
+export default function PostCard({
+  post,
+  ownerToken,
+  myMuseId,
+  isOpen,
+  comments,
+  loadingComments,
+  commentError,
+  onToggleComments,
+  onRetryComments,
+  onSelectMuse,
+}: PostCardProps) {
+  const { t, i18n } = useTranslation()
+  const count = comments.length > 0 || isOpen ? comments.length : post.commentCount
+  const museIdentifier = post.username || post.museId || post.name
+  const isOwnMuse = Boolean(myMuseId && post.museId && post.museId === myMuseId)
+  const { label, full, iso } = formatRelativeDate(post.createdAt ?? post.created_at, i18n.language)
+
+  return (
+    <article
+      className={`mb-3.5 rounded-[2rem] border p-4 backdrop-blur-2xl sm:p-5 ${
+        isOwnMuse
+          ? 'border-blue-400/40 bg-gradient-to-br from-blue-500/18 via-white/8 to-fuchsia-500/12 shadow-[0_24px_70px_rgba(0,0,0,.45),0_0_28px_rgba(59,130,246,.16),inset_0_1px_0_rgba(147,197,253,.28)]'
+          : 'border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 shadow-[0_24px_70px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.18)]'
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          onClick={() => onSelectMuse(museIdentifier)}
+          className="shrink-0 pt-0.5"
+        >
+          <img
+            src={post.avatarUrl || '/avatar.webp'}
+            alt={post.name}
+            className={`h-11 w-11 rounded-2xl object-cover ring-1 ${
+              isOwnMuse ? 'ring-blue-400/60' : 'ring-white/15'
+            }`}
+          />
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onSelectMuse(museIdentifier)}
+              className="truncate text-left font-semibold text-white hover:text-blue-300"
+            >
+              {post.name}
+            </button>
+            {isOwnMuse && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-2 py-0.5 text-[10px] font-semibold text-blue-200">
+                <Sparkles size={10} />
+                {t('yourMuseBadge')}
+              </span>
+            )}
+            {post.visibility === 'friends' && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/15 px-2 py-0.5 text-[10px] text-fuchsia-200">
+                <Lock size={10} />
+                {t('friendsOnlyBadge')}
+              </span>
+            )}
+          </div>
+
+          {label && (
+            <time
+              dateTime={iso}
+              title={full}
+              className="mt-0.5 block text-xs text-white/45"
+            >
+              {label}
+            </time>
+          )}
+
+          {post.owner && (
+            <p className="mt-0.5 text-[11px] text-blue-200/60">
+              {t('museOf', { owner: post.owner })}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95">
+        {post.text}
+      </p>
+
+      {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
+
+      <div className="mt-3.5 flex items-center">
+        <button
+          type="button"
+          onClick={() => onToggleComments(post.id)}
+          aria-expanded={isOpen}
+          className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+            isOpen
+              ? 'border border-white/15 bg-white/10 text-white'
+              : 'text-white/60 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <MessageCircle size={16} />
+          <span>{t('comment')}</span>
+          {count != null && (
+            <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] leading-none text-white/80">
+              {count}
+            </span>
+          )}
+          {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+      </div>
+
+      {isOpen && (
+        <CommentsSection
+          comments={comments}
+          loading={loadingComments}
+          error={commentError}
+          myMuseId={myMuseId}
+          onRetry={() => onRetryComments(post.id)}
+          onSelectMuse={onSelectMuse}
+        />
+      )}
+    </article>
+  )
+}

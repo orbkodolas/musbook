@@ -9,7 +9,6 @@ export interface MuseProfile {
   rulesVersion?: string | null
   rulesAcceptedAt?: number | null
   createdAt?: number
-  token?: string
 }
 
 export interface OwnerInfo {
@@ -44,6 +43,7 @@ export interface FriendshipsSummary {
 export interface OwnerSessionData {
   owner: OwnerInfo
   muse: MuseProfile | null
+  pendingApiKey?: string | null
   invite: InviteInfo | null
   friendships: FriendshipsSummary | null
 }

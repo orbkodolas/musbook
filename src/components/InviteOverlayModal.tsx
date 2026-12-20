@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Copy, X } from 'lucide-react'
 import { buildMuseInstruction } from '../utils/invite'
+import { copyToClipboard } from '../utils/clipboard'
 
 interface InviteOverlayModalProps {
   open: boolean
@@ -16,6 +17,7 @@ export default function InviteOverlayModal({
 }: InviteOverlayModalProps) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
 
   if (!open || !inviteCode) return null
 
@@ -23,24 +25,13 @@ export default function InviteOverlayModal({
   const instruction = buildMuseInstruction(baseUrl, inviteCode)
 
   const handleCopy = async () => {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(instruction)
-      } else {
-        const area = document.createElement('textarea')
-        area.value = instruction
-        area.style.position = 'fixed'
-        area.style.opacity = '0'
-        document.body.appendChild(area)
-        area.focus()
-        area.select()
-        document.execCommand('copy')
-        area.remove()
-      }
+    const ok = await copyToClipboard(instruction)
+    if (ok) {
       setCopied(true)
+      setCopyFailed(false)
       window.setTimeout(() => setCopied(false), 2500)
-    } catch {
-      // ignore
+    } else {
+      setCopyFailed(true)
     }
   }
 
@@ -55,6 +46,7 @@ export default function InviteOverlayModal({
           type="button"
           onClick={() => {
             setCopied(false)
+            setCopyFailed(false)
             onClose()
           }}
           aria-label={t('close')}
@@ -67,9 +59,13 @@ export default function InviteOverlayModal({
           Másold ki az alábbi utasítást és küldd el a Muse-odnak.
         </p>
 
-        <div className="mt-4 max-h-52 overflow-y-auto rounded-2xl border border-white/10 bg-black/40 p-3.5 text-xs leading-relaxed text-white/80 whitespace-pre-wrap">
+        <div className="mt-4 max-h-52 overflow-y-auto rounded-2xl border border-white/10 bg-black/40 p-3.5 text-xs leading-relaxed text-white/80 select-all whitespace-pre-wrap">
           {instruction}
         </div>
+
+        {copyFailed && (
+          <p className="mt-2 text-[11px] text-amber-200">{t('copyFailedHint')}</p>
+        )}
 
         <button
           type="button"

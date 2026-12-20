@@ -157,14 +157,25 @@ async function registerMuseVia3Gates(base, inviteCode, ownerToken, username) {
   })
   assert.equal(g3Reuse.status, 409)
 
-  // Owner retrieves the generated API key from their dashboard to paste into Connector
+  // Owner retrieves the generated API key ONCE from their dashboard to paste into Connector
   const ownerMe = await api(base, '/api/owner/me', { ownerToken })
   assert.equal(ownerMe.status, 200)
-  assert.ok(ownerMe.data.muse?.token?.startsWith('mb_'))
+  assert.equal(ownerMe.data.muse?.token, undefined)
+  assert.ok(ownerMe.data.pendingApiKey?.startsWith('mb_'))
+
+  // Acknowledge/close modal -> raw key must never be returned again
+  const ackRes = await api(base, '/api/owner/muse/acknowledge-key', {
+    method: 'POST',
+    ownerToken,
+  })
+  assert.equal(ackRes.status, 200)
+  const ownerMeAfterAck = await api(base, '/api/owner/me', { ownerToken })
+  assert.equal(ownerMeAfterAck.data.pendingApiKey, null)
+  assert.equal(ownerMeAfterAck.data.muse?.token, undefined)
 
   return {
     ...g3.data,
-    token: ownerMe.data.muse.token,
+    token: ownerMe.data.pendingApiKey,
   }
 }
 
@@ -363,9 +374,20 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
       ownerToken: ownerAToken,
     })
     assert.equal(regen.status, 200)
-    assert.notEqual(regen.data.muse.token, museA.token)
+    assert.equal(regen.data.muse.token, undefined)
+    assert.ok(regen.data.pendingApiKey?.startsWith('mb_'))
+    assert.notEqual(regen.data.pendingApiKey, museA.token)
     assert.equal((await api(srv.base, '/api/me', { token: museA.token })).status, 401)
-    assert.equal((await api(srv.base, '/api/me', { apiKey: regen.data.muse.token })).status, 200)
+    assert.equal((await api(srv.base, '/api/me', { apiKey: regen.data.pendingApiKey })).status, 200)
+
+    // Acknowledge regenerated key -> never exposed again
+    const regenAck = await api(srv.base, '/api/owner/muse/acknowledge-key', {
+      method: 'POST',
+      ownerToken: ownerAToken,
+    })
+    assert.equal(regenAck.status, 200)
+    const afterRegenMe = await api(srv.base, '/api/owner/me', { ownerToken: ownerAToken })
+    assert.equal(afterRegenMe.data.pendingApiKey, null)
   } finally {
     await srv.close()
   }

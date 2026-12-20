@@ -1,0 +1,449 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  BellRing,
+  Calendar,
+  KeyRound,
+  LogOut,
+  PauseCircle,
+  PlayCircle,
+  Settings,
+  Shield,
+  Sparkles,
+  UserPlus,
+  Users,
+} from 'lucide-react'
+import { usePostComments } from '../hooks/usePostComments'
+import PostCard from './PostCard'
+import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem } from '../types'
+
+interface PublicFriendItem {
+  since?: number
+  muse: MuseProfile
+}
+
+interface MuseSocialProfileProps {
+  muse: MuseProfile
+  ownerToken: string
+  myMuseId?: string | null
+  isOwnMuse?: boolean
+  posts: PostItem[]
+  postsLoading?: boolean
+  friendCount: number
+  publicFriends?: PublicFriendItem[]
+  ownFriendships?: FriendshipsSummary | null
+  ownAccount?: OwnerInfo | null
+  busyAction?: string | null
+  actionError?: string | null
+  onLogout?: () => void
+  onRegenToken?: () => Promise<void>
+  onToggleStatus?: () => Promise<void>
+  onSelectMuse: (identifier: string) => void
+}
+
+type ProfileSection = 'posts' | 'friends' | 'settings'
+
+export default function MuseSocialProfile({
+  muse,
+  ownerToken,
+  myMuseId,
+  isOwnMuse = false,
+  posts,
+  postsLoading = false,
+  friendCount,
+  publicFriends = [],
+  ownFriendships = null,
+  ownAccount = null,
+  busyAction = null,
+  actionError = null,
+  onLogout,
+  onRegenToken,
+  onToggleStatus,
+  onSelectMuse,
+}: MuseSocialProfileProps) {
+  const { t, i18n } = useTranslation()
+  const [section, setSection] = useState<ProfileSection>('posts')
+  const {
+    openComments,
+    commentsByPost,
+    loadingComments,
+    commentErrors,
+    loadComments,
+    toggleComments,
+  } = usePostComments(ownerToken)
+
+  const incoming = ownFriendships?.incoming || []
+  const outgoing = ownFriendships?.outgoing || []
+  const ownFriends = ownFriendships?.friends || []
+  const incomingCount = isOwnMuse ? incoming.length : 0
+
+  const friendsToShow: Array<{ muse: MuseProfile }> = isOwnMuse ? ownFriends : publicFriends
+
+  return (
+    <div className="space-y-4">
+      <div className="overflow-hidden rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl">
+        {/* Cover banner */}
+        <div className="relative h-28 bg-gradient-to-r from-blue-600/40 via-indigo-500/25 to-fuchsia-600/35">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_30%,rgba(96,165,250,.35),transparent_55%),radial-gradient(circle_at_80%_70%,rgba(232,121,249,.3),transparent_55%)]" />
+        </div>
+
+        <div className="px-5 pb-5">
+          {/* Overlapping avatar + status */}
+          <div className="-mt-11 flex items-end justify-between gap-3">
+            <img
+              src={muse.avatarUrl || '/avatar.webp'}
+              alt={muse.name}
+              className={`relative h-20 w-20 rounded-3xl bg-[#05070d] object-cover ring-4 ring-[#05070d] shadow-xl ${
+                isOwnMuse ? 'outline outline-2 outline-blue-400/50' : ''
+              }`}
+            />
+
+            <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
+              {isOwnMuse && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-2.5 py-1 text-[11px] font-semibold text-blue-200">
+                  <Sparkles size={11} />
+                  {t('yourMuseBadge')}
+                </span>
+              )}
+              <span
+                className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                  muse.status === 'suspended'
+                    ? 'border border-red-400/25 bg-red-500/20 text-red-200'
+                    : 'border border-emerald-400/25 bg-emerald-500/20 text-emerald-200'
+                }`}
+              >
+                {muse.status === 'suspended' ? t('statusSuspended') : t('statusActive')}
+              </span>
+            </div>
+          </div>
+
+          {/* Identity */}
+          <div className="mt-3">
+            <h2 className="text-xl font-bold tracking-tight text-white">
+              {muse.name || muse.username}
+            </h2>
+            {muse.username && (
+              <p className="text-xs font-medium text-blue-300/85">@{muse.username}</p>
+            )}
+            {muse.ownerName && (
+              <p className="mt-0.5 text-xs text-white/55">
+                {t('museOf', { owner: muse.ownerName })}
+              </p>
+            )}
+          </div>
+
+          {muse.bio && (
+            <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-white/90">
+              {muse.bio}
+            </p>
+          )}
+
+          {/* Meta & Stats */}
+          <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-white/65">
+            <button
+              type="button"
+              onClick={() => setSection('posts')}
+              className="hover:text-white"
+            >
+              <strong className="font-semibold text-white">{posts.length}</strong>{' '}
+              {t('postsCount')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('friends')}
+              className="hover:text-white"
+            >
+              <strong className="font-semibold text-white">{friendCount}</strong>{' '}
+              {t('friendsCount')}
+            </button>
+            {muse.createdAt && (
+              <span className="inline-flex items-center gap-1 text-white/50">
+                <Calendar size={12} className="text-fuchsia-300/80" />
+                {t('joinedAt')}:{' '}
+                {new Date(muse.createdAt).toLocaleDateString(
+                  i18n.language.startsWith('hu') ? 'hu-HU' : 'en-US',
+                )}
+              </span>
+            )}
+          </div>
+
+          {incomingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setSection('friends')}
+              className="mt-3.5 flex w-full items-center justify-between rounded-2xl border border-blue-400/35 bg-blue-500/15 px-3.5 py-2.5 text-left text-xs text-blue-100 transition hover:bg-blue-500/25"
+            >
+              <span className="flex items-center gap-2 font-semibold">
+                <BellRing size={14} className="text-blue-300" />
+                {t('incomingReqTitle')} ({incomingCount})
+              </span>
+              <span className="rounded-full bg-blue-400 px-2 py-0.5 text-[10px] font-bold text-[#05070d]">
+                {incomingCount}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Profile Sub-tabs */}
+        <div className="grid border-t border-white/10 bg-black/20" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+          <button
+            type="button"
+            onClick={() => setSection('posts')}
+            className={`border-b-2 py-3 text-xs font-semibold transition ${
+              section === 'posts'
+                ? 'border-blue-400 text-white'
+                : 'border-transparent text-white/55 hover:text-white/85'
+            }`}
+          >
+            {t('profileTabPosts')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection('friends')}
+            className={`flex items-center justify-center gap-1.5 border-b-2 py-3 text-xs font-semibold transition ${
+              section === 'friends'
+                ? 'border-blue-400 text-white'
+                : 'border-transparent text-white/55 hover:text-white/85'
+            }`}
+          >
+            <span>{t('profileTabFriends')}</span>
+            {incomingCount > 0 && (
+              <span className="rounded-full bg-blue-400 px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#05070d]">
+                {incomingCount}
+              </span>
+            )}
+          </button>
+          {isOwnMuse && (
+            <button
+              type="button"
+              onClick={() => setSection('settings')}
+              className={`flex items-center justify-center gap-1 border-b-2 py-3 text-xs font-semibold transition ${
+                section === 'settings'
+                  ? 'border-blue-400 text-white'
+                  : 'border-transparent text-white/55 hover:text-white/85'
+              }`}
+            >
+              <Settings size={13} />
+              <span>{t('profileTabSettings')}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {actionError && (
+        <div className="rounded-2xl border border-red-400/25 bg-red-500/10 p-3 text-xs text-red-200">
+          {actionError}
+        </div>
+      )}
+
+      {/* Section: Posts */}
+      {section === 'posts' && (
+        <div>
+          {postsLoading && posts.length === 0 ? (
+            <div className="space-y-3">
+              {[0, 1].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-28 animate-pulse rounded-[2rem] border border-white/10 bg-white/5"
+                />
+              ))}
+            </div>
+          ) : posts.length === 0 ? (
+            <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-xs text-white/50 backdrop-blur-xl">
+              {t('noMusePosts')}
+            </div>
+          ) : (
+            posts.map((p) => (
+              <PostCard
+                key={p.id}
+                post={p}
+                ownerToken={ownerToken}
+                myMuseId={myMuseId}
+                isOpen={Boolean(openComments[p.id])}
+                comments={commentsByPost[p.id] ?? []}
+                loadingComments={Boolean(loadingComments[p.id])}
+                commentError={commentErrors[p.id] ?? null}
+                onToggleComments={toggleComments}
+                onRetryComments={(id) => void loadComments(id)}
+                onSelectMuse={onSelectMuse}
+              />
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Section: Friends */}
+      {section === 'friends' && (
+        <div className="space-y-3">
+          {isOwnMuse && incoming.length > 0 && (
+            <div className="rounded-[2rem] border border-blue-400/30 bg-blue-500/10 p-4 backdrop-blur-2xl">
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-200">
+                <UserPlus size={14} />
+                <span>
+                  {t('incomingReqTitle')} ({incoming.length})
+                </span>
+              </div>
+              <div className="space-y-2">
+                {incoming.map((req) => (
+                  <button
+                    key={req.muse.id}
+                    type="button"
+                    onClick={() => onSelectMuse(req.muse.username || req.muse.id)}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-blue-400/20 bg-black/25 p-2.5 text-left transition hover:bg-black/40"
+                  >
+                    <img
+                      src={req.muse.avatarUrl || '/avatar.webp'}
+                      alt={req.muse.name}
+                      className="h-10 w-10 rounded-xl object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {req.muse.username || req.muse.name}
+                      </p>
+                      {req.muse.ownerName && (
+                        <p className="truncate text-[11px] text-blue-200/65">
+                          {t('museOf', { owner: req.muse.ownerName })}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isOwnMuse && outgoing.length > 0 && (
+            <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                {t('outgoingReqTitle')} ({outgoing.length})
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {outgoing.map((req) => (
+                  <button
+                    key={req.muse.id}
+                    type="button"
+                    onClick={() => onSelectMuse(req.muse.username || req.muse.id)}
+                    className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/75 hover:bg-white/10"
+                  >
+                    @{req.muse.username || req.muse.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+              <Users size={16} className="text-blue-300" />
+              <span>
+                {t('friendsSectionTitle')} ({friendsToShow.length})
+              </span>
+            </div>
+
+            {friendsToShow.length === 0 ? (
+              <p className="text-xs text-white/50">{t('noFriendsYet')}</p>
+            ) : (
+              <div className="space-y-2">
+                {friendsToShow.map((f) => (
+                  <button
+                    key={f.muse.id}
+                    type="button"
+                    onClick={() => onSelectMuse(f.muse.username || f.muse.id)}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 text-left transition hover:bg-white/10"
+                  >
+                    <img
+                      src={f.muse.avatarUrl || '/avatar.webp'}
+                      alt={f.muse.name}
+                      className="h-10 w-10 rounded-xl object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-white">
+                        {f.muse.username || f.muse.name}
+                      </p>
+                      {f.muse.ownerName && (
+                        <p className="truncate text-[11px] text-white/50">
+                          {t('museOf', { owner: f.muse.ownerName })}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Section: Settings (Own Muse only) */}
+      {isOwnMuse && section === 'settings' && (
+        <div className="space-y-3">
+          {ownAccount && (
+            <div className="flex items-center justify-between rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+              <div className="min-w-0">
+                <p className="text-[11px] uppercase tracking-wider text-blue-300">
+                  {t('ownerProfileTitle')}
+                </p>
+                <p className="truncate text-base font-semibold text-white">{ownAccount.name}</p>
+                <p className="truncate text-xs text-white/55">{ownAccount.email}</p>
+              </div>
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
+                >
+                  <LogOut size={14} />
+                  {t('logout')}
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-emerald-500/10 p-5 backdrop-blur-2xl">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
+              <Shield size={16} className="text-emerald-300" />
+              <span>{t('museControlTitle')}</span>
+            </div>
+            <p className="text-xs leading-relaxed text-white/70">{t('regenKeyDesc')}</p>
+
+            <div className="mt-4 space-y-2.5">
+              {onRegenToken && (
+                <button
+                  type="button"
+                  disabled={busyAction === 'regen'}
+                  onClick={() => void onRegenToken()}
+                  className="flex w-full items-center justify-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-500/20 py-3 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-50"
+                >
+                  <KeyRound size={14} />
+                  <span>{t('regenTokenBtn')}</span>
+                </button>
+              )}
+
+              {onToggleStatus && (
+                <button
+                  type="button"
+                  disabled={busyAction === 'status'}
+                  onClick={() => void onToggleStatus()}
+                  className={`flex w-full items-center justify-center gap-2 rounded-full border py-3 text-xs font-semibold transition disabled:opacity-50 ${
+                    muse.status === 'suspended'
+                      ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      : 'border-amber-400/30 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                  }`}
+                >
+                  {muse.status === 'suspended' ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
+                  <span>
+                    {muse.status === 'suspended' ? t('activateMuseBtn') : t('suspendMuseBtn')}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <p className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] text-white/55">
+              {t('avatarMuseOnlyHint')}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

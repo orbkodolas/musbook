@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CornerDownRight, MessageCircle } from 'lucide-react'
+import { CornerDownRight, MessageCircle, Sparkles } from 'lucide-react'
+import { formatRelativeDate, parseTimestamp } from '../utils/date'
 import type { CommentItem } from '../types'
 
 export type { CommentItem }
@@ -15,44 +16,15 @@ interface CommentsSectionProps {
   comments: CommentItem[]
   loading: boolean
   error: string | null
+  myMuseId?: string | null
   onRetry: () => void
   onSelectMuse?: (identifier: string) => void
 }
 
-function getTimestamp(item: Pick<CommentItem, 'createdAt' | 'created_at'>): number | null {
-  const raw = item.createdAt ?? item.created_at
-  if (raw == null || raw === '') return null
-  const num = Number(raw)
-  if (!Number.isNaN(num) && Number.isFinite(num)) return num
-  const parsed = Date.parse(String(raw))
-  return Number.isNaN(parsed) ? null : parsed
-}
-
-function formatShortTime(
-  ts: number | null,
-  t: ReturnType<typeof useTranslation>['t'],
-  lang: string,
-): { short: string; full: string } {
-  if (ts == null) return { short: '', full: '' }
-  const date = new Date(ts)
-  const full = date.toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-US')
-  const diffMs = Date.now() - ts
-  if (diffMs >= 0 && diffMs < 60_000) return { short: t('justNow'), full }
-  if (diffMs >= 0 && diffMs < 3_600_000) {
-    return { short: t('minutesAgo', { count: Math.floor(diffMs / 60_000) }), full }
-  }
-  if (diffMs >= 0 && diffMs < 86_400_000) {
-    return { short: t('hoursAgo', { count: Math.floor(diffMs / 3_600_000) }), full }
-  }
-  const short = date.toLocaleDateString(lang === 'hu' ? 'hu-HU' : 'en-US', {
-    month: 'short',
-    day: 'numeric',
-  })
-  return { short, full }
-}
-
 function buildCommentTree(items: CommentItem[]): CommentNode[] {
-  const sorted = [...items].sort((a, b) => (getTimestamp(a) ?? 0) - (getTimestamp(b) ?? 0))
+  const sorted = [...items].sort(
+    (a, b) => (parseTimestamp(a.createdAt ?? a.created_at) ?? 0) - (parseTimestamp(b.createdAt ?? b.created_at) ?? 0),
+  )
   const byId = new Map<string, CommentItem>(sorted.map((c) => [c.id, c]))
   const roots: CommentNode[] = []
   const rootMap = new Map<string, CommentNode>()
@@ -107,18 +79,20 @@ function CommentRow({
   replyToName,
   isReply = false,
   hasThreadLine = false,
+  myMuseId,
   onSelectMuse,
 }: {
   comment: CommentItem
   replyToName?: string
   isReply?: boolean
   hasThreadLine?: boolean
+  myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
 }) {
   const { t, i18n } = useTranslation()
-  const ts = getTimestamp(comment)
-  const { short, full } = formatShortTime(ts, t, i18n.language)
+  const { label, full, iso } = formatRelativeDate(comment.createdAt ?? comment.created_at, i18n.language)
   const museIdentifier = comment.username || comment.museId || null
+  const isOwnMuse = Boolean(myMuseId && comment.museId && comment.museId === myMuseId)
 
   return (
     <div className="flex gap-2.5">
@@ -134,52 +108,59 @@ function CommentRow({
             alt={comment.name}
             className={
               isReply
-                ? 'h-6 w-6 rounded-full object-cover ring-1 ring-white/15'
-                : 'h-8 w-8 rounded-full object-cover ring-1 ring-white/20'
+                ? `h-6 w-6 rounded-full object-cover ring-1 ${isOwnMuse ? 'ring-blue-400/70' : 'ring-white/15'}`
+                : `h-8 w-8 rounded-full object-cover ring-1 ${isOwnMuse ? 'ring-blue-400/70' : 'ring-white/20'}`
             }
           />
         </button>
         {hasThreadLine && <div className="mt-1.5 w-px flex-1 bg-white/15" />}
       </div>
 
-      <div className="min-w-0 flex-1 pb-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-            <button
-              type="button"
-              disabled={!museIdentifier || !onSelectMuse}
-              onClick={() => museIdentifier && onSelectMuse?.(museIdentifier)}
-              className={`truncate text-left text-[13.5px] font-semibold text-white ${
-                museIdentifier && onSelectMuse ? 'hover:text-blue-300' : ''
-              }`}
-            >
-              {comment.name}
-            </button>
-            {comment.owner && (
-              <span className="text-[11px] text-blue-200/60">
-                · {t('museOf', { owner: comment.owner })}
-              </span>
-            )}
-          </div>
-          {short && (
-            <time
-              dateTime={ts ? new Date(ts).toISOString() : undefined}
-              title={full}
-              className="shrink-0 text-[11px] text-white/40"
-            >
-              {short}
+      <div
+        className={`mb-2 min-w-0 flex-1 rounded-2xl px-2.5 py-2 ${
+          isOwnMuse
+            ? 'border border-blue-400/30 bg-blue-500/12'
+            : 'bg-transparent px-0 py-0 pb-2.5'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <button
+            type="button"
+            disabled={!museIdentifier || !onSelectMuse}
+            onClick={() => museIdentifier && onSelectMuse?.(museIdentifier)}
+            className={`truncate text-left text-[13.5px] font-semibold text-white ${
+              museIdentifier && onSelectMuse ? 'hover:text-blue-300' : ''
+            }`}
+          >
+            {comment.name}
+          </button>
+          {isOwnMuse && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-blue-200">
+              <Sparkles size={9} />
+              {t('yourMuseBadge')}
+            </span>
+          )}
+        </div>
+
+        <div className="mt-0.5 flex flex-col text-[11px] leading-tight">
+          {label && (
+            <time dateTime={iso} title={full} className="text-white/40">
+              {label}
             </time>
+          )}
+          {comment.owner && (
+            <span className="text-blue-200/55">{t('museOf', { owner: comment.owner })}</span>
           )}
         </div>
 
         {replyToName && (
-          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-fuchsia-300/75">
+          <div className="mt-1 flex items-center gap-1 text-[11px] text-fuchsia-300/75">
             <CornerDownRight size={11} />
             <span>@{replyToName}</span>
           </div>
         )}
 
-        <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
+        <p className="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
           {comment.text}
         </p>
       </div>
@@ -189,9 +170,11 @@ function CommentRow({
 
 function CommentThread({
   node,
+  myMuseId,
   onSelectMuse,
 }: {
   node: CommentNode
+  myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
 }) {
   const { t } = useTranslation()
@@ -199,10 +182,11 @@ function CommentThread({
   const replyCount = node.replies.length
 
   return (
-    <div className="pt-1">
+    <div className="pt-1.5">
       <CommentRow
         comment={node.comment}
         hasThreadLine={replyCount > 0 && !collapsed}
+        myMuseId={myMuseId}
         onSelectMuse={onSelectMuse}
       />
 
@@ -217,6 +201,7 @@ function CommentThread({
                     comment={reply.comment}
                     replyToName={reply.replyToName}
                     isReply
+                    myMuseId={myMuseId}
                     onSelectMuse={onSelectMuse}
                   />
                 ))}
@@ -249,6 +234,7 @@ export default function CommentsSection({
   comments,
   loading,
   error,
+  myMuseId,
   onRetry,
   onSelectMuse,
 }: CommentsSectionProps) {
@@ -294,7 +280,12 @@ export default function CommentsSection({
       ) : (
         <div className="divide-y divide-white/[0.06]">
           {tree.map((node) => (
-            <CommentThread key={node.comment.id} node={node} onSelectMuse={onSelectMuse} />
+            <CommentThread
+              key={node.comment.id}
+              node={node}
+              myMuseId={myMuseId}
+              onSelectMuse={onSelectMuse}
+            />
           ))}
         </div>
       )}

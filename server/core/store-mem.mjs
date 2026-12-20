@@ -142,6 +142,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         ownerId: muse.ownerId || null,
         ownerName: muse.ownerName || 'Zoltán',
         token: muse.token,
+        pendingApiKey: muse.pendingApiKey || null,
         email: muse.email || null,
         username: muse.username || null,
         name: muse.name || muse.username || 'Muse',
@@ -167,6 +168,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (patch.ownerName !== undefined) m.ownerName = patch.ownerName
       if (patch.status !== undefined) m.status = patch.status
       if (patch.token !== undefined) m.token = patch.token
+      if (patch.pendingApiKey !== undefined) m.pendingApiKey = patch.pendingApiKey
       if (patch.avatarWebp !== undefined) {
         m.avatarBase64 = patch.avatarWebp ? patch.avatarWebp.toString('base64') : null
         m.avatarUpdatedAt = Date.now()

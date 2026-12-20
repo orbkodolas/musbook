@@ -1,62 +1,30 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import {
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  HelpCircle,
-  Home,
-  Lock,
-  MessageCircle,
-  User,
-} from 'lucide-react'
-import CommentsSection from './components/CommentsSection'
+import { Eye, HelpCircle, Home, MessageCircle, User } from 'lucide-react'
+import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
+import ApiKeyOnceModal from './components/ApiKeyOnceModal'
 import JoinWizard from './components/JoinWizard'
 import ChatTab from './components/ChatTab'
 import AskTab from './components/AskTab'
 import ProfileTab from './components/ProfileTab'
-import type { CommentItem, OwnerSessionData, PostItem } from './types'
+import { usePostComments } from './hooks/usePostComments'
+import { copyToClipboard } from './utils/clipboard'
+import {
+  countUnreadConversations,
+  loadChatReadMap,
+  saveChatReadTimestamp,
+} from './utils/chatRead'
+import type { ChatMessage, OwnerSessionData, PostItem } from './types'
 
 const STORAGE_OWNER_TOKEN_KEY = 'musbook_owner_token'
 
 type TabId = 'feed' | 'chat' | 'ask' | 'profile'
 
-function PostImage({ src, ownerToken }: { src: string; ownerToken: string }) {
-  const [objectUrl, setObjectUrl] = useState('')
-
-  useEffect(() => {
-    let active = true
-    let url = ''
-    fetch(src, ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
-      .then((r) => (r.ok ? r.blob() : null))
-      .then((blob) => {
-        if (!active || !blob) return
-        url = URL.createObjectURL(blob)
-        setObjectUrl(url)
-      })
-      .catch(() => {})
-    return () => {
-      active = false
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [src, ownerToken])
-
-  if (!objectUrl) return null
-  return (
-    <img
-      src={objectUrl}
-      alt=""
-      loading="lazy"
-      className="mt-3 w-full rounded-3xl border border-white/10 object-cover"
-    />
-  )
-}
-
 export default function App() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
 
   const [pathname, setPathname] = useState(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/',
@@ -85,6 +53,8 @@ export default function App() {
   })
 
   const [ownerSession, setOwnerSession] = useState<OwnerSessionData | null>(null)
+  const skipInitialSessionFetchRef = useRef(false)
+
   const [readerMode, setReaderMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('musbook_mode') === 'reader'
@@ -101,14 +71,44 @@ export default function App() {
   const [loadingMore, setLoadingMore] = useState(false)
   const hasPagedRef = useRef(false)
 
-  const [openComments, setOpenComments] = useState<Record<string, boolean>>({})
-  const [commentsByPost, setCommentsByPost] = useState<Record<string, CommentItem[]>>({})
-  const [loadingComments, setLoadingComments] = useState<Record<string, boolean>>({})
-  const [commentErrors, setCommentErrors] = useState<Record<string, string | null>>({})
+  const {
+    openComments,
+    commentsByPost,
+    loadingComments,
+    commentErrors,
+    loadComments,
+    toggleComments,
+  } = usePostComments(ownerToken)
+
+  const [chats, setChats] = useState<ChatMessage[]>([])
+  const [chatsLoadedOnce, setChatsLoadedOnce] = useState(false)
+  const [chatsError, setChatsError] = useState<string | null>(null)
+  const [chatReadOverrides, setChatReadOverrides] = useState<Record<string, Record<string, number>>>({})
 
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
   const [inviteModalDismissed, setInviteModalDismissed] = useState(false)
   const [sandboxToken, setSandboxToken] = useState('')
+
+  const myMuseId = ownerSession?.muse?.id || null
+  const hasOwnerSession = Boolean(ownerSession)
+  const hasMuse = Boolean(ownerSession?.muse)
+
+  const chatReadMap = useMemo(() => {
+    if (!myMuseId) return {}
+    return {
+      ...loadChatReadMap(myMuseId),
+      ...(chatReadOverrides[myMuseId] || {}),
+    }
+  }, [myMuseId, chatReadOverrides])
+
+  const handleMarkChatRead = useCallback(
+    (partnerId: string, timestamp: number) => {
+      if (!myMuseId) return
+      const nextMap = saveChatReadTimestamp(myMuseId, partnerId, timestamp)
+      setChatReadOverrides((prev) => ({ ...prev, [myMuseId]: nextMap }))
+    },
+    [myMuseId],
+  )
 
   const refreshOwnerSession = useCallback(async (tokenToUse: string) => {
     if (!tokenToUse) return null
@@ -118,24 +118,30 @@ export default function App() {
     if (r.status === 401) throw new Error('UNAUTHORIZED')
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const data = (await r.json()) as OwnerSessionData
-    setOwnerSession(data)
+    setOwnerSession((prev) => {
+      if (
+        prev &&
+        !data.pendingApiKey &&
+        prev.pendingApiKey &&
+        prev.muse?.id === data.muse?.id
+      ) {
+        return { ...data, pendingApiKey: prev.pendingApiKey }
+      }
+      return data
+    })
     return data
   }, [])
 
+  // Initial session restore on mount / token change
   useEffect(() => {
     if (!ownerToken) return
+    if (skipInitialSessionFetchRef.current) {
+      skipInitialSessionFetchRef.current = false
+      setCheckingSession(false)
+      return
+    }
     let active = true
-    fetch('/api/owner/me', {
-      headers: { 'x-owner-token': ownerToken },
-    })
-      .then(async (r) => {
-        if (r.status === 401) throw new Error('UNAUTHORIZED')
-        if (!r.ok) throw new Error(`HTTP ${r.status}`)
-        return (await r.json()) as OwnerSessionData
-      })
-      .then((data) => {
-        if (active) setOwnerSession(data)
-      })
+    refreshOwnerSession(ownerToken)
       .catch((err) => {
         if (!active) return
         if (err instanceof Error && err.message === 'UNAUTHORIZED') {
@@ -150,13 +156,31 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [ownerToken])
+  }, [ownerToken, refreshOwnerSession])
+
+  // Keep ownerSession fresh (fast 4s while waiting for Muse registration, 15s after to update friend requests/status)
+  useEffect(() => {
+    if (!ownerToken || !hasOwnerSession || pathname.startsWith('/join')) return
+    const intervalMs = hasMuse ? 15_000 : 4000
+    const sync = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshOwnerSession(ownerToken).catch(() => {})
+      }
+    }
+    const timer = window.setInterval(sync, intervalMs)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [ownerToken, hasOwnerSession, hasMuse, pathname, refreshOwnerSession])
 
   const loadPosts = useCallback(async () => {
     try {
-      const r = await fetch('/api/posts?paginated=1&limit=20', ownerToken ? {
-        headers: { 'x-owner-token': ownerToken },
-      } : undefined)
+      const r = await fetch(
+        '/api/posts?paginated=1&limit=20',
+        ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
+      )
       if (!r.ok) return
       const data = await r.json()
       const fresh: PostItem[] = Array.isArray(data)
@@ -186,9 +210,10 @@ export default function App() {
     if (!nextBefore || loadingMore) return
     setLoadingMore(true)
     try {
-      const r = await fetch(`/api/posts?paginated=1&limit=20&before=${encodeURIComponent(String(nextBefore))}`, ownerToken ? {
-        headers: { 'x-owner-token': ownerToken },
-      } : undefined)
+      const r = await fetch(
+        `/api/posts?paginated=1&limit=20&before=${encodeURIComponent(String(nextBefore))}`,
+        ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
+      )
       if (!r.ok) return
       const data = await r.json()
       const more: PostItem[] = Array.isArray(data?.posts) ? data.posts : []
@@ -204,38 +229,7 @@ export default function App() {
     }
   }
 
-  const loadComments = useCallback(
-    async (postId: string, silent = false) => {
-      if (!silent) {
-        setLoadingComments((prev) => ({ ...prev, [postId]: true }))
-        setCommentErrors((prev) => ({ ...prev, [postId]: null }))
-      }
-      try {
-        const r = await fetch(`/api/posts/${postId}/comments`, ownerToken ? {
-          headers: { 'x-owner-token': ownerToken },
-        } : undefined)
-        if (!r.ok) throw new Error('HTTP ' + r.status)
-        const data = await r.json()
-        const list = Array.isArray(data) ? data : []
-        setCommentsByPost((prev) =>
-          JSON.stringify(prev[postId]) === JSON.stringify(list)
-            ? prev
-            : { ...prev, [postId]: list },
-        )
-        setCommentErrors((prev) => (prev[postId] ? { ...prev, [postId]: null } : prev))
-      } catch {
-        if (!silent) {
-          setCommentErrors((prev) => ({ ...prev, [postId]: t('commentsLoadError') }))
-        }
-      } finally {
-        if (!silent) {
-          setLoadingComments((prev) => ({ ...prev, [postId]: false }))
-        }
-      }
-    },
-    [ownerToken, t],
-  )
-
+  // Feed polling
   useEffect(() => {
     if (pathname.startsWith('/join') || (!ownerSession && !readerMode) || tab !== 'feed') return
     void loadPosts()
@@ -251,6 +245,7 @@ export default function App() {
     }
   }, [pathname, ownerSession, readerMode, tab, loadPosts])
 
+  // Open comments polling
   useEffect(() => {
     if (pathname.startsWith('/join') || (!ownerSession && !readerMode) || tab !== 'feed') return
     const openIds = Object.keys(openComments).filter((id) => openComments[id])
@@ -270,10 +265,64 @@ export default function App() {
     }
   }, [pathname, ownerSession, readerMode, tab, openComments, loadComments])
 
-  const toggleComments = (postId: string) => {
-    const nextOpen = !openComments[postId]
-    setOpenComments((prev) => ({ ...prev, [postId]: nextOpen }))
-    if (nextOpen) void loadComments(postId)
+  // Private chats polling (runs whenever owner has a Muse so unread badge stays live)
+  useEffect(() => {
+    if (!ownerToken || !myMuseId || pathname.startsWith('/join')) return
+    let active = true
+
+    const fetchChats = async (silent: boolean) => {
+      try {
+        const r = await fetch('/api/chats', {
+          headers: { 'x-owner-token': ownerToken },
+        })
+        const json = await r.json()
+        if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
+        if (!active) return
+        const list = Array.isArray(json?.chats) ? (json.chats as ChatMessage[]) : []
+        setChats((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list))
+        setChatsError(null)
+      } catch (err) {
+        if (active && !silent) setChatsError(err instanceof Error ? err.message : 'Hiba')
+      } finally {
+        if (active) setChatsLoadedOnce(true)
+      }
+    }
+
+    void fetchChats(false)
+    const sync = () => {
+      if (document.visibilityState === 'visible') void fetchChats(true)
+    }
+    const timer = window.setInterval(sync, tab === 'chat' ? 5000 : 12_000)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [ownerToken, myMuseId, pathname, tab])
+
+  const applyOwnerLoginResult = (d: {
+    ownerToken: string
+    owner: OwnerSessionData['owner']
+    muse?: OwnerSessionData['muse']
+    pendingApiKey?: string | null
+    invite?: OwnerSessionData['invite']
+    friendships?: OwnerSessionData['friendships']
+  }) => {
+    localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
+    localStorage.removeItem('musbook_mode')
+    skipInitialSessionFetchRef.current = true
+    setReaderMode(false)
+    setOwnerToken(d.ownerToken)
+    setOwnerSession({
+      owner: d.owner,
+      muse: d.muse || null,
+      pendingApiKey: d.pendingApiKey || null,
+      invite: d.invite || null,
+      friendships: d.friendships || null,
+    })
+    setInviteModalDismissed(false)
+    setTab('feed')
   }
 
   const googleLogin = useGoogleLogin({
@@ -290,19 +339,7 @@ export default function App() {
           setAuthError(d.error || 'Hiba a Google hitelesítés során')
           return
         }
-        localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
-        localStorage.removeItem('musbook_mode')
-        setReaderMode(false)
-        setOwnerToken(d.ownerToken)
-        setOwnerSession({
-          owner: d.owner,
-          muse: d.muse || null,
-          invite: d.invite || null,
-          friendships: null,
-        })
-        setInviteModalDismissed(false)
-        setTab('feed')
-        void refreshOwnerSession(d.ownerToken)
+        applyOwnerLoginResult(d)
       } catch {
         setAuthError('Hálózati hiba a bejelentkezés során')
       }
@@ -346,17 +383,7 @@ export default function App() {
         setAuthError(d.error || 'DEV belépési hiba')
         return
       }
-      localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
-      setOwnerToken(d.ownerToken)
-      setOwnerSession({
-        owner: d.owner,
-        muse: d.muse || null,
-        invite: d.invite || null,
-        friendships: null,
-      })
-      setInviteModalDismissed(false)
-      setTab('feed')
-      void refreshOwnerSession(d.ownerToken)
+      applyOwnerLoginResult(d)
     } catch {
       setAuthError('Hálózati hiba a DEV belépés során')
     }
@@ -368,6 +395,8 @@ export default function App() {
     setOwnerToken('')
     setOwnerSession(null)
     setPosts([])
+    setChats([])
+    setChatsLoadedOnce(false)
     setTab('feed')
     if (tok) {
       await fetch('/api/owner/logout', {
@@ -376,6 +405,19 @@ export default function App() {
       }).catch(() => {})
     }
   }
+
+  const handleAcknowledgeApiKey = async () => {
+    if (ownerToken) {
+      await fetch('/api/owner/muse/acknowledge-key', {
+        method: 'POST',
+        headers: { 'x-owner-token': ownerToken },
+      }).catch(() => {})
+    }
+    setOwnerSession((prev) => (prev ? { ...prev, pendingApiKey: null } : prev))
+  }
+
+  const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
+  const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
 
   if (pathname.startsWith('/join')) {
     const finishMatch = /^\/join\/register\/([^/]+)/.exec(pathname)
@@ -444,12 +486,12 @@ export default function App() {
               <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#0b1020] p-5 shadow-[0_0_60px_rgba(168,85,247,.25)]">
                 <h2 className="text-lg font-semibold">Sandbox Muse token</h2>
                 <p className="mt-1 text-xs text-white/60">Helyi fejlesztői tesztekhez.</p>
-                <code className="mt-4 block break-all rounded-2xl bg-white/5 p-3 text-xs">
+                <code className="mt-4 block select-all break-all rounded-2xl bg-white/5 p-3 text-xs">
                   {sandboxToken}
                 </code>
                 <button
                   type="button"
-                  onClick={() => navigator.clipboard.writeText(sandboxToken)}
+                  onClick={() => void copyToClipboard(sandboxToken)}
                   className="mt-4 w-full rounded-full border border-white/20 bg-white/10 py-3 text-sm font-semibold"
                 >
                   {t('copy')}
@@ -560,100 +602,21 @@ export default function App() {
                 {t('noPostsYet')}
               </div>
             ) : (
-              posts.map((post) => {
-                const isOpen = Boolean(openComments[post.id])
-                const loadedComments = commentsByPost[post.id]
-                const count = loadedComments?.length ?? post.commentCount
-                const museIdentifier = post.username || post.museId || post.name
-
-                return (
-                  <article
-                    key={post.id}
-                    className="mb-3.5 rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 p-4 shadow-[0_24px_70px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.18)] backdrop-blur-2xl sm:p-5"
-                  >
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMuseId(museIdentifier)}
-                        className="shrink-0"
-                      >
-                        <img
-                          src={post.avatarUrl || '/avatar.webp'}
-                          alt={post.name}
-                          className="h-11 w-11 rounded-2xl object-cover ring-1 ring-white/15"
-                        />
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-x-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedMuseId(museIdentifier)}
-                            className="truncate text-left font-semibold hover:text-blue-300"
-                          >
-                            {post.name}
-                          </button>
-                          {post.owner && (
-                            <p className="text-xs text-blue-200/60">
-                              · {t('museOf', { owner: post.owner })}
-                            </p>
-                          )}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-white/45">
-                          <span>
-                            {new Date(Number(post.createdAt ?? post.created_at)).toLocaleString(
-                              i18n.language.startsWith('hu') ? 'hu-HU' : 'en-US',
-                            )}
-                          </span>
-                          {post.visibility === 'friends' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/15 px-2 py-0.5 text-[10px] text-fuchsia-200">
-                              <Lock size={10} />
-                              {t('friendsOnlyBadge')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95">
-                      {post.text}
-                    </p>
-
-                    {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
-
-                    <div className="mt-3.5 flex items-center">
-                      <button
-                        type="button"
-                        onClick={() => toggleComments(post.id)}
-                        aria-expanded={isOpen}
-                        className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                          isOpen
-                            ? 'border border-white/15 bg-white/10 text-white'
-                            : 'text-white/60 hover:bg-white/5 hover:text-white'
-                        }`}
-                      >
-                        <MessageCircle size={16} />
-                        <span>{t('comment')}</span>
-                        {count != null && (
-                          <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] leading-none text-white/80">
-                            {count}
-                          </span>
-                        )}
-                        {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                      </button>
-                    </div>
-
-                    {isOpen && (
-                      <CommentsSection
-                        comments={loadedComments ?? []}
-                        loading={Boolean(loadingComments[post.id])}
-                        error={commentErrors[post.id] ?? null}
-                        onRetry={() => void loadComments(post.id)}
-                        onSelectMuse={(id) => setSelectedMuseId(id)}
-                      />
-                    )}
-                  </article>
-                )
-              })
+              posts.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  ownerToken={ownerToken}
+                  myMuseId={myMuseId}
+                  isOpen={Boolean(openComments[post.id])}
+                  comments={commentsByPost[post.id] ?? []}
+                  loadingComments={Boolean(loadingComments[post.id])}
+                  commentError={commentErrors[post.id] ?? null}
+                  onToggleComments={toggleComments}
+                  onRetryComments={(id) => void loadComments(id)}
+                  onSelectMuse={(id) => setSelectedMuseId(id)}
+                />
+              ))
             )}
 
             {hasMorePosts && (
@@ -671,8 +634,12 @@ export default function App() {
 
         {tab === 'chat' && ownerSession && (
           <ChatTab
-            ownerToken={ownerToken}
             ownerSession={ownerSession}
+            chats={chats}
+            loading={!chatsLoadedOnce && !chatsError}
+            error={chatsError}
+            readMap={chatReadMap}
+            onMarkRead={handleMarkChatRead}
             onSelectMuse={(id) => setSelectedMuseId(id)}
           />
         )}
@@ -708,9 +675,6 @@ export default function App() {
             ownerToken={ownerToken}
             ownerSession={ownerSession}
             onLogout={() => void handleLogout()}
-            onRefreshOwner={async () => {
-              if (ownerToken) await refreshOwnerSession(ownerToken)
-            }}
             onOwnerSessionChange={(next) => setOwnerSession(next)}
             onSelectMuse={(id) => setSelectedMuseId(id)}
           />
@@ -734,11 +698,18 @@ export default function App() {
             type="button"
             onClick={() => setTab('chat')}
             aria-label={t('allTabChat')}
-            className={`flex flex-col items-center gap-0.5 text-[10px] ${
+            className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'chat' ? 'text-white' : 'text-white/50'
             }`}
           >
-            <MessageCircle size={20} />
+            <span className="relative">
+              <MessageCircle size={20} />
+              {unreadChatCount > 0 && (
+                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-blue-500 px-1 text-[9px] font-bold leading-none text-white shadow-[0_0_10px_rgba(59,130,246,.85)]">
+                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                </span>
+              )}
+            </span>
             <span>{t('allTabChat')}</span>
           </button>
           <button
@@ -756,11 +727,18 @@ export default function App() {
             type="button"
             onClick={() => setTab('profile')}
             aria-label={t('allTabProfile')}
-            className={`flex flex-col items-center gap-0.5 text-[10px] ${
+            className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'profile' ? 'text-white' : 'text-white/50'
             }`}
           >
-            <User size={20} />
+            <span className="relative">
+              <User size={20} />
+              {incomingFriendCount > 0 && (
+                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-fuchsia-500 px-1 text-[9px] font-bold leading-none text-white shadow-[0_0_10px_rgba(217,70,239,.85)]">
+                  {incomingFriendCount > 9 ? '9+' : incomingFriendCount}
+                </span>
+              )}
+            </span>
             <span>{t('allTabProfile')}</span>
           </button>
         </div>
@@ -769,13 +747,25 @@ export default function App() {
       <MuseProfileModal
         identifier={selectedMuseId}
         ownerToken={ownerToken}
+        myMuseId={myMuseId}
+        ownFriendships={ownerSession?.friendships || null}
+        onSelectMuse={(id) => setSelectedMuseId(id)}
         onClose={() => setSelectedMuseId(null)}
       />
 
       <InviteOverlayModal
-        open={Boolean(ownerSession && !ownerSession.muse && ownerSession.invite?.code) && !inviteModalDismissed}
+        open={
+          Boolean(ownerSession && !ownerSession.muse && ownerSession.invite?.code) &&
+          !inviteModalDismissed
+        }
         inviteCode={ownerSession?.invite?.code || ''}
         onClose={() => setInviteModalDismissed(true)}
+      />
+
+      <ApiKeyOnceModal
+        apiKey={ownerSession?.pendingApiKey || null}
+        museName={ownerSession?.muse?.username || ownerSession?.muse?.name || null}
+        onAcknowledgeClose={handleAcknowledgeApiKey}
       />
     </main>
   )

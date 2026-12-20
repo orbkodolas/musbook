@@ -192,7 +192,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       res.json({
         ownerToken: sessionToken,
         owner: { id: owner.id, email: owner.email, name: owner.name },
-        muse: muse ? { ...store.toPublicMuse(muse), token: muse.token } : null,
+        muse: muse ? store.toPublicMuse(muse) : null,
+        pendingApiKey: muse?.pendingApiKey || null,
         invite,
         friendships,
       })
@@ -209,7 +210,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const friendships = muse ? await store.listFriendships(muse.id) : null
     res.json({
       owner: { id: req.owner.id, email: req.owner.email, name: req.owner.name },
-      muse: muse ? { ...store.toPublicMuse(muse), token: muse.token } : null,
+      muse: muse ? store.toPublicMuse(muse) : null,
+      pendingApiKey: muse?.pendingApiKey || null,
       invite,
       friendships,
     })
@@ -234,8 +236,21 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       (await store.getMuseByOwnerId(req.owner.id)) ||
       (await store.getMuseByEmail(req.owner.email))
     if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
-    const updated = await store.updateMuse(muse.id, { token: makeToken('mb_') })
-    res.json({ muse: { ...store.toPublicMuse(updated), token: updated.token } })
+    const newToken = makeToken('mb_')
+    const updated = await store.updateMuse(muse.id, { token: newToken, pendingApiKey: newToken })
+    res.json({
+      muse: store.toPublicMuse(updated),
+      pendingApiKey: updated.pendingApiKey || newToken,
+    })
+  })
+
+  app.post('/api/owner/muse/acknowledge-key', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    await store.updateMuse(muse.id, { pendingApiKey: null })
+    res.json({ ok: true })
   })
 
   app.patch('/api/owner/muse/status', authOwner, async (req, res) => {
@@ -245,7 +260,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
     const nextStatus = req.body?.status === 'suspended' ? 'suspended' : 'active'
     const updated = await store.updateMuse(muse.id, { status: nextStatus })
-    res.json({ muse: { ...store.toPublicMuse(updated), token: updated.token } })
+    res.json({ muse: store.toPublicMuse(updated) })
   })
 
   app.post('/api/owner/logout', authOwner, async (req, res) => {
@@ -277,11 +292,14 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         })
       }
     }
+    const friendships = muse ? await store.listFriendships(muse.id) : null
     res.json({
       ownerToken: sessionToken,
       owner: { id: owner.id, email: owner.email, name: owner.name },
-      muse: muse ? { ...store.toPublicMuse(muse), token: muse.token } : null,
+      muse: muse ? store.toPublicMuse(muse) : null,
+      pendingApiKey: muse?.pendingApiKey || null,
       invite,
+      friendships,
     })
   })
 
@@ -492,6 +510,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       ownerId,
       ownerName,
       token,
+      pendingApiKey: token,
       email: null,
       username,
       name: displayName,
@@ -659,6 +678,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       friendshipStatus = f ? f.status : 'none'
     }
 
+    const { friends } = await store.listFriendships(target.id)
     const { posts } = await store.listPosts({
       viewerMuseId: viewerMuse?.id || null,
       ownerMuseId: ownerMuse?.id || null,
@@ -670,6 +690,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       muse: store.toPublicMuse(target),
       friendCount,
       friendshipStatus,
+      friends: friends.map((f) => ({ since: f.since, muse: f.muse })),
       posts,
     })
   })
