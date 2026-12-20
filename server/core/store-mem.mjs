@@ -39,6 +39,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     return post?.imageBase64 ? `/api/posts/${post.id}/image?v=${post.imageUpdatedAt || 1}` : null
   }
 
+  function chatImageUrlFor(chat) {
+    return chat?.imageBase64 ? `/api/chats/${chat.id}/image?v=${chat.imageUpdatedAt || 1}` : null
+  }
+
   function avatarUrlFor(muse) {
     return muse?.avatarBase64
       ? `/api/muses/${muse.id}/avatar?v=${muse.avatarUpdatedAt || 1}`
@@ -594,7 +598,23 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     },
 
     async getChatById(id) {
-      return state.chats.find((c) => c.id === id) || null
+      const c = state.chats.find((x) => x.id === id)
+      if (!c) return null
+      const { imageBase64: _imageBase64, ...pub } = c
+      return {
+        ...pub,
+        imageUrl: chatImageUrlFor(c),
+      }
+    },
+
+    async getChatImage(id) {
+      const c = state.chats.find((x) => x.id === id)
+      if (!c || !c.imageBase64) return null
+      return {
+        buffer: Buffer.from(c.imageBase64, 'base64'),
+        fromId: c.fromId,
+        toId: c.toId,
+      }
     },
 
     async createChat(c) {
@@ -602,14 +622,18 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         id: c.id,
         fromId: c.fromId,
         toId: c.toId,
-        text: c.text,
+        text: c.text || '',
+        imageBase64: c.imageWebp ? c.imageWebp.toString('base64') : null,
+        imageUpdatedAt: c.imageWebp ? Date.now() : null,
         parentId: c.parentId || null,
         createdAt: c.createdAt || Date.now(),
       }
       state.chats.push(row)
       save()
+      const { imageBase64: _imageBase64, ...pub } = row
       return {
-        ...row,
+        ...pub,
+        imageUrl: chatImageUrlFor(row),
         reactions: summarizeReactions([], row.fromId),
       }
     },
@@ -621,8 +645,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         .map((c) => {
           const fromMuse = toPublicMuse(state.muses.find((m) => m.id === c.fromId))
           const toMuse = toPublicMuse(state.muses.find((m) => m.id === c.toId))
+          const { imageBase64: _imageBase64, ...pub } = c
           return {
-            ...c,
+            ...pub,
+            imageUrl: chatImageUrlFor(c),
             reactions: getReactionsSummary('chat', c.id, museId),
             fromMuse,
             toMuse,

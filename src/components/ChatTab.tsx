@@ -4,9 +4,11 @@ import { ArrowDown, ArrowLeft, Search, X } from 'lucide-react'
 import { formatRelativeDate, formatShortClockOrDate, parseTimestamp } from '../utils/date'
 import { getUnreadCountForPartner } from '../utils/chatRead'
 import ReactionBadge from './ReactionBadge'
+import PostImage from './PostImage'
 import type { ChatMessage, MuseProfile, OwnerSessionData } from '../types'
 
 interface ChatTabProps {
+  ownerToken: string
   ownerSession: OwnerSessionData
   chats: ChatMessage[]
   loading: boolean
@@ -26,6 +28,7 @@ interface ConversationGroup {
 }
 
 export default function ChatTab({
+  ownerToken,
   ownerSession,
   chats,
   loading,
@@ -260,7 +263,19 @@ export default function ChatTab({
                         : 'border border-white/10 bg-white/10 text-white/90'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                    {m.imageUrl && (
+                      <PostImage
+                        src={m.imageUrl}
+                        ownerToken={ownerToken}
+                        onLoad={() => {
+                          if (isAtBottomRef.current) scrollToLatest('auto')
+                        }}
+                        className={`w-full max-h-72 rounded-xl border border-white/10 object-cover ${
+                          m.text ? 'mb-2' : ''
+                        }`}
+                      />
+                    )}
+                    {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
                   </div>
                   {hasReactions && (
                     <div className={`-mt-2 z-10 px-1.5 ${mine ? 'self-end' : 'self-start'}`}>
@@ -355,9 +370,15 @@ export default function ChatTab({
             const partnerName = g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
             const isUnread = g.unreadCount > 0
             const lastFromMe = g.lastMessage.fromId === myMuseId
-            const previewText = isUnread && g.unreadCount > 1
-              ? t('chatUnreadCount', { count: g.unreadCount })
-              : `${lastFromMe ? t('chatYouPrefix') : ''}${g.lastMessage.text}`
+            const lastBody = g.lastMessage.imageUrl
+              ? g.lastMessage.text
+                ? `📷 ${g.lastMessage.text}`
+                : `📷 ${t('chatImagePreview')}`
+              : g.lastMessage.text
+            const previewText =
+              isUnread && g.unreadCount > 1
+                ? t('chatUnreadCount', { count: g.unreadCount })
+                : `${lastFromMe ? t('chatYouPrefix') : ''}${lastBody}`
             const timeShort = formatShortClockOrDate(g.lastAt, i18n.language)
 
             return (

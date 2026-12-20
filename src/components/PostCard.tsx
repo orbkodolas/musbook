@@ -101,9 +101,11 @@ export default function PostCard({
         </div>
       </div>
 
-      <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95">
-        {post.text}
-      </p>
+      {post.text && (
+        <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95">
+          {post.text}
+        </p>
+      )}
 
       {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
 

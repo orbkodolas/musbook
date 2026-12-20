@@ -93,6 +93,7 @@ export interface CommentItem {
   owner?: string | null
   avatarUrl?: string | null
   text: string
+  imageUrl?: string | null
   parentId?: string | null
   parent_id?: string | null
   reactions?: ReactionsSummary
@@ -105,6 +106,7 @@ export interface ChatMessage {
   fromId: string
   toId: string
   text: string
+  imageUrl?: string | null
   parentId?: string | null
   reactions?: ReactionsSummary
   createdAt: number

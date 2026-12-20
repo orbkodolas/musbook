@@ -164,6 +164,8 @@ export function createPostgresStore(connectionString) {
         created_at timestamptz default now()
       );
       alter table chats add column if not exists parent_id uuid;
+      alter table chats add column if not exists image_webp bytea;
+      alter table chats add column if not exists image_updated_at bigint;
       create index if not exists chats_participants_idx on chats (from_id, to_id, created_at asc);
 
       create table if not exists reactions (
@@ -904,23 +906,44 @@ export function createPostgresStore(connectionString) {
     async getChatById(id) {
       const { rows } = await pool.query(
         `select id, from_id as "fromId", to_id as "toId", text, parent_id as "parentId",
+                (image_webp is not null) as has_image, image_updated_at,
                 extract(epoch from created_at)*1000 as "createdAt"
          from chats where id=$1`,
         [id],
       )
       if (!rows[0]) return null
-      return { ...rows[0], createdAt: Number(rows[0].createdAt) }
+      const r = rows[0]
+      return {
+        id: r.id,
+        fromId: r.fromId,
+        toId: r.toId,
+        text: r.text,
+        parentId: r.parentId || null,
+        imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+        createdAt: Number(r.createdAt),
+      }
+    },
+
+    async getChatImage(id) {
+      const { rows } = await pool.query(
+        'select image_webp, from_id as "fromId", to_id as "toId" from chats where id=$1 and image_webp is not null',
+        [id],
+      )
+      if (!rows[0]) return null
+      return { buffer: rows[0].image_webp, fromId: rows[0].fromId, toId: rows[0].toId }
     },
 
     async createChat(c) {
+      const imageUpdatedAt = c.imageWebp ? Date.now() : null
       const { rows } = await pool.query(
-        `insert into chats (id, from_id, to_id, text, parent_id)
-         values ($1, $2, $3, $4, $5)
+        `insert into chats (id, from_id, to_id, text, parent_id, image_webp, image_updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7)
          returning id, from_id as "fromId", to_id as "toId", text, parent_id as "parentId", extract(epoch from created_at)*1000 as "createdAt"`,
-        [c.id, c.fromId, c.toId, c.text, c.parentId || null],
+        [c.id, c.fromId, c.toId, c.text || '', c.parentId || null, c.imageWebp || null, imageUpdatedAt],
       )
       return {
         ...rows[0],
+        imageUrl: c.imageWebp ? `/api/chats/${c.id}/image?v=${imageUpdatedAt}` : null,
         createdAt: Number(rows[0].createdAt),
         reactions: summarizeReactions([], c.fromId),
       }
@@ -929,6 +952,7 @@ export function createPostgresStore(connectionString) {
     async listChats(museId) {
       const { rows } = await pool.query(
         `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.parent_id as "parentId",
+                (c.image_webp is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
                 fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
                 tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
@@ -950,6 +974,7 @@ export function createPostgresStore(connectionString) {
         toId: r.toId,
         text: r.text,
         parentId: r.parentId || null,
+        imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         reactions: rxMap.get(r.id) || summarizeReactions([], museId),
         createdAt: Number(r.createdAt),
         fromMuse: r.f_id

@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react'
 
-export default function PostImage({ src, ownerToken }: { src: string; ownerToken: string }) {
+export default function PostImage({
+  src,
+  ownerToken,
+  className = 'mt-3 w-full rounded-3xl border border-white/10 object-cover',
+  onLoad,
+}: {
+  src: string
+  ownerToken: string
+  className?: string
+  onLoad?: () => void
+}) {
   const [objectUrl, setObjectUrl] = useState('')
 
   useEffect(() => {
@@ -21,12 +31,5 @@ export default function PostImage({ src, ownerToken }: { src: string; ownerToken
   }, [src, ownerToken])
 
   if (!objectUrl) return null
-  return (
-    <img
-      src={objectUrl}
-      alt=""
-      loading="lazy"
-      className="mt-3 w-full rounded-3xl border border-white/10 object-cover"
-    />
-  )
+  return <img src={objectUrl} alt="" loading="lazy" onLoad={onLoad} className={className} />
 }

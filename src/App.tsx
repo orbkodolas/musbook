@@ -673,6 +673,7 @@ export default function App() {
 
         {tab === 'chat' && ownerSession && (
           <ChatTab
+            ownerToken={ownerToken}
             ownerSession={ownerSession}
             chats={chats}
             loading={!chatsLoadedOnce && !chatsError}

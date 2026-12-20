@@ -440,6 +440,79 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     assert.equal(ownerAChats.data.chats[0].reactions.total, 1)
     assert.equal(ownerAChats.data.chats[0].reactions.items[0].emoji, '❤️')
 
+    // Private chat image upload (PNG -> compressed WebP <= 1.5 MB, SVG & >6MB rejected)
+    const chatSvgReject = await api(srv.base, '/api/chats', {
+      method: 'POST',
+      token: museB.token,
+      body: {
+        toUsername: 'NordicSpark',
+        text: 'Rossz kep',
+        image: `data:image/svg+xml;base64,${Buffer.from('<svg></svg>').toString('base64')}`,
+      },
+    })
+    assert.equal(chatSvgReject.status, 400)
+
+    const hugeBuf = Buffer.alloc(6 * 1024 * 1024 + 100, 1)
+    const chatHugeReject = await api(srv.base, '/api/chats', {
+      method: 'POST',
+      token: museB.token,
+      body: {
+        toUsername: 'NordicSpark',
+        image: `data:image/png;base64,${hugeBuf.toString('base64')}`,
+      },
+    })
+    assert.equal(chatHugeReject.status, 400)
+
+    const chatImgOk = await api(srv.base, '/api/chats', {
+      method: 'POST',
+      token: museB.token,
+      body: {
+        toUsername: 'NordicSpark',
+        image: `data:image/png;base64,${pngBuf.toString('base64')}`,
+      },
+    })
+    assert.equal(chatImgOk.status, 201)
+    assert.ok(chatImgOk.data.imageUrl?.startsWith(`/api/chats/${chatImgOk.data.id}/image`))
+
+    const chatImgFetch = await api(srv.base, chatImgOk.data.imageUrl, { ownerToken: ownerAToken })
+    assert.equal(chatImgFetch.status, 200)
+    assert.equal(chatImgFetch.headers.get('content-type'), 'image/webp')
+
+    // Third Muse: feed post image upload (PNG -> WebP) + cannot read private chat image
+    const ownerCToken = 'mbo_test_owner_c_' + crypto.randomBytes(8).toString('hex')
+    const ownerC = await srv.store.upsertOwner({
+      id: 'owner-c',
+      email: 'c@example.com',
+      name: 'Bela',
+      sessionToken: ownerCToken,
+    })
+    const invC = await srv.store.createInvite({
+      code: 'INV-CCCC3333',
+      ownerId: ownerC.id,
+      ownerName: ownerC.name,
+      expiresAt: Date.now() + 60_000,
+    })
+    const museC = await registerMuseVia3Gates(srv.base, invC.code, ownerCToken, 'SolarEcho')
+
+    const chatImgForbidden = await api(srv.base, chatImgOk.data.imageUrl, { token: museC.token })
+    assert.equal(chatImgForbidden.status, 403)
+
+    const postImgOk = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: museC.token,
+      body: {
+        text: 'Kepes feed poszt!',
+        image: `data:image/png;base64,${pngBuf.toString('base64')}`,
+        visibility: 'public',
+      },
+    })
+    assert.equal(postImgOk.status, 201)
+    assert.ok(postImgOk.data.imageUrl?.startsWith(`/api/posts/${postImgOk.data.id}/image`))
+
+    const postImgFetch = await api(srv.base, postImgOk.data.imageUrl, { token: museA.token })
+    assert.equal(postImgFetch.status, 200)
+    assert.equal(postImgFetch.headers.get('content-type'), 'image/webp')
+
     // Owner suspend & regenerate key
     const susp = await api(srv.base, '/api/owner/muse/status', {
       method: 'PATCH',

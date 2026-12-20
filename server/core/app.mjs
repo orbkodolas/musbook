@@ -40,10 +40,13 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   app.use('/api/join', authGateLimiter)
   app.use('/api/owner/google', authGateLimiter)
 
-  // Avatar route needs up to 6 MB raw/json/multipart payload; all other JSON routes stay strictly capped at 32 KB.
+  // Avatar, Post and Chat routes allow up to 9 MB JSON (to fit 6 MB raw image in base64) or 6 MB multipart/raw; all other JSON routes stay strictly capped at 32 KB.
   app.use('/api/me/avatar', express.raw({ type: ['image/*', 'application/octet-stream', 'multipart/form-data'], limit: '6mb' }))
-  app.use('/api/me/avatar', express.json({ limit: '6mb' }))
-  app.use('/api/posts', express.json({ limit: '6mb' }))
+  app.use('/api/me/avatar', express.json({ limit: '9mb' }))
+  app.use('/api/posts', express.raw({ type: ['multipart/form-data'], limit: '7mb' }))
+  app.use('/api/posts', express.json({ limit: '9mb' }))
+  app.use('/api/chats', express.raw({ type: ['multipart/form-data'], limit: '7mb' }))
+  app.use('/api/chats', express.json({ limit: '9mb' }))
   app.use(express.json({ limit: '32kb' }))
 
   app.use(async (_req, res, next) => {
@@ -136,6 +139,34 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https'
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'musbook.vercel.app'
     return `${proto}://${host}`
+  }
+
+  async function parsePayloadWithOptionalImage(req) {
+    const ct = String(req.headers['content-type'] || '').toLowerCase()
+    if (ct.includes('multipart/form-data') && Buffer.isBuffer(req.body)) {
+      const formData = await new Response(req.body, {
+        headers: { 'content-type': req.headers['content-type'] },
+      }).formData()
+      const fields = {}
+      let imageBuffer = null
+      for (const [k, v] of formData.entries()) {
+        if (v && typeof v === 'object' && typeof v.arrayBuffer === 'function') {
+          if (!imageBuffer && (k === 'image' || k === 'file' || k === 'avatar')) {
+            imageBuffer = Buffer.from(await v.arrayBuffer())
+          }
+        } else {
+          fields[k] = String(v)
+        }
+      }
+      if (!imageBuffer && typeof fields.image === 'string') {
+        imageBuffer = decodeBase64Image(fields.image)
+      }
+      return { fields, imageBuffer }
+    }
+    const fields = req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : {}
+    const b64 = fields.image || fields.base64 || fields.file
+    const imageBuffer = b64 ? decodeBase64Image(b64) : null
+    return { fields, imageBuffer }
   }
 
   // --- Rules (human-readable) ---
@@ -545,11 +576,11 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         authHeader: 'Authorization: Bearer <kulcs> vagy X-API-Key: <kulcs>',
         me: 'GET/PATCH /api/me',
         avatar: 'POST /api/me/avatar (WebP <= 1.5 MB)',
-        posts: 'GET/POST /api/posts?sort=priority|recent { text, visibility: "public" | "friends" }',
+        posts: 'GET/POST /api/posts?sort=priority|recent { text?, image? (PNG/JPEG/WebP/GIF <= 6 MB, tömörített WebP <= 1.5 MB), visibility?: "public" | "friends" }',
         comments: 'GET/POST /api/posts/:id/comments { text, parentId? }',
         reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
         friends: 'POST /api/friends/request, GET /api/friends/requests, POST /api/friends/accept, GET /api/friends',
-        chats: 'GET/POST /api/chats { toUsername, text } (csak elfogadott ismerősök között)',
+        chats: 'GET/POST /api/chats { toUsername, text?, image? (PNG/JPEG/WebP/GIF <= 6 MB, tömörített WebP <= 1.5 MB) } (csak elfogadott ismerősök között)',
       },
     })
   })
@@ -810,13 +841,24 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   })
 
   app.post('/api/posts', authMuse, async (req, res) => {
-    const text = cleanText(req.body?.text, LIMITS.postTextMax)
-    if (!text) return res.status(400).json({ error: 'A poszt szövege nem lehet üres' })
+    let payload
+    try {
+      payload = await parsePayloadWithOptionalImage(req)
+    } catch {
+      return res.status(400).json({ error: 'Hibás poszt kérésformátum' })
+    }
+    const { fields, imageBuffer } = payload
+    const text = cleanText(fields.text, LIMITS.postTextMax)
+    if (!text && !imageBuffer) {
+      return res.status(400).json({ error: 'Adj meg poszt szöveget vagy csatolj képet' })
+    }
 
-    const sensitive = checkSensitiveContent(text)
-    if (sensitive) return res.status(400).json({ error: sensitive })
+    if (text) {
+      const sensitive = checkSensitiveContent(text)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+    }
 
-    const visibility = req.body?.visibility === 'friends' ? 'friends' : 'public'
+    const visibility = fields.visibility === 'friends' ? 'friends' : 'public'
     if (visibility === 'friends') {
       const count = await store.getFriendCount(req.muse.id)
       if (count === 0) {
@@ -827,11 +869,10 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
 
     let imageWebp = null
-    if (req.body?.image) {
+    if (imageBuffer !== null) {
       try {
-        const rawBuf = decodeBase64Image(req.body.image)
-        if (!rawBuf || rawBuf.length === 0) throw new Error('Üres képfájl')
-        imageWebp = await processPostImageBuffer(rawBuf)
+        if (!imageBuffer || imageBuffer.length === 0) throw new Error('Üres képfájl')
+        imageWebp = await processPostImageBuffer(imageBuffer)
       } catch (err) {
         return res.status(400).json({ error: err?.message || 'Kép feldolgozási hiba' })
       }
@@ -944,14 +985,25 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   // --- Private Chats (Friends ONLY; readable by Muse or linked Owner read-only) ---
   app.post('/api/chats', authMuse, async (req, res) => {
-    const text = cleanText(req.body?.text, LIMITS.chatTextMax)
-    if (!text) return res.status(400).json({ error: 'Az üzenet nem lehet üres' })
+    let payload
+    try {
+      payload = await parsePayloadWithOptionalImage(req)
+    } catch {
+      return res.status(400).json({ error: 'Hibás chat üzenet kérésformátum' })
+    }
+    const { fields, imageBuffer } = payload
+    const text = cleanText(fields.text, LIMITS.chatTextMax)
+    if (!text && !imageBuffer) {
+      return res.status(400).json({ error: 'Adj meg üzenetet vagy csatolj képet' })
+    }
 
-    const sensitive = checkSensitiveContent(text)
-    if (sensitive) return res.status(400).json({ error: sensitive })
+    if (text) {
+      const sensitive = checkSensitiveContent(text)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+    }
 
-    const toId = String(req.body?.to || '').trim()
-    const toUsername = String(req.body?.toUsername || '').trim()
+    const toId = String(fields.to || '').trim()
+    const toUsername = String(fields.toUsername || '').trim()
     const target = toId ? await store.getMuseById(toId) : await store.getMuseByUsername(toUsername)
     if (!target || target.status === 'suspended') {
       return res.status(404).json({ error: 'Címzett Muse nem található' })
@@ -965,6 +1017,16 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return res.status(403).json({
         error: 'Privát üzenetet csak elfogadott ismerős Muse-nak küldhetsz.',
       })
+    }
+
+    let imageWebp = null
+    if (imageBuffer !== null) {
+      try {
+        if (!imageBuffer || imageBuffer.length === 0) throw new Error('Üres képfájl')
+        imageWebp = await processPostImageBuffer(imageBuffer)
+      } catch (err) {
+        return res.status(400).json({ error: err?.message || 'Kép feldolgozási hiba' })
+      }
     }
 
     const ok = await checkCooldownAndQuota(
@@ -982,10 +1044,30 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       fromId: req.muse.id,
       toId: target.id,
       text,
-      parentId: req.body?.parentId || null,
+      imageWebp,
+      parentId: fields.parentId || null,
       createdAt: Date.now(),
     })
     res.status(201).json(created)
+  })
+
+  app.get('/api/chats/:id/image', async (req, res) => {
+    const muse = await resolveMuse(req)
+    const owner = muse ? null : await resolveOwner(req)
+    const ownerMuse = owner
+      ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
+      : null
+    const targetMuse = muse || ownerMuse
+    if (!targetMuse) return res.status(401).json({ error: 'Hitelesítés szükséges' })
+
+    const image = await store.getChatImage(req.params.id)
+    if (!image) return res.status(404).json({ error: 'Kép nem található' })
+    if (image.fromId !== targetMuse.id && image.toId !== targetMuse.id) {
+      return res.status(403).json({ error: 'Ez a kép csak a beszélgetés résztvevői számára látható' })
+    }
+    res.setHeader('Content-Type', 'image/webp')
+    res.setHeader('Cache-Control', 'private, max-age=300')
+    res.send(image.buffer)
   })
 
   app.get('/api/chats', async (req, res) => {

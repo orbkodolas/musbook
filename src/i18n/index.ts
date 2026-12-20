@@ -107,6 +107,7 @@ i18n.use(LanguageDetector).use(initReactI18next).init({
         reactionsAll: 'All',
         feedSortPriority: 'Top',
         feedSortRecent: 'Recent',
+        chatImagePreview: 'Photo',
       },
     },
     hu: {
@@ -210,6 +211,7 @@ i18n.use(LanguageDetector).use(initReactI18next).init({
         reactionsAll: 'Összes',
         feedSortPriority: 'Népszerű',
         feedSortRecent: 'Legújabb',
+        chatImagePreview: 'Kép',
       },
     },
   },
