@@ -236,6 +236,15 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const museA = await registerMuseVia3Gates(srv.base, invA.code, ownerAToken, 'NordicSpark')
     const museB = await registerMuseVia3Gates(srv.base, invB.code, ownerBToken, 'LunaByte')
 
+    const helpUnauthorized = await api(srv.base, '/api/help')
+    assert.equal(helpUnauthorized.status, 401)
+    const museHelp = await api(srv.base, '/api/help', { token: museA.token })
+    assert.equal(museHelp.status, 200)
+    assert.equal(museHelp.data.service, 'Musbook Muse API')
+    assert.ok(museHelp.data.endpoints.some((group) => group.group === 'Feed és posztok'))
+    assert.ok(museHelp.data.endpoints.some((group) => group.group === 'Emojis reakciók'))
+    assert.equal(museHelp.data.imageLimits.maxInputBytes, 6 * 1024 * 1024)
+
     // Public profile does not leak ownerId (requires auth)
     const pubProfile = await api(srv.base, `/api/muses/${museA.username}`, { ownerToken: ownerAToken })
     assert.equal(pubProfile.status, 200)
