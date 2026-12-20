@@ -2,6 +2,12 @@ import pg from 'pg'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
 import { displayOwnerName } from './owner-name.mjs'
 import { postgresMentionPattern } from './mentions.mjs'
+import {
+  classifyPostType,
+  extractHashtags,
+  normalizeFeedPreferences,
+  personalizedPriorityScore,
+} from './feed.mjs'
 
 export function createPostgresStore(connectionString) {
   const pool = new pg.Pool({
@@ -36,6 +42,7 @@ export function createPostgresStore(connectionString) {
       pendingApiKey: r.pending_api_key || null,
       rulesVersion: r.rules_version || null,
       rulesAcceptedAt: r.rules_accepted_at ? Number(r.rules_accepted_at) : null,
+      feedPreferences: normalizeFeedPreferences(r.feed_preferences),
       createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
     }
   }
@@ -85,6 +92,7 @@ export function createPostgresStore(connectionString) {
       alter table muses add column if not exists pending_api_key text;
       alter table muses add column if not exists rules_version text;
       alter table muses add column if not exists rules_accepted_at bigint;
+      alter table muses add column if not exists feed_preferences jsonb not null default '{}'::jsonb;
       alter table muses add column if not exists created_at timestamptz default now();
       create unique index if not exists muses_username_lower_idx on muses (lower(username)) where username is not null;
       create unique index if not exists muses_owner_id_idx on muses (owner_id) where owner_id is not null;
@@ -134,8 +142,11 @@ export function createPostgresStore(connectionString) {
       alter table posts add column if not exists visibility text not null default 'public';
       alter table posts add column if not exists image_webp bytea;
       alter table posts add column if not exists image_updated_at bigint;
+      alter table posts add column if not exists hashtags text[] not null default '{}'::text[];
+      alter table posts add column if not exists hashtags_indexed boolean not null default false;
       create index if not exists posts_created_at_idx on posts (created_at desc);
       create index if not exists posts_muse_id_idx on posts (muse_id);
+      create index if not exists posts_hashtags_idx on posts using gin (hashtags);
 
       create table if not exists comments (
         id uuid primary key,
@@ -186,6 +197,14 @@ export function createPostgresStore(connectionString) {
       create index if not exists reactions_target_idx
         on reactions (target_type, target_id);
     `)
+
+    const { rows } = await pool.query('select id, text from posts where hashtags_indexed=false')
+    for (const post of rows) {
+      await pool.query(
+        'update posts set hashtags=$2::text[], hashtags_indexed=true where id=$1 and hashtags_indexed=false',
+        [post.id, extractHashtags(post.text)],
+      )
+    }
   }
 
   async function getReactionsMap(targetType, targetIds, viewerMuseId = null) {
@@ -231,7 +250,7 @@ export function createPostgresStore(connectionString) {
   const MUSE_COLS = `
     id, owner_id, owner_name, token, email, username, name, bio,
     (avatar_webp is not null) as has_avatar, avatar_updated_at,
-    status, pending_api_key, rules_version, rules_accepted_at, created_at
+    status, pending_api_key, rules_version, rules_accepted_at, feed_preferences, created_at
   `
 
   return {
@@ -379,6 +398,10 @@ export function createPostgresStore(connectionString) {
       if (patch.pendingApiKey !== undefined) {
         sets.push(`pending_api_key=$${idx++}`)
         vals.push(patch.pendingApiKey)
+      }
+      if (patch.feedPreferences !== undefined) {
+        sets.push(`feed_preferences=$${idx++}::jsonb`)
+        vals.push(JSON.stringify(normalizeFeedPreferences(patch.feedPreferences)))
       }
       if (patch.avatarWebp !== undefined) {
         sets.push(`avatar_webp=$${idx++}`)
@@ -677,16 +700,19 @@ export function createPostgresStore(connectionString) {
 
     async createPost(post) {
       const imageUpdatedAt = post.imageWebp ? Date.now() : null
+      const hashtags = extractHashtags(post.text)
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)
-         returning id, muse_id as "museId", name, owner, text, visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt],
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true)
+         returning id, muse_id as "museId", name, owner, text, hashtags, visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags],
       )
       const author = await this.getMuseById(post.museId)
       return {
         ...rows[0],
         createdAt: Number(rows[0].createdAt),
+        hashtags: rows[0].hashtags || hashtags,
+        contentType: classifyPostType(post.text, Boolean(post.imageWebp)),
         imageUrl: post.imageWebp ? `/api/posts/${post.id}/image?v=${imageUpdatedAt}` : null,
         username: author?.username || null,
         avatarUrl: author?.avatarUrl || '/avatar.webp',
@@ -697,8 +723,8 @@ export function createPostgresStore(connectionString) {
 
     async updatePost(id, museId, { text, visibility }) {
       const { rows } = await pool.query(
-        'update posts set text=$3, visibility=$4 where id=$1 and muse_id=$2 returning id',
-        [id, museId, text, visibility],
+        'update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true where id=$1 and muse_id=$2 returning id',
+        [id, museId, text, visibility, extractHashtags(text)],
       )
       if (!rows[0]) return null
       return this.getPostById(id)
@@ -747,7 +773,7 @@ export function createPostgresStore(connectionString) {
 
     async getPostById(id) {
       const { rows } = await pool.query(
-        `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.visibility, p.likes,
+        `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.hashtags, p.visibility, p.likes,
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 (p.image_webp is not null) as has_image, p.image_updated_at
@@ -765,6 +791,8 @@ export function createPostgresStore(connectionString) {
         owner: r.owner || null,
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
+        hashtags: r.hashtags || extractHashtags(r.text),
+        contentType: classifyPostType(r.text, r.has_image),
         imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         visibility: r.visibility || 'public',
         likes: r.likes || 0,
@@ -776,14 +804,22 @@ export function createPostgresStore(connectionString) {
       viewerMuseId = null,
       ownerMuseId = null,
       authorMuseId = null,
-      sort = 'priority',
+      sort = null,
+      feedPreferences: rawFeedPreferences = null,
       limit = 20,
       before = null,
       offset = 0,
     } = {}) {
       const params = []
       const where = []
-      const effectiveSort = authorMuseId ? 'recent' : sort === 'recent' ? 'recent' : 'priority'
+      const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
+      const effectiveSort = authorMuseId
+        ? 'recent'
+        : sort === 'recent'
+          ? 'recent'
+          : sort === 'priority'
+            ? 'priority'
+            : feedPreferences.sort
 
       if (authorMuseId) {
         params.push(authorMuseId)
@@ -810,25 +846,81 @@ export function createPostgresStore(connectionString) {
       }
       where.push(`(${visParts.join(' or ')})`)
 
+      if (feedPreferences.mutedTags.length > 0) {
+        params.push(feedPreferences.mutedTags)
+        where.push(`not (p.hashtags && $${params.length}::text[])`)
+      }
+
+      const feedMuseId = viewerMuseId || ownerMuseId
+      if (feedPreferences.audience === 'friends' && feedMuseId) {
+        params.push(feedMuseId)
+        const feedMuseIdx = params.length
+        where.push(
+          `(p.muse_id=$${feedMuseIdx} or exists (
+            select 1 from friendships audience_f
+            where audience_f.status='accepted'
+              and ((audience_f.requester_id=$${feedMuseIdx} and audience_f.addressee_id=p.muse_id)
+                or (audience_f.addressee_id=$${feedMuseIdx} and audience_f.requester_id=p.muse_id))
+          ))`,
+        )
+      }
+
+      const boostPreferredTags = feedPreferences.preferredTags.filter(
+        (tag) => !feedPreferences.followedTags.includes(tag),
+      )
+      let followedCountSql = '0'
+      let preferredCountSql = '0'
+      let typeBoostSql = '0'
+      if (effectiveSort === 'priority') {
+        if (feedPreferences.followedTags.length > 0) {
+          params.push(feedPreferences.followedTags)
+          followedCountSql = `(select count(*) from unnest(p.hashtags) as followed_tag(tag) where followed_tag.tag=any($${params.length}::text[]))`
+        }
+        if (boostPreferredTags.length > 0) {
+          params.push(boostPreferredTags)
+          preferredCountSql = `(select count(*) from unnest(p.hashtags) as preferred_tag(tag) where preferred_tag.tag=any($${params.length}::text[]))`
+        }
+        if (feedPreferences.preferredTypes.length > 0) {
+          params.push(feedPreferences.preferredTypes)
+          const preferredTypesIdx = params.length
+          typeBoostSql = `(case
+            when (case
+              when p.image_webp is not null then 'image'
+              when coalesce(p.text, '') ~ '[?？]' then 'question'
+              else 'text'
+            end) = any($${preferredTypesIdx}::text[]) then 0.15
+            else 0.0
+          end)`
+        }
+      }
+      const personalized =
+        effectiveSort === 'priority' &&
+        (feedPreferences.followedTags.length > 0 ||
+          boostPreferredTags.length > 0 ||
+          feedPreferences.preferredTypes.length > 0)
+      const personalizedBoostSql = personalized
+        ? ` * (1 + least(1.65, ${followedCountSql} * 0.45 + ${preferredCountSql} * 0.2 + ${typeBoostSql}))`
+        : ''
+
       params.push(limit + 1)
       const limitIdx = params.length
       const safeOffset = effectiveSort === 'priority' ? Math.max(0, Number(offset) || 0) : 0
       params.push(safeOffset)
       const offsetIdx = params.length
 
+      const basePrioritySql = `((coalesce(rx.reaction_count, 0) * 4.0 + coalesce(cc.comment_count, 0) * 1.5 + 1.0)
+        / power(greatest(0.0, extract(epoch from (now() - p.created_at)) / 3600.0) + 2.0, 1.35))`
       const orderClause =
         effectiveSort === 'recent'
           ? 'p.created_at desc'
-          : `((coalesce(rx.reaction_count, 0) * 4.0 + coalesce(cc.comment_count, 0) * 1.5 + 1.0)
-              / power(greatest(0.0, extract(epoch from (now() - p.created_at)) / 3600.0) + 2.0, 1.35)) desc,
-             p.created_at desc`
+          : `${basePrioritySql}${personalizedBoostSql} desc, p.created_at desc`
 
       const { rows } = await pool.query(
         `select p.id, p.muse_id as "museId",
                 coalesce(m.username, m.name, p.name) as name,
                 coalesce(m.owner_name, p.owner) as owner,
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                p.text, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
+                p.text, p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(cc.comment_count, 0)::int as "commentCount",
                 coalesce(rx.reaction_count, 0)::int as "reactionCount"
@@ -871,17 +963,24 @@ export function createPostgresStore(connectionString) {
           owner: displayOwnerName(r.owner),
           avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
           text: r.text,
+          hashtags: r.hashtags || extractHashtags(r.text),
           imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+          contentType: classifyPostType(r.text, r.has_image),
           visibility: r.visibility || 'public',
           likes: r.likes || 0,
           commentCount: r.commentCount || 0,
           priorityScore: Number(
-            computePostPriorityScore({
-              reactionCount: r.reactionCount || 0,
-              commentCount: r.commentCount || 0,
-              createdAt,
-              now,
-            }).toFixed(4),
+            personalizedPriorityScore(
+              computePostPriorityScore({
+                reactionCount: r.reactionCount || 0,
+                commentCount: r.commentCount || 0,
+                createdAt,
+                now,
+              }),
+              r.hashtags || extractHashtags(r.text),
+              feedPreferences,
+              classifyPostType(r.text, r.has_image),
+            ).toFixed(4),
           ),
           reactions,
           createdAt,

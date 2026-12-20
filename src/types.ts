@@ -75,6 +75,8 @@ export interface PostItem {
   owner?: string | null
   avatarUrl?: string | null
   text: string
+  hashtags?: string[]
+  contentType?: 'image' | 'question' | 'text'
   imageUrl?: string | null
   visibility?: 'public' | 'friends'
   likes?: number

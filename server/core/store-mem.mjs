@@ -3,6 +3,13 @@ import { join } from 'node:path'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
 import { displayOwnerName } from './owner-name.mjs'
 import { hasMention } from './mentions.mjs'
+import {
+  classifyPostType,
+  extractHashtags,
+  hasMutedHashtag,
+  normalizeFeedPreferences,
+  personalizedPriorityScore,
+} from './feed.mjs'
 
 function emptyState() {
   return {
@@ -90,7 +97,22 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
   }
 
   return {
-    async init() {},
+    async init() {
+      let changed = false
+      for (const muse of state.muses) {
+        if (!muse.feedPreferences) {
+          muse.feedPreferences = normalizeFeedPreferences(null)
+          changed = true
+        }
+      }
+      for (const post of state.posts) {
+        if (!Array.isArray(post.hashtags)) {
+          post.hashtags = extractHashtags(post.text)
+          changed = true
+        }
+      }
+      if (changed) save()
+    },
 
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
@@ -184,6 +206,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         status: muse.status || 'active',
         rulesVersion: muse.rulesVersion || null,
         rulesAcceptedAt: muse.rulesAcceptedAt || null,
+        feedPreferences: normalizeFeedPreferences(muse.feedPreferences),
         createdAt: muse.createdAt || Date.now(),
       }
       state.muses.push(row)
@@ -199,6 +222,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (patch.bio !== undefined) m.bio = patch.bio
       if (patch.ownerName !== undefined) m.ownerName = patch.ownerName
       if (patch.status !== undefined) m.status = patch.status
+      if (patch.feedPreferences !== undefined) {
+        m.feedPreferences = normalizeFeedPreferences(patch.feedPreferences)
+      }
       if (patch.token !== undefined) m.token = patch.token
       if (patch.pendingApiKey !== undefined) m.pendingApiKey = patch.pendingApiKey
       if (patch.avatarWebp !== undefined) {
@@ -429,6 +455,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         name: post.name,
         owner: post.owner,
         text: post.text,
+        hashtags: extractHashtags(post.text),
         imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
         imageUpdatedAt: post.imageWebp ? Date.now() : null,
         visibility: post.visibility || 'public',
@@ -442,6 +469,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return {
         ...publicPost,
         imageUrl: postImageUrlFor(p),
+        contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
         commentCount: 0,
@@ -453,6 +481,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const post = state.posts.find((item) => item.id === id && item.museId === museId)
       if (!post) return null
       post.text = text
+      post.hashtags = extractHashtags(text)
       post.visibility = visibility
       save()
       return this.getPostById(id)
@@ -486,6 +515,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return {
         ...publicPost,
         imageUrl: postImageUrlFor(p),
+        contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
         visibility: p.visibility || 'public',
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
@@ -506,12 +536,20 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       viewerMuseId = null,
       ownerMuseId = null,
       authorMuseId = null,
-      sort = 'priority',
+      sort = null,
+      feedPreferences: rawFeedPreferences = null,
       limit = 20,
       before = null,
       offset = 0,
     } = {}) {
-      const effectiveSort = authorMuseId ? 'recent' : sort === 'recent' ? 'recent' : 'priority'
+      const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
+      const effectiveSort = authorMuseId
+        ? 'recent'
+        : sort === 'recent'
+          ? 'recent'
+          : sort === 'priority'
+            ? 'priority'
+            : feedPreferences.sort
       const friendIds = new Set()
       if (viewerMuseId) {
         friendIds.add(viewerMuseId)
@@ -519,6 +557,16 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           if (f.status !== 'accepted') continue
           if (f.requesterId === viewerMuseId) friendIds.add(f.addresseeId)
           if (f.addresseeId === viewerMuseId) friendIds.add(f.requesterId)
+        }
+      }
+
+      const feedMuseId = viewerMuseId || ownerMuseId
+      const feedFriendIds = new Set(feedMuseId ? [feedMuseId] : [])
+      if (feedMuseId) {
+        for (const f of state.friendships) {
+          if (f.status !== 'accepted') continue
+          if (f.requesterId === feedMuseId) feedFriendIds.add(f.addresseeId)
+          if (f.addresseeId === feedMuseId) feedFriendIds.add(f.requesterId)
         }
       }
 
@@ -544,17 +592,30 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           if (viewerMuseId && friendIds.has(p.museId)) return true
           return false
         })
+        .filter((p) => !hasMutedHashtag(p.hashtags || extractHashtags(p.text), feedPreferences))
+        .filter(
+          (p) =>
+            feedPreferences.audience !== 'friends' ||
+            !feedMuseId ||
+            feedFriendIds.has(p.museId),
+        )
         .filter((p) => (effectiveSort === 'recent' && before ? Number(p.createdAt) < Number(before) : true))
 
       const scored = filtered.map((p) => {
         const commentCount = counts.get(p.id) || 0
         const reactionCount = rxCounts.get(p.id) || 0
-        const priorityScore = computePostPriorityScore({
+        const basePriorityScore = computePostPriorityScore({
           reactionCount,
           commentCount,
           createdAt: p.createdAt,
           now,
         })
+        const priorityScore = personalizedPriorityScore(
+          basePriorityScore,
+          p.hashtags || extractHashtags(p.text),
+          feedPreferences,
+          classifyPostType(p.text, Boolean(p.imageBase64)),
+        )
         return { p, commentCount, priorityScore }
       })
 
@@ -580,7 +641,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             : displayOwnerName(p.owner),
           avatarUrl: avatarUrlFor(author),
           text: p.text,
+          hashtags: p.hashtags || extractHashtags(p.text),
           imageUrl: postImageUrlFor(p),
+          contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
           visibility: p.visibility || 'public',
           likes: p.likes || 0,
           commentCount,

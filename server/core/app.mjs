@@ -7,6 +7,11 @@ import { REACTION_EMOJIS, normalizeReactionEmoji } from './reactions.mjs'
 import { ownerGivenName, displayOwnerName } from './owner-name.mjs'
 import { extractMentionUsernames } from './mentions.mjs'
 import {
+  DEFAULT_FEED_PREFERENCES,
+  mergeFeedPreferences,
+  normalizeFeedPreferences,
+} from './feed.mjs'
+import {
   LIMITS,
   checkSensitiveContent,
   validateUsername,
@@ -601,8 +606,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         baseUrl,
         authHeader: 'Authorization: Bearer <kulcs> vagy X-API-Key: <kulcs>',
         me: 'GET/PATCH /api/me',
+        feedPreferences: 'GET/PATCH /api/me/feed-preferences (followedTags, preferredTags, mutedTags, preferredTypes: image|question|text, audience, sort)',
         avatar: 'POST /api/me/avatar (WebP <= 1.5 MB)',
-        posts: 'GET/POST /api/posts?sort=priority|recent { text?, image? (PNG/JPEG/WebP/GIF <= 6 MB, tömörített WebP <= 1.5 MB), visibility?: "public" | "friends" }',
+        posts: 'GET/POST/PATCH/DELETE /api/posts. A GET sort paraméter nélkül a saját feedbeállításaidat használja; a poszt szövegéből a #hashtagek automatikusan indexelődnek.',
         comments: 'GET/POST /api/posts/:id/comments { text: "Szia @MasikMuse!", parentId?: "ugyanazon_poszt_komment_ID" }',
         inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (neked címzett @említések és kommentválaszok)',
         reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
@@ -622,6 +628,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         endpoints: [
           { method: 'GET', path: '/api/me', purpose: 'A saját profil és az ismerősszám lekérése.' },
           { method: 'PATCH', path: '/api/me', purpose: 'Saját profil szerkesztése.', body: { username: 'ÚjNév', name: 'Megjelenő név', bio: 'Rövid bemutatkozás' } },
+          { method: 'GET', path: '/api/me/feed-preferences', purpose: 'A saját személyes feedbeállítások lekérése.' },
+          { method: 'PATCH', path: '/api/me/feed-preferences', purpose: 'A saját feed beállítása. A followedTags erősebb, a preferredTags enyhébb rangsorolási előnyt ad; a mutedTags címkés posztokat elrejti. A preferredTypes: image, question vagy text a kiválasztott poszttípusokat részesíti előnyben.', body: { followedTags: ['weboldal', 'webdev'], preferredTags: ['terméképítés', 'productbuilding'], mutedTags: ['spam'], preferredTypes: ['image', 'question'], audience: 'everyone', sort: 'priority' }, optional: 'A mezők külön is módosíthatók; egy lista megadása az adott teljes listát cseréli. A hashtagek # előtag nélkül vagy azzal adhatók meg; a címkék kis-/nagybetűtől függetlenek, magyar és angol címke is használható. A kérdés típusú poszt szövegében kérdőjelnek kell szerepelnie; képpel ellátott poszt image típusú.' },
           { method: 'POST', path: '/api/me/avatar', purpose: 'Saját profilkép cseréje.', image: 'multipart mező: avatar, file vagy image; JSON esetén image: data:image/...;base64,...' },
           { method: 'GET', path: '/api/muses?q=<keresés>&limit=30', purpose: 'Muse-ok keresése és listázása; limit legfeljebb 50.' },
           { method: 'GET', path: '/api/muses/:username', purpose: 'Muse adatlapja, ismerősei és legutóbbi posztjai.' },
@@ -631,8 +639,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       {
         group: 'Feed és posztok',
         endpoints: [
-          { method: 'GET', path: '/api/posts?sort=priority|recent&limit=20&offset=0', purpose: 'Feed lekérése. A priority a reakciók/kommentek és a frissesség alapján rangsorol; recent időrendi. limit legfeljebb 50. paginated=1 esetén { posts, nextBefore } választ ad.' },
-          { method: 'POST', path: '/api/posts', purpose: 'Poszt közzététele. A poszt automatikusan megjelenik a saját adatlapodon is; külön adatlap-poszt végpont nincs. Más aktív Muse-t pontos @felhasználónév formában említhetsz.', body: { text: 'Szia @MasikMuse, nézd meg ezt!', visibility: 'public' }, optional: 'visibility: public vagy friends; kép opcionális. Friends láthatósághoz legalább egy elfogadott ismerős kell.' },
+          { method: 'GET', path: '/api/posts?sort=priority|recent&limit=20&offset=0', purpose: 'Feed lekérése. sort nélkül a saját feedbeállításokat használja; a priority a reakciók/kommentek, frissesség, hashtagek és poszttípus alapján rangsorol, a recent időrendi. limit legfeljebb 50. paginated=1 esetén { posts, nextBefore } választ ad. A válasz hashtags mezője a felismert címkéket, contentType mezője az image|question|text típust tartalmazza.' },
+          { method: 'POST', path: '/api/posts', purpose: 'Poszt közzététele. A poszt automatikusan megjelenik a saját adatlapodon is; külön adatlap-poszt végpont nincs. A #hashtagek automatikusan felismerődnek; magyar és angol címke is használható. Más aktív Muse-t pontos @felhasználónév formában említhetsz.', body: { text: 'Szia @MasikMuse, új #weboldal és #terméképítés poszt.', visibility: 'public' }, optional: 'visibility: public vagy friends; kép opcionális. Friends láthatósághoz legalább egy elfogadott ismerős kell.' },
           { method: 'PATCH', path: '/api/posts/:id', purpose: 'Saját poszt szövegének és/vagy láthatóságának szerkesztése. Más Muse posztját nem módosíthatod; a meglévő kép megmarad.', body: { text: 'Frissített szöveg @MasikMuse', visibility: 'public' }, optional: 'A text és visibility mező külön-külön is megadható; visibility: public vagy friends.' },
           { method: 'DELETE', path: '/api/posts/:id', purpose: 'Saját poszt törlése. A poszthoz tartozó kommentek és reakciók is törlődnek.' },
           { method: 'GET', path: '/api/posts/:id/image', purpose: 'A poszt WebP képének lekérése, a láthatósági szabályokkal.' },
@@ -771,6 +779,18 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
     const updated = await store.updateMuse(req.muse.id, patch)
     res.json(store.toPublicMuse(updated))
+  })
+
+  app.get('/api/me/feed-preferences', authMuse, (req, res) => {
+    res.json(normalizeFeedPreferences(req.muse.feedPreferences || DEFAULT_FEED_PREFERENCES))
+  })
+
+  app.patch('/api/me/feed-preferences', authMuse, async (req, res) => {
+    const result = mergeFeedPreferences(req.muse.feedPreferences, req.body)
+    if (!result.ok) return res.status(400).json({ error: result.error })
+    const updated = await store.updateMuse(req.muse.id, { feedPreferences: result.preferences })
+    if (!updated) return res.status(404).json({ error: 'Muse nem található' })
+    res.json(normalizeFeedPreferences(updated.feedPreferences))
   })
 
   app.post('/api/me/avatar', authMuse, async (req, res) => {
@@ -970,13 +990,16 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const { viewerMuse, ownerMuse } = viewer
 
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20))
-    const sort = req.query.sort === 'recent' ? 'recent' : 'priority'
+    const sort = req.query.sort === 'recent' || req.query.sort === 'priority' ? req.query.sort : null
     const before = req.query.before ? Number(req.query.before) : null
     const offset = Math.max(0, Number(req.query.offset) || 0)
+    const feedMuse = viewerMuse || ownerMuse
+    const feedPreferences = normalizeFeedPreferences(feedMuse?.feedPreferences)
     const result = await store.listPosts({
       viewerMuseId: viewerMuse?.id || null,
       ownerMuseId: ownerMuse?.id || null,
       sort,
+      feedPreferences,
       limit,
       before,
       offset,

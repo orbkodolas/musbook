@@ -66,12 +66,13 @@ export default function App() {
   const [tab, setTab] = useState<TabId>('feed')
 
   const [posts, setPosts] = useState<PostItem[]>([])
-  const [feedSort, setFeedSort] = useState<'priority' | 'recent'>('priority')
+  const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>('personal')
   const [hasMorePosts, setHasMorePosts] = useState(false)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
   const [nextOffset, setNextOffset] = useState<number>(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const hasPagedRef = useRef(false)
+  const effectiveFeedSortRef = useRef<'priority' | 'recent'>('priority')
 
   const {
     openComments,
@@ -179,12 +180,16 @@ export default function App() {
 
   const loadPosts = useCallback(async () => {
     try {
+      const sortQuery = feedSort === 'personal' ? '' : `&sort=${feedSort}`
       const r = await fetch(
-        `/api/posts?paginated=1&limit=20&sort=${feedSort}`,
+        `/api/posts?paginated=1&limit=20${sortQuery}`,
         ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
       )
       if (!r.ok) return
       const data = await r.json()
+      if (data?.sort === 'priority' || data?.sort === 'recent') {
+        effectiveFeedSortRef.current = data.sort
+      }
       const fresh: PostItem[] = Array.isArray(data)
         ? data
         : Array.isArray(data?.posts)
@@ -211,16 +216,18 @@ export default function App() {
 
   const loadMorePosts = async () => {
     if (loadingMore) return
-    if (feedSort === 'recent' && !nextBefore) return
-    if (feedSort === 'priority' && nextOffset <= 0) return
+    const activeSort = feedSort === 'personal' ? effectiveFeedSortRef.current : feedSort
+    if (activeSort === 'recent' && !nextBefore) return
+    if (activeSort === 'priority' && nextOffset <= 0) return
     setLoadingMore(true)
     try {
+      const sortQuery = feedSort === 'personal' ? '' : `&sort=${feedSort}`
       const cursorQuery =
-        feedSort === 'priority'
+        activeSort === 'priority'
           ? `offset=${encodeURIComponent(String(nextOffset))}`
           : `before=${encodeURIComponent(String(nextBefore))}`
       const r = await fetch(
-        `/api/posts?paginated=1&limit=20&sort=${feedSort}&${cursorQuery}`,
+        `/api/posts?paginated=1&limit=20${sortQuery}&${cursorQuery}`,
         ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
       )
       if (!r.ok) return
@@ -608,6 +615,21 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   hasPagedRef.current = false
+                  setHasMorePosts(false)
+                  setFeedSort('personal')
+                }}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                  feedSort === 'personal' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
+                }`}
+              >
+                {t('feedSortPersonal')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hasPagedRef.current = false
+                  setHasMorePosts(false)
+                  effectiveFeedSortRef.current = 'priority'
                   setFeedSort('priority')
                 }}
                 className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
@@ -620,6 +642,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   hasPagedRef.current = false
+                  setHasMorePosts(false)
+                  effectiveFeedSortRef.current = 'recent'
                   setFeedSort('recent')
                 }}
                 className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
