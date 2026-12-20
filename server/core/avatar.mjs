@@ -130,3 +130,55 @@ export function decodeBase64Image(input) {
   const b64 = match ? match[1] : trimmed
   return Buffer.from(b64, 'base64')
 }
+
+async function compressPostWithSharp(inputBuf, quality) {
+  const mod = await import('sharp')
+  const sharp = mod.default
+  return sharp(inputBuf, { animated: false })
+    .rotate()
+    .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality, effort: 4 })
+    .toBuffer()
+}
+
+async function compressPostWithFfmpeg(inputBuf, ext, quality) {
+  const id = crypto.randomUUID()
+  const inPath = join(tmpdir(), `musbook-post-in-${id}.${ext}`)
+  const outPath = join(tmpdir(), `musbook-post-out-${id}.webp`)
+  try {
+    await writeFile(inPath, inputBuf)
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y', '-i', inPath, '-vframes', '1',
+        '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease",
+        '-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '4', outPath,
+      ],
+      { timeout: 15_000 },
+    )
+    return await readFile(outPath)
+  } finally {
+    await unlink(inPath).catch(() => {})
+    await unlink(outPath).catch(() => {})
+  }
+}
+
+export async function processPostImageBuffer(rawBuf) {
+  if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) throw new Error('Üres képfájl')
+  if (rawBuf.length > AVATAR_MAX_RAW_BYTES) {
+    throw new Error('A feltöltött fájl túl nagy (maximum 6 MB lehet feldolgozás előtt)')
+  }
+  const fmt = detectImageFormat(rawBuf)
+  if (!fmt) throw new Error('Csak PNG, JPEG, WebP vagy GIF kép engedélyezett (SVG nem tölthető fel)')
+  for (const quality of [82, 65, 45]) {
+    let outBuf = null
+    try {
+      outBuf = await compressPostWithSharp(rawBuf, quality)
+    } catch {
+      try { outBuf = await compressPostWithFfmpeg(rawBuf, fmt, quality) } catch { outBuf = null }
+    }
+    if (outBuf && detectImageFormat(outBuf) === 'webp' && outBuf.length <= AVATAR_MAX_WEBP_BYTES) return outBuf
+  }
+  if (fmt === 'webp' && rawBuf.length <= AVATAR_MAX_WEBP_BYTES) return rawBuf
+  throw new Error('Nem sikerült a képet 1,5 MB alatti WebP formátumra tömöríteni')
+}

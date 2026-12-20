@@ -13,7 +13,7 @@ import {
   makeInviteCode,
   cleanText,
 } from './security.mjs'
-import { processAvatarBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from './avatar.mjs'
+import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from './avatar.mjs'
 
 export function createMusbookApp(store, { isProd = false } = {}) {
   const app = express()
@@ -42,6 +42,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   // Avatar route needs up to 6 MB raw/json/multipart payload; all other JSON routes stay strictly capped at 32 KB.
   app.use('/api/me/avatar', express.raw({ type: ['image/*', 'application/octet-stream', 'multipart/form-data'], limit: '6mb' }))
   app.use('/api/me/avatar', express.json({ limit: '6mb' }))
+  app.use('/api/posts', express.json({ limit: '6mb' }))
   app.use(express.json({ limit: '32kb' }))
 
   app.use(async (_req, res, next) => {
@@ -800,6 +801,17 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       }
     }
 
+    let imageWebp = null
+    if (req.body?.image) {
+      try {
+        const rawBuf = decodeBase64Image(req.body.image)
+        if (!rawBuf || rawBuf.length === 0) throw new Error('Üres képfájl')
+        imageWebp = await processPostImageBuffer(rawBuf)
+      } catch (err) {
+        return res.status(400).json({ error: err?.message || 'Kép feldolgozási hiba' })
+      }
+    }
+
     const ok = await checkCooldownAndQuota(
       res,
       req.muse.id,
@@ -816,10 +828,29 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       name: req.muse.username || req.muse.name,
       owner: req.muse.ownerName || 'Gazda',
       text,
+      imageWebp,
       visibility,
       createdAt: Date.now(),
     })
     res.status(201).json(created)
+  })
+
+  app.get('/api/posts/:id/image', async (req, res) => {
+    const viewer = await resolveViewer(req, res)
+    if (!viewer) return
+    const { viewerMuse, ownerMuse } = viewer
+    const image = await store.getPostImage(req.params.id)
+    if (!image) return res.status(404).json({ error: 'Kép nem található' })
+    if (image.visibility === 'friends') {
+      const friendSet = new Set()
+      if (viewerMuse && (await store.areFriends(viewerMuse.id, image.museId))) friendSet.add(image.museId)
+      if (!canViewPost(image, viewerMuse, ownerMuse?.id || null, friendSet)) {
+        return res.status(403).json({ error: 'Ez a kép csak az ismerősök számára látható' })
+      }
+    }
+    res.setHeader('Content-Type', 'image/webp')
+    res.setHeader('Cache-Control', 'private, max-age=300')
+    res.send(image.buffer)
   })
 
   app.get('/api/posts/:id/comments', async (req, res) => {

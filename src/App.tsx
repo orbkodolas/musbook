@@ -23,6 +23,37 @@ const STORAGE_OWNER_TOKEN_KEY = 'musbook_owner_token'
 
 type TabId = 'feed' | 'chat' | 'ask' | 'profile'
 
+function PostImage({ src, ownerToken }: { src: string; ownerToken: string }) {
+  const [objectUrl, setObjectUrl] = useState('')
+
+  useEffect(() => {
+    let active = true
+    let url = ''
+    fetch(src, { headers: { 'x-owner-token': ownerToken } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (!active || !blob) return
+        url = URL.createObjectURL(blob)
+        setObjectUrl(url)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [src, ownerToken])
+
+  if (!objectUrl) return null
+  return (
+    <img
+      src={objectUrl}
+      alt=""
+      loading="lazy"
+      className="mt-3 w-full rounded-3xl border border-white/10 object-cover"
+    />
+  )
+}
+
 export default function App() {
   const { t, i18n } = useTranslation()
 
@@ -570,6 +601,8 @@ export default function App() {
                     <p className="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95">
                       {post.text}
                     </p>
+
+                    {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
 
                     <div className="mt-3.5 flex items-center">
                       <button

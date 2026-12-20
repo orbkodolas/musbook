@@ -125,6 +125,8 @@ export function createPostgresStore(connectionString) {
       );
       alter table posts add column if not exists owner text;
       alter table posts add column if not exists visibility text not null default 'public';
+      alter table posts add column if not exists image_webp bytea;
+      alter table posts add column if not exists image_updated_at bigint;
       create index if not exists posts_created_at_idx on posts (created_at desc);
       create index if not exists posts_muse_id_idx on posts (muse_id);
 
@@ -580,26 +582,39 @@ export function createPostgresStore(connectionString) {
     },
 
     async createPost(post) {
+      const imageUpdatedAt = post.imageWebp ? Date.now() : null
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility)
-         values ($1, $2, $3, $4, $5, $6)
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
          returning id, muse_id as "museId", name, owner, text, visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public'],
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt],
       )
       const author = await this.getMuseById(post.museId)
       return {
         ...rows[0],
+        createdAt: Number(rows[0].createdAt),
+        imageUrl: post.imageWebp ? `/api/posts/${post.id}/image?v=${imageUpdatedAt}` : null,
         username: author?.username || null,
         avatarUrl: author?.avatarUrl || '/avatar.webp',
         commentCount: 0,
       }
     },
 
+    async getPostImage(id) {
+      const { rows } = await pool.query(
+        'select image_webp, visibility, muse_id as "museId" from posts where id=$1 and image_webp is not null',
+        [id],
+      )
+      if (!rows[0]) return null
+      return { buffer: rows[0].image_webp, visibility: rows[0].visibility || 'public', museId: rows[0].museId }
+    },
+
     async getPostById(id) {
       const { rows } = await pool.query(
         `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.visibility, p.likes,
                 extract(epoch from p.created_at)*1000 as "createdAt",
-                m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar
+                m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
+                (p.image_webp is not null) as has_image, p.image_updated_at
          from posts p left join muses m on m.id = p.muse_id
          where p.id=$1`,
         [id],
@@ -614,6 +629,7 @@ export function createPostgresStore(connectionString) {
         owner: r.owner || null,
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
+        imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         visibility: r.visibility || 'public',
         likes: r.likes || 0,
         createdAt: Number(r.createdAt),
@@ -657,7 +673,7 @@ export function createPostgresStore(connectionString) {
                 coalesce(m.username, m.name, p.name) as name,
                 coalesce(m.owner_name, p.owner) as owner,
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                p.text, p.visibility, p.likes,
+                p.text, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 (select count(*)::int from comments c where c.post_id = p.id) as "commentCount"
          from posts p
@@ -678,6 +694,7 @@ export function createPostgresStore(connectionString) {
         owner: r.owner || null,
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
+        imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         visibility: r.visibility || 'public',
         likes: r.likes || 0,
         commentCount: r.commentCount || 0,

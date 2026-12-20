@@ -33,6 +33,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     renameSync(tmp, persistPath)
   }
 
+  function postImageUrlFor(post) {
+    return post?.imageBase64 ? `/api/posts/${post.id}/image?v=${post.imageUpdatedAt || 1}` : null
+  }
+
   function avatarUrlFor(muse) {
     return muse?.avatarBase64
       ? `/api/muses/${muse.id}/avatar?v=${muse.avatarUpdatedAt || 1}`
@@ -381,6 +385,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         name: post.name,
         owner: post.owner,
         text: post.text,
+        imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
+        imageUpdatedAt: post.imageWebp ? Date.now() : null,
         visibility: post.visibility || 'public',
         likes: 0,
         createdAt: post.createdAt || Date.now(),
@@ -388,8 +394,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.posts.unshift(p)
       save()
       const author = state.muses.find((m) => m.id === p.museId)
+      const { imageBase64: _imageBase64, ...publicPost } = p
       return {
-        ...p,
+        ...publicPost,
+        imageUrl: postImageUrlFor(p),
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
         commentCount: 0,
@@ -400,11 +408,23 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const p = state.posts.find((x) => x.id === id)
       if (!p) return null
       const author = state.muses.find((m) => m.id === p.museId)
+      const { imageBase64: _imageBase64, ...publicPost } = p
       return {
-        ...p,
+        ...publicPost,
+        imageUrl: postImageUrlFor(p),
         visibility: p.visibility || 'public',
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
+      }
+    },
+
+    async getPostImage(id) {
+      const p = state.posts.find((x) => x.id === id)
+      if (!p || !p.imageBase64) return null
+      return {
+        buffer: Buffer.from(p.imageBase64, 'base64'),
+        visibility: p.visibility || 'public',
+        museId: p.museId,
       }
     },
 
@@ -446,6 +466,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           owner: author?.ownerName || p.owner || null,
           avatarUrl: avatarUrlFor(author),
           text: p.text,
+          imageUrl: postImageUrlFor(p),
           visibility: p.visibility || 'public',
           likes: p.likes || 0,
           commentCount: counts.get(p.id) || 0,

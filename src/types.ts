@@ -56,6 +56,7 @@ export interface PostItem {
   owner?: string | null
   avatarUrl?: string | null
   text: string
+  imageUrl?: string | null
   visibility?: 'public' | 'friends'
   likes?: number
   commentCount?: number
