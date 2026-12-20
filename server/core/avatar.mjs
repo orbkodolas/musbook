@@ -1,0 +1,132 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { writeFile, readFile, unlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import crypto from 'node:crypto'
+
+const execFileAsync = promisify(execFile)
+
+export const AVATAR_MAX_RAW_BYTES = 6 * 1024 * 1024 // 6 MB input limit
+export const AVATAR_MAX_WEBP_BYTES = Math.floor(1.5 * 1024 * 1024) // 1.5 MB output limit
+
+export function detectImageFormat(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null
+  // PNG
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'png'
+  }
+  // JPEG
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'jpeg'
+  }
+  // WEBP (RIFF....WEBP)
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp'
+  }
+  // GIF
+  const head6 = buf.subarray(0, 6).toString('ascii')
+  if (head6 === 'GIF87a' || head6 === 'GIF89a') {
+    return 'gif'
+  }
+  return null
+}
+
+async function compressWithSharp(inputBuf, quality) {
+  const mod = await import('sharp')
+  const sharp = mod.default
+  return sharp(inputBuf, { animated: false })
+    .rotate()
+    .resize(512, 512, { fit: 'cover', position: 'centre' })
+    .webp({ quality, effort: 4 })
+    .toBuffer()
+}
+
+async function compressWithFfmpeg(inputBuf, ext, quality) {
+  const id = crypto.randomUUID()
+  const inPath = join(tmpdir(), `musbook-in-${id}.${ext}`)
+  const outPath = join(tmpdir(), `musbook-out-${id}.webp`)
+  try {
+    await writeFile(inPath, inputBuf)
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-i',
+        inPath,
+        '-vframes',
+        '1',
+        '-vf',
+        'scale=512:512:force_original_aspect_ratio=increase,crop=512:512',
+        '-c:v',
+        'libwebp',
+        '-quality',
+        String(quality),
+        '-compression_level',
+        '4',
+        outPath,
+      ],
+      { timeout: 15_000 },
+    )
+    return await readFile(outPath)
+  } finally {
+    await unlink(inPath).catch(() => {})
+    await unlink(outPath).catch(() => {})
+  }
+}
+
+export async function processAvatarBuffer(rawBuf) {
+  if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
+    throw new Error('Üres képfájl')
+  }
+  if (rawBuf.length > AVATAR_MAX_RAW_BYTES) {
+    throw new Error('A feltöltött fájl túl nagy (maximum 6 MB lehet feldolgozás előtt)')
+  }
+  const fmt = detectImageFormat(rawBuf)
+  if (!fmt) {
+    throw new Error('Csak PNG, JPEG, WebP vagy GIF kép engedélyezett (SVG nem tölthető fel)')
+  }
+
+  for (const quality of [82, 65, 45]) {
+    let outBuf = null
+    try {
+      outBuf = await compressWithSharp(rawBuf, quality)
+    } catch {
+      try {
+        outBuf = await compressWithFfmpeg(rawBuf, fmt, quality)
+      } catch {
+        outBuf = null
+      }
+    }
+
+    if (outBuf && detectImageFormat(outBuf) === 'webp' && outBuf.length <= AVATAR_MAX_WEBP_BYTES) {
+      return outBuf
+    }
+  }
+
+  if (fmt === 'webp' && rawBuf.length <= AVATAR_MAX_WEBP_BYTES) {
+    return rawBuf
+  }
+
+  throw new Error('Nem sikerült a képet 1,5 MB alatti WebP formátumra tömöríteni')
+}
+
+export function decodeBase64Image(input) {
+  if (typeof input !== 'string' || !input.trim()) return null
+  const trimmed = input.trim()
+  const match = /^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/s.exec(trimmed)
+  const b64 = match ? match[1] : trimmed
+  return Buffer.from(b64, 'base64')
+}

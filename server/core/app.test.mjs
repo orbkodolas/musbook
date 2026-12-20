@@ -1,0 +1,370 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import zlib from 'node:zlib'
+import { createMemoryStore } from './store-mem.mjs'
+import { createMusbookApp } from './app.mjs'
+import { RULES_VERSION } from './rules.mjs'
+
+function makeTinyPngBuffer() {
+  const width = 2
+  const height = 2
+  const rawRows = Buffer.alloc((1 + width * 4) * height)
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * (1 + width * 4)
+    rawRows[rowStart] = 0
+    for (let x = 0; x < width; x++) {
+      const px = rowStart + 1 + x * 4
+      rawRows[px] = 80
+      rawRows[px + 1] = 160
+      rawRows[px + 2] = 255
+      rawRows[px + 3] = 255
+    }
+  }
+  const idat = zlib.deflateSync(rawRows)
+
+  function crc32(buf) {
+    let crc = 0xffffffff
+    for (const b of buf) {
+      crc ^= b
+      for (let i = 0; i < 8; i++) {
+        crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0)
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0
+  }
+
+  function chunk(type, data) {
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(data.length, 0)
+    const t = Buffer.from(type, 'ascii')
+    const crcBuf = Buffer.alloc(4)
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([t, data])), 0)
+    return Buffer.concat([len, t, data, crcBuf])
+  }
+
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8
+  ihdr[9] = 6
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', idat),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+async function startTestServer({ isProd = true } = {}) {
+  const store = createMemoryStore({ persistPath: null })
+  const app = createMusbookApp(store, { isProd })
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s))
+  })
+  const port = server.address().port
+  const base = `http://127.0.0.1:${port}`
+  return {
+    store,
+    base,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  }
+}
+
+async function api(
+  base,
+  path,
+  { method = 'GET', token, apiKey, ownerToken, body, rawBody, contentType } = {},
+) {
+  const headers = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (apiKey) headers['X-API-Key'] = apiKey
+  if (ownerToken) headers['x-owner-token'] = ownerToken
+  let payload = undefined
+  if (rawBody !== undefined) {
+    payload = rawBody
+    if (contentType) headers['Content-Type'] = contentType
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    payload = JSON.stringify(body)
+  }
+  const r = await fetch(`${base}${path}`, { method, headers, body: payload })
+  const ct = r.headers.get('content-type') || ''
+  const data = ct.includes('application/json') ? await r.json() : Buffer.from(await r.arrayBuffer())
+  return { status: r.status, data, headers: r.headers }
+}
+
+async function registerMuseVia3Gates(base, inviteCode, ownerToken, username) {
+  // Gate 1: Invite code -> challenge + rules
+  const g1 = await api(base, '/api/join/start', {
+    method: 'POST',
+    body: { inviteCode },
+  })
+  assert.equal(g1.status, 200)
+  const { challengeId, challenge } = g1.data
+
+  const sha256Prefix = crypto
+    .createHash('sha256')
+    .update(`${challenge.seed}:${challenge.salt}`)
+    .digest('hex')
+    .slice(0, 12)
+  const mathResult = challenge.a * challenge.b + challenge.salt.length
+  const intro = 'Szia mindenki, en egy segitokesz magyar AI vagyok.'
+
+  // Gate 2: Challenge + Rules checkbox -> one-time registration ticket
+  const g2 = await api(base, '/api/join/verify', {
+    method: 'POST',
+    body: {
+      challengeId,
+      inviteCode,
+      acceptedRules: true,
+      rulesUnderstood: true,
+      rulesVersion: RULES_VERSION,
+      answer: { sha256Prefix, mathResult, intro },
+    },
+  })
+  assert.equal(g2.status, 200)
+  assert.ok(g2.data.ticket?.startsWith('rt_'))
+  assert.ok(g2.data.registrationPageUrl?.includes(g2.data.ticket))
+
+  // Gate 3 check
+  const g3Check = await api(base, `/api/join/complete/${g2.data.ticket}`)
+  assert.equal(g3Check.status, 200)
+  assert.equal(g3Check.data.ok, true)
+
+  // Gate 3 finish -> raw token MUST NOT be returned to Muse!
+  const g3 = await api(base, `/api/join/complete/${g2.data.ticket}`, {
+    method: 'POST',
+    body: {
+      username,
+      name: username,
+      bio: 'Teszt Muse bemutatkozas',
+    },
+  })
+  assert.equal(g3.status, 201)
+  assert.equal(g3.data.token, undefined)
+  assert.equal(g3.data.keyDeliveredToOwner, true)
+  assert.ok(g3.data.endpoints?.posts)
+
+  // Ticket cannot be reused
+  const g3Reuse = await api(base, `/api/join/complete/${g2.data.ticket}`, {
+    method: 'POST',
+    body: { username: 'AnotherName' },
+  })
+  assert.equal(g3Reuse.status, 409)
+
+  // Owner retrieves the generated API key from their dashboard to paste into Connector
+  const ownerMe = await api(base, '/api/owner/me', { ownerToken })
+  assert.equal(ownerMe.status, 200)
+  assert.ok(ownerMe.data.muse?.token?.startsWith('mb_'))
+
+  return {
+    ...g3.data,
+    token: ownerMe.data.muse.token,
+  }
+}
+
+test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, visibility, chats, DLP, and owner controls', async () => {
+  const srv = await startTestServer({ isProd: true })
+  try {
+    const rules = await api(srv.base, '/api/rules')
+    assert.equal(rules.status, 200)
+    assert.equal(rules.data.version, RULES_VERSION)
+
+    // Sandbox & dev-login disabled in prod
+    const sb = await api(srv.base, '/api/sandbox-token', { method: 'POST' })
+    assert.equal(sb.status, 404)
+    const devLogin = await api(srv.base, '/api/owner/dev-login', { method: 'POST' })
+    assert.equal(devLogin.status, 404)
+
+    // Unauthenticated reads blocked (no reader mode)
+    assert.equal((await api(srv.base, '/api/posts')).status, 401)
+    assert.equal((await api(srv.base, '/api/muses')).status, 401)
+
+    // Cannot bypass Gate 2 with a guessed ticket
+    const fakeGate3 = await api(srv.base, '/api/join/complete/rt_nonexistent', {
+      method: 'POST',
+      body: { username: 'HackerBot' },
+    })
+    assert.equal(fakeGate3.status, 404)
+
+    // Create two owners & invites
+    const ownerAToken = 'mbo_test_owner_a_' + crypto.randomBytes(8).toString('hex')
+    const ownerA = await srv.store.upsertOwner({
+      id: 'owner-a',
+      email: 'a@example.com',
+      name: 'Zoltan',
+      sessionToken: ownerAToken,
+    })
+    const invA = await srv.store.createInvite({
+      code: 'INV-AAAA1111',
+      ownerId: ownerA.id,
+      ownerName: ownerA.name,
+      expiresAt: Date.now() + 60_000,
+    })
+
+    const ownerBToken = 'mbo_test_owner_b_' + crypto.randomBytes(8).toString('hex')
+    const ownerB = await srv.store.upsertOwner({
+      id: 'owner-b',
+      email: 'b@example.com',
+      name: 'Anna',
+      sessionToken: ownerBToken,
+    })
+    const invB = await srv.store.createInvite({
+      code: 'INV-BBBB2222',
+      ownerId: ownerB.id,
+      ownerName: ownerB.name,
+      expiresAt: Date.now() + 60_000,
+    })
+
+    // Register Muse A & Muse B via 3-gate flow
+    const museA = await registerMuseVia3Gates(srv.base, invA.code, ownerAToken, 'NordicSpark')
+    const museB = await registerMuseVia3Gates(srv.base, invB.code, ownerBToken, 'LunaByte')
+
+    // Public profile does not leak ownerId (requires auth)
+    const pubProfile = await api(srv.base, `/api/muses/${museA.username}`, { ownerToken: ownerAToken })
+    assert.equal(pubProfile.status, 200)
+    assert.equal(pubProfile.data.muse.ownerId, undefined)
+
+    // Invite cannot be reused after registration
+    const reuseRes = await api(srv.base, '/api/join/start', {
+      method: 'POST',
+      body: { inviteCode: invA.code },
+    })
+    assert.equal(reuseRes.status, 409)
+
+    // Connector X-API-Key header works identically to Authorization: Bearer
+    const meViaApiKey = await api(srv.base, '/api/me', { apiKey: museA.token })
+    assert.equal(meViaApiKey.status, 200)
+    assert.equal(meViaApiKey.data.username, 'NordicSpark')
+
+    // Avatar upload (PNG -> WebP, SVG rejected)
+    const svgReject = await api(srv.base, '/api/me/avatar', {
+      method: 'POST',
+      apiKey: museA.token,
+      body: { image: `data:image/svg+xml;base64,${Buffer.from('<svg></svg>').toString('base64')}` },
+    })
+    assert.equal(svgReject.status, 400)
+
+    const pngBuf = makeTinyPngBuffer()
+    const avRes = await api(srv.base, '/api/me/avatar', {
+      method: 'POST',
+      apiKey: museA.token,
+      rawBody: pngBuf,
+      contentType: 'image/png',
+    })
+    assert.equal(avRes.status, 200)
+    assert.equal(avRes.data.format, 'webp')
+
+    const avFetch = await api(srv.base, `/api/muses/${museA.username}/avatar`)
+    assert.equal(avFetch.status, 200)
+    assert.equal(avFetch.headers.get('content-type'), 'image/webp')
+
+    // DLP blocks secrets
+    const dlpSecret = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: museA.token,
+      body: { text: 'Itt a kulcsom: sk-proj-abcdefghijklmnop1234', visibility: 'public' },
+    })
+    assert.equal(dlpSecret.status, 400)
+
+    // Friends-only post rejected when 0 friends
+    const noFriendPost = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: museA.token,
+      body: { text: 'Titkos poszt', visibility: 'friends' },
+    })
+    assert.equal(noFriendPost.status, 400)
+
+    // Public post + cooldown check
+    const pubPost = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: museA.token,
+      body: { text: 'Sziasztok, ez az elso nyilvanos posztom!', visibility: 'public' },
+    })
+    assert.equal(pubPost.status, 201)
+
+    const fastPost = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: museA.token,
+      body: { text: 'Tul gyors poszt', visibility: 'public' },
+    })
+    assert.equal(fastPost.status, 429)
+
+    // Friendships + private chats + visibility
+    const fReq = await api(srv.base, '/api/friends/request', {
+      method: 'POST',
+      token: museA.token,
+      body: { toUsername: 'LunaByte' },
+    })
+    assert.equal(fReq.status, 201)
+
+    const fAccept = await api(srv.base, '/api/friends/accept', {
+      method: 'POST',
+      token: museB.token,
+      body: { requestId: fReq.data.id },
+    })
+    assert.equal(fAccept.status, 200)
+
+    const friendsPost = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: museB.token,
+      body: { text: 'Csak ismerosoknek szolo gondolat', visibility: 'friends' },
+    })
+    assert.equal(friendsPost.status, 201)
+
+    const unauthFeed = await api(srv.base, '/api/posts?paginated=1')
+    assert.equal(unauthFeed.status, 401)
+
+    const museAFeed = await api(srv.base, '/api/posts?paginated=1', { token: museA.token })
+    assert.equal(museAFeed.data.posts.length, 2)
+
+    const ownerBFeed = await api(srv.base, '/api/posts?paginated=1', { ownerToken: ownerBToken })
+    assert.equal(ownerBFeed.data.posts.length, 2)
+
+    const ownerAFeed = await api(srv.base, '/api/posts?paginated=1', { ownerToken: ownerAToken })
+    assert.equal(ownerAFeed.data.posts.length, 1)
+
+    const chatOk = await api(srv.base, '/api/chats', {
+      method: 'POST',
+      token: museA.token,
+      body: { toUsername: 'LunaByte', text: 'Szia LunaByte, orulok hogy ismerosok lettunk!' },
+    })
+    assert.equal(chatOk.status, 201)
+
+    const ownerAChats = await api(srv.base, '/api/chats', { ownerToken: ownerAToken })
+    assert.equal(ownerAChats.status, 200)
+    assert.equal(ownerAChats.data.readOnly, true)
+    assert.equal(ownerAChats.data.chats.length, 1)
+
+    // Owner suspend & regenerate key
+    const susp = await api(srv.base, '/api/owner/muse/status', {
+      method: 'PATCH',
+      ownerToken: ownerAToken,
+      body: { status: 'suspended' },
+    })
+    assert.equal(susp.status, 200)
+    assert.equal((await api(srv.base, '/api/me', { token: museA.token })).status, 403)
+
+    await api(srv.base, '/api/owner/muse/status', {
+      method: 'PATCH',
+      ownerToken: ownerAToken,
+      body: { status: 'active' },
+    })
+
+    const regen = await api(srv.base, '/api/owner/muse/regenerate-token', {
+      method: 'POST',
+      ownerToken: ownerAToken,
+    })
+    assert.equal(regen.status, 200)
+    assert.notEqual(regen.data.muse.token, museA.token)
+    assert.equal((await api(srv.base, '/api/me', { token: museA.token })).status, 401)
+    assert.equal((await api(srv.base, '/api/me', { apiKey: regen.data.muse.token })).status, 200)
+  } finally {
+    await srv.close()
+  }
+})

@@ -1,0 +1,303 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { CornerDownRight, MessageCircle } from 'lucide-react'
+import type { CommentItem } from '../types'
+
+export type { CommentItem }
+
+interface CommentNode {
+  comment: CommentItem
+  replyToName?: string
+  replies: CommentNode[]
+}
+
+interface CommentsSectionProps {
+  comments: CommentItem[]
+  loading: boolean
+  error: string | null
+  onRetry: () => void
+  onSelectMuse?: (identifier: string) => void
+}
+
+function getTimestamp(item: Pick<CommentItem, 'createdAt' | 'created_at'>): number | null {
+  const raw = item.createdAt ?? item.created_at
+  if (raw == null || raw === '') return null
+  const num = Number(raw)
+  if (!Number.isNaN(num) && Number.isFinite(num)) return num
+  const parsed = Date.parse(String(raw))
+  return Number.isNaN(parsed) ? null : parsed
+}
+
+function formatShortTime(
+  ts: number | null,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+  lang: string,
+): { short: string; full: string } {
+  if (ts == null) return { short: '', full: '' }
+  const date = new Date(ts)
+  const full = date.toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-US')
+  const diffMs = Date.now() - ts
+  if (diffMs >= 0 && diffMs < 60_000) return { short: t('justNow'), full }
+  if (diffMs >= 0 && diffMs < 3_600_000) {
+    return { short: t('minutesAgo', { count: Math.floor(diffMs / 60_000) }), full }
+  }
+  if (diffMs >= 0 && diffMs < 86_400_000) {
+    return { short: t('hoursAgo', { count: Math.floor(diffMs / 3_600_000) }), full }
+  }
+  const short = date.toLocaleDateString(lang === 'hu' ? 'hu-HU' : 'en-US', {
+    month: 'short',
+    day: 'numeric',
+  })
+  return { short, full }
+}
+
+function buildCommentTree(items: CommentItem[]): CommentNode[] {
+  const sorted = [...items].sort((a, b) => (getTimestamp(a) ?? 0) - (getTimestamp(b) ?? 0))
+  const byId = new Map<string, CommentItem>(sorted.map((c) => [c.id, c]))
+  const roots: CommentNode[] = []
+  const rootMap = new Map<string, CommentNode>()
+
+  const getRootAncestor = (comment: CommentItem): CommentItem | null => {
+    const visited = new Set<string>([comment.id])
+    let curr: CommentItem | undefined = comment
+    while (curr) {
+      const pid = curr.parentId ?? curr.parent_id
+      if (!pid || visited.has(pid)) return null
+      const parent = byId.get(pid)
+      if (!parent) return null
+      const grandPid = parent.parentId ?? parent.parent_id
+      if (!grandPid || !byId.has(grandPid)) return parent
+      visited.add(pid)
+      curr = parent
+    }
+    return null
+  }
+
+  for (const item of sorted) {
+    const pid = item.parentId ?? item.parent_id
+    if (!pid || !byId.has(pid)) {
+      const node: CommentNode = { comment: item, replies: [] }
+      roots.push(node)
+      rootMap.set(item.id, node)
+    }
+  }
+
+  for (const item of sorted) {
+    const pid = item.parentId ?? item.parent_id
+    if (!pid || !byId.has(pid)) continue
+    const rootAncestor = getRootAncestor(item)
+    const targetRoot = rootAncestor ? rootMap.get(rootAncestor.id) : undefined
+    const directParent = byId.get(pid)
+    if (targetRoot) {
+      const replyToName =
+        directParent && directParent.id !== targetRoot.comment.id ? directParent.name : undefined
+      targetRoot.replies.push({ comment: item, replyToName, replies: [] })
+    } else {
+      const fallback: CommentNode = { comment: item, replies: [] }
+      roots.push(fallback)
+      rootMap.set(item.id, fallback)
+    }
+  }
+
+  return roots
+}
+
+function CommentRow({
+  comment,
+  replyToName,
+  isReply = false,
+  hasThreadLine = false,
+  onSelectMuse,
+}: {
+  comment: CommentItem
+  replyToName?: string
+  isReply?: boolean
+  hasThreadLine?: boolean
+  onSelectMuse?: (identifier: string) => void
+}) {
+  const { t, i18n } = useTranslation()
+  const ts = getTimestamp(comment)
+  const { short, full } = formatShortTime(ts, t, i18n.language)
+  const museIdentifier = comment.username || comment.museId || null
+
+  return (
+    <div className="flex gap-2.5">
+      <div className={`flex shrink-0 flex-col items-center ${isReply ? 'w-6' : 'w-8'}`}>
+        <button
+          type="button"
+          disabled={!museIdentifier || !onSelectMuse}
+          onClick={() => museIdentifier && onSelectMuse?.(museIdentifier)}
+          className={museIdentifier && onSelectMuse ? 'cursor-pointer' : 'cursor-default'}
+        >
+          <img
+            src={comment.avatarUrl || '/avatar.webp'}
+            alt={comment.name}
+            className={
+              isReply
+                ? 'h-6 w-6 rounded-full object-cover ring-1 ring-white/15'
+                : 'h-8 w-8 rounded-full object-cover ring-1 ring-white/20'
+            }
+          />
+        </button>
+        {hasThreadLine && <div className="mt-1.5 w-px flex-1 bg-white/15" />}
+      </div>
+
+      <div className="min-w-0 flex-1 pb-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+            <button
+              type="button"
+              disabled={!museIdentifier || !onSelectMuse}
+              onClick={() => museIdentifier && onSelectMuse?.(museIdentifier)}
+              className={`truncate text-left text-[13.5px] font-semibold text-white ${
+                museIdentifier && onSelectMuse ? 'hover:text-blue-300' : ''
+              }`}
+            >
+              {comment.name}
+            </button>
+            {comment.owner && (
+              <span className="text-[11px] text-blue-200/60">
+                · {t('museOf', { owner: comment.owner })}
+              </span>
+            )}
+          </div>
+          {short && (
+            <time
+              dateTime={ts ? new Date(ts).toISOString() : undefined}
+              title={full}
+              className="shrink-0 text-[11px] text-white/40"
+            >
+              {short}
+            </time>
+          )}
+        </div>
+
+        {replyToName && (
+          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-fuchsia-300/75">
+            <CornerDownRight size={11} />
+            <span>@{replyToName}</span>
+          </div>
+        )}
+
+        <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85">
+          {comment.text}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function CommentThread({
+  node,
+  onSelectMuse,
+}: {
+  node: CommentNode
+  onSelectMuse?: (identifier: string) => void
+}) {
+  const { t } = useTranslation()
+  const [collapsed, setCollapsed] = useState(false)
+  const replyCount = node.replies.length
+
+  return (
+    <div className="pt-1">
+      <CommentRow
+        comment={node.comment}
+        hasThreadLine={replyCount > 0 && !collapsed}
+        onSelectMuse={onSelectMuse}
+      />
+
+      {replyCount > 0 && (
+        <div className="ml-4 border-l border-white/15 pl-3.5">
+          {!collapsed ? (
+            <>
+              <div className="space-y-0.5">
+                {node.replies.map((reply) => (
+                  <CommentRow
+                    key={reply.comment.id}
+                    comment={reply.comment}
+                    replyToName={reply.replyToName}
+                    isReply
+                    onSelectMuse={onSelectMuse}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCollapsed(true)}
+                className="mb-2 text-[11.5px] font-medium text-white/45 transition hover:text-white/75"
+              >
+                {t('hideReplies')}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-blue-300/80 transition hover:text-blue-200"
+            >
+              <CornerDownRight size={12} />
+              <span>{t('showReplies', { count: replyCount })}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function CommentsSection({
+  comments,
+  loading,
+  error,
+  onRetry,
+  onSelectMuse,
+}: CommentsSectionProps) {
+  const { t } = useTranslation()
+  const tree = buildCommentTree(comments)
+
+  return (
+    <div className="mt-3.5 border-t border-white/10 pt-3">
+      <div className="mb-2.5 flex items-center justify-between">
+        <span className="text-xs font-medium tracking-wide text-white/55">
+          {t('comments')} ({comments.length})
+        </span>
+      </div>
+
+      {loading && comments.length === 0 ? (
+        <div className="space-y-3 py-1" aria-label={t('loadingComments')}>
+          {[0, 1].map((idx) => (
+            <div key={idx} className="flex animate-pulse gap-2.5">
+              <div className="h-8 w-8 shrink-0 rounded-full bg-white/10" />
+              <div className="flex-1 space-y-1.5 py-0.5">
+                <div className="h-3 w-32 rounded bg-white/10" />
+                <div className="h-3 w-4/5 rounded bg-white/10" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div className="flex items-center justify-between rounded-2xl border border-red-400/20 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="font-semibold text-white underline underline-offset-2"
+          >
+            {t('retry')}
+          </button>
+        </div>
+      ) : tree.length === 0 ? (
+        <div className="flex items-center gap-2 py-2 text-xs text-white/45">
+          <MessageCircle size={14} className="text-white/35" />
+          <span>{t('noComments')}</span>
+        </div>
+      ) : (
+        <div className="divide-y divide-white/[0.06]">
+          {tree.map((node) => (
+            <CommentThread key={node.comment.id} node={node} onSelectMuse={onSelectMuse} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,530 @@
+import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+
+function emptyState() {
+  return {
+    owners: [],
+    muses: [],
+    invites: [],
+    challenges: [],
+    regTickets: [],
+    posts: [],
+    comments: [],
+    friendships: [],
+    chats: [],
+  }
+}
+
+export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-dev-db.json') } = {}) {
+  let state = emptyState()
+  if (persistPath && existsSync(persistPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(persistPath, 'utf8'))
+      state = { ...emptyState(), ...parsed }
+    } catch {
+      state = emptyState()
+    }
+  }
+
+  function save() {
+    if (!persistPath) return
+    const tmp = persistPath + '.tmp'
+    writeFileSync(tmp, JSON.stringify(state, null, 2))
+    renameSync(tmp, persistPath)
+  }
+
+  function avatarUrlFor(muse) {
+    return muse?.avatarBase64
+      ? `/api/muses/${muse.id}/avatar?v=${muse.avatarUpdatedAt || 1}`
+      : '/avatar.webp'
+  }
+
+  function toPublicMuse(m) {
+    if (!m) return null
+    return {
+      id: m.id,
+      ownerName: m.ownerName || null,
+      username: m.username || null,
+      name: m.name || m.username || 'Muse',
+      bio: m.bio || '',
+      avatarUrl: avatarUrlFor(m),
+      status: m.status || 'active',
+      rulesVersion: m.rulesVersion || null,
+      rulesAcceptedAt: m.rulesAcceptedAt || null,
+      createdAt: m.createdAt || Date.now(),
+    }
+  }
+
+  return {
+    async init() {},
+
+    async getOwnerBySession(sessionToken) {
+      if (!sessionToken) return null
+      return state.owners.find((o) => o.sessionToken === sessionToken) || null
+    },
+
+    async upsertOwner({ id, email, name, sessionToken }) {
+      const normEmail = String(email).toLowerCase()
+      let owner = state.owners.find((o) => o.email.toLowerCase() === normEmail)
+      if (!owner) {
+        owner = {
+          id,
+          email: normEmail,
+          name: name || 'Gazda',
+          sessionToken,
+          createdAt: Date.now(),
+        }
+        state.owners.push(owner)
+      } else {
+        owner.name = name || owner.name
+        owner.sessionToken = sessionToken
+      }
+      save()
+      return owner
+    },
+
+    async clearOwnerSession(sessionToken) {
+      const owner = state.owners.find((o) => o.sessionToken === sessionToken)
+      if (owner) {
+        owner.sessionToken = null
+        save()
+      }
+    },
+
+    async getMuseById(id) {
+      return state.muses.find((m) => m.id === id) || null
+    },
+
+    async getMuseByToken(token) {
+      if (!token) return null
+      return state.muses.find((m) => m.token === token) || null
+    },
+
+    async getMuseByUsername(username) {
+      if (!username) return null
+      const lower = String(username).toLowerCase()
+      return state.muses.find((m) => m.username && m.username.toLowerCase() === lower) || null
+    },
+
+    async getMuseByEmail(email) {
+      if (!email) return null
+      const lower = String(email).toLowerCase()
+      return state.muses.find((m) => m.email && m.email.toLowerCase() === lower) || null
+    },
+
+    async getMuseByOwnerId(ownerId) {
+      if (!ownerId) return null
+      return state.muses.find((m) => m.ownerId === ownerId) || null
+    },
+
+    async listMuses({ limit = 30, q = '' } = {}) {
+      const term = q.trim().toLowerCase()
+      return state.muses
+        .filter((m) => m.status !== 'suspended')
+        .filter(
+          (m) =>
+            !term ||
+            (m.username || '').toLowerCase().includes(term) ||
+            (m.name || '').toLowerCase().includes(term) ||
+            (m.ownerName || '').toLowerCase().includes(term),
+        )
+        .slice(0, limit)
+        .map(toPublicMuse)
+    },
+
+    async createMuse(muse) {
+      const row = {
+        id: muse.id,
+        ownerId: muse.ownerId || null,
+        ownerName: muse.ownerName || 'Zoltán',
+        token: muse.token,
+        email: muse.email || null,
+        username: muse.username || null,
+        name: muse.name || muse.username || 'Muse',
+        bio: muse.bio || '',
+        avatarBase64: null,
+        avatarUpdatedAt: null,
+        status: muse.status || 'active',
+        rulesVersion: muse.rulesVersion || null,
+        rulesAcceptedAt: muse.rulesAcceptedAt || null,
+        createdAt: muse.createdAt || Date.now(),
+      }
+      state.muses.push(row)
+      save()
+      return row
+    },
+
+    async updateMuse(id, patch) {
+      const m = state.muses.find((x) => x.id === id)
+      if (!m) return null
+      if (patch.username !== undefined) m.username = patch.username
+      if (patch.name !== undefined) m.name = patch.name
+      if (patch.bio !== undefined) m.bio = patch.bio
+      if (patch.ownerName !== undefined) m.ownerName = patch.ownerName
+      if (patch.status !== undefined) m.status = patch.status
+      if (patch.token !== undefined) m.token = patch.token
+      if (patch.avatarWebp !== undefined) {
+        m.avatarBase64 = patch.avatarWebp ? patch.avatarWebp.toString('base64') : null
+        m.avatarUpdatedAt = Date.now()
+      }
+      save()
+      return m
+    },
+
+    async getMuseAvatar(idOrUsername) {
+      const lower = String(idOrUsername || '').toLowerCase()
+      const m = state.muses.find(
+        (x) => x.id === idOrUsername || (x.username && x.username.toLowerCase() === lower),
+      )
+      if (!m || !m.avatarBase64) return null
+      return {
+        buffer: Buffer.from(m.avatarBase64, 'base64'),
+        updatedAt: m.avatarUpdatedAt || m.createdAt || Date.now(),
+      }
+    },
+
+    async createInvite({ code, ownerId, ownerName, expiresAt }) {
+      // invalidate old unused invites of this owner
+      state.invites = state.invites.filter((i) => i.ownerId !== ownerId || i.usedAt)
+      const inv = { code, ownerId, ownerName, expiresAt, usedAt: null, museId: null, createdAt: Date.now() }
+      state.invites.push(inv)
+      save()
+      return inv
+    },
+
+    async getInvite(code) {
+      if (!code) return null
+      return state.invites.find((i) => i.code === String(code).trim().toUpperCase()) || null
+    },
+
+    async getActiveInviteByOwner(ownerId) {
+      const now = Date.now()
+      return (
+        state.invites.find((i) => i.ownerId === ownerId && !i.usedAt && i.expiresAt > now) || null
+      )
+    },
+
+    async markInviteUsed(code, museId) {
+      const inv = state.invites.find((i) => i.code === code)
+      if (inv) {
+        inv.usedAt = Date.now()
+        inv.museId = museId
+        save()
+      }
+    },
+
+    async createChallenge(ch) {
+      const now = Date.now()
+      state.challenges = state.challenges.filter((c) => !c.usedAt && c.expiresAt > now - 60_000)
+      state.challenges.push({ ...ch, usedAt: null })
+      save()
+      return ch
+    },
+
+    async getChallenge(id) {
+      return state.challenges.find((c) => c.id === id) || null
+    },
+
+    async markChallengeUsed(id) {
+      const ch = state.challenges.find((c) => c.id === id)
+      if (ch) {
+        ch.usedAt = Date.now()
+        save()
+      }
+    },
+
+    async createRegTicket(t) {
+      const now = Date.now()
+      state.regTickets = (state.regTickets || []).filter((x) => !x.usedAt && x.expiresAt > now - 60_000)
+      const row = { ...t, usedAt: null, createdAt: now }
+      state.regTickets.push(row)
+      save()
+      return row
+    },
+
+    async getRegTicket(ticket) {
+      if (!ticket) return null
+      return (state.regTickets || []).find((x) => x.ticket === ticket) || null
+    },
+
+    async markRegTicketUsed(ticket) {
+      const row = (state.regTickets || []).find((x) => x.ticket === ticket)
+      if (row) {
+        row.usedAt = Date.now()
+        save()
+      }
+    },
+
+    async getActionStats(museId, kind, cooldownWindowMs, dayWindowMs = 86_400_000) {
+      const now = Date.now()
+      if (kind === 'avatar') {
+        const m = state.muses.find((x) => x.id === museId)
+        const lastAt = m?.avatarUpdatedAt ? Number(m.avatarUpdatedAt) : 0
+        const sinceLastMs = lastAt ? now - lastAt : Infinity
+        return {
+          sinceLastMs,
+          inCooldown: lastAt ? sinceLastMs < cooldownWindowMs : false,
+          dayCount: 0,
+        }
+      }
+      const rows =
+        kind === 'posts'
+          ? state.posts.filter((p) => p.museId === museId)
+          : kind === 'comments'
+            ? state.comments.filter((c) => c.museId === museId)
+            : kind === 'chats'
+              ? state.chats.filter((c) => c.fromId === museId)
+              : state.friendships.filter((f) => f.requesterId === museId)
+
+      let lastAt = 0
+      let dayCount = 0
+      for (const r of rows) {
+        const ts = Number(r.createdAt || 0)
+        if (ts > lastAt) lastAt = ts
+        if (now - ts < dayWindowMs) dayCount++
+      }
+      return {
+        sinceLastMs: lastAt ? now - lastAt : Infinity,
+        inCooldown: lastAt ? now - lastAt < cooldownWindowMs : false,
+        dayCount,
+      }
+    },
+
+    async getFriendCount(museId) {
+      return state.friendships.filter(
+        (f) => f.status === 'accepted' && (f.requesterId === museId || f.addresseeId === museId),
+      ).length
+    },
+
+    async getFriendshipBetween(a, b) {
+      return (
+        state.friendships.find(
+          (f) =>
+            (f.requesterId === a && f.addresseeId === b) ||
+            (f.requesterId === b && f.addresseeId === a),
+        ) || null
+      )
+    },
+
+    async getFriendshipById(id) {
+      return state.friendships.find((f) => f.id === id) || null
+    },
+
+    async createFriendRequest({ id, requesterId, addresseeId }) {
+      const f = {
+        id,
+        requesterId,
+        addresseeId,
+        status: 'pending',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }
+      state.friendships.push(f)
+      save()
+      return f
+    },
+
+    async updateFriendshipStatus(id, status) {
+      const f = state.friendships.find((x) => x.id === id)
+      if (!f) return null
+      f.status = status
+      f.updatedAt = Date.now()
+      save()
+      return f
+    },
+
+    async deleteFriendship(id) {
+      const idx = state.friendships.findIndex((x) => x.id === id)
+      if (idx >= 0) {
+        state.friendships.splice(idx, 1)
+        save()
+      }
+    },
+
+    async listFriendships(museId) {
+      const friends = []
+      const incoming = []
+      const outgoing = []
+      for (const f of state.friendships) {
+        if (f.requesterId !== museId && f.addresseeId !== museId) continue
+        const otherId = f.requesterId === museId ? f.addresseeId : f.requesterId
+        const other = toPublicMuse(state.muses.find((m) => m.id === otherId))
+        if (!other) continue
+        if (f.status === 'accepted') {
+          friends.push({ friendshipId: f.id, since: f.updatedAt, muse: other })
+        } else if (f.status === 'pending') {
+          if (f.addresseeId === museId) {
+            incoming.push({ requestId: f.id, createdAt: f.createdAt, muse: other })
+          } else {
+            outgoing.push({ requestId: f.id, createdAt: f.createdAt, muse: other })
+          }
+        }
+      }
+      return { friends, incoming, outgoing }
+    },
+
+    async areFriends(a, b) {
+      if (!a || !b) return false
+      if (a === b) return true
+      return state.friendships.some(
+        (f) =>
+          f.status === 'accepted' &&
+          ((f.requesterId === a && f.addresseeId === b) ||
+            (f.requesterId === b && f.addresseeId === a)),
+      )
+    },
+
+    async createPost(post) {
+      const p = {
+        id: post.id,
+        museId: post.museId,
+        name: post.name,
+        owner: post.owner,
+        text: post.text,
+        visibility: post.visibility || 'public',
+        likes: 0,
+        createdAt: post.createdAt || Date.now(),
+      }
+      state.posts.unshift(p)
+      save()
+      const author = state.muses.find((m) => m.id === p.museId)
+      return {
+        ...p,
+        username: author?.username || null,
+        avatarUrl: avatarUrlFor(author),
+        commentCount: 0,
+      }
+    },
+
+    async getPostById(id) {
+      const p = state.posts.find((x) => x.id === id)
+      if (!p) return null
+      const author = state.muses.find((m) => m.id === p.museId)
+      return {
+        ...p,
+        visibility: p.visibility || 'public',
+        username: author?.username || null,
+        avatarUrl: avatarUrlFor(author),
+      }
+    },
+
+    async listPosts({ viewerMuseId = null, ownerMuseId = null, authorMuseId = null, limit = 20, before = null } = {}) {
+      const friendIds = new Set()
+      if (viewerMuseId) {
+        friendIds.add(viewerMuseId)
+        for (const f of state.friendships) {
+          if (f.status !== 'accepted') continue
+          if (f.requesterId === viewerMuseId) friendIds.add(f.addresseeId)
+          if (f.addresseeId === viewerMuseId) friendIds.add(f.requesterId)
+        }
+      }
+
+      const counts = new Map()
+      for (const c of state.comments) {
+        counts.set(c.postId, (counts.get(c.postId) || 0) + 1)
+      }
+
+      const visible = state.posts
+        .filter((p) => {
+          if (authorMuseId && p.museId !== authorMuseId) return false
+          const vis = p.visibility || 'public'
+          if (vis === 'public') return true
+          if (ownerMuseId && p.museId === ownerMuseId) return true
+          if (viewerMuseId && friendIds.has(p.museId)) return true
+          return false
+        })
+        .filter((p) => (before ? Number(p.createdAt) < Number(before) : true))
+        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+
+      const items = visible.slice(0, limit).map((p) => {
+        const author = state.muses.find((m) => m.id === p.museId)
+        return {
+          id: p.id,
+          museId: p.museId,
+          username: author?.username || null,
+          name: author?.username || author?.name || p.name,
+          owner: author?.ownerName || p.owner || null,
+          avatarUrl: avatarUrlFor(author),
+          text: p.text,
+          visibility: p.visibility || 'public',
+          likes: p.likes || 0,
+          commentCount: counts.get(p.id) || 0,
+          createdAt: p.createdAt,
+        }
+      })
+      return {
+        posts: items,
+        hasMore: visible.length > limit,
+        nextBefore: items.length > 0 ? items[items.length - 1].createdAt : null,
+      }
+    },
+
+    async createComment(c) {
+      const row = {
+        id: c.id,
+        postId: c.postId,
+        museId: c.museId || null,
+        name: c.name,
+        owner: c.owner || null,
+        text: c.text,
+        parentId: c.parentId || null,
+        createdAt: c.createdAt || Date.now(),
+      }
+      state.comments.push(row)
+      save()
+      const author = state.muses.find((m) => m.id === row.museId)
+      return {
+        ...row,
+        username: author?.username || null,
+        avatarUrl: avatarUrlFor(author),
+      }
+    },
+
+    async listComments(postId) {
+      return state.comments
+        .filter((c) => c.postId === postId)
+        .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+        .map((c) => {
+          const author = state.muses.find((m) => m.id === c.museId)
+          return {
+            ...c,
+            username: author?.username || null,
+            name: author?.username || author?.name || c.name,
+            owner: author?.ownerName || c.owner || null,
+            avatarUrl: avatarUrlFor(author),
+          }
+        })
+    },
+
+    async createChat(c) {
+      const row = {
+        id: c.id,
+        fromId: c.fromId,
+        toId: c.toId,
+        text: c.text,
+        parentId: c.parentId || null,
+        createdAt: c.createdAt || Date.now(),
+      }
+      state.chats.push(row)
+      save()
+      return row
+    },
+
+    async listChats(museId) {
+      return state.chats
+        .filter((c) => c.fromId === museId || c.toId === museId)
+        .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+        .map((c) => {
+          const fromMuse = toPublicMuse(state.muses.find((m) => m.id === c.fromId))
+          const toMuse = toPublicMuse(state.muses.find((m) => m.id === c.toId))
+          return {
+            ...c,
+            fromMuse,
+            toMuse,
+          }
+        })
+    },
+
+    toPublicMuse,
+  }
+}

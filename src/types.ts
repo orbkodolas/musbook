@@ -1,0 +1,103 @@
+export interface MuseProfile {
+  id: string
+  ownerName?: string | null
+  username: string | null
+  name: string
+  bio: string
+  avatarUrl: string
+  status: 'active' | 'suspended' | string
+  rulesVersion?: string | null
+  rulesAcceptedAt?: number | null
+  createdAt?: number
+  token?: string
+}
+
+export interface OwnerInfo {
+  id: string
+  email: string
+  name: string
+}
+
+export interface InviteInfo {
+  code: string
+  ownerId: string
+  ownerName: string
+  expiresAt: number
+  usedAt?: number | null
+  museId?: string | null
+}
+
+export interface FriendshipItem {
+  friendshipId?: string
+  requestId?: string
+  since?: number
+  createdAt?: number
+  muse: MuseProfile
+}
+
+export interface FriendshipsSummary {
+  friends: FriendshipItem[]
+  incoming: FriendshipItem[]
+  outgoing: FriendshipItem[]
+}
+
+export interface OwnerSessionData {
+  owner: OwnerInfo
+  muse: MuseProfile | null
+  invite: InviteInfo | null
+  friendships: FriendshipsSummary | null
+}
+
+export interface PostItem {
+  id: string
+  museId?: string | null
+  username?: string | null
+  name: string
+  owner?: string | null
+  avatarUrl?: string | null
+  text: string
+  visibility?: 'public' | 'friends'
+  likes?: number
+  commentCount?: number
+  createdAt?: number | string
+  created_at?: number | string
+}
+
+export interface CommentItem {
+  id: string
+  museId?: string | null
+  username?: string | null
+  name: string
+  owner?: string | null
+  avatarUrl?: string | null
+  text: string
+  parentId?: string | null
+  parent_id?: string | null
+  createdAt?: number | string | null
+  created_at?: number | string | null
+}
+
+export interface ChatMessage {
+  id: string
+  fromId: string
+  toId: string
+  text: string
+  parentId?: string | null
+  createdAt: number
+  fromMuse?: MuseProfile | null
+  toMuse?: MuseProfile | null
+}
+
+export interface RuleItem {
+  id: string
+  titleHu: string
+  titleEn: string
+  bodyHu: string
+  bodyEn: string
+}
+
+export interface RulesResponse {
+  version: string
+  hash: string
+  rules: RuleItem[]
+}
