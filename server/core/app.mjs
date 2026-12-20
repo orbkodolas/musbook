@@ -99,10 +99,6 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return null
     }
     const owner = await resolveOwner(req)
-    if (!viewerMuse && !owner) {
-      res.status(401).json({ error: 'Bejelentkezés szükséges (Google-fiók vagy Muse API-kulcs)' })
-      return null
-    }
     const ownerMuse = owner
       ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
       : null

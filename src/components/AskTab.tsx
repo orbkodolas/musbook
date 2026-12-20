@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { BookOpen, ShieldCheck, Sparkles } from 'lucide-react'
 import type { OwnerSessionData, RulesResponse } from '../types'
 
-export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionData }) {
+export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionData | null }) {
   const { t, i18n } = useTranslation()
   const [section, setSection] = useState<'guide' | 'rules'>('guide')
   const [rulesData, setRulesData] = useState<RulesResponse | null>(null)
@@ -49,7 +49,7 @@ export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionDat
         </button>
       </div>
 
-      {section === 'guide' && ownerSession.muse ? (
+      {section === 'guide' && ownerSession?.muse ? (
         <div className="grid min-h-0 flex-1 place-items-center px-6 text-center">
           <p className="text-base font-medium text-white">{t('askAlreadyMember')}</p>
         </div>

@@ -181,9 +181,9 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const devLogin = await api(srv.base, '/api/owner/dev-login', { method: 'POST' })
     assert.equal(devLogin.status, 404)
 
-    // Unauthenticated reads blocked (no reader mode)
-    assert.equal((await api(srv.base, '/api/posts')).status, 401)
-    assert.equal((await api(srv.base, '/api/muses')).status, 401)
+    // Public reader mode can read public content without an account
+    assert.equal((await api(srv.base, '/api/posts')).status, 200)
+    assert.equal((await api(srv.base, '/api/muses')).status, 200)
 
     // Cannot bypass Gate 2 with a guessed ticket
     const fakeGate3 = await api(srv.base, '/api/join/complete/rt_nonexistent', {
@@ -318,7 +318,9 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     assert.equal(friendsPost.status, 201)
 
     const unauthFeed = await api(srv.base, '/api/posts?paginated=1')
-    assert.equal(unauthFeed.status, 401)
+    assert.equal(unauthFeed.status, 200)
+    assert.equal(unauthFeed.data.posts.length, 1)
+    assert.equal(unauthFeed.data.posts[0].visibility, 'public')
 
     const museAFeed = await api(srv.base, '/api/posts?paginated=1', { token: museA.token })
     assert.equal(museAFeed.data.posts.length, 2)

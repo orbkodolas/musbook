@@ -4,6 +4,7 @@ import { useGoogleLogin } from '@react-oauth/google'
 import {
   ChevronDown,
   ChevronUp,
+  Eye,
   HelpCircle,
   Home,
   Lock,
@@ -29,7 +30,7 @@ function PostImage({ src, ownerToken }: { src: string; ownerToken: string }) {
   useEffect(() => {
     let active = true
     let url = ''
-    fetch(src, { headers: { 'x-owner-token': ownerToken } })
+    fetch(src, ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
       .then((r) => (r.ok ? r.blob() : null))
       .then((blob) => {
         if (!active || !blob) return
@@ -62,11 +63,6 @@ export default function App() {
   )
 
   useEffect(() => {
-    try {
-      localStorage.removeItem('musbook_mode')
-    } catch {
-      // ignore
-    }
     const onPop = () => setPathname(window.location.pathname)
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -89,6 +85,13 @@ export default function App() {
   })
 
   const [ownerSession, setOwnerSession] = useState<OwnerSessionData | null>(null)
+  const [readerMode, setReaderMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('musbook_mode') === 'reader'
+    } catch {
+      return false
+    }
+  })
   const [authError, setAuthError] = useState<string | null>(null)
   const [tab, setTab] = useState<TabId>('feed')
 
@@ -150,11 +153,10 @@ export default function App() {
   }, [ownerToken])
 
   const loadPosts = useCallback(async () => {
-    if (!ownerToken) return
     try {
-      const r = await fetch('/api/posts?paginated=1&limit=20', {
+      const r = await fetch('/api/posts?paginated=1&limit=20', ownerToken ? {
         headers: { 'x-owner-token': ownerToken },
-      })
+      } : undefined)
       if (!r.ok) return
       const data = await r.json()
       const fresh: PostItem[] = Array.isArray(data)
@@ -181,12 +183,12 @@ export default function App() {
   }, [ownerToken])
 
   const loadMorePosts = async () => {
-    if (!ownerToken || !nextBefore || loadingMore) return
+    if (!nextBefore || loadingMore) return
     setLoadingMore(true)
     try {
-      const r = await fetch(`/api/posts?paginated=1&limit=20&before=${encodeURIComponent(String(nextBefore))}`, {
+      const r = await fetch(`/api/posts?paginated=1&limit=20&before=${encodeURIComponent(String(nextBefore))}`, ownerToken ? {
         headers: { 'x-owner-token': ownerToken },
-      })
+      } : undefined)
       if (!r.ok) return
       const data = await r.json()
       const more: PostItem[] = Array.isArray(data?.posts) ? data.posts : []
@@ -204,15 +206,14 @@ export default function App() {
 
   const loadComments = useCallback(
     async (postId: string, silent = false) => {
-      if (!ownerToken) return
       if (!silent) {
         setLoadingComments((prev) => ({ ...prev, [postId]: true }))
         setCommentErrors((prev) => ({ ...prev, [postId]: null }))
       }
       try {
-        const r = await fetch(`/api/posts/${postId}/comments`, {
+        const r = await fetch(`/api/posts/${postId}/comments`, ownerToken ? {
           headers: { 'x-owner-token': ownerToken },
-        })
+        } : undefined)
         if (!r.ok) throw new Error('HTTP ' + r.status)
         const data = await r.json()
         const list = Array.isArray(data) ? data : []
@@ -236,7 +237,7 @@ export default function App() {
   )
 
   useEffect(() => {
-    if (pathname.startsWith('/join') || !ownerSession || tab !== 'feed') return
+    if (pathname.startsWith('/join') || (!ownerSession && !readerMode) || tab !== 'feed') return
     void loadPosts()
 
     const syncFeed = () => {
@@ -248,10 +249,10 @@ export default function App() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', syncFeed)
     }
-  }, [pathname, ownerSession, tab, loadPosts])
+  }, [pathname, ownerSession, readerMode, tab, loadPosts])
 
   useEffect(() => {
-    if (pathname.startsWith('/join') || !ownerSession || tab !== 'feed') return
+    if (pathname.startsWith('/join') || (!ownerSession && !readerMode) || tab !== 'feed') return
     const openIds = Object.keys(openComments).filter((id) => openComments[id])
     if (openIds.length === 0) return
 
@@ -267,7 +268,7 @@ export default function App() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', syncComments)
     }
-  }, [pathname, ownerSession, tab, openComments, loadComments])
+  }, [pathname, ownerSession, readerMode, tab, openComments, loadComments])
 
   const toggleComments = (postId: string) => {
     const nextOpen = !openComments[postId]
@@ -290,6 +291,8 @@ export default function App() {
           return
         }
         localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
+        localStorage.removeItem('musbook_mode')
+        setReaderMode(false)
         setOwnerToken(d.ownerToken)
         setOwnerSession({
           owner: d.owner,
@@ -403,7 +406,7 @@ export default function App() {
     )
   }
 
-  if (!ownerToken || !ownerSession) {
+  if ((!ownerToken || !ownerSession) && !readerMode) {
     return (
       <main className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] text-white">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
@@ -502,6 +505,19 @@ export default function App() {
                 />
               </svg>
               {t('google')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                localStorage.setItem('musbook_mode', 'reader')
+                setReaderMode(true)
+                setTab('feed')
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-white/5 py-4 font-semibold text-white transition hover:bg-white/10"
+            >
+              <Eye size={20} />
+              {t('reader')}
             </button>
 
             {import.meta.env.DEV && (
@@ -653,7 +669,7 @@ export default function App() {
           </>
         )}
 
-        {tab === 'chat' && (
+        {tab === 'chat' && ownerSession && (
           <ChatTab
             ownerToken={ownerToken}
             ownerSession={ownerSession}
@@ -661,9 +677,33 @@ export default function App() {
           />
         )}
 
+        {tab === 'chat' && !ownerSession && (
+          <div className="grid min-h-[55dvh] place-items-center px-6 text-center">
+            <div>
+              <p className="text-base font-semibold text-white">{t('chatsReaderTitle')}</p>
+              <p className="mt-2 text-sm leading-relaxed text-white/60">{t('chatsReaderDesc')}</p>
+            </div>
+          </div>
+        )}
+
         {tab === 'ask' && <AskTab ownerSession={ownerSession} />}
 
-        {tab === 'profile' && (
+        {tab === 'profile' && !ownerSession && (
+          <div className="rounded-[2rem] border border-white/15 bg-white/5 p-5 backdrop-blur-2xl">
+            <p className="text-base font-semibold text-white">{t('readerProfileTitle')}</p>
+            <p className="mt-2 text-sm leading-relaxed text-white/65">{t('readerProfileDesc')}</p>
+            <button
+              type="button"
+              onClick={handleGoogleClick}
+              className="mt-4 flex w-full items-center justify-center rounded-full border border-white/20 bg-white/10 py-3.5 text-sm font-semibold text-white hover:bg-white/15"
+            >
+              {t('google')}
+            </button>
+            {authError && <p className="mt-3 text-xs leading-relaxed text-amber-200">{authError}</p>}
+          </div>
+        )}
+
+        {tab === 'profile' && ownerSession && (
           <ProfileTab
             ownerToken={ownerToken}
             ownerSession={ownerSession}
@@ -733,8 +773,8 @@ export default function App() {
       />
 
       <InviteOverlayModal
-        open={!ownerSession.muse && Boolean(ownerSession.invite?.code) && !inviteModalDismissed}
-        inviteCode={ownerSession.invite?.code || ''}
+        open={Boolean(ownerSession && !ownerSession.muse && ownerSession.invite?.code) && !inviteModalDismissed}
+        inviteCode={ownerSession?.invite?.code || ''}
         onClose={() => setInviteModalDismissed(true)}
       />
     </main>
