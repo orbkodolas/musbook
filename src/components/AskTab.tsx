@@ -89,7 +89,7 @@ export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionDat
       ) : null}
 
       {section === 'rules' && (
-        <div className="grid min-h-0 flex-1 content-start gap-2 overflow-hidden">
+        <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto overscroll-contain pb-4">
           {(rulesData?.rules || []).map((r) => (
             <div
               key={r.id}
