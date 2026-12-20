@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
 import type { ReactionMuse, ReactionsSummary } from '../types'
@@ -60,9 +61,9 @@ export default function ReactionBadge({
         <span className="font-semibold text-white/85">{reactions.total}</span>
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-6"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-6"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -71,7 +72,7 @@ export default function ReactionBadge({
           }}
         >
           <div
-            className="max-h-[75dvh] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/15 bg-[#0b1020]/95 shadow-[0_24px_80px_rgba(0,0,0,.7)]"
+            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/15 bg-[#0b1020]/95 shadow-[0_24px_80px_rgba(0,0,0,.7)] sm:max-h-[calc(100dvh-3rem)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
@@ -117,7 +118,7 @@ export default function ReactionBadge({
               ))}
             </div>
 
-            <div className="max-h-72 space-y-1.5 overflow-y-auto p-4">
+            <div className="max-h-[min(18rem,calc(100dvh-12rem))] space-y-1.5 overflow-y-auto overscroll-contain p-4">
               {listEntries.map(({ emoji, muse }) => {
                 const identifier = muse.username || muse.id
                 return (
@@ -152,7 +153,8 @@ export default function ReactionBadge({
               })}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   )
