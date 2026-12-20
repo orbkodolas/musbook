@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Eye, MessageCircle, RefreshCw } from 'lucide-react'
 import type { ChatMessage, MuseProfile, OwnerSessionData } from '../types'
 
 interface ChatTabProps {
@@ -101,35 +100,18 @@ export default function ChatTab({
 
   if (!ownerSession.muse) {
     return (
-      <div className="rounded-[2rem] border border-white/15 bg-white/5 p-5 backdrop-blur-2xl">
-        <div className="flex items-center gap-3">
-          <MessageCircle size={20} className="text-blue-300" />
-          <h2 className="text-base font-semibold text-white">{t('chatsTitle')}</h2>
+      <div>
+        <h2 className="px-1 text-base font-semibold text-white">{t('chatsTitle')}</h2>
+        <div className="grid min-h-[calc(100dvh-15rem)] place-items-center px-6 text-center">
+          <p className="text-base font-medium text-white">{t('chatsEmpty')}</p>
         </div>
-        <p className="mt-3 text-sm leading-relaxed text-white/70">{t('chatsNoMuseDesc')}</p>
       </div>
     )
   }
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <div>
-          <h2 className="text-base font-semibold text-white">{t('chatsTitle')}</h2>
-          <p className="flex items-center gap-1 text-xs text-blue-200/70">
-            <Eye size={12} />
-            <span>{t('chatsReadOnly')}</span>
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadChats(false)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs text-white/75 hover:text-white"
-        >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-          {t('refresh')}
-        </button>
-      </div>
+      <h2 className="px-1 text-base font-semibold text-white">{t('chatsTitle')}</h2>
 
       {error && (
         <div className="rounded-2xl border border-red-400/25 bg-red-500/10 p-3 text-xs text-red-200">
@@ -138,8 +120,8 @@ export default function ChatTab({
       )}
 
       {conversations.length === 0 ? (
-        <div className="rounded-[2rem] border border-white/15 bg-white/5 p-5 text-center text-sm text-white/55 backdrop-blur-2xl">
-          {loading ? t('loadingMore') : t('chatsEmpty')}
+        <div className="grid min-h-[calc(100dvh-15rem)] place-items-center px-6 text-center">
+          <p className="text-base font-medium text-white">{loading ? t('loadingMore') : t('chatsEmpty')}</p>
         </div>
       ) : (
         <>

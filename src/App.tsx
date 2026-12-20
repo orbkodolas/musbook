@@ -493,7 +493,7 @@ export default function App() {
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
       <div className="pointer-events-none fixed bottom-0 right-0 h-80 w-80 rounded-full bg-[radial-gradient(circle_at_center,rgba(217,70,239,.35),transparent_65%)] blur-3xl" />
 
-      <header className="sticky top-0 z-10 border-b border-white/[0.06] bg-[#05070d]/75 px-5 py-3.5 backdrop-blur-xl">
+      <header className="relative px-5 py-3.5">
         <div className="mx-auto flex max-w-md items-center justify-between">
           <button
             type="button"
@@ -501,18 +501,6 @@ export default function App() {
             className="text-xl font-semibold text-[#f5f5f5]"
           >
             Musbook.
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('profile')}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/80 hover:bg-white/10"
-          >
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            <span>
-              {ownerSession.muse?.username
-                ? `@${ownerSession.muse.username}`
-                : t('ownerModeBadge')}
-            </span>
           </button>
         </div>
       </header>
@@ -640,7 +628,7 @@ export default function App() {
           />
         )}
 
-        {tab === 'ask' && <AskTab />}
+        {tab === 'ask' && <AskTab ownerSession={ownerSession} />}
 
         {tab === 'profile' && (
           <ProfileTab
