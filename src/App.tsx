@@ -460,7 +460,7 @@ export default function App() {
 
   if ((!ownerToken || !ownerSession) && !readerMode) {
     return (
-      <main className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] text-white">
+      <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
         <section className="relative mx-auto flex min-h-[100dvh] w-full max-w-md flex-col px-5 pb-8 pt-6">
           <div className="flex items-center justify-between">
@@ -588,7 +588,7 @@ export default function App() {
   }
 
   return (
-    <main className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] text-white">
+    <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
       <div className="pointer-events-none fixed bottom-0 right-0 h-80 w-80 rounded-full bg-[radial-gradient(circle_at_center,rgba(217,70,239,.35),transparent_65%)] blur-3xl" />
 

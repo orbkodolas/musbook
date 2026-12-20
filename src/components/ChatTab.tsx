@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Search, X } from 'lucide-react'
 import { formatRelativeDate, formatShortClockOrDate, parseTimestamp } from '../utils/date'
 import { getUnreadCountForPartner } from '../utils/chatRead'
 import ReactionBadge from './ReactionBadge'
@@ -37,7 +37,13 @@ export default function ChatTab({
   const { t, i18n } = useTranslation()
   const [selectedPartnerId, setSelectedPartnerId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const bottomRef = useRef<HTMLDivElement | null>(null)
+  const [showScrollDown, setShowScrollDown] = useState(false)
+  const [newIncomingWhileUp, setNewIncomingWhileUp] = useState(0)
+  const isAtBottomRef = useRef(true)
+  const prevThreadStateRef = useRef<{ partnerId: string | null; msgCount: number }>({
+    partnerId: null,
+    msgCount: 0,
+  })
 
   const myMuseId = ownerSession.muse?.id || null
 
@@ -116,10 +122,73 @@ export default function ChatTab({
   const activePartnerId = activeGroup?.partnerId || null
   const activeMsgCount = activeGroup?.messages.length || 0
 
+  const scrollToLatest = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    if (typeof window === 'undefined') return
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const targetTop = Math.max(
+          0,
+          document.documentElement.scrollHeight - window.innerHeight,
+        )
+        window.scrollTo({ top: targetTop, behavior })
+        isAtBottomRef.current = true
+        setShowScrollDown(false)
+        setNewIncomingWhileUp(0)
+      })
+    })
+  }, [])
+
+  // Track user's scroll position accurately before new messages arrive
   useEffect(() => {
-    if (!activePartnerId) return
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [activePartnerId, activeMsgCount])
+    if (!activePartnerId || typeof window === 'undefined') return
+
+    const updateScrollState = () => {
+      const distanceFromBottom =
+        document.documentElement.scrollHeight - (window.scrollY + window.innerHeight)
+      const nearBottom = distanceFromBottom <= 120
+      isAtBottomRef.current = nearBottom
+      setShowScrollDown(!nearBottom)
+      if (nearBottom) {
+        setNewIncomingWhileUp(0)
+      }
+    }
+
+    updateScrollState()
+    window.addEventListener('scroll', updateScrollState, { passive: true })
+    window.addEventListener('resize', updateScrollState, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', updateScrollState)
+      window.removeEventListener('resize', updateScrollState)
+    }
+  }, [activePartnerId])
+
+  // Handle opening thread vs incoming messages without yanking scrolled-up readers
+  useEffect(() => {
+    const prev = prevThreadStateRef.current
+    if (!activePartnerId) {
+      prevThreadStateRef.current = { partnerId: null, msgCount: 0 }
+      return
+    }
+
+    const switchedThread = prev.partnerId !== activePartnerId
+    const addedCount = switchedThread ? 0 : Math.max(0, activeMsgCount - prev.msgCount)
+    prevThreadStateRef.current = { partnerId: activePartnerId, msgCount: activeMsgCount }
+
+    if (switchedThread) {
+      isAtBottomRef.current = true
+      scrollToLatest('auto')
+      return
+    }
+
+    if (addedCount > 0) {
+      if (isAtBottomRef.current) {
+        scrollToLatest('smooth')
+      } else {
+        setNewIncomingWhileUp((c) => c + addedCount)
+        setShowScrollDown(true)
+      }
+    }
+  }, [activePartnerId, activeMsgCount, scrollToLatest])
 
   if (!ownerSession.muse) {
     return (
@@ -141,10 +210,14 @@ export default function ChatTab({
 
     return (
       <div className="space-y-3">
-        <div className="flex items-center gap-2.5 rounded-[1.75rem] border border-white/15 bg-white/5 px-3 py-2.5 backdrop-blur-2xl">
+        <div className="sticky top-2 z-20 flex items-center gap-2.5 rounded-[1.75rem] border border-white/15 bg-[#0b1020]/90 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,.55)] backdrop-blur-xl">
           <button
             type="button"
-            onClick={() => setSelectedPartnerId(null)}
+            onClick={() => {
+              setSelectedPartnerId(null)
+              setShowScrollDown(false)
+              setNewIncomingWhileUp(0)
+            }}
             aria-label={t('chatBackToList')}
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white"
           >
@@ -204,9 +277,24 @@ export default function ChatTab({
                 </div>
               )
             })}
-            <div ref={bottomRef} />
           </div>
         </div>
+
+        {showScrollDown && (
+          <button
+            type="button"
+            onClick={() => scrollToLatest('smooth')}
+            aria-label="Legfrissebb üzenetekhez"
+            className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-blue-400/40 bg-[#0b1020]/90 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,.65),0_0_20px_rgba(59,130,246,.28)] backdrop-blur-xl transition hover:border-blue-400/70 hover:bg-[#111936]"
+          >
+            <ArrowDown size={15} className="text-blue-300" />
+            {newIncomingWhileUp > 0 && (
+              <span className="rounded-full bg-blue-500 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
+                {newIncomingWhileUp}
+              </span>
+            )}
+          </button>
+        )}
       </div>
     )
   }
