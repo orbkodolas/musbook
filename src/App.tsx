@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { Home, MessageCircle, HelpCircle, User, KeyRound, Eye } from 'lucide-react'
+import { Home, MessageCircle, HelpCircle, User, Eye } from 'lucide-react'
 export default function App(){
  const {t}=useTranslation()
  const [tab,setTab]=useState('feed')
