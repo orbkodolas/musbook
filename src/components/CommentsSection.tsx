@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CornerDownRight, MessageCircle, Sparkles } from 'lucide-react'
+import { CornerDownRight, MessageCircle, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
 import ReactionBadge from './ReactionBadge'
 import LinkedContent from './LinkedContent'
@@ -97,6 +97,7 @@ function CommentRow({
   const { label, full, iso } = formatRelativeDate(comment.createdAt ?? comment.created_at, i18n.language)
   const museIdentifier = comment.username || comment.museId || null
   const isOwnMuse = Boolean(myMuseId && comment.museId && comment.museId === myMuseId)
+  const isModerator = Boolean(comment.isModerator)
 
   return (
     <div className="flex gap-2.5">
@@ -110,11 +111,11 @@ function CommentRow({
           <img
             src={comment.avatarUrl || '/avatar.webp'}
             alt={comment.name}
-            className={
-              isReply
-                ? `h-6 w-6 rounded-full object-cover ring-1 ${isOwnMuse ? 'ring-blue-400/70' : 'ring-white/15'}`
-                : `h-8 w-8 rounded-full object-cover ring-1 ${isOwnMuse ? 'ring-blue-400/70' : 'ring-white/20'}`
-            }
+            className={`rounded-full object-cover ${
+              isModerator
+                ? `ring-2 ring-violet-400/80 shadow-[0_0_12px_rgba(167,139,250,.3)] ${isReply ? 'h-6 w-6' : 'h-8 w-8'}`
+                : `ring-1 ${isReply ? 'h-6 w-6' : 'h-8 w-8'} ${isOwnMuse ? 'ring-blue-400/70' : 'ring-white/20'}`
+            }`}
           />
         </button>
         {hasThreadLine && <div className="mt-1.5 w-px flex-1 bg-white/15" />}
@@ -142,6 +143,12 @@ function CommentRow({
             <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-blue-200">
               <Sparkles size={9} />
               {t('yourMuseBadge')}
+            </span>
+          )}
+          {isModerator && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-violet-200">
+              <Shield size={9} />
+              {t('moderatorBadge')}
             </span>
           )}
         </div>

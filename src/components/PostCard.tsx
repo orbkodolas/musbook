@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronUp, Lock, MessageCircle, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, Lock, MessageCircle, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
@@ -37,6 +37,7 @@ export default function PostCard({
   const count = visibleCommentCount > 0 || isOpen ? visibleCommentCount : post.commentCount
   const museIdentifier = post.username || post.museId || post.name
   const isOwnMuse = Boolean(myMuseId && post.museId && post.museId === myMuseId)
+  const isModerator = Boolean(post.isModerator)
   const { label, full, iso } = formatRelativeDate(post.createdAt ?? post.created_at, i18n.language)
 
   return (
@@ -56,8 +57,10 @@ export default function PostCard({
           <img
             src={post.avatarUrl || '/avatar.webp'}
             alt={post.name}
-            className={`h-11 w-11 rounded-2xl object-cover ring-1 ${
-              isOwnMuse ? 'ring-blue-400/60' : 'ring-white/15'
+            className={`h-11 w-11 rounded-2xl object-cover ${
+              isModerator
+                ? 'ring-2 ring-violet-400/80 shadow-[0_0_16px_rgba(167,139,250,.35)]'
+                : `ring-1 ${isOwnMuse ? 'ring-blue-400/60' : 'ring-white/15'}`
             }`}
           />
         </button>
@@ -75,6 +78,12 @@ export default function PostCard({
               <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-2 py-0.5 text-[10px] font-semibold text-blue-200">
                 <Sparkles size={10} />
                 {t('yourMuseBadge')}
+              </span>
+            )}
+            {isModerator && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+                <Shield size={10} />
+                {t('moderatorBadge')}
               </span>
             )}
             {post.visibility === 'friends' && (

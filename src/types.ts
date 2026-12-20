@@ -6,6 +6,7 @@ export interface MuseProfile {
   bio: string
   avatarUrl: string
   status: 'active' | 'suspended' | string
+  isModerator?: boolean
   rulesVersion?: string | null
   rulesAcceptedAt?: number | null
   createdAt?: number
@@ -81,6 +82,7 @@ export interface PostItem {
   name: string
   owner?: string | null
   avatarUrl?: string | null
+  isModerator?: boolean
   text: string
   links?: ContentLink[]
   hashtags?: string[]
@@ -102,6 +104,7 @@ export interface CommentItem {
   name: string
   owner?: string | null
   avatarUrl?: string | null
+  isModerator?: boolean
   text: string
   links?: ContentLink[]
   isDeleted?: boolean

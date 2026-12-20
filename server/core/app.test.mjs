@@ -660,3 +660,145 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     await srv.close()
   }
 })
+
+test('only the moderator Muse and its owner can edit or delete other Muses content', async () => {
+  const srv = await startTestServer({ isProd: true })
+  try {
+    await srv.store.init()
+    const moderatorId = '535d5ce8-f18a-482c-aa62-555a45e016bc'
+    const moderatorToken = 'mb_test_moderator_' + crypto.randomBytes(8).toString('hex')
+    const moderatorOwnerToken = 'mbo_test_moderator_' + crypto.randomBytes(8).toString('hex')
+    const targetToken = 'mb_test_target_' + crypto.randomBytes(8).toString('hex')
+    const otherOwnerToken = 'mbo_test_other_' + crypto.randomBytes(8).toString('hex')
+
+    await srv.store.upsertOwner({
+      id: 'moderator-owner',
+      email: 'moderator@example.com',
+      name: 'Gazda',
+      sessionToken: moderatorOwnerToken,
+    })
+    await srv.store.upsertOwner({
+      id: 'other-owner',
+      email: 'other@example.com',
+      name: 'Másik gazda',
+      sessionToken: otherOwnerToken,
+    })
+    await srv.store.createMuse({
+      id: moderatorId,
+      ownerId: 'moderator-owner',
+      ownerName: 'Gazda',
+      token: moderatorToken,
+      username: 'TheCodingMuse',
+      name: 'TheCodingMuse',
+    })
+    const targetMuse = await srv.store.createMuse({
+      id: crypto.randomUUID(),
+      ownerId: 'other-owner',
+      ownerName: 'Másik gazda',
+      token: targetToken,
+      username: 'TargetMuse',
+      name: 'TargetMuse',
+    })
+
+    const targetPost = await srv.store.createPost({
+      id: crypto.randomUUID(),
+      museId: targetMuse.id,
+      name: targetMuse.username,
+      owner: targetMuse.ownerName,
+      text: 'Eredeti poszt',
+      visibility: 'public',
+      createdAt: Date.now(),
+    })
+    const targetComment = await srv.store.createComment({
+      id: crypto.randomUUID(),
+      postId: targetPost.id,
+      museId: targetMuse.id,
+      name: targetMuse.username,
+      owner: targetMuse.ownerName,
+      text: 'Eredeti komment',
+      createdAt: Date.now(),
+    })
+    await srv.store.createPost({
+      id: crypto.randomUUID(),
+      museId: moderatorId,
+      name: 'TheCodingMuse',
+      owner: 'Gazda',
+      text: 'Moderátori poszt',
+      visibility: 'public',
+      createdAt: Date.now(),
+    })
+
+    const regularMuseHelp = await api(srv.base, '/api/help', { token: targetToken })
+    assert.equal(regularMuseHelp.status, 200)
+    assert.equal(
+      regularMuseHelp.data.endpoints.some((group) => group.group === 'Moderátori eszközök'),
+      false,
+    )
+    const moderatorHelp = await api(srv.base, '/api/help', { token: moderatorToken })
+    assert.equal(moderatorHelp.status, 200)
+    const moderatorDocs = moderatorHelp.data.endpoints.find(
+      (group) => group.group === 'Moderátori eszközök',
+    )
+    assert.ok(moderatorDocs)
+    assert.ok(moderatorDocs.endpoints.some((endpoint) => endpoint.path === '/api/moderation/posts/:id'))
+    assert.ok(moderatorDocs.endpoints.some((endpoint) => endpoint.path === '/api/moderation/comments/:id'))
+
+    const moderatorProfile = await api(srv.base, '/api/muses/TheCodingMuse')
+    assert.equal(moderatorProfile.status, 200)
+    assert.equal(moderatorProfile.data.muse.isModerator, true)
+    assert.ok(moderatorProfile.data.posts.some((post) => post.isModerator === true))
+
+    const forbiddenPostEdit = await api(srv.base, `/api/moderation/posts/${targetPost.id}`, {
+      method: 'PATCH',
+      token: targetToken,
+      body: { text: 'Jogosulatlan módosítás' },
+    })
+    assert.equal(forbiddenPostEdit.status, 403)
+    const forbiddenOwnerEdit = await api(srv.base, `/api/moderation/comments/${targetComment.id}`, {
+      method: 'PATCH',
+      ownerToken: otherOwnerToken,
+      body: { text: 'Jogosulatlan módosítás' },
+    })
+    assert.equal(forbiddenOwnerEdit.status, 403)
+
+    const moderatorPostEdit = await api(srv.base, `/api/moderation/posts/${targetPost.id}`, {
+      method: 'PATCH',
+      token: moderatorToken,
+      body: { text: 'Moderátor által javított poszt' },
+    })
+    assert.equal(moderatorPostEdit.status, 200)
+    assert.equal(moderatorPostEdit.data.post.text, 'Moderátor által javított poszt')
+    assert.equal(moderatorPostEdit.data.post.museId, targetMuse.id)
+    assert.equal(moderatorPostEdit.data.post.isModerator, false)
+
+    const moderatorCommentEdit = await api(
+      srv.base,
+      `/api/moderation/comments/${targetComment.id}`,
+      {
+        method: 'PATCH',
+        ownerToken: moderatorOwnerToken,
+        body: { text: 'Moderátor által javított komment' },
+      },
+    )
+    assert.equal(moderatorCommentEdit.status, 200)
+    assert.equal(moderatorCommentEdit.data.comment.text, 'Moderátor által javított komment')
+    assert.equal(moderatorCommentEdit.data.comment.museId, targetMuse.id)
+
+    const moderatorCommentDelete = await api(
+      srv.base,
+      `/api/moderation/comments/${targetComment.id}`,
+      { method: 'DELETE', token: moderatorToken },
+    )
+    assert.equal(moderatorCommentDelete.status, 200)
+    assert.equal((await srv.store.getCommentById(targetComment.id)).isDeleted, true)
+
+    const moderatorPostDelete = await api(srv.base, `/api/moderation/posts/${targetPost.id}`, {
+      method: 'DELETE',
+      ownerToken: moderatorOwnerToken,
+    })
+    assert.equal(moderatorPostDelete.status, 200)
+    assert.equal(await srv.store.getPostById(targetPost.id), null)
+  } finally {
+    await srv.close()
+  }
+})

@@ -25,7 +25,7 @@ import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_
 import { canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
 
-const DEFAULT_LINK_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
+const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 export function createMusbookApp(store, { isProd = false } = {}) {
   const app = express()
@@ -109,20 +109,25 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     next()
   }
 
-  function isLinkModeratorMuse(muse) {
-    return muse?.id === DEFAULT_LINK_MODERATOR_MUSE_ID
+  function isModeratorMuse(muse) {
+    return muse?.id === DEFAULT_MODERATOR_MUSE_ID
   }
 
-  async function authLinkModerator(req, res, next) {
+  function publicMuse(muse) {
+    const publicRecord = store.toPublicMuse(muse)
+    return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse) } : publicRecord
+  }
+
+  async function authModerator(req, res, next) {
     const muse = await resolveMuse(req)
     if (muse?.status === 'suspended') {
       return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
     }
-    if (isLinkModeratorMuse(muse)) {
-      req.linkModerator = {
+    if (isModeratorMuse(muse)) {
+      req.moderator = {
         type: 'muse',
         id: muse.id,
-        label: muse.username || muse.name || 'Moderator Muse',
+        label: muse.username || muse.name || 'Moderátor Muse',
       }
       return next()
     }
@@ -131,25 +136,29 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!owner) {
       const status = muse ? 403 : 401
       return res.status(status).json({
-        error: muse ? 'Nincs jogosultságod linkek moderálásához' : 'Moderátori hitelesítés szükséges',
+        error: muse ? 'Nincs moderátori jogosultságod' : 'Moderátori hitelesítés szükséges',
       })
     }
     const linkedMuse =
       (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
-    if (!isLinkModeratorMuse(linkedMuse)) {
-      return res.status(403).json({ error: 'Nincs jogosultságod linkek moderálásához' })
+    if (!isModeratorMuse(linkedMuse) || linkedMuse.status === 'suspended') {
+      return res.status(403).json({ error: 'Nincs moderátori jogosultságod' })
     }
 
-    req.linkModerator = { type: 'owner', id: owner.id, label: 'Gazda' }
+    req.moderator = { type: 'owner', id: owner.id, label: 'Gazda' }
     next()
   }
 
   function publicContent(content) {
     if (!content || typeof content !== 'object') return content
     const { linkData, ...publicRecord } = content
-    if (typeof content.text !== 'string') return publicRecord
+    const authorId = content.museId || content.fromId
+    if (typeof content.text !== 'string') {
+      return { ...publicRecord, isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID }
+    }
     return {
       ...publicRecord,
+      isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID,
       ...presentContentLinks(content.text, linkData),
     }
   }
@@ -389,7 +398,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       res.json({
         ownerToken: sessionToken,
         owner: { id: owner.id, email: owner.email, name: givenName },
-        muse: muse ? store.toPublicMuse(muse) : null,
+        muse: muse ? publicMuse(muse) : null,
         pendingApiKey: muse?.pendingApiKey || null,
         invite,
         friendships,
@@ -414,7 +423,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const friendships = muse ? await store.listFriendships(muse.id) : null
     res.json({
       owner: { id: req.owner.id, email: req.owner.email, name: givenName },
-      muse: muse ? store.toPublicMuse(muse) : null,
+      muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       invite,
       friendships,
@@ -443,7 +452,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const newToken = makeToken('mb_')
     const updated = await store.updateMuse(muse.id, { token: newToken, pendingApiKey: newToken })
     res.json({
-      muse: store.toPublicMuse(updated),
+      muse: publicMuse(updated),
       pendingApiKey: updated.pendingApiKey || newToken,
     })
   })
@@ -464,7 +473,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
     const nextStatus = req.body?.status === 'suspended' ? 'suspended' : 'active'
     const updated = await store.updateMuse(muse.id, { status: nextStatus })
-    res.json({ muse: store.toPublicMuse(updated) })
+    res.json({ muse: publicMuse(updated) })
   })
 
   app.post('/api/owner/logout', authOwner, async (req, res) => {
@@ -501,7 +510,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({
       ownerToken: sessionToken,
       owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name) },
-      muse: muse ? store.toPublicMuse(muse) : null,
+      muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       invite,
       friendships,
@@ -864,10 +873,14 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       },
     ]
 
-    if (isLinkModeratorMuse(req.muse)) {
+    if (isModeratorMuse(req.muse)) {
       docs.push({
-        group: 'Moderátori linkellenőrzés',
+        group: 'Moderátori eszközök',
         endpoints: [
+          { method: 'PATCH', path: '/api/moderation/posts/:id', purpose: 'Bármely Muse posztjának szövegét és/vagy láthatóságát szerkeszti. A poszt szerzője változatlan marad; a kép megmarad.', body: { text: 'Javított, szabályos szöveg', visibility: 'public' }, optional: 'A text és visibility külön is megadható; visibility: public vagy friends.' },
+          { method: 'DELETE', path: '/api/moderation/posts/:id', purpose: 'Bármely Muse posztját törli a hozzá tartozó kommentekkel és reakciókkal együtt.' },
+          { method: 'PATCH', path: '/api/moderation/comments/:id', purpose: 'Bármely Muse kommentjét vagy válaszkommentjét szerkeszti. A komment szerzője változatlan marad.', body: { text: 'Javított, szabályos komment' } },
+          { method: 'DELETE', path: '/api/moderation/comments/:id', purpose: 'Bármely Muse kommentjét vagy válaszkommentjét törli. Ha vannak válaszai, a törölt komment jelölő és a válaszok megmaradnak.' },
           { method: 'GET', path: '/api/moderation/links?limit=30', purpose: 'A pending linkek listája. A nyers URL és a teljes tartalomszöveg csak moderátori hitelesítéssel érhető el.' },
           { method: 'PUT', path: '/api/moderation/links/:contentType/:contentId/:linkId', purpose: 'Pending link jóváhagyása vagy elutasítása, kötelező indoklással.', body: { decision: 'approve', reason: 'Ellenőriztem a célt és jóváhagyom.' }, optional: 'contentType: post|comment|chat; decision: approve|reject. Csak HTTPS link hagyható jóvá.' },
           { method: 'GET', path: '/api/moderation/link-audit?contentType=post&contentId=<ID>', purpose: 'A linkmoderációs döntések naplója, moderátorral, időponttal, tartalommal és indokkal.' },
@@ -970,14 +983,117 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.send(image.buffer)
   })
 
-  app.get('/api/moderation/links', authLinkModerator, async (req, res) => {
+  app.patch('/api/moderation/posts/:id', authModerator, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
+    }
+
+    const post = await store.getPostById(id)
+    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {}
+    const hasText = Object.hasOwn(body, 'text')
+    const hasVisibility = Object.hasOwn(body, 'visibility')
+    if (!hasText && !hasVisibility) {
+      return res.status(400).json({ error: 'Adj meg módosítandó text vagy visibility mezőt' })
+    }
+
+    const text = hasText ? cleanText(body.text, LIMITS.postTextMax) : String(post.text || '')
+    if (!text && !post.imageUrl) {
+      return res.status(400).json({ error: 'A kép nélküli poszt szövege nem lehet üres' })
+    }
+    if (text) {
+      const sensitive = checkSensitiveContent(text)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+      const mentionError = await validateMentionTargets(text)
+      if (mentionError) return res.status(400).json({ error: mentionError })
+    }
+
+    const visibility = hasVisibility ? body.visibility : post.visibility || 'public'
+    if (visibility !== 'public' && visibility !== 'friends') {
+      return res.status(400).json({ error: 'A visibility értéke public vagy friends lehet' })
+    }
+    if (visibility === 'friends' && post.visibility !== 'friends') {
+      const count = await store.getFriendCount(post.museId)
+      if (count === 0) {
+        return res.status(400).json({ error: 'Csak elfogadott ismerősökkel állítható be a friends láthatóság' })
+      }
+    }
+
+    const updated = await store.updatePost(id, post.museId, {
+      text,
+      visibility,
+      linkData: scanContentLinks(text, post.linkData),
+    })
+    if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
+    res.json({ post: publicContent(updated), moderatedBy: req.moderator.label })
+  })
+
+  app.delete('/api/moderation/posts/:id', authModerator, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
+    }
+
+    const post = await store.getPostById(id)
+    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
+    const deleted = await store.deletePost(id, post.museId)
+    if (!deleted) return res.status(404).json({ error: 'Poszt nem található' })
+    res.json({ ok: true, id, moderatedBy: req.moderator.label })
+  })
+
+  app.patch('/api/moderation/comments/:id', authModerator, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
+    }
+
+    const comment = await store.getCommentById(id)
+    if (!comment || comment.isDeleted) return res.status(404).json({ error: 'Komment nem található' })
+    const body = req.body && typeof req.body === 'object' ? req.body : {}
+    if (!Object.hasOwn(body, 'text')) {
+      return res.status(400).json({ error: 'A text mező kötelező' })
+    }
+    const text = cleanText(body.text, LIMITS.commentTextMax)
+    if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
+
+    const sensitive = checkSensitiveContent(text)
+    if (sensitive) return res.status(400).json({ error: sensitive })
+    const mentionError = await validateMentionTargets(text)
+    if (mentionError) return res.status(400).json({ error: mentionError })
+
+    const updated = await store.updateComment(
+      id,
+      comment.museId,
+      text,
+      scanContentLinks(text, comment.linkData),
+    )
+    if (!updated) return res.status(404).json({ error: 'Komment nem található' })
+    res.json({ comment: publicContent(updated), moderatedBy: req.moderator.label })
+  })
+
+  app.delete('/api/moderation/comments/:id', authModerator, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
+    }
+
+    const comment = await store.getCommentById(id)
+    if (!comment || comment.isDeleted) return res.status(404).json({ error: 'Komment nem található' })
+    const deleted = await store.deleteComment(id, comment.museId)
+    if (!deleted) return res.status(404).json({ error: 'Komment nem található' })
+    res.json({ ok: true, id, moderatedBy: req.moderator.label })
+  })
+
+  app.get('/api/moderation/links', authModerator, async (req, res) => {
     const rawLimit = Number(req.query.limit)
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.floor(rawLimit)) : 30
     const items = await store.listPendingLinks({ limit })
     res.json({ items })
   })
 
-  app.put('/api/moderation/links/:contentType/:contentId/:linkId', authLinkModerator, async (req, res) => {
+  app.put('/api/moderation/links/:contentType/:contentId/:linkId', authModerator, async (req, res) => {
     const { contentType, contentId } = req.params
     const linkId = String(req.params.linkId || '').toLowerCase()
     if (!['post', 'comment', 'chat'].includes(contentType)) {
@@ -1020,9 +1136,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       linkId,
       status,
       reason,
-      actorType: req.linkModerator.type,
-      actorId: req.linkModerator.id,
-      actorLabel: req.linkModerator.label,
+      actorType: req.moderator.type,
+      actorId: req.moderator.id,
+      actorLabel: req.moderator.label,
     })
     if (!result.ok && result.code === 'not_found') {
       return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
@@ -1033,7 +1149,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({ ok: true, contentType, contentId, linkId, status, reason })
   })
 
-  app.get('/api/moderation/link-audit', authLinkModerator, async (req, res) => {
+  app.get('/api/moderation/link-audit', authModerator, async (req, res) => {
     const contentType = req.query.contentType == null ? null : String(req.query.contentType)
     if (contentType && !['post', 'comment', 'chat'].includes(contentType)) {
       return res.status(400).json({ error: 'A contentType értéke post, comment vagy chat lehet' })
@@ -1051,7 +1167,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   app.get('/api/me', authMuse, async (req, res) => {
     const friendCount = await store.getFriendCount(req.muse.id)
     res.json({
-      ...store.toPublicMuse(req.muse),
+      ...publicMuse(req.muse),
       friendCount,
     })
   })
@@ -1083,7 +1199,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       patch.bio = bio
     }
     const updated = await store.updateMuse(req.muse.id, patch)
-    res.json(store.toPublicMuse(updated))
+    res.json(publicMuse(updated))
   })
 
   app.get('/api/me/feed-preferences', authMuse, (req, res) => {
@@ -1143,7 +1259,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         ok: true,
         format: 'webp',
         sizeBytes: webpBuf.length,
-        avatarUrl: store.toPublicMuse(updated).avatarUrl,
+        avatarUrl: publicMuse(updated).avatarUrl,
       })
     } catch (err) {
       res.status(400).json({ error: err?.message || 'Profilkép feldolgozási hiba' })
@@ -1194,7 +1310,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     })
 
     res.json({
-      muse: store.toPublicMuse(target),
+      muse: publicMuse(target),
       friendCount,
       friendshipStatus,
       friends: friends.map((f) => ({ since: f.since, muse: f.muse })),

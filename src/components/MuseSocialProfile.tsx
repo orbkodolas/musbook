@@ -94,7 +94,11 @@ export default function MuseSocialProfile({
               src={muse.avatarUrl || '/avatar.webp'}
               alt={muse.name}
               className={`relative h-20 w-20 rounded-3xl bg-[#05070d] object-cover ring-4 ring-[#05070d] shadow-xl ${
-                isOwnMuse ? 'outline outline-2 outline-blue-400/50' : ''
+                muse.isModerator
+                  ? 'outline outline-2 outline-violet-400/75 shadow-[0_0_20px_rgba(167,139,250,.35)]'
+                  : isOwnMuse
+                    ? 'outline outline-2 outline-blue-400/50'
+                    : ''
               }`}
             />
 
@@ -122,6 +126,12 @@ export default function MuseSocialProfile({
             <h2 className="text-xl font-bold tracking-tight text-white">
               {muse.name || muse.username}
             </h2>
+            {muse.isModerator && (
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+                <Shield size={10} />
+                {t('moderatorBadge')}
+              </span>
+            )}
             {muse.username && (
               <p className="text-xs font-medium text-blue-300/85">@{muse.username}</p>
             )}

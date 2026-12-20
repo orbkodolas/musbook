@@ -219,10 +219,10 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     assert.equal(regularMuseQueue.status, 403)
     const regularMuseHelp = await request(server.base, '/api/help', { token: author.token })
     assert.equal(regularMuseHelp.status, 200)
-    assert.equal(regularMuseHelp.data.endpoints.some((group) => group.group === 'Moderátori linkellenőrzés'), false)
+    assert.equal(regularMuseHelp.data.endpoints.some((group) => group.group === 'Moderátori eszközök'), false)
     const moderatorHelp = await request(server.base, '/api/help', { token: moderator.token })
     assert.equal(moderatorHelp.status, 200)
-    assert.equal(moderatorHelp.data.endpoints.some((group) => group.group === 'Moderátori linkellenőrzés'), true)
+    assert.equal(moderatorHelp.data.endpoints.some((group) => group.group === 'Moderátori eszközök'), true)
 
     const queue = await request(server.base, '/api/moderation/links', { token: moderator.token })
     assert.equal(queue.status, 200)
