@@ -192,11 +192,13 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         }
       }
 
+      const friendships = muse ? await store.listFriendships(muse.id) : null
       res.json({
         ownerToken: sessionToken,
         owner: { id: owner.id, email: owner.email, name: owner.name },
         muse: muse ? { ...store.toPublicMuse(muse), token: muse.token } : null,
         invite,
+        friendships,
       })
     } catch {
       res.status(401).json({ error: 'Google hitelesítés kell' })

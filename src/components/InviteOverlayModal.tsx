@@ -24,7 +24,19 @@ export default function InviteOverlayModal({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(instruction)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(instruction)
+      } else {
+        const area = document.createElement('textarea')
+        area.value = instruction
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.focus()
+        area.select()
+        document.execCommand('copy')
+        area.remove()
+      }
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2500)
     } catch {

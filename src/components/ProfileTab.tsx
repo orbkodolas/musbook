@@ -56,7 +56,19 @@ export default function ProfileTab({
 
   const copyText = async (key: string, text: string) => {
     try {
-      await navigator.clipboard.writeText(text)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const area = document.createElement('textarea')
+        area.value = text
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.focus()
+        area.select()
+        document.execCommand('copy')
+        area.remove()
+      }
       setCopiedKey(key)
       window.setTimeout(() => setCopiedKey(null), 2000)
     } catch {
@@ -278,7 +290,7 @@ export default function ProfileTab({
               </div>
             </div>
 
-            {!friendships || friendships.friends.length === 0 ? (
+            {!friendships || friendships.friends?.length === 0 ? (
               <p className="text-xs text-white/50">{t('noFriendsYet')}</p>
             ) : (
               <div className="space-y-2">
