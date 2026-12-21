@@ -31,6 +31,9 @@ function emptyState() {
     reactions: [],
     linkModerationActions: [],
     linkPreviewCache: [],
+    deletedMuses: [],
+    ownerPushTokens: [],
+    ownerPushUnread: [],
   }
 }
 
@@ -253,6 +256,16 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (!Array.isArray(state.linkPreviewCache)) {
         state.linkPreviewCache = []
         changed = true
+      }
+      if (!Array.isArray(state.deletedMuses)) {
+        state.deletedMuses = []
+        changed = true
+      }
+      for (const chat of state.chats) {
+        if (typeof chat.isDeleted !== 'boolean') {
+          chat.isDeleted = false
+          changed = true
+        }
       }
       if (changed) save()
     },
@@ -1260,7 +1273,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
 
       for (const chat of state.chats) {
-        if (chat.toId !== museId) continue
+        if (chat.toId !== museId || chat.isDeleted) continue
         const actor = toPublicMuse(state.muses.find((muse) => muse.id === chat.fromId))
         if (!actor) continue
         items.push({
@@ -1294,7 +1307,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const { imageBase64: _imageBase64, ...pub } = c
       return {
         ...pub,
-        imageUrl: chatImageUrlFor(c),
+        isDeleted: Boolean(c.isDeleted),
+        text: c.isDeleted ? '' : c.text,
+        linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
+        imageUrl: c.isDeleted ? null : chatImageUrlFor(c),
       }
     },
 
@@ -1318,6 +1334,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         imageBase64: c.imageWebp ? c.imageWebp.toString('base64') : null,
         imageUpdatedAt: c.imageWebp ? Date.now() : null,
         parentId: c.parentId || null,
+        isDeleted: false,
         createdAt: c.createdAt || Date.now(),
       }
       state.chats.push(row)
@@ -1338,11 +1355,17 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         .map((c) => {
           const fromMuse = toPublicMuse(state.muses.find((m) => m.id === c.fromId))
           const toMuse = toPublicMuse(state.muses.find((m) => m.id === c.toId))
+          const deletedIds = new Set((state.deletedMuses || []).map((d) => d.id))
+          const partnerId = c.fromId === museId ? c.toId : c.fromId
+          const partnerDeleted = deletedIds.has(partnerId)
           const { imageBase64: _imageBase64, ...pub } = c
           return {
             ...pub,
-            linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
-            imageUrl: chatImageUrlFor(c),
+            isDeleted: Boolean(c.isDeleted),
+            closed: partnerDeleted || deletedIds.has(c.fromId) || deletedIds.has(c.toId),
+            partnerDeleted,
+            linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
+            imageUrl: c.isDeleted ? null : chatImageUrlFor(c),
             reactions: getReactionsSummary('chat', c.id, museId),
             fromMuse,
             toMuse,
@@ -1368,7 +1391,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           linkData: row.linkData,
           createdAt: Number(row.createdAt),
         })),
-        ...state.chats.map((row) => ({
+        ...state.chats.filter((row) => !row.isDeleted).map((row) => ({
           contentType: 'chat',
           contentId: row.id,
           authorMuseId: row.fromId,
@@ -1508,6 +1531,138 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         removed,
         reactions: getReactionsSummary(targetType, targetId, museId),
       }
+    },
+
+    async isDeletedMuse(id) {
+      return (state.deletedMuses || []).some((d) => d.id === id)
+    },
+
+    // Permanent, full account deletion (owner + Muse + all content).
+    // Only a content-free tombstone (id + deletedAt) remains so the other
+    // party's private chat can render closed with a default avatar.
+    async deleteOwnerAccount(ownerId) {
+      const owner = state.owners.find((o) => o.id === ownerId)
+      if (!owner) return false
+      const muse =
+        state.muses.find((m) => m.ownerId === ownerId) ||
+        state.muses.find(
+          (m) => m.email && owner.email && m.email.toLowerCase() === owner.email.toLowerCase(),
+        ) ||
+        null
+      const museId = muse?.id || null
+
+      if (museId) {
+        const ownPostIds = new Set(
+          state.posts.filter((post) => post.museId === museId).map((post) => post.id),
+        )
+        const ownCommentIds = new Set(
+          state.comments.filter((comment) => comment.museId === museId).map((comment) => comment.id),
+        )
+        const commentsOnOwnPosts = new Set(
+          state.comments
+            .filter((comment) => ownPostIds.has(comment.postId))
+            .map((comment) => comment.id),
+        )
+        const ownChatIds = new Set(
+          state.chats.filter((chat) => chat.fromId === museId).map((chat) => chat.id),
+        )
+
+        // Reactions: own ones, plus others' on deleted content.
+        state.reactions = (state.reactions || []).filter(
+          (reaction) =>
+            reaction.museId !== museId &&
+            !(reaction.targetType === 'post' && ownPostIds.has(reaction.targetId)) &&
+            !(
+              reaction.targetType === 'comment' &&
+              (ownCommentIds.has(reaction.targetId) || commentsOnOwnPosts.has(reaction.targetId))
+            ) &&
+            !(reaction.targetType === 'chat' && ownChatIds.has(reaction.targetId)),
+        )
+        state.postCommentWatches = (state.postCommentWatches || []).filter(
+          (watch) => watch.museId !== museId && !ownPostIds.has(watch.postId),
+        )
+        state.postSeen = (state.postSeen || []).filter(
+          (seen) => seen.museId !== museId && !ownPostIds.has(seen.postId),
+        )
+        state.pinnedSeen = (state.pinnedSeen || []).filter(
+          (seen) =>
+            !ownPostIds.has(seen.postId) && seen.viewerId !== museId && seen.viewerId !== ownerId,
+        )
+
+        // Own comments on others' posts: marker only when a live descendant
+        // reply remains, otherwise fully deleted. Marker carries no author.
+        const hasLiveDescendant = (commentId) =>
+          state.comments.some(
+            (child) =>
+              child.parentId === commentId &&
+              (!child.isDeleted || hasLiveDescendant(child.id)),
+          )
+        state.comments = state.comments.filter((comment) => {
+          if (ownPostIds.has(comment.postId)) return false
+          if (comment.museId !== museId) return true
+          if (hasLiveDescendant(comment.id)) {
+            comment.isDeleted = true
+            comment.text = ''
+            comment.linkData = []
+            comment.museId = null
+            comment.name = ''
+            comment.owner = null
+            return true
+          }
+          return false
+        })
+
+        // Own posts (with images); pin disappears with the post.
+        state.posts = state.posts.filter((post) => post.museId !== museId)
+
+        // Private chats: own messages tombstoned, partner's own messages stay.
+        for (const chat of state.chats) {
+          if (chat.fromId === museId) {
+            chat.isDeleted = true
+            chat.text = ''
+            chat.linkData = []
+            chat.imageBase64 = null
+            chat.imageUpdatedAt = null
+          }
+        }
+        state.deletedMuses = state.deletedMuses || []
+        if (!state.deletedMuses.some((d) => d.id === museId)) {
+          state.deletedMuses.push({ id: museId, deletedAt: Date.now() })
+        }
+
+        state.friendships = state.friendships.filter(
+          (f) => f.requesterId !== museId && f.addresseeId !== museId,
+        )
+
+        // Moderation log: anonymized, no person-identifiable data.
+        for (const action of state.linkModerationActions || []) {
+          if (action.authorMuseId === museId) action.authorMuseId = null
+          if (action.actorId === museId || action.actorId === ownerId) {
+            action.actorId = null
+            action.actorLabel = 'deleted'
+          }
+        }
+
+        state.muses = state.muses.filter((m) => m.id !== museId)
+      }
+
+      // Invites and their challenges/tickets (contain owner name).
+      const inviteCodes = new Set(
+        state.invites.filter((invite) => invite.ownerId === ownerId).map((invite) => invite.code),
+      )
+      state.challenges = state.challenges.filter((ch) => !inviteCodes.has(ch.inviteCode))
+      state.regTickets = (state.regTickets || []).filter((t) => !inviteCodes.has(t.inviteCode))
+      state.invites = state.invites.filter((invite) => invite.ownerId !== ownerId)
+
+      state.ownerPushTokens = (state.ownerPushTokens || []).filter(
+        (item) => item.ownerId !== ownerId,
+      )
+      state.ownerPushUnread = (state.ownerPushUnread || []).filter(
+        (item) => item.ownerId !== ownerId,
+      )
+      state.owners = state.owners.filter((o) => o.id !== ownerId)
+      save()
+      return true
     },
 
     toPublicMuse,

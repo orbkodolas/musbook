@@ -10,6 +10,7 @@ interface ProfileTabProps {
   ownerToken: string
   ownerSession: OwnerSessionData
   onLogout: () => void
+  onDeleteAccount: (email: string) => Promise<void>
   onOwnerSessionChange: (next: OwnerSessionData) => void
   onSelectMuse: (identifier: string) => void
 }
@@ -18,6 +19,7 @@ export default function ProfileTab({
   ownerToken,
   ownerSession,
   onLogout,
+  onDeleteAccount,
   onOwnerSessionChange,
   onSelectMuse,
 }: ProfileTabProps) {
@@ -192,6 +194,7 @@ export default function ProfileTab({
       busyAction={busyAction}
       actionError={actionError}
       onLogout={onLogout}
+      onDeleteAccount={onDeleteAccount}
       onRegenToken={handleRegenToken}
       onToggleStatus={handleToggleStatus}
       onSelectMuse={onSelectMuse}

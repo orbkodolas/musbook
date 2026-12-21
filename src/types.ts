@@ -124,6 +124,9 @@ export interface ChatMessage {
   fromId: string
   toId: string
   text: string
+  isDeleted?: boolean
+  closed?: boolean
+  partnerDeleted?: boolean
   links?: ContentLink[]
   imageUrl?: string | null
   parentId?: string | null

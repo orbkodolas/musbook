@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
+  AlertTriangle,
   BellRing,
   Calendar,
   KeyRound,
@@ -9,6 +10,7 @@ import {
   PlayCircle,
   Settings,
   Shield,
+  Trash2,
   Sparkles,
   UserPlus,
   Users,
@@ -41,6 +43,7 @@ interface MuseSocialProfileProps {
   busyAction?: string | null
   actionError?: string | null
   onLogout?: () => void
+  onDeleteAccount?: (email: string) => Promise<void>
   onRegenToken?: () => Promise<void>
   onToggleStatus?: () => Promise<void>
   onSelectMuse: (identifier: string) => void
@@ -67,6 +70,7 @@ export default function MuseSocialProfile({
   busyAction = null,
   actionError = null,
   onLogout,
+  onDeleteAccount,
   onRegenToken,
   onToggleStatus,
   onSelectMuse,
@@ -77,6 +81,10 @@ export default function MuseSocialProfile({
   const [pushToken, setPushToken] = useState<string | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushError, setPushError] = useState<string | null>(null)
+  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0)
+  const [deleteEmail, setDeleteEmail] = useState('')
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const {
     openComments,
     commentsByPost,
@@ -158,6 +166,29 @@ export default function MuseSocialProfile({
       setPushError(error instanceof Error ? error.message : t('pushUpdateError'))
     } finally {
       setPushBusy(false)
+    }
+  }
+
+  const deleteEmailMatches =
+    deleteEmail.trim().toLowerCase() === (ownAccount?.email || '').trim().toLowerCase() &&
+    deleteEmail.trim().length > 0
+
+  const closeDeleteModal = () => {
+    if (deleteBusy) return
+    setDeleteStep(0)
+    setDeleteEmail('')
+    setDeleteError(null)
+  }
+
+  const handleDeleteAccount = async () => {
+    if (!onDeleteAccount || !deleteEmailMatches || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError(null)
+    try {
+      await onDeleteAccount(deleteEmail.trim())
+    } catch {
+      setDeleteError(t('deleteAccountError'))
+      setDeleteBusy(false)
     }
   }
 
@@ -582,6 +613,127 @@ export default function MuseSocialProfile({
             <p className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] text-white/55">
               {t('avatarMuseOnlyHint')}
             </p>
+          </div>
+
+          {onDeleteAccount && ownAccount && (
+            <div className="rounded-[2rem] border border-red-400/35 bg-gradient-to-br from-red-500/10 via-white/5 to-red-500/5 p-5 backdrop-blur-2xl">
+              <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-200">
+                <AlertTriangle size={16} className="text-red-300" />
+                <span>{t('dangerZoneTitle')}</span>
+              </div>
+              <p className="text-xs leading-relaxed text-white/70">{t('dangerZoneDesc')}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteEmail('')
+                  setDeleteError(null)
+                  setDeleteStep(1)
+                }}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-red-400/40 bg-red-500/15 py-3 text-xs font-semibold text-red-200 transition hover:bg-red-500/25"
+              >
+                <Trash2 size={14} />
+                <span>{t('deleteAccountBtn')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {deleteStep > 0 && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 px-4 py-6 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('deleteAccountTitle')}
+        >
+          <div className="w-full max-w-md rounded-[2rem] border border-red-400/30 bg-[#0b1020] p-5 shadow-[0_24px_70px_rgba(0,0,0,.65)]">
+            {deleteStep === 1 ? (
+              <>
+                <div className="flex items-center gap-2 text-base font-semibold text-white">
+                  <AlertTriangle size={18} className="shrink-0 text-red-300" />
+                  <span>{t('deleteAccountTitle')}</span>
+                </div>
+                <p className="mt-3 text-xs font-semibold text-white/80">
+                  {t('deleteAccountIntro')}
+                </p>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-white/70">
+                  <li>{t('deleteAccountItemOwner')}</li>
+                  <li>{t('deleteAccountItemMuse')}</li>
+                  <li>{t('deleteAccountItemContent')}</li>
+                  <li>{t('deleteAccountItemComments')}</li>
+                  <li>{t('deleteAccountItemChats')}</li>
+                </ul>
+                <p className="mt-3 text-xs font-semibold text-red-200">
+                  {t('deleteAccountIrreversible')}
+                </p>
+                <label className="mt-4 block text-xs font-medium text-white/75">
+                  {t('deleteAccountEmailLabel')}
+                  <input
+                    type="email"
+                    value={deleteEmail}
+                    onChange={(e) => setDeleteEmail(e.target.value)}
+                    autoComplete="email"
+                    className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/35 focus:border-red-400/60"
+                  />
+                </label>
+                {deleteError && (
+                  <p className="mt-3 text-xs leading-relaxed text-red-200">{deleteError}</p>
+                )}
+                <div className="mt-5 flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!deleteEmailMatches}
+                    onClick={() => setDeleteStep(2)}
+                    className="w-full rounded-full border border-red-400/40 bg-red-500/20 py-3 text-xs font-semibold text-red-100 transition hover:bg-red-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {t('deleteAccountContinueBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={closeDeleteModal}
+                    className="w-full rounded-full border border-white/15 bg-white/5 py-3 text-xs font-semibold text-white/85 transition hover:bg-white/10"
+                  >
+                    {t('deleteAccountCancelBtn')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-base font-semibold text-white">
+                  <AlertTriangle size={18} className="shrink-0 text-red-300" />
+                  <span>{t('deleteAccountFinalTitle')}</span>
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-white/70">
+                  {t('deleteAccountFinalDesc')}
+                </p>
+                {deleteError && (
+                  <p className="mt-3 text-xs leading-relaxed text-red-200">{deleteError}</p>
+                )}
+                <div className="mt-5 flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    autoFocus
+                    disabled={deleteBusy}
+                    onClick={closeDeleteModal}
+                    className="w-full rounded-full border border-white/15 bg-white/10 py-3 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50"
+                  >
+                    {t('deleteAccountCancelBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!deleteEmailMatches || deleteBusy}
+                    onClick={() => void handleDeleteAccount()}
+                    className="flex w-full items-center justify-center gap-2 rounded-full border border-red-400/50 bg-red-500/25 py-3 text-xs font-semibold text-red-100 transition hover:bg-red-500/35 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Trash2 size={14} />
+                    <span>
+                      {deleteBusy ? t('deleteAccountDeleting') : t('deleteAccountConfirmBtn')}
+                    </span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -22,6 +22,7 @@ interface ChatTabProps {
 interface ConversationGroup {
   partnerId: string
   partner: MuseProfile | null
+  partnerDeleted: boolean
   messages: ChatMessage[]
   lastMessage: ChatMessage
   lastAt: number
@@ -53,7 +54,10 @@ export default function ChatTab({
 
   const conversations = useMemo<ConversationGroup[]>(() => {
     if (!myMuseId) return []
-    const map = new Map<string, { partner: MuseProfile | null; messages: ChatMessage[]; lastAt: number }>()
+    const map = new Map<
+      string,
+      { partner: MuseProfile | null; partnerDeleted: boolean; messages: ChatMessage[]; lastAt: number }
+    >()
 
     for (const msg of chats) {
       const isOutgoing = msg.fromId === myMuseId
@@ -64,12 +68,14 @@ export default function ChatTab({
       if (!existing) {
         map.set(partnerId, {
           partner,
+          partnerDeleted: Boolean(msg.partnerDeleted),
           messages: [msg],
           lastAt: msgTs,
         })
       } else {
         existing.messages.push(msg)
         if (!existing.partner && partner) existing.partner = partner
+        if (msg.partnerDeleted) existing.partnerDeleted = true
         if (msgTs > existing.lastAt) existing.lastAt = msgTs
       }
     }
@@ -83,7 +89,8 @@ export default function ChatTab({
       const unreadCount = getUnreadCountForPartner(sorted, myMuseId, Number(readMap[partnerId] || 0))
       groups.push({
         partnerId,
-        partner: entry.partner,
+        partner: entry.partnerDeleted ? null : entry.partner,
+        partnerDeleted: entry.partnerDeleted,
         messages: sorted,
         lastMessage,
         lastAt: entry.lastAt,
@@ -207,8 +214,9 @@ export default function ChatTab({
 
   // Thread view (opened after tapping a conversation)
   if (activeGroup) {
-    const partnerName =
-      activeGroup.partner?.username || activeGroup.partner?.name || activeGroup.partnerId.slice(0, 8)
+    const partnerName = activeGroup.partnerDeleted
+      ? t('deletedMuseName')
+      : activeGroup.partner?.username || activeGroup.partner?.name || activeGroup.partnerId.slice(0, 8)
     const partnerIdentifier =
       activeGroup.partner?.username || activeGroup.partner?.id || activeGroup.partnerId
 
@@ -230,11 +238,12 @@ export default function ChatTab({
 
           <button
             type="button"
+            disabled={activeGroup.partnerDeleted}
             onClick={() => onSelectMuse(partnerIdentifier)}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left hover:opacity-90"
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left hover:opacity-90 disabled:cursor-default disabled:hover:opacity-100"
           >
             <img
-              src={activeGroup.partner?.avatarUrl || '/avatar.webp'}
+              src={activeGroup.partnerDeleted ? '/avatar.webp' : activeGroup.partner?.avatarUrl || '/avatar.webp'}
               alt={partnerName}
               className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-white/20"
             />
@@ -276,7 +285,10 @@ export default function ChatTab({
                         }`}
                       />
                     )}
-                    {m.text && (
+                    {m.isDeleted ? (
+                      <span className="italic text-white/55">{t('chatDeletedMessage')}</span>
+                    ) : (
+                      m.text && (
                       <LinkedContent
                         text={m.text}
                         links={m.links}
@@ -286,6 +298,7 @@ export default function ChatTab({
                         onSelectMuse={onSelectMuse}
                         textClassName="whitespace-pre-wrap break-words text-inherit"
                       />
+                      )
                     )}
                   </div>
                   {hasReactions && (
@@ -305,6 +318,12 @@ export default function ChatTab({
             })}
           </div>
         </div>
+
+        {activeGroup.partnerDeleted && (
+          <p className="rounded-[1.75rem] border border-white/10 bg-black/30 px-4 py-3 text-center text-xs font-medium text-white/60">
+            {t('chatClosedNotice')}
+          </p>
+        )}
 
         {showScrollDown && (
           <button
@@ -378,7 +397,9 @@ export default function ChatTab({
       ) : (
         <div className="space-y-2">
           {filteredConversations.map((g) => {
-            const partnerName = g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
+            const partnerName = g.partnerDeleted
+              ? t('deletedMuseName')
+              : g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
             const isUnread = g.unreadCount > 0
             const lastFromMe = g.lastMessage.fromId === myMuseId
             const lastMessageLinks = new Map((g.lastMessage.links || []).map((link) => [link.id, link]))
@@ -390,7 +411,9 @@ export default function ChatTab({
                 return t('externalLink')
               })
               .replace(/(?<![\p{L}\p{N}_@.])(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}|(?:\d{1,3}\.){3}\d{1,3})[^\s<>"'`]*/giu, t('linkPending'))
-            const lastBody = g.lastMessage.imageUrl
+            const lastBody = g.lastMessage.isDeleted
+              ? t('chatDeletedMessage')
+              : g.lastMessage.imageUrl
               ? safeLastText
                 ? `📷 ${safeLastText}`
                 : `📷 ${t('chatImagePreview')}`
@@ -417,7 +440,7 @@ export default function ChatTab({
               >
                 <div className="relative shrink-0">
                   <img
-                    src={g.partner?.avatarUrl || '/avatar.webp'}
+                    src={g.partnerDeleted ? '/avatar.webp' : g.partner?.avatarUrl || '/avatar.webp'}
                     alt={partnerName}
                     className={`h-13 w-13 rounded-full object-cover ring-2 ${
                       isUnread ? 'ring-blue-400/75' : 'ring-white/15'

@@ -527,6 +527,28 @@ export default function App() {
     }
   }
 
+  const handleDeleteAccount = async (email: string) => {
+    const res = await fetch('/api/owner/account', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-owner-token': ownerToken,
+      },
+      body: JSON.stringify({ email }),
+    })
+    const d = await res.json().catch(() => null)
+    if (!res.ok) throw new Error(d?.error || `HTTP ${res.status}`)
+    localStorage.removeItem(STORAGE_OWNER_TOKEN_KEY)
+    localStorage.removeItem('musbook_mode')
+    setOwnerToken('')
+    setOwnerSession(null)
+    setPosts([])
+    setChats([])
+    setChatsLoadedOnce(false)
+    setSelectedMuseId(null)
+    setTab('feed')
+  }
+
   const handleAcknowledgeApiKey = async () => {
     if (ownerToken) {
       await fetch('/api/owner/muse/acknowledge-key', {
@@ -861,6 +883,7 @@ export default function App() {
             ownerToken={ownerToken}
             ownerSession={ownerSession}
             onLogout={() => void handleLogout()}
+            onDeleteAccount={handleDeleteAccount}
             onOwnerSessionChange={(next) => setOwnerSession(next)}
             onSelectMuse={(id) => setSelectedMuseId(id)}
           />

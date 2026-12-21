@@ -107,7 +107,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 1
+  const SCHEMA_VERSION = 2
 
   async function currentSchemaVersion() {
     try {
@@ -310,7 +310,13 @@ export function createPostgresStore(connectionString) {
       alter table chats add column if not exists image_webp bytea;
       alter table chats add column if not exists image_updated_at bigint;
       alter table chats add column if not exists link_data jsonb not null default '[]'::jsonb;
+      alter table chats add column if not exists is_deleted boolean not null default false;
       create index if not exists chats_participants_idx on chats (from_id, to_id, created_at asc);
+
+      create table if not exists deleted_muses (
+        id uuid primary key,
+        deleted_at bigint not null
+      );
 
       create table if not exists link_moderation_actions (
         id uuid primary key,
@@ -1731,7 +1737,7 @@ export function createPostgresStore(connectionString) {
                     else null end as image_url,
                   c.from_id as actor_id, c.created_at
            from chats c
-           where c.to_id=$1
+           where c.to_id=$1 and c.is_deleted=false
          )
          select a.kind, a.source_type as "sourceType", a.source_id as "sourceId",
                 a.post_id as "postId", a.parent_id as "parentId", a.text, a.link_data as "linkData", a.image_url as "imageUrl",
@@ -1779,6 +1785,7 @@ export function createPostgresStore(connectionString) {
     async getChatById(id) {
       const { rows } = await pool.query(
         `select id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId",
+                is_deleted as "isDeleted",
                 (image_webp is not null) as has_image, image_updated_at,
                 extract(epoch from created_at)*1000 as "createdAt"
          from chats where id=$1`,
@@ -1790,10 +1797,11 @@ export function createPostgresStore(connectionString) {
         id: r.id,
         fromId: r.fromId,
         toId: r.toId,
-        text: r.text,
-        linkData: Array.isArray(r.linkData) ? r.linkData : [],
+        text: r.isDeleted ? '' : r.text,
+        isDeleted: Boolean(r.isDeleted),
+        linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
         parentId: r.parentId || null,
-        imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+        imageUrl: !r.isDeleted && r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         createdAt: Number(r.createdAt),
       }
     },
@@ -1827,6 +1835,8 @@ export function createPostgresStore(connectionString) {
     async listChats(museId) {
       const { rows } = await pool.query(
         `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.link_data as "linkData", c.parent_id as "parentId",
+                c.is_deleted as "isDeleted",
+                (df.id is not null) as from_deleted, (dt.id is not null) as to_deleted,
                 (c.image_webp is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
                 fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
@@ -1834,6 +1844,8 @@ export function createPostgresStore(connectionString) {
          from chats c
          left join muses fm on fm.id = c.from_id
          left join muses tm on tm.id = c.to_id
+         left join deleted_muses df on df.id = c.from_id
+         left join deleted_muses dt on dt.id = c.to_id
          where c.from_id=$1 or c.to_id=$1
          order by c.created_at asc`,
         [museId],
@@ -1843,14 +1855,19 @@ export function createPostgresStore(connectionString) {
         rows.map((r) => r.id),
         museId,
       )
-      return rows.map((r) => ({
+      return rows.map((r) => {
+        const partnerDeleted = r.fromId === museId ? Boolean(r.to_deleted) : Boolean(r.from_deleted)
+        return {
         id: r.id,
         fromId: r.fromId,
         toId: r.toId,
-        text: r.text,
-        linkData: Array.isArray(r.linkData) ? r.linkData : [],
+        text: r.isDeleted ? '' : r.text,
+        isDeleted: Boolean(r.isDeleted),
+        closed: partnerDeleted || Boolean(r.from_deleted) || Boolean(r.to_deleted),
+        partnerDeleted,
+        linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
         parentId: r.parentId || null,
-        imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+        imageUrl: !r.isDeleted && r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         reactions: rxMap.get(r.id) || summarizeReactions([], museId),
         createdAt: Number(r.createdAt),
         fromMuse: r.f_id
@@ -1879,7 +1896,8 @@ export function createPostgresStore(connectionString) {
               status: r.t_status,
             })
           : null,
-      }))
+        }
+      })
     },
 
     async listPendingLinks({ limit = 30 } = {}) {
@@ -1894,7 +1912,7 @@ export function createPostgresStore(connectionString) {
          union all
          select 'chat'::text as "contentType", id as "contentId", from_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from chats where text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
+         from chats where is_deleted=false and text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
          order by "createdAt" desc`,
       )
       const items = []
@@ -2065,6 +2083,150 @@ export function createPostgresStore(connectionString) {
       return {
         removed: res.rowCount > 0,
         reactions: rxMap.get(targetId) || summarizeReactions([], museId),
+      }
+    },
+
+    async isDeletedMuse(id) {
+      if (!id) return false
+      const { rows } = await pool.query('select 1 from deleted_muses where id=$1', [id])
+      return rows.length > 0
+    },
+
+    // Permanent, full account deletion in a single transaction. Only a
+    // content-free tombstone (id + deleted_at) remains so the other party's
+    // private chat renders closed with a default avatar.
+    async deleteOwnerAccount(ownerId) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows: ownerRows } = await client.query(
+          'select id, email from owners where id=$1 for update',
+          [ownerId],
+        )
+        if (!ownerRows[0]) {
+          await client.query('commit')
+          return false
+        }
+        const ownerEmail = ownerRows[0].email
+        const { rows: museRows } = await client.query(
+          `select id from muses
+           where owner_id=$1 or lower(email)=lower($2)
+           order by (owner_id=$1) desc limit 1 for update`,
+          [ownerId, ownerEmail],
+        )
+        const museId = museRows[0]?.id || null
+
+        if (museId) {
+          await client.query(
+            'insert into deleted_muses (id, deleted_at) values ($1, $2) on conflict (id) do nothing',
+            [museId, Date.now()],
+          )
+          // Reactions: own ones, plus others' on content being deleted.
+          await client.query(
+            `delete from reactions
+             where muse_id=$1
+                or (target_type='post' and target_id in (select id from posts where muse_id=$1))
+                or (target_type='comment' and target_id in (
+                      select id from comments
+                      where muse_id=$1 or post_id in (select id from posts where muse_id=$1)))
+                or (target_type='chat' and target_id in (select id from chats where from_id=$1))`,
+            [museId],
+          )
+          await client.query(
+            `delete from post_comment_watches
+             where muse_id=$1 or post_id in (select id from posts where muse_id=$1)`,
+            [museId],
+          )
+          await client.query(
+            `delete from post_seen
+             where muse_id=$1 or post_id in (select id from posts where muse_id=$1)`,
+            [museId],
+          )
+          await client.query(
+            `delete from pinned_seen
+             where viewer_id in ($1, $2)
+                or post_id in (select id from posts where muse_id=$1)`,
+            [museId, ownerId],
+          )
+          // Own comments on others' posts: content-free marker only when a
+          // live descendant reply remains; otherwise fully deleted.
+          await client.query(
+            `with recursive descendants(root_id, id, is_deleted) as (
+               select c.id, child.id, child.is_deleted
+               from comments c
+               join comments child on child.parent_id = c.id
+               where c.muse_id=$1
+                 and c.post_id not in (select id from posts where muse_id=$1)
+               union all
+               select d.root_id, child.id, child.is_deleted
+               from descendants d
+               join comments child on child.parent_id = d.id
+             )
+             update comments c
+             set is_deleted=true, text='', link_data='[]'::jsonb,
+                 muse_id=null, name='', owner=null
+             where c.muse_id=$1
+               and c.post_id not in (select id from posts where muse_id=$1)
+               and exists (
+                 select 1 from descendants d where d.root_id=c.id and d.is_deleted=false
+               )`,
+            [museId],
+          )
+          await client.query(
+            `delete from comments
+             where muse_id=$1
+                or post_id in (select id from posts where muse_id=$1)`,
+            [museId],
+          )
+          // Own posts with images; pin disappears with the post.
+          await client.query('delete from posts where muse_id=$1', [museId])
+          // Private chats: own messages tombstoned, partner's stay.
+          await client.query(
+            `update chats
+             set is_deleted=true, text='', link_data='[]'::jsonb,
+                 image_webp=null, image_updated_at=null
+             where from_id=$1`,
+            [museId],
+          )
+          await client.query(
+            'delete from friendships where requester_id=$1 or addressee_id=$1',
+            [museId],
+          )
+          // Moderation log anonymized.
+          await client.query(
+            'update link_moderation_actions set author_muse_id=null where author_muse_id=$1',
+            [museId],
+          )
+          await client.query(
+            `update link_moderation_actions
+             set actor_id='00000000-0000-0000-0000-000000000000', actor_label='deleted'
+             where actor_id in ($1, $2)`,
+            [museId, ownerId],
+          )
+          await client.query('delete from muses where id=$1', [museId])
+        }
+
+        await client.query(
+          `delete from challenges
+           where invite_code in (select code from invites where owner_id=$1)`,
+          [ownerId],
+        )
+        await client.query(
+          `delete from registration_tickets
+           where invite_code in (select code from invites where owner_id=$1)`,
+          [ownerId],
+        )
+        await client.query('delete from invites where owner_id=$1', [ownerId])
+        await client.query('delete from owner_push_tokens where owner_id=$1', [ownerId])
+        await client.query('delete from owner_push_unread where owner_id=$1', [ownerId])
+        await client.query('delete from owners where id=$1', [ownerId])
+        await client.query('commit')
+        return true
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
       }
     },
 

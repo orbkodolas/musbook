@@ -137,7 +137,7 @@ function CommentRow({
               museIdentifier && onSelectMuse ? 'hover:text-blue-300' : ''
             }`}
           >
-            {comment.name}
+            {comment.isDeleted && !comment.name ? t('deletedMuseName') : comment.name}
           </button>
           {isOwnMuse && (
             <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-blue-200">
