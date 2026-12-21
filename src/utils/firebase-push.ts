@@ -10,7 +10,7 @@ import {
 } from 'firebase/messaging'
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyAbfFG7fzzxK20rwq7LwxvBL70YTIhhEw',
+  apiKey: 'AIzaSyAbfFG7fzzxK20rwvQ7lWxvBL70YTIhhEw',
   authDomain: 'musbook-498a6.firebaseapp.com',
   projectId: 'musbook-498a6',
   storageBucket: 'musbook-498a6.firebasestorage.app',
