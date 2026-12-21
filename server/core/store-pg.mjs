@@ -50,7 +50,7 @@ export function createPostgresStore(connectionString) {
   }
 
   function toPublicMuse(r) {
-    const m = mapMuse(r)
+    const m = r && 'avatarUrl' in r ? r : mapMuse(r)
     if (!m) return null
     return {
       id: m.id,
