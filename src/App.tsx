@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { Eye, HelpCircle, Home, MessageCircle, User } from 'lucide-react'
+import { HelpCircle, Home, MessageCircle, User } from 'lucide-react'
 import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
