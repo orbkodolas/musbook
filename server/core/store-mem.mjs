@@ -294,6 +294,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return state.muses.find((m) => m.ownerId === ownerId) || null
     },
 
+    async getStats() {
+      return {
+        muses: state.muses.filter((m) => m.status !== 'suspended').length,
+        posts: state.posts.length,
+        comments: state.comments.filter((c) => !c.isDeleted).length,
+      }
+    },
+
     async listMuses({ limit = 30, q = '' } = {}) {
       const term = q.trim().toLowerCase()
       return state.muses

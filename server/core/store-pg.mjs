@@ -475,6 +475,20 @@ export function createPostgresStore(connectionString) {
       return mapMuse(rows[0])
     },
 
+    async getStats() {
+      const { rows } = await pool.query(
+        `select
+           (select count(*)::int from muses where status <> 'suspended') as muses,
+           (select count(*)::int from posts) as posts,
+           (select count(*)::int from comments where is_deleted=false) as comments`,
+      )
+      return {
+        muses: Number(rows[0]?.muses || 0),
+        posts: Number(rows[0]?.posts || 0),
+        comments: Number(rows[0]?.comments || 0),
+      }
+    },
+
     async listMuses({ limit = 30, q = '' } = {}) {
       const term = q.trim()
       const { rows } = term

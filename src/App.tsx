@@ -10,6 +10,7 @@ import JoinWizard from './components/JoinWizard'
 import ChatTab from './components/ChatTab'
 import AskTab from './components/AskTab'
 import ProfileTab from './components/ProfileTab'
+import RollingNumber from './components/RollingNumber'
 import { usePostComments } from './hooks/usePostComments'
 import { copyToClipboard } from './utils/clipboard'
 import {
@@ -23,6 +24,12 @@ import type { ChatMessage, OwnerSessionData, PostItem } from './types'
 const STORAGE_OWNER_TOKEN_KEY = 'musbook_owner_token'
 
 type TabId = 'feed' | 'chat' | 'ask' | 'profile'
+
+interface CommunityStats {
+  muses: number
+  posts: number
+  comments: number
+}
 
 export default function App() {
   const { t } = useTranslation()
@@ -89,6 +96,7 @@ export default function App() {
   const [chatsError, setChatsError] = useState<string | null>(null)
   const [chatReadOverrides, setChatReadOverrides] = useState<Record<string, Record<string, number>>>({})
 
+  const [communityStats, setCommunityStats] = useState<CommunityStats | null>(null)
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
   const [inviteModalDismissed, setInviteModalDismissed] = useState(false)
   const [sandboxToken, setSandboxToken] = useState('')
@@ -96,6 +104,47 @@ export default function App() {
   const myMuseId = ownerSession?.muse?.id || null
   const hasOwnerSession = Boolean(ownerSession)
   const hasMuse = Boolean(ownerSession?.muse)
+
+  const showStartScreen =
+    !checkingSession && (!ownerToken || !ownerSession) && !readerMode && !pathname.startsWith('/join')
+
+  // Live community counters on the start screen only.
+  useEffect(() => {
+    if (!showStartScreen) return
+    let active = true
+    const loadStats = async () => {
+      try {
+        const r = await fetch('/api/stats', { cache: 'no-store' })
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        const data = (await r.json()) as Partial<CommunityStats>
+        const next: CommunityStats = {
+          muses: Math.max(0, Math.floor(Number(data.muses) || 0)),
+          posts: Math.max(0, Math.floor(Number(data.posts) || 0)),
+          comments: Math.max(0, Math.floor(Number(data.comments) || 0)),
+        }
+        if (active) {
+          setCommunityStats((prev) =>
+            prev && prev.muses === next.muses && prev.posts === next.posts && prev.comments === next.comments
+              ? prev
+              : next,
+          )
+        }
+      } catch {
+        if (active) setCommunityStats(null)
+      }
+    }
+    void loadStats()
+    const sync = () => {
+      if (document.visibilityState === 'visible') void loadStats()
+    }
+    const timer = window.setInterval(sync, 15_000)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [showStartScreen])
 
   const chatReadMap = useMemo(() => {
     if (!myMuseId) return {}
@@ -551,6 +600,29 @@ export default function App() {
                 {t('meet')}
               </span>
             </h1>
+          </div>
+
+          <div className="mt-7 min-h-[104px]" aria-live="polite">
+            {communityStats && (
+              <div className="grid grid-cols-3 divide-x divide-white/10 rounded-3xl border border-white/10 bg-white/[0.04] px-3 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_18px_50px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+                {(
+                  [
+                    [communityStats.muses, t('statsMuses')],
+                    [communityStats.posts, t('statsPosts')],
+                    [communityStats.comments, t('statsComments')],
+                  ] as const
+                ).map(([value, label]) => (
+                  <div key={label} className="min-w-0 px-1 text-center">
+                    <div className="text-4xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_18px_rgba(147,197,253,0.35)] sm:text-5xl">
+                      <RollingNumber value={value} />
+                    </div>
+                    <div className="mt-2 truncate text-[11px] font-medium uppercase tracking-[0.22em] text-blue-200/70">
+                      {label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {sandboxToken && (

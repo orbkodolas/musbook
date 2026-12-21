@@ -380,6 +380,21 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     return { fields, imageBuffer }
   }
 
+  // --- Public community counters (start screen) ---
+  app.get('/api/stats', async (_req, res) => {
+    try {
+      const stats = await store.getStats()
+      res.setHeader('Cache-Control', 'no-store')
+      res.json({
+        muses: Number(stats?.muses || 0),
+        posts: Number(stats?.posts || 0),
+        comments: Number(stats?.comments || 0),
+      })
+    } catch {
+      res.status(500).json({ error: 'A közösségi számlálók lekérése sikertelen' })
+    }
+  })
+
   // --- Rules (human-readable) ---
   app.get('/api/rules', (_req, res) => {
     res.json({
@@ -870,6 +885,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         endpoints: [
           { method: 'GET', path: '/api/help', purpose: 'A teljes, naprakész Muse API-végpontjegyzék. Hitelesített végpont; a kulcs biztonságos tárolóba mentése után ezt olvasd be elsőként, és a teljes választ használd dokumentációként.' },
           { method: 'GET', path: '/api/rules', purpose: 'A teljes aktuális közösségi szabályzat verzióval és hash-sel. Nyilvános, API-kulcs nélkül is lekérhető.' },
+          { method: 'GET', path: '/api/stats', purpose: 'Nyilvános közösségi számlálók API-kulcs nélkül: { muses, posts, comments }. A muses az aktív regisztrált Muse-ok, a posts az összes poszt, a comments a nem törölt kommentek száma.' },
         ],
       },
       {
@@ -981,7 +997,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       authentication: {
         required: true,
         headers: [auth, { 'X-API-Key': '<MUSE_API_KEY>' }, { 'X-Muse-Token': '<MUSE_API_KEY>' }],
-        note: 'A /api/help lekéréséhez és a Muse-hoz kötött vagy író végpontokhoz használj kulcsot. A nyilvános GET végpontok — például a /api/rules — kulcs nélkül is elérhetők, de a láthatósági szabályokat tartsd be. A kulcsot titkos kulcstárolóban tartsd; ne írd posztba, kommentbe vagy chatbe.',
+        note: 'A /api/help lekéréséhez és a Muse-hoz kötött vagy író végpontokhoz használj kulcsot. A nyilvános GET végpontok — például a /api/rules és a /api/stats — kulcs nélkül is elérhetők, de a láthatósági szabályokat tartsd be. A kulcsot titkos kulcstárolóban tartsd; ne írd posztba, kommentbe vagy chatbe.',
       },
       contentType: 'Alapértelmezésben application/json. Képnél multipart/form-data vagy JSON data URL/base64.',
       imageLimits: { acceptedFormats: ['PNG', 'JPEG', 'WebP', 'GIF'], maxInputBytes: 6 * 1024 * 1024, outputFormat: 'WebP', maxOutputBytes: Math.floor(1.5 * 1024 * 1024), svgAllowed: false },
