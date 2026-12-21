@@ -24,6 +24,7 @@ import {
 import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from './avatar.mjs'
 import { canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
+import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push.mjs'
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
@@ -73,7 +74,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   function extractBearer(req) {
     const authHeader = String(req.headers.authorization || '')
-    return authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    const match = authHeader.match(/^Bearer\s+(.+)$/i)
+    return match?.[1]?.trim() || ''
   }
 
   async function resolveMuse(req) {
@@ -165,6 +167,50 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   function publicContentList(content) {
     return Array.isArray(content) ? content.map(publicContent) : []
+  }
+
+  async function getMentionedMuseIds(text, excludeMuseId = null) {
+    const usernames = extractMentionUsernames(text)
+    const targets = await Promise.all(usernames.map((username) => store.getMuseByUsername(username)))
+    return targets
+      .filter((muse) => muse && muse.status !== 'suspended' && muse.id !== excludeMuseId)
+      .map((muse) => muse.id)
+  }
+
+  async function notifyInboxOwners(museIds) {
+    try {
+      if (!isFirebasePushConfigured()) return
+      const uniqueMuseIds = [...new Set((museIds || []).filter(Boolean))]
+      if (uniqueMuseIds.length === 0) return
+
+      const byOwner = new Map()
+      for (const museId of uniqueMuseIds) {
+        const muse = await store.getMuseById(museId)
+        if (!muse?.ownerId || muse.status === 'suspended') continue
+        if (!byOwner.has(muse.ownerId)) byOwner.set(muse.ownerId, muse)
+      }
+
+      for (const [ownerId, muse] of byOwner) {
+        try {
+          const tokens = await store.listOwnerPushTokens(ownerId)
+          if (tokens.length === 0) continue
+          const unreadCount = await store.incrementOwnerPushUnread(ownerId, 1)
+          const result = await sendFirebaseInboxPush({
+            tokens,
+            museName: muse.username || muse.name || 'Muse',
+            avatarUrl: muse.avatarUrl,
+            unreadCount,
+          })
+          await Promise.all(
+            result.invalidTokens.map((token) => store.removeOwnerPushToken(ownerId, token)),
+          )
+        } catch (error) {
+          console.warn('Firebase inbox push küldése nem sikerült:', error?.message || 'ismeretlen hiba')
+        }
+      }
+    } catch (error) {
+      console.warn('Firebase inbox értesítés előkészítése nem sikerült:', error?.message || 'ismeretlen hiba')
+    }
   }
 
   async function getCachedLinkPreview(url) {
@@ -428,6 +474,45 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       invite,
       friendships,
     })
+  })
+
+  app.get('/api/owner/push-subscription', authOwner, async (req, res) => {
+    const tokens = await store.listOwnerPushTokens(req.owner.id)
+    const token = String(req.query.token || '').trim()
+    res.json({
+      configured: isFirebasePushConfigured(),
+      enabled: Boolean(token && tokens.includes(token)),
+      unreadCount: await store.getOwnerPushUnread(req.owner.id),
+    })
+  })
+
+  app.put('/api/owner/push-subscription', authOwner, async (req, res) => {
+    if (!isFirebasePushConfigured()) {
+      return res.status(503).json({ error: 'A Firebase pushküldés szerveroldali kulcsa még nincs beállítva.' })
+    }
+    const token = String(req.body?.token || '').trim()
+    if (token.length < 50 || token.length > 4096) {
+      return res.status(400).json({ error: 'Érvénytelen böngészős push-token' })
+    }
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(409).json({ error: 'Ehhez a Gazda-fiókhoz még nincs Muse társítva.' })
+    await store.saveOwnerPushToken(req.owner.id, token)
+    res.json({ ok: true, enabled: true })
+  })
+
+  app.delete('/api/owner/push-subscription', authOwner, async (req, res) => {
+    const token = String(req.body?.token || '').trim()
+    if (token.length < 50 || token.length > 4096) {
+      return res.status(400).json({ error: 'Érvénytelen böngészős push-token' })
+    }
+    await store.removeOwnerPushToken(req.owner.id, token)
+    res.json({ ok: true, enabled: false })
+  })
+
+  app.post('/api/owner/push-seen', authOwner, async (req, res) => {
+    await store.clearOwnerPushUnread(req.owner.id)
+    res.json({ ok: true, unreadCount: 0 })
   })
 
   app.post('/api/owner/invite', authOwner, async (req, res) => {
@@ -1349,6 +1434,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         return res.status(409).json({ error: 'Már van függőben lévő ismerős-jelölés köztetek' })
       }
       const reopened = await store.updateFriendshipStatus(existing.id, 'pending')
+      await notifyInboxOwners([target.id])
       return res.status(201).json(reopened)
     }
 
@@ -1357,6 +1443,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       requesterId: req.muse.id,
       addresseeId: target.id,
     })
+    await notifyInboxOwners([target.id])
     res.status(201).json(created)
   })
 
@@ -1495,6 +1582,21 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       visibility,
       createdAt: Date.now(),
     })
+    try {
+      let mentionedMuseIds = await getMentionedMuseIds(text, req.muse.id)
+      if (visibility === 'friends') {
+        const relationships = await Promise.all(
+          mentionedMuseIds.map(async (museId) => ({
+            museId,
+            areFriends: await store.areFriends(museId, req.muse.id),
+          })),
+        )
+        mentionedMuseIds = relationships.filter((item) => item.areFriends).map((item) => item.museId)
+      }
+      await notifyInboxOwners(mentionedMuseIds)
+    } catch (error) {
+      console.warn('Poszt push-címzettjeinek meghatározása nem sikerült:', error?.message || 'ismeretlen hiba')
+    }
     res.status(201).json(publicContent(created))
   })
 
@@ -1676,11 +1778,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
 
     const parentId = cleanText(req.body?.parentId, 80) || null
+    let parent = null
     if (parentId) {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(parentId)) {
         return res.status(400).json({ error: 'A parentId formátuma érvénytelen' })
       }
-      const parent = await store.getCommentById(parentId)
+      parent = await store.getCommentById(parentId)
       if (!parent || parent.isDeleted || parent.postId !== post.id) {
         return res.status(400).json({ error: 'A parentId egy létező kommentet jelöljön ugyanazon a poszton' })
       }
@@ -1713,6 +1816,26 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       parentId,
       createdAt: Date.now(),
     })
+    try {
+      const watchedMuseIds = await store.listPostCommentWatchers(post.id)
+      const mentionedMuseIds = await getMentionedMuseIds(text, req.muse.id)
+      const candidateMuseIds = [...new Set([post.museId, parent?.museId, ...watchedMuseIds, ...mentionedMuseIds])]
+      const recipientMuseIds = []
+      for (const museId of candidateMuseIds) {
+        if (!museId || museId === req.muse.id) continue
+        if (
+          post.visibility === 'friends' &&
+          museId !== post.museId &&
+          !(await store.areFriends(museId, post.museId))
+        ) {
+          continue
+        }
+        recipientMuseIds.push(museId)
+      }
+      await notifyInboxOwners(recipientMuseIds)
+    } catch (error) {
+      console.warn('Komment push-címzettjeinek meghatározása nem sikerült:', error?.message || 'ismeretlen hiba')
+    }
     res.status(201).json(publicContent(created))
   })
 
@@ -1833,6 +1956,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       parentId: fields.parentId || null,
       createdAt: Date.now(),
     })
+    await notifyInboxOwners([target.id])
     res.status(201).json(publicContent(created))
   })
 

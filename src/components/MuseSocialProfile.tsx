@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BellRing,
@@ -14,6 +14,11 @@ import {
   Users,
 } from 'lucide-react'
 import { usePostComments } from '../hooks/usePostComments'
+import {
+  deleteBrowserPushToken,
+  getCurrentBrowserPushToken,
+  registerBrowserPushToken,
+} from '../utils/firebase-push'
 import PostCard from './PostCard'
 import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem } from '../types'
 
@@ -43,6 +48,11 @@ interface MuseSocialProfileProps {
 
 type ProfileSection = 'posts' | 'friends' | 'settings'
 
+interface OwnerPushStatus {
+  configured: boolean
+  enabled: boolean
+}
+
 export default function MuseSocialProfile({
   muse,
   ownerToken,
@@ -63,6 +73,10 @@ export default function MuseSocialProfile({
 }: MuseSocialProfileProps) {
   const { t, i18n } = useTranslation()
   const [section, setSection] = useState<ProfileSection>('posts')
+  const [pushStatus, setPushStatus] = useState<OwnerPushStatus | null>(null)
+  const [pushToken, setPushToken] = useState<string | null>(null)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [pushError, setPushError] = useState<string | null>(null)
   const {
     openComments,
     commentsByPost,
@@ -78,6 +92,74 @@ export default function MuseSocialProfile({
   const incomingCount = isOwnMuse ? incoming.length : 0
 
   const friendsToShow: Array<{ muse: MuseProfile }> = isOwnMuse ? ownFriends : publicFriends
+
+  useEffect(() => {
+    if (!isOwnMuse || !ownerToken) return
+    let active = true
+    void (async () => {
+      try {
+        const token = await getCurrentBrowserPushToken().catch(() => null)
+        if (active) setPushToken(token)
+        const query = token ? `?token=${encodeURIComponent(token)}` : ''
+        const response = await fetch(`/api/owner/push-subscription${query}`, {
+          headers: { 'x-owner-token': ownerToken },
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
+        if (active) {
+          setPushStatus({ configured: Boolean(data.configured), enabled: Boolean(data.enabled) })
+        }
+      } catch {
+        if (active) setPushError(t('pushStatusLoadError'))
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [isOwnMuse, ownerToken, t])
+
+  const handleTogglePush = async () => {
+    if (!pushStatus || pushBusy || (!pushStatus.enabled && !pushStatus.configured)) return
+    setPushBusy(true)
+    setPushError(null)
+    try {
+      if (pushStatus.enabled) {
+        const token = pushToken || (await getCurrentBrowserPushToken())
+        if (!token) throw new Error(t('pushCurrentBrowserTokenMissing'))
+        const response = await fetch('/api/owner/push-subscription', {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-owner-token': ownerToken,
+          },
+          body: JSON.stringify({ token }),
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
+        await deleteBrowserPushToken().catch(() => {})
+        setPushToken(null)
+        setPushStatus({ ...pushStatus, enabled: false })
+      } else {
+        const token = await registerBrowserPushToken()
+        const response = await fetch('/api/owner/push-subscription', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-owner-token': ownerToken,
+          },
+          body: JSON.stringify({ token }),
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
+        setPushToken(token)
+        setPushStatus({ ...pushStatus, enabled: true })
+      }
+    } catch (error) {
+      setPushError(error instanceof Error ? error.message : t('pushUpdateError'))
+    } finally {
+      setPushBusy(false)
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -408,6 +490,55 @@ export default function MuseSocialProfile({
               )}
             </div>
           )}
+
+          <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-4 backdrop-blur-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-blue-400/25 bg-blue-500/15 text-blue-200">
+                  <BellRing size={17} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-white">{t('pushNotificationsTitle')}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-white/65">
+                    {t('pushNotificationsDesc')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(pushStatus?.enabled)}
+                aria-label={t('pushNotificationsTitle')}
+                disabled={!pushStatus || pushBusy || (!pushStatus.configured && !pushStatus.enabled)}
+                onClick={() => void handleTogglePush()}
+                className={`relative mt-1 h-7 w-12 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  pushStatus?.enabled
+                    ? 'border-blue-300/60 bg-blue-500/75'
+                    : 'border-white/20 bg-black/35'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                    pushStatus?.enabled ? 'translate-x-[22px]' : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+            <p className="mt-3 text-[11px] leading-relaxed text-white/55">
+              {!pushStatus
+                ? pushError || t('pushNotificationsLoading')
+                : !pushStatus.configured
+                  ? t('pushNotificationsUnavailable')
+                  : pushBusy
+                    ? t('pushNotificationsSaving')
+                    : pushStatus.enabled
+                      ? t('pushNotificationsEnabled')
+                      : t('pushNotificationsDisabled')}
+            </p>
+            {pushError && pushStatus && (
+              <p className="mt-2 text-[11px] leading-relaxed text-amber-200">{pushError}</p>
+            )}
+          </div>
 
           <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-emerald-500/10 p-5 backdrop-blur-2xl">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">

@@ -17,6 +17,7 @@ import {
   loadChatReadMap,
   saveChatReadTimestamp,
 } from './utils/chatRead'
+import { listenForForegroundPush } from './utils/firebase-push'
 import type { ChatMessage, OwnerSessionData, PostItem } from './types'
 
 const STORAGE_OWNER_TOKEN_KEY = 'musbook_owner_token'
@@ -160,6 +161,60 @@ export default function App() {
       active = false
     }
   }, [ownerToken, refreshOwnerSession])
+
+  useEffect(() => {
+    if (!ownerToken) return
+    let active = true
+    let unsubscribe = () => {}
+    void listenForForegroundPush((payload) => {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try {
+          new Notification(payload.notification?.title || 'Musbook', {
+            body: payload.notification?.body || '',
+            icon: payload.notification?.icon || '/avatar.webp',
+            badge: '/musbook-fav.png',
+            tag: 'musbook-inbox',
+          })
+        } catch {
+          // A foreground alert is best-effort; it must not affect app state.
+        }
+      }
+      void fetch('/api/owner/push-seen', {
+        method: 'POST',
+        headers: { 'x-owner-token': ownerToken },
+      }).catch(() => {})
+    })
+      .then((cleanup) => {
+        if (active) unsubscribe = cleanup
+        else cleanup()
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [ownerToken])
+
+  useEffect(() => {
+    if (!ownerToken || !hasOwnerSession) return
+    const markVisibleInboxSeen = () => {
+      if (document.visibilityState !== 'visible') return
+      void fetch('/api/owner/push-seen', {
+        method: 'POST',
+        headers: { 'x-owner-token': ownerToken },
+      }).catch(() => {})
+
+      const url = new URL(window.location.href)
+      if (url.searchParams.get('push') === 'inbox') {
+        url.searchParams.delete('push')
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+      }
+    }
+
+    markVisibleInboxSeen()
+    document.addEventListener('visibilitychange', markVisibleInboxSeen)
+    return () => document.removeEventListener('visibilitychange', markVisibleInboxSeen)
+  }, [ownerToken, hasOwnerSession])
 
   // Keep ownerSession fresh (fast 4s while waiting for Muse registration, 15s after to update friend requests/status)
   useEffect(() => {

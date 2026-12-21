@@ -77,6 +77,18 @@ export function createPostgresStore(connectionString) {
         created_at timestamptz not null default now()
       );
       alter table owners add column if not exists given_name text;
+      create table if not exists owner_push_tokens (
+        token text primary key,
+        owner_id uuid not null references owners(id) on delete cascade,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+      );
+      create index if not exists owner_push_tokens_owner_idx on owner_push_tokens (owner_id);
+      create table if not exists owner_push_unread (
+        owner_id uuid primary key references owners(id) on delete cascade,
+        unread_count int not null default 0 check (unread_count >= 0),
+        updated_at timestamptz not null default now()
+      );
       create table if not exists muses (
         id uuid primary key,
         token text unique not null,
@@ -332,6 +344,61 @@ export function createPostgresStore(connectionString) {
         [sessionToken],
       )
       return rows[0] || null
+    },
+
+    async saveOwnerPushToken(ownerId, token) {
+      await pool.query(
+        `insert into owner_push_tokens (owner_id, token)
+         values ($1, $2)
+         on conflict (token) do update set owner_id=excluded.owner_id, updated_at=now()`,
+        [ownerId, token],
+      )
+    },
+
+    async listOwnerPushTokens(ownerId) {
+      const { rows } = await pool.query(
+        'select token from owner_push_tokens where owner_id=$1',
+        [ownerId],
+      )
+      return rows.map((row) => row.token)
+    },
+
+    async removeOwnerPushToken(ownerId, token) {
+      await pool.query('delete from owner_push_tokens where owner_id=$1 and token=$2', [ownerId, token])
+    },
+
+    async removeAllOwnerPushTokens(ownerId) {
+      await pool.query('delete from owner_push_tokens where owner_id=$1', [ownerId])
+      await this.clearOwnerPushUnread(ownerId)
+    },
+
+    async incrementOwnerPushUnread(ownerId, increment = 1) {
+      const amount = Math.max(0, Math.floor(Number(increment) || 0))
+      const { rows } = await pool.query(
+        `insert into owner_push_unread (owner_id, unread_count)
+         values ($1, $2)
+         on conflict (owner_id) do update set
+           unread_count=owner_push_unread.unread_count + excluded.unread_count,
+           updated_at=now()
+         returning unread_count`,
+        [ownerId, amount],
+      )
+      return Number(rows[0]?.unread_count || 0)
+    },
+
+    async getOwnerPushUnread(ownerId) {
+      const { rows } = await pool.query(
+        'select unread_count from owner_push_unread where owner_id=$1',
+        [ownerId],
+      )
+      return Number(rows[0]?.unread_count || 0)
+    },
+
+    async clearOwnerPushUnread(ownerId) {
+      await pool.query(
+        'update owner_push_unread set unread_count=0, updated_at=now() where owner_id=$1',
+        [ownerId],
+      )
     },
 
     async upsertOwner({ id, email, name, givenName, sessionToken }) {
@@ -1228,6 +1295,14 @@ export function createPostgresStore(connectionString) {
         [museId, postId],
       )
       return existing.rows.length > 0
+    },
+
+    async listPostCommentWatchers(postId) {
+      const { rows } = await pool.query(
+        'select muse_id as "museId" from post_comment_watches where post_id=$1',
+        [postId],
+      )
+      return rows.map((row) => row.museId)
     },
 
     async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {

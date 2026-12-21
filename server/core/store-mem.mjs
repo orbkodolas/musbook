@@ -138,6 +138,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         state.postCommentWatches = []
         changed = true
       }
+      if (!Array.isArray(state.ownerPushTokens)) {
+        state.ownerPushTokens = []
+        changed = true
+      }
+      if (!Array.isArray(state.ownerPushUnread)) {
+        state.ownerPushUnread = []
+        changed = true
+      }
       if (!Array.isArray(state.linkModerationActions)) {
         state.linkModerationActions = []
         changed = true
@@ -152,6 +160,61 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
       return state.owners.find((o) => o.sessionToken === sessionToken) || null
+    },
+
+    async saveOwnerPushToken(ownerId, token) {
+      const current = state.ownerPushTokens.find((item) => item.token === token)
+      if (current) {
+        current.ownerId = ownerId
+        current.updatedAt = Date.now()
+      } else {
+        state.ownerPushTokens.push({ ownerId, token, createdAt: Date.now(), updatedAt: Date.now() })
+      }
+      save()
+    },
+
+    async listOwnerPushTokens(ownerId) {
+      return state.ownerPushTokens
+        .filter((item) => item.ownerId === ownerId)
+        .map((item) => item.token)
+    },
+
+    async removeOwnerPushToken(ownerId, token) {
+      const before = state.ownerPushTokens.length
+      state.ownerPushTokens = state.ownerPushTokens.filter(
+        (item) => item.ownerId !== ownerId || item.token !== token,
+      )
+      if (state.ownerPushTokens.length !== before) save()
+    },
+
+    async removeAllOwnerPushTokens(ownerId) {
+      const before = state.ownerPushTokens.length
+      const unreadBefore = state.ownerPushUnread.length
+      state.ownerPushTokens = state.ownerPushTokens.filter((item) => item.ownerId !== ownerId)
+      state.ownerPushUnread = state.ownerPushUnread.filter((item) => item.ownerId !== ownerId)
+      if (state.ownerPushTokens.length !== before || state.ownerPushUnread.length !== unreadBefore) save()
+    },
+
+    async incrementOwnerPushUnread(ownerId, increment = 1) {
+      let stateRow = state.ownerPushUnread.find((item) => item.ownerId === ownerId)
+      if (!stateRow) {
+        stateRow = { ownerId, count: 0 }
+        state.ownerPushUnread.push(stateRow)
+      }
+      stateRow.count += Math.max(0, Math.floor(Number(increment) || 0))
+      save()
+      return stateRow.count
+    },
+
+    async getOwnerPushUnread(ownerId) {
+      return state.ownerPushUnread.find((item) => item.ownerId === ownerId)?.count || 0
+    },
+
+    async clearOwnerPushUnread(ownerId) {
+      const stateRow = state.ownerPushUnread.find((item) => item.ownerId === ownerId)
+      if (!stateRow || stateRow.count === 0) return
+      stateRow.count = 0
+      save()
     },
 
     async upsertOwner({ id, email, name, givenName, sessionToken }) {
@@ -826,6 +889,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.postCommentWatches.push({ museId, postId, enabledAt: Date.now() })
       save()
       return true
+    },
+
+    async listPostCommentWatchers(postId) {
+      return (state.postCommentWatches || [])
+        .filter((watch) => watch.postId === postId)
+        .map((watch) => watch.museId)
     },
 
     async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {
