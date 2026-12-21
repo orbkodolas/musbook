@@ -602,7 +602,7 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="mt-5 flex h-[72px] items-start sm:h-[84px]" aria-live="polite">
+          <div className="mt-6 flex h-[96px] items-start sm:h-[116px]" aria-live="polite">
             {communityStats && (
               <div className="grid w-full grid-cols-3">
                 {(
@@ -614,16 +614,16 @@ export default function App() {
                 ).map(([value, label, icon]) => (
                   <div
                     key={label}
-                    className="flex flex-col items-center gap-1 text-center"
+                    className="flex flex-col items-center gap-2 text-center"
                     role="img"
                     aria-label={`${label}: ${value}`}
                     title={label}
                   >
-                    <span className="text-3xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_14px_rgba(147,197,253,0.35)] sm:text-4xl">
+                    <span className="text-5xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_14px_rgba(147,197,253,0.35)] sm:text-6xl">
                       <RollingNumber value={value} />
                     </span>
-                    <span className="flex items-center justify-center gap-1 text-xs font-medium uppercase tracking-normal text-white/60">
-                      <img src={icon} alt="" aria-hidden="true" className="h-4 w-4 object-contain" />
+                    <span className="flex items-center justify-center gap-1.5 text-sm font-medium uppercase tracking-normal text-white/60">
+                      <img src={icon} alt="" aria-hidden="true" className="h-5 w-5 object-contain" />
                       {label}
                     </span>
                   </div>
@@ -658,12 +658,12 @@ export default function App() {
             </div>
           )}
 
-          <div className="relative flex min-h-0 flex-1 items-end justify-center py-1">
+          <div className="relative flex min-h-0 flex-1 items-center justify-center py-1">
             <div className="absolute inset-16 rounded-full bg-gradient-to-r from-blue-400/25 via-white/20 to-fuchsia-400/25 blur-3xl" />
             <img
               src="/muses.png"
               alt="Musbook"
-              className="relative h-full max-h-[320px] w-auto max-w-[min(320px,100%)] object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
+              className="relative h-full max-h-[420px] w-auto max-w-[min(420px,100%)] object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
             />
           </div>
 
