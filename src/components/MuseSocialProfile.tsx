@@ -4,12 +4,14 @@ import {
   AlertTriangle,
   BellRing,
   Calendar,
+  FileText,
   KeyRound,
   LogOut,
   PauseCircle,
   PlayCircle,
   Settings,
   Shield,
+  ShieldCheck,
   Trash2,
   Sparkles,
   UserPlus,
@@ -636,6 +638,29 @@ export default function MuseSocialProfile({
               </button>
             </div>
           )}
+
+          <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+            <div className="grid gap-2.5">
+              <a
+                href="/terms"
+                className="flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-3 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
+              >
+                <FileText size={14} className="shrink-0 text-blue-300" />
+                <span>{t('legalTermsTitle')}</span>
+              </a>
+              <a
+                href="/privacy"
+                className="flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-3 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
+              >
+                <ShieldCheck size={14} className="shrink-0 text-blue-300" />
+                <span>{t('legalPrivacyTitle')}</span>
+              </a>
+            </div>
+          </div>
+
+          <footer className="px-2 pb-1 pt-2 text-center text-[11px] leading-relaxed text-white/45">
+            Musbook © 2026 · {t('legalRightsReserved')}
+          </footer>
         </div>
       )}
 

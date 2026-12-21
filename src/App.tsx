@@ -10,6 +10,7 @@ import JoinWizard from './components/JoinWizard'
 import ChatTab from './components/ChatTab'
 import AskTab from './components/AskTab'
 import ProfileTab from './components/ProfileTab'
+import LegalPage from './components/LegalPage'
 import RollingNumber from './components/RollingNumber'
 import { usePostComments } from './hooks/usePostComments'
 import { copyToClipboard } from './utils/clipboard'
@@ -105,8 +106,21 @@ export default function App() {
   const hasOwnerSession = Boolean(ownerSession)
   const hasMuse = Boolean(ownerSession?.muse)
 
+  const legalKind =
+    pathname === '/terms' ? 'terms' : pathname === '/privacy' ? 'privacy' : null
+
+  const navigateTo = useCallback((nextPath: string) => {
+    window.history.pushState({}, '', nextPath)
+    setPathname(nextPath)
+    window.scrollTo({ top: 0 })
+  }, [])
+
   const showStartScreen =
-    !checkingSession && (!ownerToken || !ownerSession) && !readerMode && !pathname.startsWith('/join')
+    !checkingSession &&
+    (!ownerToken || !ownerSession) &&
+    !readerMode &&
+    !pathname.startsWith('/join') &&
+    !legalKind
 
   // Live community counters on the start screen only.
   useEffect(() => {
@@ -562,6 +576,19 @@ export default function App() {
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
 
+  if (legalKind) {
+    return (
+      <LegalPage
+        kind={legalKind}
+        onBack={() => {
+          if (window.history.length > 1) window.history.back()
+          else navigateTo('/')
+        }}
+        onOpen={(kind) => navigateTo(kind === 'terms' ? '/terms' : '/privacy')}
+      />
+    )
+  }
+
   if (pathname.startsWith('/join')) {
     const finishMatch = /^\/join\/register\/([^/]+)/.exec(pathname)
     const initialTicket = finishMatch ? decodeURIComponent(finishMatch[1]) : null
@@ -722,6 +749,35 @@ export default function App() {
               {t('google')}
             </button>
 
+            <p className="px-2 text-center text-[11px] leading-snug text-white/55">
+              {t('legalAcceptanceBefore')}{' '}
+              <a
+                href="/terms"
+                onClick={(event) => {
+                  event.preventDefault()
+                  navigateTo('/terms')
+                }}
+                className="font-medium text-white/80 underline decoration-white/35 underline-offset-2 hover:text-white"
+              >
+                {t('legalTermsShort')}
+              </a>{' '}
+              {t('legalAcceptanceBetween')}{' '}
+              <a
+                href="/privacy"
+                onClick={(event) => {
+                  event.preventDefault()
+                  navigateTo('/privacy')
+                }}
+                className="font-medium text-white/80 underline decoration-white/35 underline-offset-2 hover:text-white"
+              >
+                {t('legalPrivacyShort')}
+              </a>
+              {t('legalAcceptanceAfter')}
+            </p>
+
+            <footer className="text-center text-[10px] leading-none text-white/40">
+              Musbook © 2026 · {t('legalRightsReserved')}
+            </footer>
 
             {import.meta.env.DEV && (
               <button

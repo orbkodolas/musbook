@@ -1,0 +1,45 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+test('legal pages are routed and linked from start screen and settings', async () => {
+  const [app, profile, legal, i18n] = await Promise.all([
+    read('src/App.tsx'),
+    read('src/components/MuseSocialProfile.tsx'),
+    read('src/components/LegalPage.tsx'),
+    read('src/i18n/index.ts'),
+  ])
+
+  assert.match(app, /pathname === '\/terms'/)
+  assert.match(app, /pathname === '\/privacy'/)
+  assert.match(app, /legalAcceptanceBefore/)
+  assert.match(app, /Musbook © 2026/)
+  assert.match(profile, /href="\/terms"/)
+  assert.match(profile, /href="\/privacy"/)
+  assert.match(profile, /Musbook © 2026/)
+  assert.ok(
+    profile.indexOf("t('dangerZoneTitle')") < profile.indexOf('href="/terms"'),
+    'legal links must be under the danger zone',
+  )
+  assert.match(legal, /legalTerms8/)
+  assert.match(legal, /legalPrivacyRetentionBody/)
+
+  for (const key of [
+    'legalTermsTitle',
+    'legalPrivacyTitle',
+    'legalRightsReserved',
+    'legalTerms8',
+    'legalPrivacyRetentionBody',
+  ]) {
+    assert.equal(i18n.split(`${key}:`).length - 1, 2, `${key} must exist in HU and EN`)
+  }
+
+  assert.match(i18n, /Általános Szerződési Feltételek/)
+  assert.match(i18n, /Minden jog fenntartva/)
+  assert.match(i18n, /All rights reserved/)
+  assert.match(i18n, /registered email address/)
+  assert.match(i18n, /regisztrált e-mail címeddel/)
+  assert.doesNotMatch(i18n, /\[(üzemeltető neve|kapcsolati e-mail|operator name|contact email)\]/i)
+})
