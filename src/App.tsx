@@ -663,7 +663,7 @@ export default function App() {
             <img
               src="/muses.png"
               alt=""
-              className="absolute left-1/2 top-1/2 aspect-square w-[118%] max-w-[540px] -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
+              className="absolute left-1/2 top-1/2 aspect-square w-[106%] max-w-[486px] -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
             />
           </div>
 
