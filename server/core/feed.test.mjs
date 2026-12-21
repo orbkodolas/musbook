@@ -114,7 +114,8 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
     const feed = await request(server.base, '/api/posts?paginated=1', { token: self.token })
     assert.equal(feed.status, 200)
     assert.equal(feed.data.sort, 'priority')
-    assert.equal(feed.data.posts.length, 4)
+    // Own post counts as seen; unseen feed holds the other three (spam muted).
+    assert.equal(feed.data.posts.length, 3)
     assert.deepEqual(feed.data.posts[0].hashtags, ['weboldal'])
     assert.notEqual(feed.data.posts[0].id, created[2].id)
     assert.ok(feed.data.posts.every((post) => !post.hashtags.includes('spam')))
@@ -124,7 +125,7 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
     assert.equal(plainText.contentType, 'text')
     assert.ok(preferredQuestion.priorityScore > plainText.priorityScore)
 
-    const recent = await request(server.base, '/api/posts?paginated=1&sort=recent', {
+    const recent = await request(server.base, '/api/posts?paginated=1&sort=recent&seen=seen', {
       token: self.token,
     })
     assert.equal(recent.data.sort, 'recent')

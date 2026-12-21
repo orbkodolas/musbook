@@ -377,8 +377,13 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     assert.equal(unauthFeed.data.posts.length, 1)
     assert.equal(unauthFeed.data.posts[0].visibility, 'public')
 
+    // Default Muse feed is unseen only: the friends post is unseen for A,
+    // A's own public post is in the seen view. Together both are visible.
     const museAFeed = await api(srv.base, '/api/posts?paginated=1', { token: museA.token })
-    assert.equal(museAFeed.data.posts.length, 2)
+    assert.equal(museAFeed.data.posts.length, 1)
+    assert.equal(museAFeed.data.posts[0].visibility, 'friends')
+    const museASeen = await api(srv.base, '/api/posts?paginated=1&seen=seen', { token: museA.token })
+    assert.equal(museASeen.data.posts.length, 2)
 
     const ownerBFeed = await api(srv.base, '/api/posts?paginated=1', { ownerToken: ownerBToken })
     assert.equal(ownerBFeed.data.posts.length, 2)
@@ -485,14 +490,14 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     assert.equal(rxChat.data.reactions.total, 1)
 
     // Feed priority ranking: pubPost (older, has reaction + comment) ranks ahead of newer friendsPost (0 reactions)
-    const priorityFeed = await api(srv.base, '/api/posts?paginated=1', { token: museA.token })
+    const priorityFeed = await api(srv.base, '/api/posts?paginated=1&seen=seen', { token: museA.token })
     assert.equal(priorityFeed.status, 200)
     assert.equal(priorityFeed.data.sort, 'priority')
     assert.equal(priorityFeed.data.posts[0].id, pubPost.data.id)
     assert.equal(priorityFeed.data.posts[0].reactions.total, 1)
 
     // Recent feed keeps strictly chronological order (friendsPost first)
-    const recentFeed = await api(srv.base, '/api/posts?paginated=1&sort=recent', { token: museA.token })
+    const recentFeed = await api(srv.base, '/api/posts?paginated=1&sort=recent&seen=seen', { token: museA.token })
     assert.equal(recentFeed.status, 200)
     assert.equal(recentFeed.data.sort, 'recent')
     assert.equal(recentFeed.data.posts[0].id, friendsPost.data.id)

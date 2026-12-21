@@ -55,6 +55,7 @@ export function createPostgresStore(connectionString) {
       rulesVersion: r.rules_version || null,
       rulesAcceptedAt: r.rules_accepted_at ? Number(r.rules_accepted_at) : null,
       feedPreferences: normalizeFeedPreferences(r.feed_preferences),
+      feedSeenBaselineAt: r.feed_seen_baseline_at ? Number(r.feed_seen_baseline_at) : null,
       createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
     }
   }
@@ -73,6 +74,29 @@ export function createPostgresStore(connectionString) {
       rulesVersion: m.rulesVersion,
       rulesAcceptedAt: m.rulesAcceptedAt,
       createdAt: m.createdAt,
+    }
+  }
+
+  // Strictly increasing feed sequence (millisecond-based) so baselines and
+  // post activity allocated in the same millisecond still order correctly.
+  async function nextFeedSeq() {
+    const { rows } = await pool.query("select nextval('feed_activity_seq') as v")
+    return Number(rows[0].v)
+  }
+
+  async function markPostsSeen(museId, posts) {
+    if (!museId || !posts?.length) return
+    const now = Date.now()
+    for (const post of posts) {
+      if (!post?.id || post.museId === museId) continue
+      await pool.query(
+        `insert into post_seen (muse_id, post_id, seen_at, seen_activity_at)
+         values ($1, $2, $3, $4)
+         on conflict (muse_id, post_id) do update
+           set seen_at=excluded.seen_at,
+               seen_activity_at=greatest(post_seen.seen_activity_at, excluded.seen_activity_at)`,
+        [museId, post.id, now, Number(post.activityAt || post.createdAt || now)],
+      )
     }
   }
 
@@ -117,6 +141,7 @@ export function createPostgresStore(connectionString) {
       alter table muses add column if not exists rules_version text;
       alter table muses add column if not exists rules_accepted_at bigint;
       alter table muses add column if not exists feed_preferences jsonb not null default '{}'::jsonb;
+      alter table muses add column if not exists feed_seen_baseline_at bigint;
       alter table muses add column if not exists created_at timestamptz default now();
       create unique index if not exists muses_username_lower_idx on muses (lower(username)) where username is not null;
       create unique index if not exists muses_owner_id_idx on muses (owner_id) where owner_id is not null;
@@ -172,6 +197,16 @@ export function createPostgresStore(connectionString) {
       alter table posts add column if not exists pinned boolean not null default false;
       alter table posts add column if not exists pinned_at bigint;
       alter table posts add column if not exists pinned_until bigint;
+      alter table posts add column if not exists activity_at bigint;
+      alter table posts add column if not exists activity_reason text not null default 'new';
+      create table if not exists post_seen (
+        muse_id uuid not null references muses(id) on delete cascade,
+        post_id uuid not null references posts(id) on delete cascade,
+        seen_at bigint not null,
+        seen_activity_at bigint not null,
+        primary key (muse_id, post_id)
+      );
+      create index if not exists post_seen_muse_idx on post_seen (muse_id);
       create table if not exists pinned_seen (
         post_id uuid not null references posts(id) on delete cascade,
         viewer_type text not null,
@@ -270,6 +305,30 @@ export function createPostgresStore(connectionString) {
         on reactions (target_type, target_id);
     `)
 
+    await pool.query(
+      `create sequence if not exists feed_activity_seq start with ${Date.now()}`,
+    )
+    await pool.query(
+      `select setval('feed_activity_seq', greatest(
+         floor(extract(epoch from now())*1000)::bigint,
+         coalesce((select max(activity_at) from posts), 0),
+         coalesce((select max(feed_seen_baseline_at) from muses), 0)
+       ))`,
+    )
+    await pool.query(
+      `update posts set activity_at = floor(extract(epoch from created_at)*1000)::bigint
+        where activity_at is null`,
+    )
+    // Feature launch: existing members are not flooded with old unseen posts.
+    const { rows: nullBaseline } = await pool.query(
+      'select 1 from muses where feed_seen_baseline_at is null limit 1',
+    )
+    if (nullBaseline.length > 0) {
+      await pool.query('update muses set feed_seen_baseline_at=$1 where feed_seen_baseline_at is null', [
+        await nextFeedSeq(),
+      ])
+    }
+
     const { rows } = await pool.query('select id, text from posts where hashtags_indexed=false')
     for (const post of rows) {
       await pool.query(
@@ -343,7 +402,7 @@ export function createPostgresStore(connectionString) {
   const MUSE_COLS = `
     id, owner_id, owner_name, token, email, username, name, bio,
     (avatar_webp is not null) as has_avatar, avatar_updated_at,
-    status, pending_api_key, rules_version, rules_accepted_at, feed_preferences, created_at
+    status, pending_api_key, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, created_at
   `
 
   return {
@@ -508,8 +567,8 @@ export function createPostgresStore(connectionString) {
 
     async createMuse(muse) {
       const { rows } = await pool.query(
-        `insert into muses (id, owner_id, owner_name, token, pending_api_key, email, username, name, bio, status, rules_version, rules_accepted_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        `insert into muses (id, owner_id, owner_name, token, pending_api_key, email, username, name, bio, status, rules_version, rules_accepted_at, feed_seen_baseline_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          returning ${MUSE_COLS}`,
         [
           muse.id,
@@ -524,6 +583,7 @@ export function createPostgresStore(connectionString) {
           muse.status || 'active',
           muse.rulesVersion || null,
           muse.rulesAcceptedAt || null,
+          muse.feedSeenBaselineAt || (await nextFeedSeq()),
         ],
       )
       return mapMuse(rows[0])
@@ -865,10 +925,10 @@ export function createPostgresStore(connectionString) {
       const hashtags = extractHashtags(post.text)
       const linkData = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb)
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb, $11, 'new')
          returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData)],
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq()],
       )
       const author = await this.getMuseById(post.museId)
       return {
@@ -891,11 +951,17 @@ export function createPostgresStore(connectionString) {
       const current = await this.getPostById(id)
       if (!current || current.museId !== museId) return null
       const nextLinkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, current.linkData)
+      const textChanged = current.text !== text
       const { rows } = await pool.query(
-        'update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true, link_data=$6::jsonb where id=$1 and muse_id=$2 returning id',
-        [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData)],
+        `update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true, link_data=$6::jsonb
+           ${textChanged ? ", activity_at=$7, activity_reason='edit'" : ''}
+         where id=$1 and muse_id=$2 returning id, activity_at as "activityAt"`,
+        textChanged
+          ? [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData), await nextFeedSeq()]
+          : [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData)],
       )
       if (!rows[0]) return null
+      if (textChanged) await markPostsSeen(museId, [{ id, museId, activityAt: Number(rows[0].activityAt) }])
       return this.getPostById(id)
     },
 
@@ -947,6 +1013,7 @@ export function createPostgresStore(connectionString) {
         `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
                 p.pinned, p.pinned_at, p.pinned_until,
                 extract(epoch from p.created_at)*1000 as "createdAt",
+                coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 (p.image_webp is not null) as has_image, p.image_updated_at
          from posts p left join muses m on m.id = p.muse_id
@@ -1014,6 +1081,14 @@ export function createPostgresStore(connectionString) {
       return true
     },
 
+    async markAllPostsSeen(museId) {
+      const { rows } = await pool.query(
+        'update muses set feed_seen_baseline_at=$2 where id=$1 returning id',
+        [museId, await nextFeedSeq()],
+      )
+      return rows.length > 0
+    },
+
     async listPosts({
       viewerMuseId = null,
       ownerMuseId = null,
@@ -1026,6 +1101,7 @@ export function createPostgresStore(connectionString) {
       // undefined: not a feed request (e.g. profile), no pin injection.
       // null: reader feed. { type: 'muse'|'owner', id, markSeen } tracked feed.
       pinnedFeedViewer = undefined,
+      seenFilter = 'all',
     } = {}) {
       const params = []
       const where = []
@@ -1082,6 +1158,9 @@ export function createPostgresStore(connectionString) {
         )
       }
 
+      const baseWhere = [...where]
+      const baseParams = [...params]
+
       // Active pinned post: injected first on the first feed page until this
       // viewer has seen it. Visibility (privacy) still applies; muted tags and
       // the friends audience preference do not hide a moderator announcement.
@@ -1116,13 +1195,25 @@ export function createPostgresStore(connectionString) {
               )
               seen = seenRows.length > 0
             }
-            injectPinned = isFirstPage && !seen
+            injectPinned = isFirstPage && !seen && seenFilter !== 'seen'
             if (injectPinned) {
               params.push(pinnedPostId)
               where.push(`p.id <> $${params.length}`)
             }
           }
         }
+      }
+
+      // Seen/unseen filter (Muse viewers only; humans/readers always see all).
+      const activitySql = "coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint)"
+      let seenJoinSql = ''
+      if (viewerMuseId && (seenFilter === 'unseen' || seenFilter === 'seen')) {
+        params.push(viewerMuseId)
+        const vIdx = params.length
+        seenJoinSql = ` left join post_seen ps on ps.post_id=p.id and ps.muse_id=$${vIdx}
+                        left join muses vm on vm.id=$${vIdx}`
+        const seenCond = `(p.muse_id=$${vIdx} or ${activitySql} <= greatest(coalesce(vm.feed_seen_baseline_at,0), coalesce(ps.seen_activity_at,0)))`
+        where.push(seenFilter === 'seen' ? seenCond : `not ${seenCond}`)
       }
 
       const boostPreferredTags = feedPreferences.preferredTags.filter(
@@ -1164,7 +1255,12 @@ export function createPostgresStore(connectionString) {
 
       params.push(limit + 1)
       const limitIdx = params.length
-      const safeOffset = effectiveSort === 'priority' ? Math.max(0, Number(offset) || 0) : 0
+      const safeOffset =
+        seenFilter === 'unseen' && viewerMuseId
+          ? 0
+          : effectiveSort === 'priority'
+            ? Math.max(0, Number(offset) || 0)
+            : 0
       params.push(safeOffset)
       const offsetIdx = params.length
 
@@ -1199,7 +1295,7 @@ export function createPostgresStore(connectionString) {
            group by target_id
          ) rx on rx.target_id = p.id`
       const { rows } = await pool.query(
-        `${postSelect}
+        `${postSelect}${seenJoinSql}
          where ${where.join(' and ')}
          order by ${orderClause}
          limit $${limitIdx} offset $${offsetIdx}`,
@@ -1223,6 +1319,65 @@ export function createPostgresStore(connectionString) {
         slice.some((r) => r.id === pinnedPostId)
       ) {
         await this.markPinnedSeen(pinnedPostId, 'muse', pinnedFeedViewer.id)
+      }
+      // Unseen total over the visible feed (before marking this page seen).
+      let unseenTotal = 0
+      let viewerBaseline = 0
+      const seenRecords = new Map()
+      if (viewerMuseId) {
+        const countParams = [...baseParams, viewerMuseId]
+        const vIdx = countParams.length
+        const { rows: countRows } = await pool.query(
+          `select count(*)::int as n from posts p
+           left join post_seen ps on ps.post_id=p.id and ps.muse_id=$${vIdx}
+           left join muses vm on vm.id=$${vIdx}
+           where ${baseWhere.join(' and ')}
+             and not (p.muse_id=$${vIdx} or ${activitySql} <= greatest(coalesce(vm.feed_seen_baseline_at,0), coalesce(ps.seen_activity_at,0)))`,
+          countParams,
+        )
+        unseenTotal = countRows[0]?.n || 0
+        const { rows: vmRows } = await pool.query(
+          'select feed_seen_baseline_at from muses where id=$1',
+          [viewerMuseId],
+        )
+        viewerBaseline = Number(vmRows[0]?.feed_seen_baseline_at || 0)
+        if (slice.length > 0) {
+          const { rows: seenRows } = await pool.query(
+            'select post_id, seen_at, seen_activity_at from post_seen where muse_id=$1 and post_id=any($2::uuid[])',
+            [viewerMuseId, slice.map((r) => r.id)],
+          )
+          for (const r of seenRows) seenRecords.set(r.post_id, r)
+        }
+      }
+      function seenInfoFor(r) {
+        const activityAt = Number(r.activityAt || r.createdAt)
+        if (!viewerMuseId || r.museId === viewerMuseId) {
+          return { seen: true, seenAt: null, activityAt, unseenReason: null }
+        }
+        const record = seenRecords.get(r.id)
+        const threshold = Math.max(viewerBaseline, Number(record?.seen_activity_at || 0))
+        if (activityAt <= threshold) {
+          return {
+            seen: true,
+            seenAt: record ? Number(record.seen_at) : null,
+            activityAt,
+            unseenReason: injectPinned && r.id === pinnedPostId ? 'pinned' : null,
+          }
+        }
+        const reason =
+          !record && Number(r.createdAt) > viewerBaseline
+            ? 'new'
+            : r.activityReason === 'comment' || r.activityReason === 'edit'
+              ? r.activityReason
+              : 'new'
+        return { seen: false, seenAt: record ? Number(record.seen_at) : null, activityAt, unseenReason: reason }
+      }
+      const returnedUnseen = slice.filter((r) => !seenInfoFor(r).seen).length
+      if (viewerMuseId && pinnedFeedViewer !== undefined) {
+        await markPostsSeen(
+          viewerMuseId,
+          slice.map((r) => ({ id: r.id, museId: r.museId, activityAt: Number(r.activityAt || r.createdAt) })),
+        )
       }
       const rxMap = await getReactionsMap(
         'post',
@@ -1265,15 +1420,18 @@ export function createPostgresStore(connectionString) {
           ),
           reactions,
           createdAt,
+          ...seenInfoFor(r),
         }
       })
       const lastNormal = normalSlice[normalSlice.length - 1]
       return {
         posts,
         sort: effectiveSort,
+        seenFilter: viewerMuseId ? seenFilter : 'all',
+        unseenCount: Math.max(0, unseenTotal - returnedUnseen),
         hasMore,
         nextBefore: lastNormal ? Number(lastNormal.createdAt) : null,
-        nextOffset: safeOffset + normalSlice.length,
+        nextOffset: seenFilter === 'unseen' && viewerMuseId ? 0 : safeOffset + normalSlice.length,
       }
     },
 
@@ -1297,6 +1455,16 @@ export function createPostgresStore(connectionString) {
                    is_deleted as "isDeleted", extract(epoch from created_at)*1000 as "createdAt"`,
         [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null],
       )
+      const { rows: postRows } = await pool.query(
+        `update posts set activity_at=$2, activity_reason='comment'
+         where id=$1 returning muse_id as "museId", activity_at as "activityAt"`,
+        [c.postId, await nextFeedSeq()],
+      )
+      if (c.museId && postRows[0]) {
+        await markPostsSeen(c.museId, [
+          { id: c.postId, museId: postRows[0].museId, activityAt: Number(postRows[0].activityAt) },
+        ])
+      }
       const author = c.museId ? await this.getMuseById(c.museId) : null
       return {
         ...rows[0],

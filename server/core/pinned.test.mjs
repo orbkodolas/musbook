@@ -127,13 +127,13 @@ test('only moderator pins; one at a time; muse seen via API, owner seen separate
       token: targetToken,
     })
     assert.equal(museFirst.data.posts[0].id, old.id)
-    const museSecond = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent', {
+    const museSecond = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent&seen=seen', {
       token: targetToken,
     })
     assert.notEqual(museSecond.data.posts[0].id, old.id)
     assert.equal(museSecond.data.posts[0].id, newer[3].id)
     // Pinned flag still present when it appears in normal position.
-    const museAll = await api(srv.base, '/api/posts?paginated=1&limit=10&sort=recent', {
+    const museAll = await api(srv.base, '/api/posts?paginated=1&limit=10&sort=recent&seen=seen', {
       token: targetToken,
     })
     assert.equal(museAll.data.posts.at(-1).id, old.id)
@@ -202,7 +202,7 @@ test('expired pin is inactive and pagination loses no post', async () => {
 
     await srv.store.setPostPinned(old.id, { pinned: true, pinnedUntil: Date.now() - 1 })
     assert.equal((await srv.store.getPostById(old.id)).pinned, false)
-    const expiredFeed = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent', {
+    const expiredFeed = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent&seen=seen', {
       token: targetToken,
     })
     assert.equal(expiredFeed.data.posts[0].id, newer[3].id)
@@ -215,14 +215,14 @@ test('expired pin is inactive and pagination loses no post', async () => {
       body: { pinned: true },
     })
     const page1 = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=priority', {
-      token: targetToken,
+      token: moderatorToken,
     })
     assert.equal(page1.data.posts[0].id, old.id)
     assert.equal(page1.data.posts.length, 3)
     const page2 = await api(
       srv.base,
       `/api/posts?paginated=1&limit=2&sort=priority&offset=${page1.data.nextOffset}`,
-      { token: targetToken },
+      { token: moderatorToken },
     )
     const seenIds = new Set([...ids(page1.data.posts), ...ids(page2.data.posts)])
     for (const post of [old, ...newer]) assert.ok(seenIds.has(post.id), post.text)

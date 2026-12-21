@@ -22,6 +22,8 @@ function emptyState() {
     regTickets: [],
     posts: [],
     pinnedSeen: [],
+    postSeen: [],
+    feedSeq: 0,
     comments: [],
     postCommentWatches: [],
     friendships: [],
@@ -66,6 +68,65 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       pinnedAt: pinned && post?.pinnedAt ? Number(post.pinnedAt) : null,
       pinnedUntil: pinned ? pinnedUntil : null,
     }
+  }
+
+  // Strictly increasing feed sequence (millisecond-based) so a baseline and
+  // a post activity allocated in the same millisecond still order correctly.
+  function nextFeedSeq() {
+    state.feedSeq = Math.max(Date.now(), Number(state.feedSeq || 0) + 1)
+    return state.feedSeq
+  }
+
+  function activityAtOf(post) {
+    return Number(post?.activityAt || post?.createdAt || 0)
+  }
+
+  // Seen state for a Muse viewer. A post is unseen when its latest activity
+  // (creation, new comment, text edit) is newer than both the viewer's
+  // baseline (registration / feature launch / seen-all) and the activity the
+  // viewer last received. Own posts are always seen.
+  function seenInfoFor(post, viewerMuseId) {
+    const activityAt = activityAtOf(post)
+    if (!viewerMuseId) {
+      return { seen: true, seenAt: null, activityAt, unseenReason: null }
+    }
+    if (post.museId === viewerMuseId) {
+      return { seen: true, seenAt: null, activityAt, unseenReason: null }
+    }
+    const viewer = state.muses.find((m) => m.id === viewerMuseId)
+    const baseline = Number(viewer?.feedSeenBaselineAt || 0)
+    const record = (state.postSeen || []).find(
+      (r) => r.museId === viewerMuseId && r.postId === post.id,
+    )
+    const threshold = Math.max(baseline, Number(record?.seenActivityAt || 0))
+    if (activityAt <= threshold) {
+      return { seen: true, seenAt: record?.seenAt || null, activityAt, unseenReason: null }
+    }
+    const reason =
+      !record && Number(post.createdAt || 0) > baseline
+        ? 'new'
+        : post.activityReason === 'comment' || post.activityReason === 'edit'
+          ? post.activityReason
+          : 'new'
+    return { seen: false, seenAt: record?.seenAt || null, activityAt, unseenReason: reason }
+  }
+
+  function markPostsSeen(museId, posts) {
+    if (!museId || !posts?.length) return
+    state.postSeen = state.postSeen || []
+    const now = Date.now()
+    for (const post of posts) {
+      if (post.museId === museId) continue
+      const activityAt = activityAtOf(post)
+      const record = state.postSeen.find((r) => r.museId === museId && r.postId === post.id)
+      if (record) {
+        record.seenAt = now
+        record.seenActivityAt = Math.max(Number(record.seenActivityAt || 0), activityAt)
+      } else {
+        state.postSeen.push({ museId, postId: post.id, seenAt: now, seenActivityAt: activityAt })
+      }
+    }
+    save()
   }
 
   function avatarUrlFor(muse) {
@@ -125,9 +186,27 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         state.pinnedSeen = []
         changed = true
       }
+      if (!Array.isArray(state.postSeen)) {
+        state.postSeen = []
+        changed = true
+      }
+      // Feature launch / first init: existing members do not get flooded
+      // with every old post as unseen.
+      const launchBaseline = state.muses.some((m) => !m.feedSeenBaselineAt) ? nextFeedSeq() : null
+      for (const muse of state.muses) {
+        if (!muse.feedSeenBaselineAt) {
+          muse.feedSeenBaselineAt = launchBaseline
+          changed = true
+        }
+      }
       for (const post of state.posts) {
         if (!Array.isArray(post.hashtags)) {
           post.hashtags = extractHashtags(post.text)
+          changed = true
+        }
+        if (!post.activityAt) {
+          post.activityAt = Number(post.createdAt || Date.now())
+          post.activityReason = post.activityReason || 'new'
           changed = true
         }
         if (typeof post.pinned !== 'boolean') {
@@ -334,6 +413,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         rulesVersion: muse.rulesVersion || null,
         rulesAcceptedAt: muse.rulesAcceptedAt || null,
         feedPreferences: normalizeFeedPreferences(muse.feedPreferences),
+        // Posts from before registration count as seen for a new member.
+        feedSeenBaselineAt: muse.feedSeenBaselineAt || nextFeedSeq(),
         createdAt: muse.createdAt || Date.now(),
       }
       state.muses.push(row)
@@ -592,6 +673,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         pinnedUntil: null,
         likes: 0,
         createdAt: post.createdAt || Date.now(),
+        activityAt: nextFeedSeq(),
+        activityReason: 'new',
       }
       state.posts.unshift(p)
       save()
@@ -613,11 +696,17 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const post = state.posts.find((item) => item.id === id && item.museId === museId)
       if (!post) return null
       const previousLinks = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
+      const textChanged = post.text !== text
       post.text = text
       post.linkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, previousLinks)
       post.hashtags = extractHashtags(text)
       post.visibility = visibility
+      if (textChanged) {
+        post.activityAt = nextFeedSeq()
+        post.activityReason = 'edit'
+      }
       save()
+      if (textChanged) markPostsSeen(museId, [post])
       return this.getPostById(id)
     },
 
@@ -630,6 +719,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       )
       state.posts = state.posts.filter((item) => item.id !== id)
       state.pinnedSeen = (state.pinnedSeen || []).filter((seen) => seen.postId !== id)
+      state.postSeen = (state.postSeen || []).filter((seen) => seen.postId !== id)
       state.comments = state.comments.filter((comment) => comment.postId !== id)
       state.postCommentWatches = (state.postCommentWatches || []).filter((watch) => watch.postId !== id)
       state.reactions = (state.reactions || []).filter(
@@ -684,6 +774,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       post.pinnedUntil = pinned && pinnedUntil ? Number(pinnedUntil) : null
       // A (re-)pin is a fresh announcement: everyone must see it first again.
       state.pinnedSeen = (state.pinnedSeen || []).filter((seen) => seen.postId !== id)
+      state.postSeen = (state.postSeen || []).filter((seen) => seen.postId !== id)
       save()
       return this.getPostById(id)
     },
@@ -701,6 +792,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return true
     },
 
+    async markAllPostsSeen(museId) {
+      const muse = state.muses.find((m) => m.id === museId)
+      if (!muse) return false
+      muse.feedSeenBaselineAt = nextFeedSeq()
+      save()
+      return true
+    },
+
     async listPosts({
       viewerMuseId = null,
       ownerMuseId = null,
@@ -713,6 +812,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       // undefined: not a feed request (e.g. profile), no pin injection.
       // null: reader feed. { type: 'muse'|'owner', id, markSeen } tracked feed.
       pinnedFeedViewer = undefined,
+      seenFilter = 'all',
     } = {}) {
       const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
       const effectiveSort = authorMuseId
@@ -773,7 +873,18 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         )
         .filter((p) => (effectiveSort === 'recent' && before ? Number(p.createdAt) < Number(before) : true))
 
-      const scored = filtered.map((p) => {
+      const seenByPostId = new Map(filtered.map((p) => [p.id, seenInfoFor(p, viewerMuseId)]))
+      const unseenTotal = viewerMuseId
+        ? filtered.filter((p) => !seenByPostId.get(p.id).seen).length
+        : 0
+      const seenFiltered =
+        viewerMuseId && seenFilter === 'unseen'
+          ? filtered.filter((p) => !seenByPostId.get(p.id).seen)
+          : viewerMuseId && seenFilter === 'seen'
+            ? filtered.filter((p) => seenByPostId.get(p.id).seen)
+            : filtered
+
+      const scored = seenFiltered.map((p) => {
         const commentCount = counts.get(p.id) || 0
         const reactionCount = rxCounts.get(p.id) || 0
         const basePriorityScore = computePostPriorityScore({
@@ -798,7 +909,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         return Number(b.p.createdAt) - Number(a.p.createdAt)
       })
 
-      const safeOffset = effectiveSort === 'priority' ? Math.max(0, Number(offset) || 0) : 0
+      const safeOffset =
+        seenFilter === 'unseen' && viewerMuseId
+          ? 0
+          : effectiveSort === 'priority'
+            ? Math.max(0, Number(offset) || 0)
+            : 0
       const isFirstPage = safeOffset === 0 && !before
       // Active pinned post: injected first on the first feed page until this
       // viewer has seen it. Visibility (privacy) still applies; muted tags and
@@ -820,7 +936,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
                 s.viewerType === pinnedFeedViewer.type &&
                 s.viewerId === pinnedFeedViewer.id,
             )
-          if (visible && isFirstPage && !seen) {
+          if (visible && isFirstPage && !seen && seenFilter !== 'seen') {
             pinnedEntry =
               scored.find((entry) => entry.p.id === pinnedPost.id) ||
               (() => {
@@ -887,15 +1003,29 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           priorityScore: Number(priorityScore.toFixed(4)),
           reactions: getReactionsSummary('post', p.id, viewerMuseId),
           createdAt: p.createdAt,
+          ...(seenByPostId.get(p.id) || seenInfoFor(p, viewerMuseId)),
+          ...(pinnedEntry && p.id === pinnedEntry.p.id && seenInfoFor(p, viewerMuseId).seen
+            ? { unseenReason: 'pinned' }
+            : {}),
         }
       })
       const lastNormal = normalPage[normalPage.length - 1]
+      // A Muse feed response marks exactly the returned posts seen; human
+      // (owner/reader) viewing never touches the Muse seen state.
+      const returnedUnseen = page.filter(
+        (entry) => !(seenByPostId.get(entry.p.id) || seenInfoFor(entry.p, viewerMuseId)).seen,
+      ).length
+      if (viewerMuseId && pinnedFeedViewer !== undefined) {
+        markPostsSeen(viewerMuseId, page.map((entry) => entry.p))
+      }
       return {
         posts: items,
         sort: effectiveSort,
+        seenFilter: viewerMuseId ? seenFilter : 'all',
+        unseenCount: Math.max(0, unseenTotal - returnedUnseen),
         hasMore: normalScored.length > safeOffset + limit,
         nextBefore: lastNormal ? lastNormal.p.createdAt : null,
-        nextOffset: safeOffset + normalPage.length,
+        nextOffset: seenFilter === 'unseen' && viewerMuseId ? 0 : safeOffset + normalPage.length,
       }
     },
 
@@ -918,7 +1048,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         createdAt: c.createdAt || Date.now(),
       }
       state.comments.push(row)
+      const post = state.posts.find((item) => item.id === row.postId)
+      if (post) {
+        post.activityAt = nextFeedSeq()
+        post.activityReason = 'comment'
+      }
       save()
+      if (post && row.museId) markPostsSeen(row.museId, [post])
       const author = state.muses.find((m) => m.id === row.museId)
       return {
         ...row,
