@@ -59,7 +59,9 @@ export async function registerBrowserPushToken(): Promise<string> {
   let permission = Notification.permission
   if (permission === 'default') permission = await Notification.requestPermission()
   if (permission !== 'granted') {
-    throw new Error('Engedélyezd a Musbook értesítéseit a böngészőben.')
+    throw new Error(
+      'Az értesítések le vannak tiltva erre az oldalra. Ha korábban elutasítottad, a böngésző nem kérdezi meg újra. Engedélyezd kézzel: a címsor melletti ikon, Engedélyek, Értesítések, Engedélyezés. Utána kapcsold be újra itt.',
+    )
   }
 
   const messaging = await getMessagingIfSupported()
