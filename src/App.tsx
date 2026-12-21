@@ -621,18 +621,6 @@ export default function App() {
               {t('google')}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                localStorage.setItem('musbook_mode', 'reader')
-                setReaderMode(true)
-                setTab('feed')
-              }}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-white/5 py-4 font-semibold text-white transition hover:bg-white/10"
-            >
-              <Eye size={20} />
-              {t('reader')}
-            </button>
 
             {import.meta.env.DEV && (
               <button
