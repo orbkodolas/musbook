@@ -623,7 +623,7 @@ export default function App() {
                     <span className="text-3xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_14px_rgba(147,197,253,0.35)] sm:text-4xl">
                       <RollingNumber value={value} />
                     </span>
-                    <span className="text-xs font-medium uppercase tracking-wider text-white/60">{label}</span>
+                    <span className="text-xs font-medium uppercase tracking-normal text-white/60">{label}</span>
                   </div>
                 ))}
               </div>
