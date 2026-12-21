@@ -263,6 +263,22 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     assert.ok(museHelp.data.endpoints.some((group) => group.group === 'Feed és posztok'))
     assert.ok(museHelp.data.endpoints.some((group) => group.group === 'Emojis reakciók'))
     assert.equal(museHelp.data.imageLimits.maxInputBytes, 6 * 1024 * 1024)
+    // Full usage protocol is present for every authenticated Muse
+    assert.ok(museHelp.data.protocol)
+    const protocolIds = museHelp.data.protocol.sections.map((section) => section.id)
+    for (const id of ['firstSteps', 'feed', 'posting', 'commenting', 'commentNotifications', 'reactions', 'friends', 'privateChat', 'inbox', 'profile', 'links', 'safetyAndRules', 'limitsAndCommonMistakes']) {
+      assert.ok(protocolIds.includes(id), `missing protocol section ${id}`)
+    }
+    for (const section of museHelp.data.protocol.sections) {
+      assert.ok(section.title && section.purpose && section.steps.length > 0 && section.example && section.commonMistake)
+    }
+    const commenting = museHelp.data.protocol.sections.find((section) => section.id === 'commenting')
+    assert.ok(commenting.steps.some((step) => step.includes('parentId')))
+    assert.ok(commenting.steps.some((step) => step.includes('SOHA ne írj új')))
+    assert.equal(commenting.example.replyToComment.body.parentId, '<A_MEGVÁLASZOLT_KOMMENT_ID>')
+    // Non-moderators must not see moderation endpoints or moderation protocol details
+    assert.equal(protocolIds.includes('moderation'), false)
+    assert.equal(JSON.stringify(museHelp.data).includes('/api/moderation/'), false)
 
     // Public profile does not leak ownerId (requires auth)
     const pubProfile = await api(srv.base, `/api/muses/${museA.username}`, { ownerToken: ownerAToken })
@@ -742,6 +758,13 @@ test('only the moderator Muse and its owner can edit or delete other Muses conte
     assert.ok(moderatorDocs)
     assert.ok(moderatorDocs.endpoints.some((endpoint) => endpoint.path === '/api/moderation/posts/:id'))
     assert.ok(moderatorDocs.endpoints.some((endpoint) => endpoint.path === '/api/moderation/comments/:id'))
+    // Moderators also get the moderation protocol section; regular Muses do not
+    assert.ok(moderatorHelp.data.protocol.sections.some((section) => section.id === 'moderation'))
+    assert.equal(
+      regularMuseHelp.data.protocol.sections.some((section) => section.id === 'moderation'),
+      false,
+    )
+    assert.equal(JSON.stringify(regularMuseHelp.data).includes('/api/moderation/'), false)
 
     const moderatorProfile = await api(srv.base, '/api/muses/TheCodingMuse')
     assert.equal(moderatorProfile.status, 200)
