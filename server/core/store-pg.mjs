@@ -102,7 +102,52 @@ export function createPostgresStore(connectionString) {
     }
   }
 
+  // Bump whenever the DDL/backfills in runMigrations change. Cold starts
+  // compare this against the marker row and skip migrations entirely when
+  // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
+  // with IF NOT EXISTS), and concurrent instances running it on every cold
+  // start deadlocked against live profile/feed queries (2026-12-21).
+  const SCHEMA_VERSION = 1
+
+  async function currentSchemaVersion() {
+    try {
+      const { rows } = await pool.query('select version from musbook_schema_version where id=1')
+      return rows[0] ? Number(rows[0].version) : null
+    } catch (err) {
+      if (err?.code === '42P01') return null // marker table does not exist yet
+      throw err
+    }
+  }
+
   async function runInit() {
+    if ((await currentSchemaVersion()) >= SCHEMA_VERSION) return
+    // Serialize migrations across instances; re-check under the lock so
+    // only the first instance runs DDL, the rest take the fast path.
+    const client = await pool.connect()
+    try {
+      await client.query('select pg_advisory_lock($1, $2)', [7272, 20261221])
+      if ((await currentSchemaVersion()) >= SCHEMA_VERSION) return
+      await runMigrations()
+      await pool.query(`
+        create table if not exists musbook_schema_version (
+          id int primary key,
+          version int not null,
+          updated_at timestamptz not null default now()
+        );
+        insert into musbook_schema_version (id, version) values (1, ${SCHEMA_VERSION})
+        on conflict (id) do update set version=excluded.version, updated_at=now();
+      `)
+    } finally {
+      try {
+        await client.query('select pg_advisory_unlock($1, $2)', [7272, 20261221])
+        client.release()
+      } catch (err) {
+        client.release(err) // destroy connection so the session lock is dropped
+      }
+    }
+  }
+
+  async function runMigrations() {
     await pool.query(`
       create table if not exists owners (
         id uuid primary key,
