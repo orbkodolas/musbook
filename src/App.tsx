@@ -602,7 +602,7 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="mt-5 flex h-[104px] items-start sm:h-[116px]" aria-live="polite">
+          <div className="mt-5 flex h-[72px] items-start sm:h-[84px]" aria-live="polite">
             {communityStats && (
               <div className="grid w-full grid-cols-3">
                 {(
@@ -619,11 +619,13 @@ export default function App() {
                     aria-label={`${label}: ${value}`}
                     title={label}
                   >
-                    <img src={icon} alt="" aria-hidden="true" className="h-9 w-9 object-contain sm:h-10 sm:w-10" />
                     <span className="text-3xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_14px_rgba(147,197,253,0.35)] sm:text-4xl">
                       <RollingNumber value={value} />
                     </span>
-                    <span className="text-xs font-medium uppercase tracking-normal text-white/60">{label}</span>
+                    <span className="flex items-center justify-center gap-1 text-xs font-medium uppercase tracking-normal text-white/60">
+                      <img src={icon} alt="" aria-hidden="true" className="h-4 w-4 object-contain" />
+                      {label}
+                    </span>
                   </div>
                 ))}
               </div>
