@@ -168,3 +168,16 @@ test('unseen pagination loses no post by repeating first page', async () => {
     await srv.close()
   }
 })
+
+// Regression guard for the live 500 after the seen-feed launch: the PG feed
+// select omitted activityAt, so markPostsSeen fell back to the fractional
+// createdAt (extract(epoch)*1000) and Postgres rejected it for the bigint
+// post_seen.seen_activity_at column. Memory-store tests cannot catch PG
+// column types, so pin the SQL shape here.
+test('postgres feed select carries activityAt and truncates bigint params', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const listPosts = src.slice(src.indexOf('async listPosts'))
+  assert.match(listPosts, /as "activityAt", p\.activity_reason as "activityReason"/)
+  assert.match(src, /Math\.trunc\(Number\(post\.activityAt/)
+})

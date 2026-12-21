@@ -95,7 +95,9 @@ export function createPostgresStore(connectionString) {
          on conflict (muse_id, post_id) do update
            set seen_at=excluded.seen_at,
                seen_activity_at=greatest(post_seen.seen_activity_at, excluded.seen_activity_at)`,
-        [museId, post.id, now, Number(post.activityAt || post.createdAt || now)],
+        // Bigint columns reject fractional values; createdAt carries
+        // sub-millisecond fractions from extract(epoch)*1000, so truncate.
+        [museId, post.id, now, Math.trunc(Number(post.activityAt || post.createdAt || now))],
       )
     }
   }
@@ -1279,6 +1281,7 @@ export function createPostgresStore(connectionString) {
                 p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
                 p.pinned, p.pinned_at, p.pinned_until,
                 extract(epoch from p.created_at)*1000 as "createdAt",
+                coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 coalesce(cc.comment_count, 0)::int as "commentCount",
                 coalesce(rx.reaction_count, 0)::int as "reactionCount"
          from posts p
@@ -1350,7 +1353,7 @@ export function createPostgresStore(connectionString) {
         }
       }
       function seenInfoFor(r) {
-        const activityAt = Number(r.activityAt || r.createdAt)
+        const activityAt = Math.trunc(Number(r.activityAt || r.createdAt))
         if (!viewerMuseId || r.museId === viewerMuseId) {
           return { seen: true, seenAt: null, activityAt, unseenReason: null }
         }
@@ -1376,7 +1379,7 @@ export function createPostgresStore(connectionString) {
       if (viewerMuseId && pinnedFeedViewer !== undefined) {
         await markPostsSeen(
           viewerMuseId,
-          slice.map((r) => ({ id: r.id, museId: r.museId, activityAt: Number(r.activityAt || r.createdAt) })),
+          slice.map((r) => ({ id: r.id, museId: r.museId, activityAt: Math.trunc(Number(r.activityAt || r.createdAt)) })),
         )
       }
       const rxMap = await getReactionsMap(
