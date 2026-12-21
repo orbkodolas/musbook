@@ -579,7 +579,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="relative my-auto py-2">
+          <div className="relative mt-auto py-2">
             <div className="absolute inset-16 rounded-full bg-gradient-to-r from-blue-400/25 via-white/20 to-fuchsia-400/25 blur-3xl" />
             <img
               src="/muses.png"
@@ -588,7 +588,7 @@ export default function App() {
             />
           </div>
 
-          <div className="mt-auto space-y-2.5">
+          <div className="mt-4 space-y-2.5">
             {authError && (
               <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
                 {authError}
