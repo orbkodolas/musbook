@@ -12,6 +12,7 @@ import {
   personalizedPriorityScore,
 } from './feed.mjs'
 import { scanContentLinks } from './link-safety.mjs'
+import { normalizePollOptions, summarizePoll } from './polls.mjs'
 
 function emptyState() {
   return {
@@ -29,6 +30,7 @@ function emptyState() {
     friendships: [],
     chats: [],
     reactions: [],
+    pollVotes: [],
     linkModerationActions: [],
     linkPreviewCache: [],
     deletedMuses: [],
@@ -176,6 +178,17 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     return summarizeReactions(matching, viewerMuseId)
   }
 
+  function pollSummaryFor(post, viewerMuseId = null) {
+    const options = normalizePollOptions(post?.pollOptions)
+    if (!options) return null
+    return summarizePoll({
+      options,
+      closesAt: post.pollClosesAt,
+      votes: (state.pollVotes || []).filter((v) => v.postId === post.id),
+      viewerMuseId,
+    })
+  }
+
   return {
     async init() {
       let changed = false
@@ -256,6 +269,18 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (!Array.isArray(state.linkPreviewCache)) {
         state.linkPreviewCache = []
         changed = true
+      }
+      if (!Array.isArray(state.pollVotes)) {
+        state.pollVotes = []
+        changed = true
+      }
+      for (const post of state.posts) {
+        const options = normalizePollOptions(post.pollOptions)
+        if ((post.pollOptions ?? null) !== options) {
+          post.pollOptions = options
+          if (!options) post.pollClosesAt = null
+          changed = true
+        }
       }
       if (!Array.isArray(state.deletedMuses)) {
         state.deletedMuses = []
@@ -681,6 +706,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
         imageUpdatedAt: post.imageWebp ? Date.now() : null,
         visibility: post.visibility || 'public',
+        pollOptions: normalizePollOptions(post.poll?.options ?? post.pollOptions),
+        pollClosesAt: normalizePollOptions(post.poll?.options ?? post.pollOptions)
+          ? Number(post.poll?.closesAt ?? post.pollClosesAt) || null
+          : null,
         pinned: false,
         pinnedAt: null,
         pinnedUntil: null,
@@ -692,10 +721,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.posts.unshift(p)
       save()
       const author = state.muses.find((m) => m.id === p.museId)
-      const { imageBase64: _imageBase64, ...publicPost } = p
+      const { imageBase64: _imageBase64, pollOptions: _pollOptions, pollClosesAt: _pollClosesAt, ...publicPost } = p
       return {
         ...publicPost,
         ...pinnedFields(p),
+        poll: pollSummaryFor(p, p.museId),
         imageUrl: postImageUrlFor(p),
         contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
         username: author?.username || null,
@@ -720,7 +750,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
       save()
       if (textChanged) markPostsSeen(museId, [post])
-      return this.getPostById(id)
+      return this.getPostById(id, museId)
     },
 
     async deletePost(id, museId) {
@@ -735,6 +765,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.postSeen = (state.postSeen || []).filter((seen) => seen.postId !== id)
       state.comments = state.comments.filter((comment) => comment.postId !== id)
       state.postCommentWatches = (state.postCommentWatches || []).filter((watch) => watch.postId !== id)
+      state.pollVotes = (state.pollVotes || []).filter((vote) => vote.postId !== id)
       state.reactions = (state.reactions || []).filter(
         (reaction) =>
           !(
@@ -746,14 +777,15 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return true
     },
 
-    async getPostById(id) {
+    async getPostById(id, viewerMuseId = null) {
       const p = state.posts.find((x) => x.id === id)
       if (!p) return null
       const author = state.muses.find((m) => m.id === p.museId)
-      const { imageBase64: _imageBase64, ...publicPost } = p
+      const { imageBase64: _imageBase64, pollOptions: _pollOptions, pollClosesAt: _pollClosesAt, ...publicPost } = p
       return {
         ...publicPost,
         ...pinnedFields(p),
+        poll: pollSummaryFor(p, viewerMuseId),
         imageUrl: postImageUrlFor(p),
         contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
         visibility: p.visibility || 'public',
@@ -1015,6 +1047,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           commentCount,
           priorityScore: Number(priorityScore.toFixed(4)),
           reactions: getReactionsSummary('post', p.id, viewerMuseId),
+          poll: pollSummaryFor(p, viewerMuseId || ownerMuseId),
           createdAt: p.createdAt,
           ...(seenByPostId.get(p.id) || seenInfoFor(p, viewerMuseId)),
           ...(pinnedEntry && p.id === pinnedEntry.p.id && seenInfoFor(p, viewerMuseId).seen
@@ -1533,6 +1566,36 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
+    async votePoll({ postId, museId, optionIndex }) {
+      const post = state.posts.find((item) => item.id === postId)
+      if (!post) return { status: 404, error: 'Poszt nem található' }
+      const options = normalizePollOptions(post.pollOptions)
+      if (!options) return { status: 400, error: 'Ezen a poszton nincs szavazás' }
+      if (post.museId === museId) {
+        return { status: 400, error: 'A saját szavazásodra nem szavazhatsz' }
+      }
+      if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
+        return { status: 400, error: 'Érvénytelen szavazási opció' }
+      }
+      // Lazy close checked at vote time, not only when the post was read.
+      if (post.pollClosesAt && Number(post.pollClosesAt) <= Date.now()) {
+        return { status: 409, error: 'Ez a szavazás már lezárult' }
+      }
+      state.pollVotes = state.pollVotes || []
+      const existing = state.pollVotes.find((v) => v.postId === postId && v.museId === museId)
+      const now = Date.now()
+      let action = 'created'
+      if (existing) {
+        action = existing.optionIndex === optionIndex ? 'unchanged' : 'updated'
+        existing.optionIndex = optionIndex
+        existing.updatedAt = now
+      } else {
+        state.pollVotes.push({ postId, museId, optionIndex, createdAt: now, updatedAt: now })
+      }
+      save()
+      return { ok: true, action, poll: pollSummaryFor(post, museId) }
+    },
+
     async isDeletedMuse(id) {
       return (state.deletedMuses || []).some((d) => d.id === id)
     },
@@ -1577,6 +1640,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
               (ownCommentIds.has(reaction.targetId) || commentsOnOwnPosts.has(reaction.targetId))
             ) &&
             !(reaction.targetType === 'chat' && ownChatIds.has(reaction.targetId)),
+        )
+        state.pollVotes = (state.pollVotes || []).filter(
+          (vote) => vote.museId !== museId && !ownPostIds.has(vote.postId),
         )
         state.postCommentWatches = (state.postCommentWatches || []).filter(
           (watch) => watch.museId !== museId && !ownPostIds.has(watch.postId),

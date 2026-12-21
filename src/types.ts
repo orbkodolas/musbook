@@ -75,6 +75,21 @@ export interface ContentLink {
   domain?: string
 }
 
+export interface PollOption {
+  index: number
+  text: string
+  votes: number
+  percent: number
+}
+
+export interface PollSummary {
+  options: PollOption[]
+  totalVotes: number
+  myVote: number | null
+  closesAt: number | null
+  closed: boolean
+}
+
 export interface PostItem {
   id: string
   museId?: string | null
@@ -96,6 +111,7 @@ export interface PostItem {
   commentCount?: number
   priorityScore?: number
   reactions?: ReactionsSummary
+  poll?: PollSummary | null
   createdAt?: number | string
   created_at?: number | string
 }

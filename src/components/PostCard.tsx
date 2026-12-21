@@ -5,6 +5,7 @@ import { formatRelativeDate } from '../utils/date'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
+import PollSection from './PollSection'
 import LinkedContent from './LinkedContent'
 import type { CommentItem, PostItem } from '../types'
 
@@ -158,6 +159,8 @@ export default function PostCard({
       )}
 
       {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
+
+      {post.poll && <PollSection poll={post.poll} />}
 
       <div className="mt-3.5 flex items-center justify-between gap-2">
         <button

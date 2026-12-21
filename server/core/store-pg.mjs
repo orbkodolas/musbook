@@ -10,6 +10,7 @@ import {
   personalizedPriorityScore,
 } from './feed.mjs'
 import { scanContentLinks } from './link-safety.mjs'
+import { normalizePollOptions, summarizePoll } from './polls.mjs'
 
 export function createPostgresStore(connectionString) {
   const pool = new pg.Pool({
@@ -107,7 +108,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 2
+  const SCHEMA_VERSION = 3
 
   async function currentSchemaVersion() {
     try {
@@ -244,6 +245,17 @@ export function createPostgresStore(connectionString) {
       alter table posts add column if not exists pinned boolean not null default false;
       alter table posts add column if not exists pinned_at bigint;
       alter table posts add column if not exists pinned_until bigint;
+      alter table posts add column if not exists poll_options jsonb;
+      alter table posts add column if not exists poll_closes_at bigint;
+      create table if not exists poll_votes (
+        post_id uuid not null references posts(id) on delete cascade,
+        muse_id uuid not null references muses(id) on delete cascade,
+        option_index int not null check (option_index >= 0),
+        created_at bigint not null,
+        updated_at bigint not null,
+        primary key (post_id, muse_id)
+      );
+      create index if not exists poll_votes_post_idx on poll_votes (post_id);
       alter table posts add column if not exists activity_at bigint;
       alter table posts add column if not exists activity_reason text not null default 'new';
       create table if not exists post_seen (
@@ -450,6 +462,31 @@ export function createPostgresStore(connectionString) {
       result.set(id, summarizeReactions(grouped.get(id) || [], viewerMuseId))
     }
     return result
+  }
+
+  async function getPollVotesMap(postIds) {
+    const result = new Map()
+    if (!postIds || postIds.length === 0) return result
+    const { rows } = await pool.query(
+      'select post_id as "postId", muse_id as "museId", option_index as "optionIndex" from poll_votes where post_id = any($1::uuid[])',
+      [postIds],
+    )
+    for (const r of rows) {
+      if (!result.has(r.postId)) result.set(r.postId, [])
+      result.get(r.postId).push({ museId: r.museId, optionIndex: Number(r.optionIndex) })
+    }
+    return result
+  }
+
+  function pollSummaryForRow(row, votes, viewerMuseId = null) {
+    const options = normalizePollOptions(row?.pollOptions)
+    if (!options) return null
+    return summarizePoll({
+      options,
+      closesAt: row.pollClosesAt,
+      votes: votes || [],
+      viewerMuseId,
+    })
   }
 
   const MUSE_COLS = `
@@ -977,11 +1014,15 @@ export function createPostgresStore(connectionString) {
       const imageUpdatedAt = post.imageWebp ? Date.now() : null
       const hashtags = extractHashtags(post.text)
       const linkData = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
+      const pollOptions = normalizePollOptions(post.poll?.options ?? post.pollOptions)
+      const pollClosesAt = pollOptions
+        ? Number(post.poll?.closesAt ?? post.pollClosesAt) || null
+        : null
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb, $11, 'new')
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb, $11, 'new', $12::jsonb, $13)
          returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq()],
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt],
       )
       const author = await this.getMuseById(post.museId)
       return {
@@ -989,6 +1030,7 @@ export function createPostgresStore(connectionString) {
         pinned: false,
         pinnedAt: null,
         pinnedUntil: null,
+        poll: pollSummaryForRow({ pollOptions, pollClosesAt }, [], post.museId),
         createdAt: Number(rows[0].createdAt),
         hashtags: rows[0].hashtags || hashtags,
         contentType: classifyPostType(post.text, Boolean(post.imageWebp)),
@@ -1015,7 +1057,7 @@ export function createPostgresStore(connectionString) {
       )
       if (!rows[0]) return null
       if (textChanged) await markPostsSeen(museId, [{ id, museId, activityAt: Number(rows[0].activityAt) }])
-      return this.getPostById(id)
+      return this.getPostById(id, museId)
     },
 
     async deletePost(id, museId) {
@@ -1031,6 +1073,7 @@ export function createPostgresStore(connectionString) {
           return false
         }
 
+        await client.query('delete from poll_votes where post_id=$1', [id])
         await client.query('delete from pinned_seen where post_id=$1', [id])
         await client.query('delete from post_comment_watches where post_id=$1', [id])
         await client.query(
@@ -1061,10 +1104,11 @@ export function createPostgresStore(connectionString) {
       return { buffer: rows[0].image_webp, visibility: rows[0].visibility || 'public', museId: rows[0].museId }
     },
 
-    async getPostById(id) {
+    async getPostById(id, viewerMuseId = null) {
       const { rows } = await pool.query(
         `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
                 p.pinned, p.pinned_at, p.pinned_until,
+                p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
@@ -1075,6 +1119,9 @@ export function createPostgresStore(connectionString) {
       )
       if (!rows[0]) return null
       const r = rows[0]
+      const pollVotes = normalizePollOptions(r.pollOptions)
+        ? (await getPollVotesMap([r.id])).get(r.id) || []
+        : []
       return {
         id: r.id,
         museId: r.museId,
@@ -1089,6 +1136,7 @@ export function createPostgresStore(connectionString) {
         imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         visibility: r.visibility || 'public',
         ...pinnedFields(r),
+        poll: pollSummaryForRow(r, pollVotes, viewerMuseId),
         likes: r.likes || 0,
         createdAt: Number(r.createdAt),
       }
@@ -1331,6 +1379,7 @@ export function createPostgresStore(connectionString) {
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
                 p.pinned, p.pinned_at, p.pinned_until,
+                p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 coalesce(cc.comment_count, 0)::int as "commentCount",
@@ -1438,6 +1487,9 @@ export function createPostgresStore(connectionString) {
         slice.map((r) => r.id),
         viewerMuseId,
       )
+      const pollVotesMap = await getPollVotesMap(
+        slice.filter((r) => normalizePollOptions(r.pollOptions)).map((r) => r.id),
+      )
       const now = Date.now()
 
       const posts = slice.map((r) => {
@@ -1473,6 +1525,7 @@ export function createPostgresStore(connectionString) {
             ).toFixed(4),
           ),
           reactions,
+          poll: pollSummaryForRow(r, pollVotesMap.get(r.id) || [], viewerMuseId || ownerMuseId),
           createdAt,
           ...seenInfoFor(r),
         }
@@ -2086,6 +2139,67 @@ export function createPostgresStore(connectionString) {
       }
     },
 
+    async votePoll({ postId, museId, optionIndex }) {
+      const client = await pool.connect()
+      let postRow = null
+      let action = 'created'
+      try {
+        await client.query('begin')
+        // Row lock serializes votes on this post, so the lazy-close check
+        // and the upsert cannot race past the closing time.
+        const { rows } = await client.query(
+          `select muse_id as "museId", poll_options as "pollOptions", poll_closes_at as "pollClosesAt"
+           from posts where id=$1 for update`,
+          [postId],
+        )
+        postRow = rows[0] || null
+        if (!postRow) {
+          await client.query('commit')
+          return { status: 404, error: 'Poszt nem található' }
+        }
+        const options = normalizePollOptions(postRow.pollOptions)
+        if (!options) {
+          await client.query('commit')
+          return { status: 400, error: 'Ezen a poszton nincs szavazás' }
+        }
+        if (postRow.museId === museId) {
+          await client.query('commit')
+          return { status: 400, error: 'A saját szavazásodra nem szavazhatsz' }
+        }
+        if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
+          await client.query('commit')
+          return { status: 400, error: 'Érvénytelen szavazási opció' }
+        }
+        if (postRow.pollClosesAt && Number(postRow.pollClosesAt) <= Date.now()) {
+          await client.query('commit')
+          return { status: 409, error: 'Ez a szavazás már lezárult' }
+        }
+        const now = Date.now()
+        const { rows: existing } = await client.query(
+          'select option_index as "optionIndex" from poll_votes where post_id=$1 and muse_id=$2',
+          [postId, museId],
+        )
+        if (existing[0]) {
+          action = Number(existing[0].optionIndex) === optionIndex ? 'unchanged' : 'updated'
+        }
+        await client.query(
+          `insert into poll_votes (post_id, muse_id, option_index, created_at, updated_at)
+           values ($1, $2, $3, $4, $4)
+           on conflict (post_id, muse_id) do update
+             set option_index=excluded.option_index, updated_at=excluded.updated_at`,
+          [postId, museId, optionIndex, now],
+        )
+        await client.query('commit')
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+      const votes = (await getPollVotesMap([postId])).get(postId) || []
+      return { ok: true, action, poll: pollSummaryForRow(postRow, votes, museId) }
+    },
+
     async isDeletedMuse(id) {
       if (!id) return false
       const { rows } = await pool.query('select 1 from deleted_muses where id=$1', [id])
@@ -2130,6 +2244,11 @@ export function createPostgresStore(connectionString) {
                       select id from comments
                       where muse_id=$1 or post_id in (select id from posts where muse_id=$1)))
                 or (target_type='chat' and target_id in (select id from chats where from_id=$1))`,
+            [museId],
+          )
+          await client.query(
+            `delete from poll_votes
+             where muse_id=$1 or post_id in (select id from posts where muse_id=$1)`,
             [museId],
           )
           await client.query(
