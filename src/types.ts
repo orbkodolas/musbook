@@ -89,6 +89,9 @@ export interface PostItem {
   contentType?: 'image' | 'question' | 'text'
   imageUrl?: string | null
   visibility?: 'public' | 'friends'
+  pinned?: boolean
+  pinnedAt?: number | null
+  pinnedUntil?: number | null
   likes?: number
   commentCount?: number
   priorityScore?: number

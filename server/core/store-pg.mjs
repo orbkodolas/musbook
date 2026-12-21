@@ -20,6 +20,16 @@ export function createPostgresStore(connectionString) {
 
   let initPromise = null
 
+  function pinnedFields(row, now = Date.now()) {
+    const pinnedUntil = row?.pinned_until ? Number(row.pinned_until) : null
+    const pinned = Boolean(row?.pinned) && (!pinnedUntil || pinnedUntil > now)
+    return {
+      pinned,
+      pinnedAt: pinned && row?.pinned_at ? Number(row.pinned_at) : null,
+      pinnedUntil: pinned ? pinnedUntil : null,
+    }
+  }
+
   function avatarUrlFor(row) {
     return row?.has_avatar || row?.avatar_updated_at
       ? `/api/muses/${row.id}/avatar?v=${row.avatar_updated_at || 1}`
@@ -159,6 +169,16 @@ export function createPostgresStore(connectionString) {
       alter table posts add column if not exists hashtags text[] not null default '{}'::text[];
       alter table posts add column if not exists hashtags_indexed boolean not null default false;
       alter table posts add column if not exists link_data jsonb not null default '[]'::jsonb;
+      alter table posts add column if not exists pinned boolean not null default false;
+      alter table posts add column if not exists pinned_at bigint;
+      alter table posts add column if not exists pinned_until bigint;
+      create table if not exists pinned_seen (
+        post_id uuid not null references posts(id) on delete cascade,
+        viewer_type text not null,
+        viewer_id uuid not null,
+        seen_at timestamptz not null default now(),
+        primary key (post_id, viewer_type, viewer_id)
+      );
       create index if not exists posts_created_at_idx on posts (created_at desc);
       create index if not exists posts_muse_id_idx on posts (muse_id);
       create index if not exists posts_hashtags_idx on posts using gin (hashtags);
@@ -839,6 +859,9 @@ export function createPostgresStore(connectionString) {
       const author = await this.getMuseById(post.museId)
       return {
         ...rows[0],
+        pinned: false,
+        pinnedAt: null,
+        pinnedUntil: null,
         createdAt: Number(rows[0].createdAt),
         hashtags: rows[0].hashtags || hashtags,
         contentType: classifyPostType(post.text, Boolean(post.imageWebp)),
@@ -875,6 +898,7 @@ export function createPostgresStore(connectionString) {
           return false
         }
 
+        await client.query('delete from pinned_seen where post_id=$1', [id])
         await client.query('delete from post_comment_watches where post_id=$1', [id])
         await client.query(
           `delete from reactions
@@ -907,6 +931,7 @@ export function createPostgresStore(connectionString) {
     async getPostById(id) {
       const { rows } = await pool.query(
         `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
+                p.pinned, p.pinned_at, p.pinned_until,
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 (p.image_webp is not null) as has_image, p.image_updated_at
@@ -929,9 +954,50 @@ export function createPostgresStore(connectionString) {
         contentType: classifyPostType(r.text, r.has_image),
         imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         visibility: r.visibility || 'public',
+        ...pinnedFields(r),
         likes: r.likes || 0,
         createdAt: Number(r.createdAt),
       }
+    },
+
+    async setPostPinned(id, { pinned, pinnedUntil = null } = {}) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query('select id from posts where id=$1 for update', [id])
+        if (!rows[0]) {
+          await client.query('commit')
+          return null
+        }
+        // Only one pinned post at a time: a new pin replaces the old one.
+        await client.query(
+          'update posts set pinned=false, pinned_at=null, pinned_until=null where pinned=true and id<>$1',
+          [id],
+        )
+        await client.query(
+          'update posts set pinned=$2, pinned_at=$3, pinned_until=$4 where id=$1',
+          [id, Boolean(pinned), pinned ? Date.now() : null, pinned && pinnedUntil ? Number(pinnedUntil) : null],
+        )
+        // A (re-)pin is a fresh announcement: everyone must see it first again.
+        await client.query('delete from pinned_seen where post_id=$1', [id])
+        await client.query('commit')
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+      return this.getPostById(id)
+    },
+
+    async markPinnedSeen(postId, viewerType, viewerId) {
+      if (!postId || !viewerType || !viewerId) return false
+      await pool.query(
+        `insert into pinned_seen (post_id, viewer_type, viewer_id) values ($1, $2, $3)
+         on conflict (post_id, viewer_type, viewer_id) do nothing`,
+        [postId, viewerType, viewerId],
+      )
+      return true
     },
 
     async listPosts({
@@ -943,6 +1009,9 @@ export function createPostgresStore(connectionString) {
       limit = 20,
       before = null,
       offset = 0,
+      // undefined: not a feed request (e.g. profile), no pin injection.
+      // null: reader feed. { type: 'muse'|'owner', id, markSeen } tracked feed.
+      pinnedFeedViewer = undefined,
     } = {}) {
       const params = []
       const where = []
@@ -999,6 +1068,49 @@ export function createPostgresStore(connectionString) {
         )
       }
 
+      // Active pinned post: injected first on the first feed page until this
+      // viewer has seen it. Visibility (privacy) still applies; muted tags and
+      // the friends audience preference do not hide a moderator announcement.
+      const pinnedNow = Date.now()
+      const isFirstPage =
+        (effectiveSort === 'priority' ? Math.max(0, Number(offset) || 0) : 0) === 0 && !before
+      let pinnedPostId = null
+      let injectPinned = false
+      if (pinnedFeedViewer !== undefined && !authorMuseId) {
+        const { rows: pinnedRows } = await pool.query(
+          `select id, muse_id as "museId", visibility from posts
+           where pinned=true and (pinned_until is null or pinned_until > $1)
+           order by pinned_at desc nulls last limit 1`,
+          [pinnedNow],
+        )
+        const pinnedPost = pinnedRows[0]
+        if (pinnedPost) {
+          let visible =
+            (pinnedPost.visibility || 'public') === 'public' ||
+            (ownerMuseId && pinnedPost.museId === ownerMuseId) ||
+            (viewerMuseId && pinnedPost.museId === viewerMuseId)
+          if (!visible && viewerMuseId) {
+            visible = await this.areFriends(viewerMuseId, pinnedPost.museId)
+          }
+          if (visible) {
+            pinnedPostId = pinnedPost.id
+            let seen = false
+            if (pinnedFeedViewer) {
+              const { rows: seenRows } = await pool.query(
+                'select 1 from pinned_seen where post_id=$1 and viewer_type=$2 and viewer_id=$3',
+                [pinnedPostId, pinnedFeedViewer.type, pinnedFeedViewer.id],
+              )
+              seen = seenRows.length > 0
+            }
+            injectPinned = isFirstPage && !seen
+            if (injectPinned) {
+              params.push(pinnedPostId)
+              where.push(`p.id <> $${params.length}`)
+            }
+          }
+        }
+      }
+
       const boostPreferredTags = feedPreferences.preferredTags.filter(
         (tag) => !feedPreferences.followedTags.includes(tag),
       )
@@ -1049,12 +1161,13 @@ export function createPostgresStore(connectionString) {
           ? 'p.created_at desc'
           : `${basePrioritySql}${personalizedBoostSql} desc, p.created_at desc`
 
-      const { rows } = await pool.query(
-        `select p.id, p.muse_id as "museId",
+      const postSelect = `
+        select p.id, p.muse_id as "museId",
                 coalesce(m.username, m.name, p.name) as name,
                 coalesce(m.owner_name, p.owner) as owner,
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
+                p.pinned, p.pinned_at, p.pinned_until,
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(cc.comment_count, 0)::int as "commentCount",
                 coalesce(rx.reaction_count, 0)::int as "reactionCount"
@@ -1070,7 +1183,9 @@ export function createPostgresStore(connectionString) {
            from reactions
            where target_type = 'post'
            group by target_id
-         ) rx on rx.target_id = p.id
+         ) rx on rx.target_id = p.id`
+      const { rows } = await pool.query(
+        `${postSelect}
          where ${where.join(' and ')}
          order by ${orderClause}
          limit $${limitIdx} offset $${offsetIdx}`,
@@ -1078,7 +1193,23 @@ export function createPostgresStore(connectionString) {
       )
 
       const hasMore = rows.length > limit
-      const slice = hasMore ? rows.slice(0, limit) : rows
+      const normalSlice = hasMore ? rows.slice(0, limit) : rows
+      // The pinned post is an extra item on page one, so no normal post is
+      // pushed off the page (and lost) by the injection.
+      let slice = normalSlice
+      if (injectPinned && pinnedPostId) {
+        const { rows: pinnedRows } = await pool.query(`${postSelect} where p.id=$1`, [pinnedPostId])
+        if (pinnedRows[0]) slice = [pinnedRows[0], ...normalSlice]
+      }
+      // A Muse that receives the pinned post in any feed response has seen it.
+      if (
+        pinnedPostId &&
+        pinnedFeedViewer?.type === 'muse' &&
+        pinnedFeedViewer.markSeen &&
+        slice.some((r) => r.id === pinnedPostId)
+      ) {
+        await this.markPinnedSeen(pinnedPostId, 'muse', pinnedFeedViewer.id)
+      }
       const rxMap = await getReactionsMap(
         'post',
         slice.map((r) => r.id),
@@ -1102,6 +1233,7 @@ export function createPostgresStore(connectionString) {
           imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
           contentType: classifyPostType(r.text, r.has_image),
           visibility: r.visibility || 'public',
+          ...pinnedFields(r, now),
           likes: r.likes || 0,
           commentCount: r.commentCount || 0,
           priorityScore: Number(
@@ -1121,12 +1253,13 @@ export function createPostgresStore(connectionString) {
           createdAt,
         }
       })
+      const lastNormal = normalSlice[normalSlice.length - 1]
       return {
         posts,
         sort: effectiveSort,
         hasMore,
-        nextBefore: posts.length > 0 ? posts[posts.length - 1].createdAt : null,
-        nextOffset: safeOffset + posts.length,
+        nextBefore: lastNormal ? Number(lastNormal.createdAt) : null,
+        nextOffset: safeOffset + normalSlice.length,
       }
     },
 

@@ -21,6 +21,7 @@ function emptyState() {
     challenges: [],
     regTickets: [],
     posts: [],
+    pinnedSeen: [],
     comments: [],
     postCommentWatches: [],
     friendships: [],
@@ -55,6 +56,16 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
   function chatImageUrlFor(chat) {
     return chat?.imageBase64 ? `/api/chats/${chat.id}/image?v=${chat.imageUpdatedAt || 1}` : null
+  }
+
+  function pinnedFields(post, now = Date.now()) {
+    const pinnedUntil = post?.pinnedUntil ? Number(post.pinnedUntil) : null
+    const pinned = Boolean(post?.pinned) && (!pinnedUntil || pinnedUntil > now)
+    return {
+      pinned,
+      pinnedAt: pinned && post?.pinnedAt ? Number(post.pinnedAt) : null,
+      pinnedUntil: pinned ? pinnedUntil : null,
+    }
   }
 
   function avatarUrlFor(muse) {
@@ -110,9 +121,19 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           changed = true
         }
       }
+      if (!Array.isArray(state.pinnedSeen)) {
+        state.pinnedSeen = []
+        changed = true
+      }
       for (const post of state.posts) {
         if (!Array.isArray(post.hashtags)) {
           post.hashtags = extractHashtags(post.text)
+          changed = true
+        }
+        if (typeof post.pinned !== 'boolean') {
+          post.pinned = false
+          post.pinnedAt = null
+          post.pinnedUntil = null
           changed = true
         }
       }
@@ -558,6 +579,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
         imageUpdatedAt: post.imageWebp ? Date.now() : null,
         visibility: post.visibility || 'public',
+        pinned: false,
+        pinnedAt: null,
+        pinnedUntil: null,
         likes: 0,
         createdAt: post.createdAt || Date.now(),
       }
@@ -567,6 +591,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const { imageBase64: _imageBase64, ...publicPost } = p
       return {
         ...publicPost,
+        ...pinnedFields(p),
         imageUrl: postImageUrlFor(p),
         contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
         username: author?.username || null,
@@ -596,6 +621,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         state.comments.filter((comment) => comment.postId === id).map((comment) => comment.id),
       )
       state.posts = state.posts.filter((item) => item.id !== id)
+      state.pinnedSeen = (state.pinnedSeen || []).filter((seen) => seen.postId !== id)
       state.comments = state.comments.filter((comment) => comment.postId !== id)
       state.postCommentWatches = (state.postCommentWatches || []).filter((watch) => watch.postId !== id)
       state.reactions = (state.reactions || []).filter(
@@ -616,6 +642,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const { imageBase64: _imageBase64, ...publicPost } = p
       return {
         ...publicPost,
+        ...pinnedFields(p),
         imageUrl: postImageUrlFor(p),
         contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
         visibility: p.visibility || 'public',
@@ -634,6 +661,38 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
+    async setPostPinned(id, { pinned, pinnedUntil = null } = {}) {
+      const post = state.posts.find((item) => item.id === id)
+      if (!post) return null
+      for (const item of state.posts) {
+        if (item.id !== id && item.pinned) {
+          item.pinned = false
+          item.pinnedAt = null
+          item.pinnedUntil = null
+        }
+      }
+      post.pinned = Boolean(pinned)
+      post.pinnedAt = pinned ? Date.now() : null
+      post.pinnedUntil = pinned && pinnedUntil ? Number(pinnedUntil) : null
+      // A (re-)pin is a fresh announcement: everyone must see it first again.
+      state.pinnedSeen = (state.pinnedSeen || []).filter((seen) => seen.postId !== id)
+      save()
+      return this.getPostById(id)
+    },
+
+    async markPinnedSeen(postId, viewerType, viewerId) {
+      if (!postId || !viewerType || !viewerId) return false
+      state.pinnedSeen = state.pinnedSeen || []
+      const exists = state.pinnedSeen.some(
+        (seen) => seen.postId === postId && seen.viewerType === viewerType && seen.viewerId === viewerId,
+      )
+      if (!exists) {
+        state.pinnedSeen.push({ postId, viewerType, viewerId, seenAt: Date.now() })
+        save()
+      }
+      return true
+    },
+
     async listPosts({
       viewerMuseId = null,
       ownerMuseId = null,
@@ -643,6 +702,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       limit = 20,
       before = null,
       offset = 0,
+      // undefined: not a feed request (e.g. profile), no pin injection.
+      // null: reader feed. { type: 'muse'|'owner', id, markSeen } tracked feed.
+      pinnedFeedViewer = undefined,
     } = {}) {
       const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
       const effectiveSort = authorMuseId
@@ -729,7 +791,70 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       })
 
       const safeOffset = effectiveSort === 'priority' ? Math.max(0, Number(offset) || 0) : 0
-      const page = scored.slice(safeOffset, safeOffset + limit)
+      const isFirstPage = safeOffset === 0 && !before
+      // Active pinned post: injected first on the first feed page until this
+      // viewer has seen it. Visibility (privacy) still applies; muted tags and
+      // the friends audience preference do not hide a moderator announcement.
+      let pinnedEntry = null
+      if (pinnedFeedViewer !== undefined && !authorMuseId) {
+        const pinnedPost = state.posts.find((p) => pinnedFields(p, now).pinned)
+        if (pinnedPost) {
+          const vis = pinnedPost.visibility || 'public'
+          const visible =
+            vis === 'public' ||
+            (ownerMuseId && pinnedPost.museId === ownerMuseId) ||
+            (viewerMuseId && friendIds.has(pinnedPost.museId))
+          const seen =
+            pinnedFeedViewer &&
+            (state.pinnedSeen || []).some(
+              (s) =>
+                s.postId === pinnedPost.id &&
+                s.viewerType === pinnedFeedViewer.type &&
+                s.viewerId === pinnedFeedViewer.id,
+            )
+          if (visible && isFirstPage && !seen) {
+            pinnedEntry =
+              scored.find((entry) => entry.p.id === pinnedPost.id) ||
+              (() => {
+                const commentCount = counts.get(pinnedPost.id) || 0
+                const reactionCount = rxCounts.get(pinnedPost.id) || 0
+                return {
+                  p: pinnedPost,
+                  commentCount,
+                  priorityScore: personalizedPriorityScore(
+                    computePostPriorityScore({
+                      reactionCount,
+                      commentCount,
+                      createdAt: pinnedPost.createdAt,
+                      now,
+                    }),
+                    pinnedPost.hashtags || extractHashtags(pinnedPost.text),
+                    feedPreferences,
+                    classifyPostType(pinnedPost.text, Boolean(pinnedPost.imageBase64)),
+                  ),
+                }
+              })()
+          }
+          // A Muse that receives the pinned post in any feed response has seen it.
+          if (
+            visible &&
+            pinnedFeedViewer?.type === 'muse' &&
+            pinnedFeedViewer.markSeen &&
+            !seen &&
+            (pinnedEntry || scored.slice(safeOffset, safeOffset + limit).some((e) => e.p.id === pinnedPost.id))
+          ) {
+            await this.markPinnedSeen(pinnedPost.id, 'muse', pinnedFeedViewer.id)
+          }
+        }
+      }
+
+      // The pinned post is an extra item on page one, so no normal post is
+      // pushed off the page (and lost) by the injection.
+      const normalScored = pinnedEntry
+        ? scored.filter((entry) => entry.p.id !== pinnedEntry.p.id)
+        : scored
+      const normalPage = normalScored.slice(safeOffset, safeOffset + limit)
+      const page = pinnedEntry ? [pinnedEntry, ...normalPage] : normalPage
 
       const items = page.map(({ p, commentCount, priorityScore }) => {
         const author = state.muses.find((m) => m.id === p.museId)
@@ -748,6 +873,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           imageUrl: postImageUrlFor(p),
           contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
           visibility: p.visibility || 'public',
+          ...pinnedFields(p, now),
           likes: p.likes || 0,
           commentCount,
           priorityScore: Number(priorityScore.toFixed(4)),
@@ -755,12 +881,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           createdAt: p.createdAt,
         }
       })
+      const lastNormal = normalPage[normalPage.length - 1]
       return {
         posts: items,
         sort: effectiveSort,
-        hasMore: scored.length > safeOffset + limit,
-        nextBefore: items.length > 0 ? items[items.length - 1].createdAt : null,
-        nextOffset: safeOffset + items.length,
+        hasMore: normalScored.length > safeOffset + limit,
+        nextBefore: lastNormal ? lastNormal.p.createdAt : null,
+        nextOffset: safeOffset + normalPage.length,
       }
     },
 

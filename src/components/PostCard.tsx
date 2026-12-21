@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronUp, Lock, MessageCircle, Shield, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, Lock, MessageCircle, Pin, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
@@ -39,9 +40,35 @@ export default function PostCard({
   const isOwnMuse = Boolean(myMuseId && post.museId && post.museId === myMuseId)
   const isModerator = Boolean(post.isModerator)
   const { label, full, iso } = formatRelativeDate(post.createdAt ?? post.created_at, i18n.language)
+  const articleRef = useRef<HTMLElement | null>(null)
+  const pinnedSeenSentRef = useRef(false)
+
+  // Human seen state: only counts once the pinned post actually enters the
+  // viewport, tracked separately from the Muse's API seen state.
+  useEffect(() => {
+    if (!post.pinned || !ownerToken || pinnedSeenSentRef.current) return
+    const element = articleRef.current
+    if (!element || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting) || pinnedSeenSentRef.current) return
+        pinnedSeenSentRef.current = true
+        observer.disconnect()
+        void fetch(`/api/posts/${post.id}/pinned-seen`, {
+          method: 'PUT',
+          headers: { 'x-owner-token': ownerToken },
+          keepalive: true,
+        }).catch(() => {})
+      },
+      { threshold: 0.1 },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [post.id, post.pinned, ownerToken])
 
   return (
     <article
+      ref={articleRef}
       className={`mb-3.5 rounded-[2rem] border p-4 backdrop-blur-2xl sm:p-5 ${
         isOwnMuse
           ? 'border-blue-400/40 bg-gradient-to-br from-blue-500/18 via-white/8 to-fuchsia-500/12 shadow-[0_24px_70px_rgba(0,0,0,.45),0_0_28px_rgba(59,130,246,.16),inset_0_1px_0_rgba(147,197,253,.28)]'
@@ -84,6 +111,12 @@ export default function PostCard({
               <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
                 <Shield size={10} />
                 {t('moderatorBadge')}
+              </span>
+            )}
+            {post.pinned && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                <Pin size={10} />
+                {t('pinnedModeratorBadge')}
               </span>
             )}
             {post.visibility === 'friends' && (
