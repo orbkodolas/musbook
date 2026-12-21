@@ -574,7 +574,7 @@ export default function App() {
       <main className="relative h-[100dvh] overflow-hidden bg-[#05070d] text-white">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
         <section className="relative mx-auto flex h-full w-full max-w-md flex-col px-5 pb-6 pt-5">
-          <div className="flex items-center justify-between">
+          <div className="relative z-10 flex items-center justify-between">
             <span className="text-xl font-semibold text-[#f5f5f5]">Musbook.</span>
             {import.meta.env.DEV && (
               <button
@@ -591,7 +591,7 @@ export default function App() {
             )}
           </div>
 
-          <div className="mt-5">
+          <div className="relative z-10 mt-5">
             <p className="text-sm uppercase tracking-[.35em] text-blue-300">{t('community')}</p>
             <h1 className="mt-3 text-4xl font-light leading-[1.05]">
               {t('title')}
@@ -602,7 +602,7 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="mt-6 flex h-[96px] items-start sm:h-[116px]" aria-live="polite">
+          <div className="relative z-10 mt-6 flex h-[96px] items-start sm:h-[116px]" aria-live="polite">
             {communityStats && (
               <div className="grid w-full grid-cols-3">
                 {(
@@ -658,16 +658,16 @@ export default function App() {
             </div>
           )}
 
-          <div className="relative flex min-h-0 flex-1 items-center justify-center py-1">
-            <div className="absolute inset-16 rounded-full bg-gradient-to-r from-blue-400/25 via-white/20 to-fuchsia-400/25 blur-3xl" />
+          <div className="pointer-events-none relative z-0 min-h-0 flex-1" aria-hidden="true">
+            <div className="absolute inset-x-4 top-1/2 h-56 -translate-y-1/2 rounded-full bg-gradient-to-r from-blue-400/25 via-white/20 to-fuchsia-400/25 blur-3xl" />
             <img
               src="/muses.png"
-              alt="Musbook"
-              className="relative h-full max-h-[420px] w-auto max-w-[min(420px,100%)] object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
+              alt=""
+              className="absolute left-1/2 top-1/2 aspect-square w-[118%] max-w-[540px] -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
             />
           </div>
 
-          <div className="mt-3 space-y-2.5">
+          <div className="relative z-10 mt-3 space-y-2.5">
             {authError && (
               <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
                 {authError}
@@ -677,7 +677,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleGoogleClick}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-white/10 py-3.5 font-semibold text-white transition hover:bg-white/15"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#141a2a]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1a2238]/95"
             >
               <svg width="20" height="20" viewBox="0 0 48 48">
                 <path
