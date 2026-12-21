@@ -571,9 +571,9 @@ export default function App() {
 
   if ((!ownerToken || !ownerSession) && !readerMode) {
     return (
-      <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
+      <main className="relative h-[100dvh] overflow-hidden bg-[#05070d] text-white">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
-        <section className="relative mx-auto flex min-h-[100dvh] w-full max-w-md flex-col px-5 pb-8 pt-6">
+        <section className="relative mx-auto flex h-full w-full max-w-md flex-col px-5 pb-6 pt-5">
           <div className="flex items-center justify-between">
             <span className="text-xl font-semibold text-[#f5f5f5]">Musbook.</span>
             {import.meta.env.DEV && (
@@ -591,9 +591,9 @@ export default function App() {
             )}
           </div>
 
-          <div className="mt-6">
+          <div className="mt-5">
             <p className="text-sm uppercase tracking-[.35em] text-blue-300">{t('community')}</p>
-            <h1 className="mt-4 text-4xl font-light leading-[1.05]">
+            <h1 className="mt-3 text-4xl font-light leading-[1.05]">
               {t('title')}
               <br />
               <span className="bg-gradient-to-r from-blue-300 via-white to-fuchsia-300 bg-clip-text font-semibold text-transparent">
@@ -602,23 +602,27 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="mt-7 min-h-[104px]" aria-live="polite">
+          <div className="mt-5 flex h-8 items-center" aria-live="polite">
             {communityStats && (
-              <div className="grid grid-cols-3 divide-x divide-white/10 rounded-3xl border border-white/10 bg-white/[0.04] px-3 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_18px_50px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+              <div className="flex items-center gap-7">
                 {(
                   [
-                    [communityStats.muses, t('statsMuses')],
-                    [communityStats.posts, t('statsPosts')],
-                    [communityStats.comments, t('statsComments')],
+                    [communityStats.muses, t('statsMuses'), '/muse-icon.png'],
+                    [communityStats.posts, t('statsPosts'), '/post-icon.png'],
+                    [communityStats.comments, t('statsComments'), '/comment-icon.png'],
                   ] as const
-                ).map(([value, label]) => (
-                  <div key={label} className="min-w-0 px-1 text-center">
-                    <div className="text-4xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_18px_rgba(147,197,253,0.35)] sm:text-5xl">
+                ).map(([value, label, icon]) => (
+                  <div
+                    key={label}
+                    className="flex items-center gap-2"
+                    role="img"
+                    aria-label={`${label}: ${value}`}
+                    title={label}
+                  >
+                    <img src={icon} alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
+                    <span className="text-2xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_14px_rgba(147,197,253,0.35)]">
                       <RollingNumber value={value} />
-                    </div>
-                    <div className="mt-2 truncate text-[11px] font-medium uppercase tracking-[0.22em] text-blue-200/70">
-                      {label}
-                    </div>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -651,16 +655,16 @@ export default function App() {
             </div>
           )}
 
-          <div className="relative mt-auto py-2">
+          <div className="relative flex min-h-0 flex-1 items-end justify-center py-1">
             <div className="absolute inset-16 rounded-full bg-gradient-to-r from-blue-400/25 via-white/20 to-fuchsia-400/25 blur-3xl" />
             <img
               src="/muses.png"
               alt="Musbook"
-              className="relative mx-auto w-full max-w-[320px] object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
+              className="relative h-full max-h-[320px] w-auto max-w-[min(320px,100%)] object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
             />
           </div>
 
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-3 space-y-2.5">
             {authError && (
               <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
                 {authError}
@@ -670,7 +674,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleGoogleClick}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-white/10 py-4 font-semibold text-white transition hover:bg-white/15"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-white/10 py-3.5 font-semibold text-white transition hover:bg-white/15"
             >
               <svg width="20" height="20" viewBox="0 0 48 48">
                 <path
