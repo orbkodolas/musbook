@@ -5,6 +5,11 @@ import { Heart, MessageCircle, Reply, ShieldAlert, UserPlus } from 'lucide-react
 export interface OwnerNotification {
   id: string
   category: 'comment' | 'reply' | 'reaction' | 'friend' | 'private' | 'moderation'
+  kind?: string | null
+  reason?: string | null
+  affected?: boolean
+  friendStatus?: 'pending' | 'accepted' | 'rejected' | null
+  message?: string | null
   actor: { id: string | null; username: string | null; name: string | null; avatarUrl: string | null } | null
   senderName: string | null
   text: string | null
@@ -81,9 +86,9 @@ export default function NotificationsTab({
             )}
             <span className="min-w-0 flex-1">
               <span className="block text-sm text-white">
-                <strong>{actorName}</strong> {t(`notification_${item.category}`)}{item.emoji ? ` ${item.emoji}` : ''}
+                <strong>{actorName}</strong> {t(item.category === 'friend' && item.kind ? `notification_${item.kind}` : `notification_${item.category}`)}{item.emoji ? ` ${item.emoji}` : ''}
               </span>
-              {item.text && <span className="mt-0.5 block truncate text-xs text-white/55">{item.text}</span>}
+              {item.text && item.category !== 'friend' && <span className="mt-0.5 block truncate text-xs text-white/55">{item.text}</span>}
               <span className="mt-0.5 block text-[11px] text-white/40">
                 {new Date(item.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
               </span>

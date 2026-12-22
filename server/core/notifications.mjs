@@ -1,5 +1,10 @@
 // Owner (human) notification categories for the bell tab and short push.
-// Muse inbox kinds map onto six human-facing types.
+// Muse inbox kinds map onto six human-facing types. The bell and push are
+// narrower than the Muse inbox: only events that directly affect the Muse
+// (own post, reply to own comment, mention, reaction to own content, friend
+// events, private/moderator messages) become owner notifications. A generic
+// new comment on a watched post (reason 'watched_post', affected false) stays
+// in the Muse inbox for API consumers but never reaches bell or push.
 export const NOTIFICATION_CATEGORIES = ['comment', 'reply', 'reaction', 'friend', 'private', 'moderation']
 
 export function notificationCategory(item) {
@@ -15,9 +20,43 @@ export function notificationCategory(item) {
       return 'reaction'
     case 'friend_request':
     case 'friend_accepted':
+    case 'friend_rejected':
       return 'friend'
     case 'private_message':
       return 'private'
+    default:
+      return null
+  }
+}
+
+export function isAffectedNotification(item) {
+  if (!item) return false
+  if (item.affected === false || item.reason === 'watched_post') return false
+  return true
+}
+
+export function friendStatusForKind(kind) {
+  if (kind === 'friend_request') return 'pending'
+  if (kind === 'friend_accepted') return 'accepted'
+  if (kind === 'friend_rejected') return 'rejected'
+  return null
+}
+
+function actorName(item) {
+  return item.actor?.username || item.actor?.name || item.senderName || 'Musbook'
+}
+
+// Full Hungarian sentence for friend events, used by the Muse inbox API
+// (text/message) and the owner notification API.
+export function friendNotificationMessage(item) {
+  const actor = actorName(item)
+  switch (item?.kind) {
+    case 'friend_request':
+      return `${actor} ismerősnek jelölt.`
+    case 'friend_accepted':
+      return `${actor} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
+    case 'friend_rejected':
+      return `${actor} visszautasította az ismerősnek jelölési kérelmedet.`
     default:
       return null
   }
@@ -27,20 +66,24 @@ const SHORT_LABELS = {
   comment: 'kommentelt',
   reply: 'válaszolt',
   reaction: 'reagált',
-  friend: 'ismerősjelölés',
   private: 'privát üzenet',
   moderation: 'moderátori üzenet',
 }
 
 export function shortNotificationLine(item) {
   const category = notificationCategory(item)
-  if (!category) return null
-  const actor = item.actor?.username || item.actor?.name || item.senderName || 'Musbook'
+  if (!category || !isAffectedNotification(item)) return null
+  const actor = actorName(item)
+  if (category === 'friend') {
+    if (item.kind === 'friend_accepted') return `${actor} elfogadta a jelölésedet, cseveghetsz vele`.slice(0, 80)
+    if (item.kind === 'friend_rejected') return `${actor} visszautasította a jelölésedet`.slice(0, 80)
+    return `${actor} ismerősnek jelölt`.slice(0, 80)
+  }
   const emoji = category === 'reaction' && item.emoji ? ` ${item.emoji}` : ''
   return `${actor}: ${SHORT_LABELS[category]}${emoji}`.slice(0, 80)
 }
 
-// Push stays short: only the latest 3 notifications, one short line each.
+// Push stays short: only the latest 3 affected notifications, one short line each.
 export function buildPushBody(items, unreadCount) {
   const lines = (items || []).map(shortNotificationLine).filter(Boolean).slice(0, 3)
   if (lines.length === 0) return `${unreadCount || 1} új értesítésed van.`
@@ -49,16 +92,21 @@ export function buildPushBody(items, unreadCount) {
 
 export function toOwnerNotification(item) {
   const category = notificationCategory(item)
-  if (!category) return null
+  if (!category || !isAffectedNotification(item)) return null
+  const message = friendNotificationMessage(item)
   return {
     id: item.id,
     category,
     kind: item.kind,
+    reason: item.reason || null,
+    affected: true,
+    friendStatus: item.friendStatus || friendStatusForKind(item.kind),
+    message,
     actor: item.actor
       ? { id: item.actor.id || null, username: item.actor.username || null, name: item.actor.name || null, avatarUrl: item.actor.avatarUrl || null }
       : null,
     senderName: item.senderName || null,
-    text: item.text ? String(item.text).slice(0, 200) : null,
+    text: message || (item.text ? String(item.text).slice(0, 200) : null),
     emoji: item.emoji || null,
     postId: item.postId || null,
     sourceType: item.sourceType || null,

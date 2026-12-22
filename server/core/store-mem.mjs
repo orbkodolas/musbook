@@ -1541,6 +1541,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         items.push({
           id: `post:${post.id}`,
           kind: 'mention',
+          reason: 'mention',
+          affected: true,
           sourceType: 'post',
           sourceId: post.id,
           postId: post.id,
@@ -1578,9 +1580,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
         const actor = toPublicMuse(state.muses.find((muse) => muse.id === comment.museId))
         if (!actor) continue
+        const reason = isReply ? 'reply' : isMention ? 'mention' : isOwnPostComment ? 'own_post' : 'watched_post'
         items.push({
           id: `comment:${comment.id}`,
           kind: isReply ? 'comment_reply' : isMention ? 'mention' : 'post_comment',
+          reason,
+          affected: reason !== 'watched_post',
           sourceType: 'comment',
           sourceId: comment.id,
           postId: comment.postId,
@@ -1603,11 +1608,15 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         items.push({
           id: `friendship:${friendship.id}`,
           kind: 'friend_request',
+          reason: 'friend_request',
+          affected: true,
+          friendStatus: 'pending',
+          message: `${actor.username || actor.name} ismerősnek jelölt.`,
           sourceType: 'friendship',
           sourceId: friendship.id,
           postId: null,
           parentId: null,
-          text: null,
+          text: `${actor.username || actor.name} ismerősnek jelölt.`,
           imageUrl: null,
           moderationHidden: false,
           isModeratorMessage: false,
@@ -1618,10 +1627,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
 
       for (const friendship of state.friendships) {
-        if (friendship.status !== 'accepted' || friendship.requesterId !== museId) continue
+        if ((friendship.status !== 'accepted' && friendship.status !== 'rejected') || friendship.requesterId !== museId) continue
         const actor = toPublicMuse(state.muses.find((muse) => muse.id === friendship.addresseeId))
         if (!actor) continue
-        items.push({ id: `friendship-accepted:${friendship.id}`, kind: 'friend_accepted', sourceType: 'friendship', sourceId: friendship.id, postId: null, parentId: null, text: null, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(friendship.updatedAt || friendship.createdAt) })
+        const accepted = friendship.status === 'accepted'
+        const message = accepted
+          ? `${actor.username || actor.name} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
+          : `${actor.username || actor.name} visszautasította az ismerősnek jelölési kérelmedet.`
+        items.push({ id: `friendship-${friendship.status}:${friendship.id}`, kind: accepted ? 'friend_accepted' : 'friend_rejected', reason: accepted ? 'friend_accepted' : 'friend_rejected', affected: true, friendStatus: friendship.status, message, sourceType: 'friendship', sourceId: friendship.id, postId: null, parentId: null, text: message, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(friendship.updatedAt || friendship.createdAt) })
       }
       for (const reaction of state.reactions || []) {
         if (reaction.museId === museId) continue

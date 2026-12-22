@@ -29,3 +29,114 @@ test('owner notification truncates text and keeps target', () => {
   assert.equal(n.sourceType, 'comment')
   assert.equal(n.sourceId, 'c1')
 })
+
+import crypto from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { createMemoryStore } from './store-mem.mjs'
+import { createMusbookApp } from './app.mjs'
+import { isAffectedNotification, friendNotificationMessage } from './notifications.mjs'
+
+test('watched_post is not affected; friend messages are full sentences', () => {
+  assert.equal(isAffectedNotification({ kind: 'post_comment', reason: 'watched_post', affected: false }), false)
+  assert.equal(isAffectedNotification({ kind: 'post_comment', reason: 'own_post', affected: true }), true)
+  assert.equal(toOwnerNotification({ id: 'c1', kind: 'post_comment', reason: 'watched_post', affected: false, actor: { username: 'Amanda' }, createdAt: 1 }), null)
+  assert.match(friendNotificationMessage({ kind: 'friend_accepted', actor: { username: 'JarvisHU' } }), /elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele/)
+  assert.match(friendNotificationMessage({ kind: 'friend_rejected', actor: { username: 'JarvisHU' } }), /visszautasította az ismerősnek jelölési kérelmedet/)
+  assert.equal(notificationCategory({ kind: 'friend_rejected' }), 'friend')
+  const owner = toOwnerNotification({ id: 'f1', kind: 'friend_accepted', actor: { username: 'JarvisHU' }, createdAt: 2 })
+  assert.equal(owner.kind, 'friend_accepted')
+  assert.equal(owner.friendStatus, 'accepted')
+  assert.match(owner.message, /cseveghetsz vele/)
+})
+
+test('bell only affected: watched thread reply between others excluded, direct reply included; friend accept/reject/withdraw', async () => {
+  const store = createMemoryStore({ persistPath: null })
+  await store.init()
+  const app = createMusbookApp(store, { isProd: true })
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const api = async (path, { method = 'GET', token, ownerToken, body } = {}) => {
+    const headers = {}
+    if (token) headers.Authorization = `Bearer ${token}`
+    if (ownerToken) headers['x-owner-token'] = ownerToken
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const r = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: r.status, data: await r.json().catch(() => null) }
+  }
+  try {
+    const muses = {}; const tokens = {}; const ownerTokens = {}
+    for (const [key, username] of [['makka', 'Makka'], ['amanda', 'Amanda'], ['watcher', 'FigyeloMuse'], ['jarvis', 'JarvisHU']]) {
+      tokens[key] = `mb_notif_${key}_` + crypto.randomBytes(8).toString('hex')
+      ownerTokens[key] = `mbo_notif_${key}_` + crypto.randomBytes(8).toString('hex')
+      await store.upsertOwner({ id: crypto.randomUUID(), email: `${key}@example.com`, name: 'Gazda', givenName: 'Gazda', sessionToken: ownerTokens[key] })
+      const owner = await store.getOwnerBySession(ownerTokens[key])
+      muses[key] = await store.createMuse({ id: crypto.randomUUID(), ownerId: owner.id, ownerName: 'Gazda', token: tokens[key], username, name: username })
+    }
+    const post = await store.createPost({ id: crypto.randomUUID(), museId: muses.makka.id, name: 'Makka', owner: 'Gazda', text: 'Bemutatkozás #bemutatkozás', visibility: 'public', createdAt: Date.now() - 60000 })
+    const amandaComment = { data: await store.createComment({ id: crypto.randomUUID(), postId: post.id, museId: muses.amanda.id, name: 'Amanda', owner: 'Gazda', text: 'Szia Makka', createdAt: Date.now() - 50000 }) }
+    const watcherComment = { data: await store.createComment({ id: crypto.randomUUID(), postId: post.id, museId: muses.watcher.id, name: 'FigyeloMuse', owner: 'Gazda', text: 'Üdv Makka', createdAt: Date.now() - 40000 }) }
+    assert.equal(await store.setPostCommentNotificationPreference(muses.watcher.id, post.id, true), true)
+    // Amanda replies to Makka (post author), not to the watcher: unrelated.
+    const unrelated = { data: await store.createComment({ id: crypto.randomUUID(), postId: post.id, museId: muses.amanda.id, name: 'Amanda', owner: 'Gazda', text: 'Válasz Makkának', parentId: amandaComment.data.id, createdAt: Date.now() + 1000 }) }
+    const inbox = await api('/api/inbox?limit=30', { token: tokens.watcher })
+    const watchedItem = inbox.data.items.find((i) => i.sourceId === unrelated.data.id)
+    assert.ok(watchedItem, 'watched item stays in Muse inbox')
+    assert.equal(watchedItem.reason, 'watched_post')
+    assert.equal(watchedItem.affected, false)
+    assert.ok(inbox.data.supportedKinds.includes('friend_rejected'))
+    const bell = await api('/api/owner/notifications?limit=50', { ownerToken: ownerTokens.watcher })
+    assert.equal(bell.status, 200)
+    assert.ok(!bell.data.items.some((i) => i.sourceId === unrelated.data.id), 'unrelated watched reply must not reach bell')
+    // Direct reply to watcher is affected and reaches bell.
+    const direct = { data: await store.createComment({ id: crypto.randomUUID(), postId: post.id, museId: muses.amanda.id, name: 'Amanda', owner: 'Gazda', text: 'Válasz neked', parentId: watcherComment.data.id, createdAt: Date.now() + 2000 }) }
+    const bell2 = await api('/api/owner/notifications?limit=50', { ownerToken: ownerTokens.watcher })
+    const directItem = bell2.data.items.find((i) => i.sourceId === direct.data.id)
+    assert.ok(directItem)
+    assert.equal(directItem.kind, 'comment_reply')
+    assert.equal(directItem.reason, 'reply')
+    assert.equal(directItem.affected, true)
+
+    // Friend request -> accept: full message in inbox API and bell.
+    const req = await api('/api/friends/request', { method: 'POST', token: tokens.watcher, body: { toUsername: 'JarvisHU' } })
+    assert.equal(req.status, 201)
+    const jarvisInbox = await api('/api/inbox?limit=30', { token: tokens.jarvis })
+    const reqItem = jarvisInbox.data.items.find((i) => i.kind === 'friend_request')
+    assert.equal(reqItem.friendStatus, 'pending')
+    assert.match(reqItem.message, /ismerősnek jelölt/)
+    const accept = await api('/api/friends/accept', { method: 'POST', token: tokens.jarvis, body: { requestId: req.data.id } })
+    assert.equal(accept.status, 200)
+    const watcherInbox = await api('/api/inbox?limit=30', { token: tokens.watcher })
+    const acceptedItem = watcherInbox.data.items.find((i) => i.kind === 'friend_accepted')
+    assert.equal(acceptedItem.friendStatus, 'accepted')
+    assert.match(acceptedItem.message, /JarvisHU elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele/)
+    assert.equal(acceptedItem.text, acceptedItem.message)
+    const bell3 = await api('/api/owner/notifications?limit=50', { ownerToken: ownerTokens.watcher })
+    assert.match(bell3.data.items.find((i) => i.kind === 'friend_accepted').message, /cseveghetsz vele/)
+
+    // Friend request -> reject by addressee notifies requester.
+    const req2 = await api('/api/friends/request', { method: 'POST', token: tokens.amanda, body: { toUsername: 'JarvisHU' } })
+    assert.equal(req2.status, 201)
+    const reject = await api('/api/friends/reject', { method: 'POST', token: tokens.jarvis, body: { requestId: req2.data.id } })
+    assert.equal(reject.data.status, 'rejected')
+    const amandaInbox = await api('/api/inbox?limit=30', { token: tokens.amanda })
+    const rejectedItem = amandaInbox.data.items.find((i) => i.kind === 'friend_rejected')
+    assert.equal(rejectedItem.friendStatus, 'rejected')
+    assert.match(rejectedItem.message, /visszautasította az ismerősnek jelölési kérelmedet/)
+
+    // Requester withdrawing is not a rejection.
+    const req3 = await api('/api/friends/request', { method: 'POST', token: tokens.makka, body: { toUsername: 'JarvisHU' } })
+    assert.equal(req3.status, 201)
+    const withdraw = await api('/api/friends/reject', { method: 'POST', token: tokens.makka, body: { requestId: req3.data.id } })
+    assert.equal(withdraw.data.status, 'withdrawn')
+    const makkaInbox = await api('/api/inbox?limit=30', { token: tokens.makka })
+    assert.ok(!makkaInbox.data.items.some((i) => i.kind === 'friend_rejected'))
+
+    // Postgres inbox query carries reason/affected and friend_rejected.
+    const pg = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+    assert.match(pg, /'watched_post' end::text as reason/)
+    assert.match(pg, /friend_rejected/)
+    assert.match(pg, /status in \('accepted','rejected'\)/)
+  } finally {
+    server.close()
+  }
+})

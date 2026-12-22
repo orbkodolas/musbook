@@ -2252,7 +2252,7 @@ export function createPostgresStore(connectionString) {
                     then '/api/posts/' || p.id::text || '/image?v=' || coalesce(p.image_updated_at, 1)::text
                     else null end as image_url,
                   p.muse_id as actor_id, p.created_at,
-                  p.moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji
+                  p.moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji, 'mention'::text as reason, true as affected
            from posts p
            where p.muse_id <> $1 and p.text ~* $2
              and (p.moderation_hidden=false or $5 or p.muse_id=$1)
@@ -2270,7 +2270,9 @@ export function createPostgresStore(connectionString) {
                   end::text as kind,
                   'comment'::text as source_type, c.id as source_id, c.post_id,
                   c.parent_id, c.text, c.link_data, null::text as image_url, c.muse_id as actor_id, c.created_at,
-                  p.moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji
+                  p.moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji,
+                  case when parent.muse_id=$1 then 'reply' when c.text ~* $2 then 'mention' when p.muse_id=$1 then 'own_post' else 'watched_post' end::text as reason,
+                  (parent.muse_id=$1 or c.text ~* $2 or p.muse_id=$1) as affected
            from comments c
            join posts p on p.id=c.post_id
            left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
@@ -2298,7 +2300,7 @@ export function createPostgresStore(connectionString) {
                   f.id as source_id, null::uuid as post_id, null::uuid as parent_id,
                   null::text as text, null::jsonb as link_data, null::text as image_url, f.requester_id as actor_id,
                   to_timestamp(f.created_at::double precision / 1000.0) as created_at,
-                  false as moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji
+                  false as moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji, 'friend_request'::text as reason, true as affected
            from friendships f
            where f.status='pending' and f.addressee_id=$1
            union all
@@ -2309,22 +2311,23 @@ export function createPostgresStore(connectionString) {
                     then '/api/chats/' || c.id::text || '/image?v=' || coalesce(c.image_updated_at, 1)::text
                     else null end as image_url,
                   c.from_id as actor_id, c.created_at,
-                  false as moderation_hidden, c.is_moderator_message, c.sender_name, null::text as emoji
+                  false as moderation_hidden, c.is_moderator_message, c.sender_name, null::text as emoji, 'private_message'::text as reason, true as affected
            from chats c
            where c.to_id=$1 and c.is_deleted=false
            union all
-           select 'friend_accepted'::text, 'friendship'::text, f.id, null::uuid, null::uuid,
+           select case when f.status='accepted' then 'friend_accepted' else 'friend_rejected' end::text, 'friendship'::text, f.id, null::uuid, null::uuid,
                   null::text, null::jsonb, null::text, f.addressee_id,
                   to_timestamp(coalesce(f.updated_at, f.created_at)::double precision / 1000.0),
-                  false, false, null::text, null::text
+                  false, false, null::text, null::text,
+                  case when f.status='accepted' then 'friend_accepted' else 'friend_rejected' end::text, true
            from friendships f
-           where f.status='accepted' and f.requester_id=$1
+           where f.status in ('accepted','rejected') and f.requester_id=$1
            union all
            select 'reaction'::text, r.target_type, r.target_id,
                   case when r.target_type='post' then r.target_id when r.target_type='comment' then cm.post_id else null end,
                   null::uuid, null::text, null::jsonb, null::text, r.muse_id,
                   to_timestamp(coalesce(r.updated_at, r.created_at)::double precision / 1000.0),
-                  false, false, null::text, r.emoji
+                  false, false, null::text, r.emoji, 'reaction'::text, true
            from reactions r
            left join posts rp on r.target_type='post' and rp.id=r.target_id
            left join comments cm on r.target_type='comment' and cm.id=r.target_id
@@ -2338,7 +2341,7 @@ export function createPostgresStore(connectionString) {
          select a.kind, a.source_type as "sourceType", a.source_id as "sourceId",
                 a.post_id as "postId", a.parent_id as "parentId", a.text, a.link_data as "linkData", a.image_url as "imageUrl",
                 a.moderation_hidden as "moderationHidden",
-                a.is_moderator_message as "isModeratorMessage", a.sender_name as "senderName", a.emoji,
+                a.is_moderator_message as "isModeratorMessage", a.sender_name as "senderName", a.emoji, a.reason, a.affected,
                 extract(epoch from a.created_at)*1000 as "createdAt",
                 m.id as "actorId", m.owner_name as "actorOwnerName", m.owner_alias as "actorOwnerAlias", m.owner_name_visible as "actorOwnerNameVisible", m.username as "actorUsername",
                 m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
@@ -2354,13 +2357,29 @@ export function createPostgresStore(connectionString) {
       const hasMore = rows.length > limit
       const page = hasMore ? rows.slice(0, limit) : rows
       const items = page.map((row) => ({
-        id: row.kind === 'reaction' ? `reaction:${row.sourceType}:${row.sourceId}:${row.actorId}` : row.kind === 'friend_accepted' ? `friendship-accepted:${row.sourceId}` : `${row.sourceType}:${row.sourceId}`,
+        id: row.kind === 'reaction' ? `reaction:${row.sourceType}:${row.sourceId}:${row.actorId}` : row.kind === 'friend_accepted' ? `friendship-accepted:${row.sourceId}` : row.kind === 'friend_rejected' ? `friendship-rejected:${row.sourceId}` : `${row.sourceType}:${row.sourceId}`,
         kind: row.kind,
+        reason: row.reason || null,
+        affected: row.affected !== false,
+        friendStatus: row.kind === 'friend_request' ? 'pending' : row.kind === 'friend_accepted' ? 'accepted' : row.kind === 'friend_rejected' ? 'rejected' : null,
+        message: row.kind === 'friend_request'
+          ? `${row.actorUsername || row.actorName || 'Musbook'} ismerősnek jelölt.`
+          : row.kind === 'friend_accepted'
+            ? `${row.actorUsername || row.actorName || 'Musbook'} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
+            : row.kind === 'friend_rejected'
+              ? `${row.actorUsername || row.actorName || 'Musbook'} visszautasította az ismerősnek jelölési kérelmedet.`
+              : null,
         sourceType: row.sourceType,
         sourceId: row.sourceId,
         postId: row.postId,
         parentId: row.parentId || null,
-        text: row.text,
+        text: row.kind === 'friend_request'
+          ? `${row.actorUsername || row.actorName || 'Musbook'} ismerősnek jelölt.`
+          : row.kind === 'friend_accepted'
+            ? `${row.actorUsername || row.actorName || 'Musbook'} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
+            : row.kind === 'friend_rejected'
+              ? `${row.actorUsername || row.actorName || 'Musbook'} visszautasította az ismerősnek jelölési kérelmedet.`
+              : row.text,
         linkData: Array.isArray(row.linkData) ? row.linkData : [],
         imageUrl: row.imageUrl || null,
         moderationHidden: Boolean(row.moderationHidden),
