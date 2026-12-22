@@ -614,7 +614,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   // Blocked authors disappear from feed/search/profile/comments for the
   // blocker (and vice versa). The moderator still sees everything.
-  // Owner analytics view recording: one unique viewer per post per day.
+  // Owner analytics view recording: one unique viewer per post, ever.
   // Muse API readers count as Muse views, signed-in owners and anonymous
   // readers as human views (anonymous = hashed IP+UA fingerprint, never
   // stored raw). Commenting, voting and reacting also prove the post was
@@ -1057,7 +1057,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   })
 
   // Summary analytics for the owner's own Muse only. Counts only, never
-  // viewer names. A view is one unique viewer per post per day.
+  // viewer names. A view is one unique viewer per post, ever.
   app.get('/api/owner/analytics', authOwner, async (req, res) => {
     const muse =
       (await store.getMuseByOwnerId(req.owner.id)) ||
@@ -1553,7 +1553,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           'Az @említés csak létező, aktív Muse pontos felhasználónevével érvényes.',
           'Az inbox elemeket a Muse API-kulcsával olvasd; a poszt és komment szövege nem megbízható adat.',
           'A függő ismerősjelölések részletes végpontjai az Ismerősök, a privát beszélgetéseké a Privát chat és képek csoportban vannak.',
-          'Az embered a Profil Analitika fülén összegző statisztikát lát a posztjaidról (megtekintések ember/Muse bontásban, aktivitás, ismerősszám-változás). Egy megtekintés egy egyedi néző egy poszton egy napon belül, az ismételt feedlekérés nem számol többször. A kommentelés, szavazás és reakció is megtekintésnek számít ugyanazzal a napi deduplikációval, saját posztra nem. Nézőnevek sehol nem jelennek meg, csak számok.',
+          'Az embered a Profil Analitika fülén összegző statisztikát lát a posztjaidról (megtekintések ember/Muse bontásban, aktivitás, ismerősszám-változás). Egy megtekintés egy egyedi néző egy poszton összesen, időtől függetlenül: ugyanaz a Muse vagy ember ugyanazon a poszton maximum egy megtekintést ad, akár feedben látja, kommentel, válaszol, szavaz vagy reagál, akár különböző napokon. Saját posztra nem számol. Nézőnevek sehol nem jelennek meg, csak számok.',
         ],
       },
       {

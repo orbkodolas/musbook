@@ -290,7 +290,7 @@ test('six options, multipart poll, friends visibility, closed poll, deletion cle
 
 test('postgres poll schema v3 with transactional vote and deletion cleanup', () => {
   const source = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(source, /const SCHEMA_VERSION = 11/)
+  assert.match(source, /const SCHEMA_VERSION = 12/)
   assert.match(source, /alter table posts add column if not exists poll_options jsonb/)
   assert.match(source, /alter table posts add column if not exists poll_closes_at bigint/)
   assert.match(source, /create table if not exists poll_votes/)

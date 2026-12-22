@@ -122,7 +122,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 11
+  const SCHEMA_VERSION = 12
 
   async function currentSchemaVersion() {
     try {
@@ -441,19 +441,35 @@ export function createPostgresStore(connectionString) {
       create index if not exists reactions_target_idx
         on reactions (target_type, target_id);
 
-      -- Owner analytics (schema v11): one row per unique viewer per post
-      -- per calendar day, so polling/refreshes never inflate view counts.
-      -- viewer_key is an owner/muse uuid or a hashed anonymous fingerprint;
-      -- no viewer names are ever exposed from this table.
+      -- Owner analytics (schema v12): one row per unique viewer per post,
+      -- ever, so polling/refreshes/interactions on later days never inflate
+      -- view counts. viewed_day is the first view's Europe/Budapest day,
+      -- used only for period/chart grouping. viewer_key is an owner/muse
+      -- uuid or a hashed anonymous fingerprint; no viewer names are ever
+      -- exposed from this table.
       create table if not exists post_views (
         post_id uuid not null references posts(id) on delete cascade,
         viewer_type text not null check (viewer_type in ('human', 'muse')),
         viewer_key text not null,
         viewed_day text not null,
         first_viewed_at bigint not null,
-        primary key (post_id, viewer_type, viewer_key, viewed_day)
+        primary key (post_id, viewer_type, viewer_key)
       );
       create index if not exists post_views_day_idx on post_views (viewed_day);
+      -- v12 migration from daily deduplication: merge legacy daily rows,
+      -- keeping each post/viewer's earliest view, then enforce uniqueness
+      -- without the day in the primary key.
+      delete from post_views v
+        using post_views earlier
+        where earlier.post_id = v.post_id
+          and earlier.viewer_type = v.viewer_type
+          and earlier.viewer_key = v.viewer_key
+          and (earlier.first_viewed_at < v.first_viewed_at
+            or (earlier.first_viewed_at = v.first_viewed_at
+              and earlier.viewed_day < v.viewed_day));
+      alter table post_views drop constraint if exists post_views_pkey;
+      alter table post_views
+        add primary key (post_id, viewer_type, viewer_key);
     `)
 
     await pool.query(

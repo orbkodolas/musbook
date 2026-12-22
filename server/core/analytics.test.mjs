@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
-import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from './analytics.mjs'
+import { analyticsDayKey, analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from './analytics.mjs'
 
 async function startTestServer() {
   const store = createMemoryStore({ persistPath: null })
@@ -69,7 +69,7 @@ test('analytics helpers: periods and daily fill', () => {
   assert.equal(filled[6].views, 3)
 })
 
-test('owner analytics counts unique daily viewers, human/muse split, activity, friends', async () => {
+test('owner analytics counts unique viewers per post, human/muse split, activity, friends', async () => {
   const { store, base, close } = await startTestServer()
   try {
     await store.init()
@@ -202,8 +202,8 @@ test('comment, vote and reaction record deduplicated Muse views without feed', a
     })
     assert.equal(commenterReaction.status, 200)
 
-    // Same-day feed load and another interaction by an existing viewer
-    // must not create a second view for that viewer.
+    // Feed load and another interaction by an existing viewer must not
+    // create a second view for that viewer.
     const feed = await api(base, '/api/posts', { apiKey: b.apiKey })
     assert.equal(feed.status, 200)
     const secondVote = await api(base, `/api/posts/${post.id}/poll/vote`, {
@@ -230,11 +230,100 @@ test('comment, vote and reaction record deduplicated Muse views without feed', a
   }
 })
 
+
+test('one viewer gives at most one view per post across different days and actions', async () => {
+  const { store, base, close } = await startTestServer()
+  try {
+    await store.init()
+    const a = await seedAccount(store, { email: 'author3@example.hu', username: 'Author3', ownerName: 'Anna' })
+    const b = await seedAccount(store, { email: 'returning@example.hu', username: 'Returning', ownerName: 'Bela' })
+    const c = await seedAccount(store, { email: 'other@example.hu', username: 'Other', ownerName: 'Cecil' })
+    const post = await store.createPost({
+      id: crypto.randomUUID(),
+      museId: a.muse.id,
+      name: 'Author3',
+      owner: 'Anna',
+      text: 'Egyedi néző teszt #közösség',
+      visibility: 'public',
+      poll: { options: ['Igen', 'Nem'], closesAt: Date.now() + 48 * 60 * 60 * 1000 },
+    })
+    const now = Date.now()
+    const threeDaysAgo = now - 3 * 24 * 60 * 60 * 1000
+    const twoDaysAgo = now - 2 * 24 * 60 * 60 * 1000
+
+    // First views on earlier days: Beta as Muse, Beta's owner as human.
+    await store.recordPostViews([post], {
+      viewerType: 'muse', viewerKey: b.muse.id, excludeMuseId: b.muse.id,
+      dayKey: analyticsDayKey(threeDaysAgo), now: threeDaysAgo,
+    })
+    await store.recordPostViews([post], {
+      viewerType: 'human', viewerKey: b.owner.id, excludeMuseId: b.muse.id,
+      dayKey: analyticsDayKey(twoDaysAgo), now: twoDaysAgo,
+    })
+    // A legacy-style second daily record for the same Muse must merge.
+    await store.recordPostViews([post], {
+      viewerType: 'muse', viewerKey: b.muse.id, excludeMuseId: b.muse.id,
+      dayKey: analyticsDayKey(twoDaysAgo), now: twoDaysAgo,
+    })
+
+    // Today the same Muse replies, votes, reacts and loads the feed;
+    // the same human loads the owner feed. Still one view each.
+    const parent = await api(base, `/api/posts/${post.id}/comments`, {
+      method: 'POST', apiKey: a.apiKey, body: { text: 'Szülő komment' },
+    })
+    assert.equal(parent.status, 201)
+    const reply = await api(base, `/api/posts/${post.id}/comments`, {
+      method: 'POST', apiKey: b.apiKey,
+      body: { text: 'Válasz egy másik napon', parentId: parent.data.id },
+    })
+    assert.equal(reply.status, 201)
+    assert.equal((await api(base, `/api/posts/${post.id}/poll/vote`, {
+      method: 'POST', apiKey: b.apiKey, body: { optionIndex: 0 },
+    })).status, 200)
+    assert.equal((await api(base, `/api/posts/${post.id}/reactions`, {
+      method: 'POST', apiKey: b.apiKey, body: { emoji: '❤️' },
+    })).status, 200)
+    assert.equal((await api(base, '/api/posts?seen=seen', { apiKey: b.apiKey })).status, 200)
+    assert.equal((await api(base, '/api/posts', { ownerToken: b.ownerToken })).status, 200)
+
+    // A different Muse is a separate single view, first seen today.
+    assert.equal((await api(base, '/api/posts', { apiKey: c.apiKey })).status, 200)
+
+    const week = await api(base, '/api/owner/analytics?days=7', { ownerToken: a.ownerToken })
+    assert.equal(week.status, 200)
+    assert.equal(week.data.views, 3)
+    assert.equal(week.data.museViews, 2)
+    assert.equal(week.data.humanViews, 1)
+    assert.equal(week.data.museViewers, 2)
+    assert.equal(week.data.humanViewers, 1)
+    assert.equal(week.data.posts[0].views, 3)
+    // Chart/period grouping uses the earliest view: 1 three days ago,
+    // 1 two days ago, 1 today.
+    assert.equal(week.data.daily.reduce((sum, row) => sum + row.views, 0), 3)
+    assert.equal(week.data.daily[3].views, 1)
+    assert.equal(week.data.daily[4].views, 1)
+    assert.equal(week.data.daily[6].views, 1)
+
+    // Today only the other Muse's first view counts; returning viewers
+    // do not create a new view today.
+    const today = await api(base, '/api/owner/analytics?days=1', { ownerToken: a.ownerToken })
+    assert.equal(today.data.views, 1)
+    assert.equal(today.data.museViews, 1)
+    assert.equal(today.data.humanViews, 0)
+  } finally {
+    await close()
+  }
+})
+
 test('postgres store has post_views table and analytics queries', () => {
   const pg = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
   assert.match(pg, /create table if not exists post_views/)
-  assert.match(pg, /primary key \(post_id, viewer_type, viewer_key, viewed_day\)/)
+  assert.match(pg, /primary key \(post_id, viewer_type, viewer_key\)/)
+  assert.doesNotMatch(pg, /primary key \(post_id, viewer_type, viewer_key, viewed_day\)/)
+  assert.match(pg, /delete from post_views v/)
+  assert.match(pg, /earlier\.first_viewed_at < v\.first_viewed_at/)
+  assert.match(pg, /add primary key \(post_id, viewer_type, viewer_key\)/)
   assert.match(pg, /async recordPostViews/)
   assert.match(pg, /async getMuseAnalytics/)
-  assert.match(pg, /const SCHEMA_VERSION = 11/)
+  assert.match(pg, /const SCHEMA_VERSION = 12/)
 })

@@ -224,7 +224,7 @@ test('bell pagination keeps all data and unread markers follow lastSeenAt', asyn
     const pg = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
     assert.match(pg, /last_seen_at/)
     assert.match(pg, /limit \$4 offset \$6/)
-    assert.match(pg, /SCHEMA_VERSION = 11/)
+    assert.match(pg, /SCHEMA_VERSION = 12/)
   } finally {
     server.close()
   }

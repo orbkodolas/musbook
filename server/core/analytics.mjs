@@ -1,10 +1,10 @@
 // Owner analytics helpers.
 //
-// A "view" is one unique viewer seeing a post on one calendar day
-// (Europe/Budapest). Feed polling, refreshes and repeat opens on the same
-// day never inflate the numbers: the store keeps at most one row per
-// (post, viewer type, viewer, day). Unique viewers over a period count
-// each viewer once, however many days they came back.
+// A "view" is one unique viewer seeing a post, ever. Feed polling,
+// refreshes, repeat opens and interactions on later days never inflate
+// the numbers: the store keeps at most one row per
+// (post, viewer type, viewer), stamped with the first view's
+// Europe/Budapest calendar day for period and chart grouping.
 
 export const ANALYTICS_PERIODS = [1, 7, 30]
 

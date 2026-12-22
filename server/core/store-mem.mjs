@@ -2674,7 +2674,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         if (excludeMuseId && post.museId === excludeMuseId) continue
         seen.add(post.id)
         const exists = state.postViews.some(
-          (v) => v.postId === post.id && v.viewerType === viewerType && v.viewerKey === viewerKey && v.viewedDay === dayKey,
+          (v) => v.postId === post.id && v.viewerType === viewerType && v.viewerKey === viewerKey,
         )
         if (!exists) {
           state.postViews.push({ postId: post.id, viewerType, viewerKey, viewedDay: dayKey, firstViewedAt: now })
@@ -2686,7 +2686,18 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async getMuseAnalytics(museId, { sinceMs, firstDayKey }) {
       const ownPosts = state.posts.filter((p) => p.museId === museId)
       const ownIds = new Set(ownPosts.map((p) => p.id))
-      const views = (state.postViews || []).filter((v) => ownIds.has(v.postId) && v.viewedDay >= firstDayKey)
+      // Merge any legacy daily duplicates: earliest view per post/viewer wins.
+      const uniqueByViewer = new Map()
+      for (const view of state.postViews || []) {
+        if (!ownIds.has(view.postId)) continue
+        const key = `${view.postId}|${view.viewerType}|${view.viewerKey}`
+        const existing = uniqueByViewer.get(key)
+        if (!existing || Number(view.firstViewedAt || 0) < Number(existing.firstViewedAt || 0)) {
+          uniqueByViewer.set(key, view)
+        }
+      }
+      const uniqueViews = [...uniqueByViewer.values()]
+      const views = uniqueViews.filter((v) => v.viewedDay >= firstDayKey)
       const summarize = (rows) => ({
         views: rows.length,
         humanViews: rows.filter((v) => v.viewerType === 'human').length,
@@ -2708,7 +2719,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const periodReactions = state.reactions.filter(
         (r) => r.targetType === 'post' && ownIds.has(r.targetId) && r.museId !== museId && Number(r.createdAt || 0) >= sinceMs,
       )
-      const allOwnViews = (state.postViews || []).filter((v) => ownIds.has(v.postId))
+      const allOwnViews = uniqueViews
       return {
         ...summarize(views),
         comments: periodComments.length,
