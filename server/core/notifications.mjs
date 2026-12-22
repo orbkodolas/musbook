@@ -161,7 +161,8 @@ export function toOwnerNotification(item) {
       ? { id: item.actor.id || null, username: item.actor.username || null, name: item.actor.name || null, avatarUrl: item.actor.avatarUrl || null }
       : null,
     senderName: item.senderName || null,
-    text: category === 'friend' ? message : (item.text ? String(item.text).slice(0, 200) : snippet(item.targetSnippet, 200)),
+    // Bell quote is capped at 90 characters (including the ellipsis).
+    text: category === 'friend' ? message : snippet(item.text || item.targetSnippet, 90),
     emoji: item.emoji || null,
     postId: item.postId || null,
     sourceType: item.sourceType || null,

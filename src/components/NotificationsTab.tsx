@@ -104,7 +104,8 @@ export default function NotificationsTab({
                         ? t('notification_reaction_chat')
                         : t('notification_reaction_post')
                     : t(`notification_${item.category}`)
-        const quote = item.category !== 'friend' ? item.text : null
+        const rawQuote = item.category !== 'friend' ? item.text : null
+        const quote = rawQuote && rawQuote.length > 90 ? `${rawQuote.slice(0, 89)}…` : rawQuote
         const showPostContext = Boolean(
           item.postSnippet && quote && !item.postSnippet.startsWith(quote.slice(0, 40)) &&
           (item.category === 'reply' || item.category === 'comment' || item.category === 'reaction'),

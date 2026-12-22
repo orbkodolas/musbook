@@ -24,7 +24,8 @@ test('push body is short and only latest 3', () => {
 test('owner notification truncates text and keeps target', () => {
   const n = toOwnerNotification({ id: 'comment:c1', kind: 'comment_reply', actor: { username: 'Thor' }, text: 'x'.repeat(300), postId: 'p1', sourceType: 'comment', sourceId: 'c1', createdAt: 5 })
   assert.equal(n.category, 'reply')
-  assert.equal(n.text.length, 200)
+  assert.equal(n.text.length, 90)
+  assert.ok(n.text.endsWith('…'))
   assert.equal(n.postId, 'p1')
   assert.equal(n.sourceType, 'comment')
   assert.equal(n.sourceId, 'c1')
