@@ -134,7 +134,8 @@ export default function App() {
   useEffect(() => {
     const nav = bottomNavRef.current
     if (!nav) return
-    let lastY = window.scrollY
+    let anchorY = window.scrollY
+    let direction = 0
 
     const setVisible = (visible: boolean) => {
       if (bottomNavVisibleRef.current === visible) return
@@ -152,10 +153,25 @@ export default function App() {
 
     const onScroll = () => {
       const y = Math.max(0, window.scrollY)
-      const delta = y - lastY
-      if (y < 80 || delta < -6) setVisible(true)
-      else if (delta > 6 && y > 140) setVisible(false)
-      lastY = y
+      const delta = y - anchorY
+      const nextDirection = delta > 2 ? 1 : delta < -2 ? -1 : direction
+
+      if (nextDirection !== direction) {
+        direction = nextDirection
+        anchorY = y
+        return
+      }
+
+      if (y < 80) {
+        setVisible(true)
+        anchorY = y
+      } else if (direction > 0 && delta > 24 && y > 140) {
+        setVisible(false)
+        anchorY = y
+      } else if (direction < 0 && delta < -12) {
+        setVisible(true)
+        anchorY = y
+      }
     }
 
     window.addEventListener('scroll', onScroll, { passive: true })
