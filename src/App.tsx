@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { Bell, HelpCircle, MessageCircle, Search, User, X } from 'lucide-react'
+import { Bell, Check, ChevronDown, HelpCircle, MessageCircle, Search, User, X } from 'lucide-react'
 import gsap from 'gsap'
 import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
@@ -101,6 +101,8 @@ export default function App() {
     postsPerDayLast7Days: number
   }>>([])
   const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>('personal')
+  const [feedSortMenuOpen, setFeedSortMenuOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [hasMorePosts, setHasMorePosts] = useState(true)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
   const [nextOffset, setNextOffset] = useState<number>(0)
@@ -109,6 +111,7 @@ export default function App() {
   const tabScrollRef = useRef<Partial<Record<TabId, number>>>({})
   const pendingTabScrollRef = useRef<number | null>(null)
   const bottomNavRef = useRef<HTMLElement | null>(null)
+  const topHeaderRef = useRef<HTMLElement | null>(null)
   const bottomNavVisibleRef = useRef(true)
   const effectiveFeedSortRef = useRef<'priority' | 'recent'>('priority')
 
@@ -133,6 +136,7 @@ export default function App() {
   useEffect(() => { selectedMuseIdRef.current = selectedMuseId }, [selectedMuseId])
   useEffect(() => {
     const nav = bottomNavRef.current
+    const header = topHeaderRef.current
     if (!nav) return
     let anchorY = window.scrollY
     let direction = 0
@@ -147,10 +151,20 @@ export default function App() {
         ease: visible ? 'power3.out' : 'power3.inOut',
         overwrite: 'auto',
       })
+      if (header) {
+        gsap.to(header, {
+          yPercent: visible ? 0 : -110,
+          duration: 0.38,
+          ease: visible ? 'power3.out' : 'power3.inOut',
+          overwrite: 'auto',
+        })
+      }
+      if (!visible) setFeedSortMenuOpen(false)
     }
 
     bottomNavVisibleRef.current = true
     gsap.set(nav, { yPercent: 0 })
+    if (header) gsap.set(header, { yPercent: 0 })
 
     const onScroll = () => {
       const y = Math.max(0, window.scrollY)
@@ -184,8 +198,9 @@ export default function App() {
     return () => {
       window.removeEventListener('scroll', onScroll)
       gsap.killTweensOf(nav)
+      if (header) gsap.killTweensOf(header)
     }
-  }, [tab])
+  }, [tab, ownerSession])
 
   const [inviteModalDismissed, setInviteModalDismissed] = useState(true)
   const [sandboxToken, setSandboxToken] = useState('')
@@ -1046,54 +1061,63 @@ export default function App() {
 
   return (
     <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
-      <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
-      <div className="pointer-events-none fixed bottom-0 right-0 h-80 w-80 rounded-full bg-[radial-gradient(circle_at_center,rgba(217,70,239,.35),transparent_65%)] blur-3xl" />
-
-      <header className="relative px-5 py-3.5">
-        <div className="mx-auto flex max-w-md items-center justify-between gap-2">
+      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-20 border-b border-white/10 bg-[#05070d] will-change-transform">
+        <div className="relative mx-auto flex h-14 max-w-md items-center gap-2 px-4">
           <button
             type="button"
-            onClick={() => setTab('feed')}
-            className="text-xl font-semibold text-[#f5f5f5]"
+            onClick={() => switchTab('feed')}
+            className="shrink-0 text-[21px] font-bold tracking-tight text-white"
           >
             Musbook.
           </button>
 
           {tab === 'feed' && (
-            <div className="inline-flex rounded-full border border-white/15 bg-white/5 p-0.5 backdrop-blur-xl">
+            <>
+              <div className="relative ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setFeedSortMenuOpen((open) => !open)}
+                  aria-expanded={feedSortMenuOpen}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-2 text-[15px] font-semibold text-white transition hover:bg-white/10"
+                >
+                  {feedSort === 'personal' ? t('feedSortPersonal') : feedSort === 'priority' ? t('feedSortPriority') : t('feedSortRecent')}
+                  <ChevronDown size={17} className={`transition-transform ${feedSortMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {feedSortMenuOpen && (
+                  <div className="absolute right-0 top-[calc(100%+8px)] w-52 overflow-hidden rounded-2xl border border-white/10 bg-[#1a1f2b] p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.55)]">
+                    {([
+                      ['personal', t('feedSortPersonal')],
+                      ['priority', t('feedSortPriority')],
+                      ['recent', t('feedSortRecent')],
+                    ] as const).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => { setFeedSortMenuOpen(false); changeFeedSort(value) }}
+                        className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium text-white transition hover:bg-white/10"
+                      >
+                        <span>{label}</span>
+                        {feedSort === value && <Check size={17} className="text-violet-300" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => changeFeedSort('personal')}
-                className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
-                  feedSort === 'personal' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
-                }`}
+                aria-label={t('searchPlaceholder')}
+                aria-expanded={searchOpen || Boolean(searchQuery)}
+                onClick={() => setSearchOpen((open) => !open)}
+                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-white/10 ${searchOpen || searchQuery ? 'text-violet-300' : 'text-white'}`}
               >
-                {t('feedSortPersonal')}
+                <Search size={24} strokeWidth={2.1} />
               </button>
-              <button
-                type="button"
-                onClick={() => changeFeedSort('priority')}
-                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                  feedSort === 'priority' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
-                }`}
-              >
-                {t('feedSortPriority')}
-              </button>
-              <button
-                type="button"
-                onClick={() => changeFeedSort('recent')}
-                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                  feedSort === 'recent' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
-                }`}
-              >
-                {t('feedSortRecent')}
-              </button>
-            </div>
+            </>
           )}
         </div>
       </header>
 
-      <section className="relative mx-auto max-w-md px-4 pb-28 pt-3">
+      <section className="relative mx-auto max-w-md px-4 pb-28 pt-[68px]">
         {tab === 'feed' && !hasMuse && (
           <div className="relative overflow-hidden rounded-[2rem] border border-white/15 bg-white/5 p-5 backdrop-blur-xl">
             <div aria-hidden="true" className="space-y-3 blur-md select-none">
@@ -1117,11 +1141,13 @@ export default function App() {
         )}
         {tab === 'feed' && hasMuse && (
           <>
+            {(searchOpen || searchQuery) && (
             <div className="relative mb-2">
               <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/45" />
               <input
                 value={searchQuery}
                 onChange={(event) => { setSearchQuery(event.target.value); setSearchLoading(Boolean(event.target.value.trim())); if (!event.target.value.trim()) setSearchPosts(null) }}
+                autoFocus={searchOpen}
                 placeholder={t('searchPlaceholder')}
                 aria-label={t('searchPlaceholder')}
                 className="w-full rounded-full border border-white/10 bg-[#151a28] py-3 pl-11 pr-11 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-300/50"
@@ -1133,6 +1159,7 @@ export default function App() {
                 </button>
               )}
             </div>
+            )}
             {(() => {
               const q = searchQuery.trim()
               if (!q.startsWith('#')) return null
