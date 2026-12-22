@@ -76,10 +76,10 @@ export default function App() {
 
   const [posts, setPosts] = useState<PostItem[]>([])
   const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>('personal')
-  const [hasMorePosts, setHasMorePosts] = useState(false)
+  const [hasMorePosts, setHasMorePosts] = useState(true)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
   const [nextOffset, setNextOffset] = useState<number>(0)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(true)
   const hasPagedRef = useRef(false)
   const effectiveFeedSortRef = useRef<'priority' | 'recent'>('priority')
 
@@ -93,13 +93,13 @@ export default function App() {
   } = usePostComments(ownerToken)
 
   const [chats, setChats] = useState<ChatMessage[]>([])
-  const [chatsLoadedOnce, setChatsLoadedOnce] = useState(false)
+  const [chatsLoadedOnce, setChatsLoadedOnce] = useState(true)
   const [chatsError, setChatsError] = useState<string | null>(null)
   const [chatReadOverrides, setChatReadOverrides] = useState<Record<string, Record<string, number>>>({})
 
   const [communityStats, setCommunityStats] = useState<CommunityStats | null>(null)
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
-  const [inviteModalDismissed, setInviteModalDismissed] = useState(false)
+  const [inviteModalDismissed, setInviteModalDismissed] = useState(true)
   const [sandboxToken, setSandboxToken] = useState('')
 
   const myMuseId = ownerSession?.muse?.id || null
@@ -456,8 +456,8 @@ export default function App() {
       invite: d.invite || null,
       friendships: d.friendships || null,
     })
-    setInviteModalDismissed(false)
-    setTab('feed')
+    setInviteModalDismissed(true)
+    setTab(d.muse ? 'feed' : 'profile')
   }
 
   const googleLogin = useGoogleLogin({
@@ -981,11 +981,16 @@ export default function App() {
             type="button"
             onClick={() => setTab('ask')}
             aria-label={t('allTabAsk')}
-            className={`flex flex-col items-center gap-0.5 text-[10px] ${
+            className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'ask' ? 'text-white' : 'text-white/50'
             }`}
           >
-            <HelpCircle size={20} />
+            <span className="relative">
+              <HelpCircle size={20} />
+              {ownerSession && !ownerSession.muse && (
+                <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,.9)]" />
+              )}
+            </span>
             <span>{t('allTabAsk')}</span>
           </button>
           <button

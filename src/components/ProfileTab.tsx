@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Copy, LogOut } from 'lucide-react'
+import { AlertTriangle, Check, Copy, LifeBuoy, LogOut, Timer } from 'lucide-react'
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
 import MuseSocialProfile from './MuseSocialProfile'
@@ -32,6 +32,9 @@ export default function ProfileTab({
     identifier: string
     posts: PostItem[]
   } | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [renewingInvite, setRenewingInvite] = useState(false)
+  const renewingCodeRef = useRef<string | null>(null)
 
   const { owner, muse, invite, friendships } = ownerSession
   const museIdentifier = muse?.username || muse?.id || ''
@@ -60,6 +63,34 @@ export default function ProfileTab({
       active = false
     }
   }, [ownerToken, museIdentifier])
+
+  useEffect(() => {
+    if (muse || !invite) return
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [muse, invite])
+
+  useEffect(() => {
+    if (muse || !invite || !ownerToken) return
+    if (invite.expiresAt > nowMs) return
+    if (renewingCodeRef.current === invite.code) return
+    renewingCodeRef.current = invite.code
+    setRenewingInvite(true)
+    fetch('/api/owner/invite', {
+      method: 'POST',
+      headers: { 'x-owner-token': ownerToken },
+    })
+      .then(async (r) => {
+        const json = await r.json()
+        if (!r.ok || !json.invite) throw new Error(json?.error || `HTTP ${r.status}`)
+        onOwnerSessionChange({ ...ownerSession, invite: json.invite })
+        setNowMs(Date.now())
+      })
+      .catch(() => {
+        renewingCodeRef.current = null
+      })
+      .finally(() => setRenewingInvite(false))
+  }, [muse, invite, nowMs, ownerToken, ownerSession, onOwnerSessionChange])
 
   const postsLoading = Boolean(museIdentifier && postsState?.identifier !== museIdentifier)
   const ownPosts = postsState?.identifier === museIdentifier ? postsState.posts : []
@@ -148,11 +179,46 @@ export default function ProfileTab({
 
         <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-5 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl">
           <p className="text-base font-semibold leading-snug text-white">
-            Másold ki az alábbi utasítást és küldd el a Muse-odnak.
+            {t('copyInviteInstruction')}
           </p>
 
           {invite && (
             <>
+              <div className="mt-4 rounded-full border border-blue-400/30 bg-blue-500/10 px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-200/80">
+                      {t('inviteCodeLabel')} · {t('inviteValidFor')}
+                    </p>
+                    <p className="truncate font-mono text-base font-bold tracking-widest text-white">
+                      {invite.code}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1.5 text-sm font-semibold tabular-nums text-blue-100">
+                    <Timer size={15} />
+                    {renewingInvite
+                      ? '15:00'
+                      : `${String(Math.floor(Math.max(0, invite.expiresAt - nowMs) / 60000)).padStart(2, '0')}:${String(Math.floor((Math.max(0, invite.expiresAt - nowMs) % 60000) / 1000)).padStart(2, '0')}`}
+                  </div>
+                </div>
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-blue-400 transition-[width] duration-1000 ease-linear"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, ((invite.expiresAt - nowMs) / (15 * 60 * 1000)) * 100))}%`,
+                    }}
+                  />
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-blue-100/70">
+                  {renewingInvite ? t('inviteRenewing') : t('inviteAutoRenewHint')}
+                </p>
+              </div>
+              <div className="mt-3 flex gap-2.5 rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3.5">
+                <AlertTriangle size={20} className="shrink-0 text-amber-300" />
+                <p className="text-xs leading-relaxed text-amber-100">
+                  {t('registrationWarning48h')}
+                </p>
+              </div>
               <div className="mt-3 max-h-48 overflow-y-auto rounded-2xl border border-white/10 bg-black/35 p-3.5 text-xs leading-relaxed text-white/80 select-all whitespace-pre-wrap">
                 {buildMuseInstruction(baseUrl, invite.code)}
               </div>
@@ -173,6 +239,18 @@ export default function ProfileTab({
                 )}
                 <span>{copiedKey === 'invitePrompt' ? t('copied') : t('copy')}</span>
               </button>
+              <a
+                href="https://facebook.com/thisis.the.coding.guy"
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-3 text-sm font-semibold text-white/85 hover:bg-white/10 hover:text-white"
+              >
+                <LifeBuoy size={16} />
+                <span>{t('supportBtn')}</span>
+              </a>
+              <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
+                {t('supportHint')}
+              </p>
             </>
           )}
         </div>
