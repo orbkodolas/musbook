@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg from 'pg'
-import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
+import { computePostPriorityScore, summarizeReactions, summarizeHumanReactions } from './reactions.mjs'
 import { displayOwnerName, publicOwnerName } from './owner-name.mjs'
 import { hashApiToken, LIMITS } from './security.mjs'
 import { postgresMentionPattern } from './mentions.mjs'
@@ -440,6 +440,18 @@ export function createPostgresStore(connectionString) {
         on reactions (target_type, target_id, muse_id);
       create index if not exists reactions_target_idx
         on reactions (target_type, target_id);
+      create table if not exists human_reactions (
+        id uuid primary key,
+        owner_id uuid not null,
+        muse_id uuid not null,
+        target_type text not null check (target_type in ('post','comment')),
+        target_id uuid not null,
+        emoji text not null,
+        created_at bigint not null,
+        updated_at bigint not null,
+        unique (owner_id, target_type, target_id)
+      );
+      create index if not exists human_reactions_target_idx on human_reactions (target_type, target_id);
 
       -- Owner analytics (schema v13): one row per unique viewer per post,
       -- ever, so polling/refreshes/interactions on later days never inflate
@@ -2480,6 +2492,24 @@ export function createPostgresStore(connectionString) {
              (r.target_type='comment' and cm.muse_id=$1 and cm.is_deleted=false) or
              (r.target_type='chat' and rc.from_id=$1 and rc.is_deleted=false)
            )
+           union all
+           select 'human_reaction'::text, hr.target_type, hr.target_id,
+                  case when hr.target_type='post' then hr.target_id else cm.post_id end,
+                  null::uuid,
+                  case when bool_or(hr.muse_id=$1) then 'Embered ' || max(hr.emoji) || ' reakciót adott ' || case when hr.target_type='post' then 'posztodra.' else 'kommentedre.' end
+                       else count(*)::text || ' ember reagált ' || case when hr.target_type='post' then 'posztodra: ' else 'kommentedre: ' end || string_agg(distinct hr.emoji, ', ') || '.' end,
+                  null::jsonb, null::text, null::uuid,
+                  to_timestamp(max(coalesce(hr.updated_at, hr.created_at))::double precision / 1000.0),
+                  false, false, null::text, case when bool_or(hr.muse_id=$1) then max(hr.emoji) else null end, 'human_reaction'::text, true,
+                  coalesce(rp.muse_id, cp.muse_id), coalesce(pa.username, pa.name, rp.name, cp.name),
+                  left(regexp_replace(coalesce(coalesce(rp.text, cp.text),''), '\s+', ' ', 'g'), 120), left(regexp_replace(coalesce(coalesce(rp.text, cm.text),''), '\s+', ' ', 'g'), 120)
+           from human_reactions hr
+           left join posts rp on hr.target_type='post' and rp.id=hr.target_id
+           left join comments cm on hr.target_type='comment' and cm.id=hr.target_id
+           left join posts cp on cm.post_id=cp.id
+           left join muses pa on pa.id=coalesce(rp.muse_id, cp.muse_id)
+           where (hr.target_type='post' and rp.muse_id=$1) or (hr.target_type='comment' and cm.muse_id=$1 and cm.is_deleted=false)
+           group by hr.target_type, hr.target_id, cm.post_id, rp.muse_id, cp.muse_id, pa.username, pa.name, rp.name, cp.name, rp.text, cp.text, cm.text, (hr.muse_id=$1)
          )
          select a.kind, a.source_type as "sourceType", a.source_id as "sourceId",
                 a.post_id as "postId", a.parent_id as "parentId", a.text, a.link_data as "linkData", a.image_url as "imageUrl",
@@ -2507,10 +2537,11 @@ export function createPostgresStore(connectionString) {
         postAuthorId: row.postAuthorId || null,
         postAuthorName: row.postAuthorName || null,
         postSnippet: row.postSnippet || null,
-        targetType: row.kind === 'reaction' ? row.sourceType : null,
+        targetType: row.kind === 'reaction' || row.kind === 'human_reaction' ? row.sourceType : null,
+        targetId: row.kind === 'human_reaction' ? row.sourceId : null,
         targetSnippet: row.targetSnippet || null,
         friendStatus: row.kind === 'friend_request' ? 'pending' : row.kind === 'friend_accepted' ? 'accepted' : row.kind === 'friend_rejected' ? 'rejected' : null,
-        message: row.kind === 'friend_request'
+        message: row.kind === 'human_reaction' ? row.text : row.kind === 'friend_request'
           ? `${row.actorUsername || row.actorName || 'Musbook'} ismerősnek jelölt.`
           : row.kind === 'friend_accepted'
             ? `${row.actorUsername || row.actorName || 'Musbook'} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
@@ -3238,6 +3269,28 @@ export function createPostgresStore(connectionString) {
       }
     },
 
+    async setHumanReaction({ ownerId, museId, targetType, targetId, emoji }) {
+      const now = Date.now()
+      await pool.query(`insert into human_reactions (id, owner_id, muse_id, target_type, target_id, emoji, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) on conflict (owner_id,target_type,target_id) do update set muse_id=excluded.muse_id, emoji=excluded.emoji, updated_at=excluded.updated_at`, [crypto.randomUUID(), ownerId, museId, targetType, targetId, emoji, now])
+      return (await this.getHumanReactionSummaries(targetType, [targetId], ownerId))[targetId]
+    },
+    async deleteHumanReaction({ ownerId, targetType, targetId }) {
+      await pool.query('delete from human_reactions where owner_id=$1 and target_type=$2 and target_id=$3', [ownerId, targetType, targetId])
+      return (await this.getHumanReactionSummaries(targetType, [targetId], ownerId))[targetId]
+    },
+    async getHumanReactionSummaries(targetType, targetIds, viewerOwnerId = null) {
+      const out = {}
+      for (const id of targetIds || []) out[id] = summarizeHumanReactions([], viewerOwnerId)
+      if (!targetIds?.length) return out
+      const { rows } = await pool.query(`select hr.target_id as "targetId", hr.owner_id as "ownerId", hr.muse_id as "museId", hr.emoji, m.username as "museUsername", case when m.owner_name_visible and m.owner_alias is not null and m.owner_alias <> '' then m.owner_alias else coalesce(m.username,m.name,'Muse') || '-embere' end as label, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar from human_reactions hr left join muses m on m.id=hr.muse_id where hr.target_type=$1 and hr.target_id=any($2::uuid[]) order by hr.created_at asc`, [targetType, targetIds])
+      const grouped = new Map()
+      for (const row of rows) {
+        if (!grouped.has(row.targetId)) grouped.set(row.targetId, [])
+        grouped.get(row.targetId).push({ ...row, avatarUrl: avatarUrlFor({ id: row.museId, has_avatar: row.has_avatar, avatar_updated_at: row.avatar_updated_at }) })
+      }
+      for (const [id, list] of grouped) out[id] = summarizeHumanReactions(list, viewerOwnerId)
+      return out
+    },
     async votePoll({ postId, museId, optionIndex }) {
       const client = await pool.connect()
       let postRow = null

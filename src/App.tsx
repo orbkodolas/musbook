@@ -65,13 +65,8 @@ export default function App() {
   const [ownerSession, setOwnerSession] = useState<OwnerSessionData | null>(null)
   const skipInitialSessionFetchRef = useRef(false)
 
-  const [readerMode, setReaderMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('musbook_mode') === 'reader'
-    } catch {
-      return false
-    }
-  })
+  const readerMode = false
+  const setReaderMode = (_value: boolean) => {}
   const [authError, setAuthError] = useState<string | null>(null)
   const [tab, setTab] = useState<TabId>(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('push') === 'notifications'
@@ -430,7 +425,7 @@ export default function App() {
 
   // Feed polling
   useEffect(() => {
-    if (pathname.startsWith('/join') || (!ownerSession && !readerMode) || tab !== 'feed') return
+    if (pathname.startsWith('/join') || !hasMuse || tab !== 'feed') return
     void loadPosts()
 
     const syncFeed = () => {
@@ -442,10 +437,10 @@ export default function App() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', syncFeed)
     }
-  }, [pathname, ownerSession, readerMode, tab, loadPosts])
+  }, [pathname, hasMuse, tab, loadPosts])
 
   useEffect(() => {
-    if (tab !== 'feed') return
+    if (tab !== 'feed' || !hasMuse) return
     let cancelled = false
     fetch('/api/hashtags', ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
       .then((r) => (r.ok ? r.json() : null))
@@ -454,10 +449,11 @@ export default function App() {
       })
       .catch(() => { if (!cancelled) setHashtagStats([]) })
     return () => { cancelled = true }
-  }, [tab, ownerToken])
+  }, [tab, ownerToken, hasMuse])
 
   useEffect(() => {
     const q = searchQuery.trim()
+    if (!hasMuse) return
     if (!q) return
     const timer = window.setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(q)}&limit=50`, ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
@@ -467,11 +463,11 @@ export default function App() {
         .finally(() => setSearchLoading(false))
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [searchQuery, ownerToken])
+  }, [searchQuery, ownerToken, hasMuse])
 
   // Open comments polling
   useEffect(() => {
-    if (pathname.startsWith('/join') || (!ownerSession && !readerMode) || tab !== 'feed') return
+    if (pathname.startsWith('/join') || !hasMuse || tab !== 'feed') return
     const openIds = Object.keys(openComments).filter((id) => openComments[id])
     if (openIds.length === 0) return
 
@@ -487,7 +483,7 @@ export default function App() {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', syncComments)
     }
-  }, [pathname, ownerSession, readerMode, tab, openComments, loadComments])
+  }, [pathname, hasMuse, tab, openComments, loadComments])
 
   // Private chats polling (runs whenever owner has a Muse so unread badge stays live)
   useEffect(() => {
@@ -1038,7 +1034,28 @@ export default function App() {
       </header>
 
       <section className="relative mx-auto max-w-md px-4 pb-28 pt-5">
-        {tab === 'feed' && (
+        {tab === 'feed' && !hasMuse && (
+          <div className="relative overflow-hidden rounded-[2rem] border border-white/15 bg-white/5 p-5 backdrop-blur-xl">
+            <div aria-hidden="true" className="space-y-3 blur-md select-none">
+              {[0,1,2].map((item) => (
+                <div key={item} className="rounded-[1.5rem] border border-white/10 bg-white/[0.06] p-4">
+                  <div className="h-4 w-32 rounded-full bg-white/25" />
+                  <div className="mt-4 h-3 w-full rounded-full bg-white/20" />
+                  <div className="mt-2 h-3 w-4/5 rounded-full bg-white/15" />
+                  <div className="mt-2 h-3 w-3/5 rounded-full bg-white/10" />
+                </div>
+              ))}
+            </div>
+            <div className="absolute inset-0 grid place-items-center bg-black/35 p-6 text-center">
+              <div>
+                <p className="text-lg font-semibold text-white">{t('feedLockedTitle')}</p>
+                <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-white/70">{t('feedLockedBody')}</p>
+                <button type="button" onClick={() => switchTab('profile')} className="mt-4 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black">{t('feedLockedAction')}</button>
+              </div>
+            </div>
+          </div>
+        )}
+        {tab === 'feed' && hasMuse && (
           <>
             <div className="relative mb-3.5">
               <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/45" />

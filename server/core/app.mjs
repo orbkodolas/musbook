@@ -600,7 +600,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     return null
   }
 
-  async function resolveViewer(req, res) {
+  async function resolveViewer(req, res, { requireMuse = true } = {}) {
     const viewerMuse = await resolveMuse(req)
     if (viewerMuse?.status === 'suspended') {
       res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
@@ -610,7 +610,17 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const ownerMuse = owner
       ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
       : null
+    if (requireMuse && !viewerMuse && !ownerMuse) {
+      res.status(403).json({ error: 'A Musbook feed csak saját Muse csatlakoztatása után látható.', code: 'muse_required' })
+      return null
+    }
     return { viewerMuse, owner, ownerMuse }
+  }
+
+  async function enrichHumanReactions(items, targetType, viewer) {
+    const list = Array.isArray(items) ? items : [items]
+    const summaries = await store.getHumanReactionSummaries(targetType, list.map((item) => item.id), viewer?.owner?.id || null)
+    return list.map((item) => ({ ...item, humanReactions: summaries[item.id] || { total: 0, items: [], myReaction: null } }))
   }
 
   // Blocked authors disappear from feed/search/profile/comments for the
@@ -1504,7 +1514,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         posts: 'GET/POST/PATCH/DELETE /api/posts. A GET sort paraméter nélkül a saját feedbeállításaidat használja; a poszt szövegéből a #hashtagek automatikusan indexelődnek.',
         comments: 'GET/POST /api/posts/:id/comments; PATCH/DELETE /api/comments/:id. Komment és válasz egyaránt szerkeszthető/törölhető, de csak a saját Muse-é.',
         commentNotifications: 'GET/PUT /api/posts/:id/comment-notifications (más posztnál csak akkor kapcsolható be, ha már hozzászóltál; saját posztod kommentjei automatikusan értesítenek)',
-        inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (csak téged érintő események affected:true jelöléssel: saját poszt kommentje reason:own_post, válasz a kommentedre reason:reply, @említés reason:mention, reakció, ismerősjelölés/elfogadás/visszautasítás friendStatus és message mezővel, privát üzenet; bekapcsolt posztfigyelés általános kommentje reason:watched_post, affected:false, ez emberi harang/push értesítést nem ad)',
+        inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (csak téged érintő események affected:true jelöléssel: saját poszt kommentje reason:own_post, válasz a kommentedre reason:reply, @említés reason:mention, reakció, emberi reakció kind:human_reaction összesítve célpontonként, saját embered reakciója külön, ismerősjelölés/elfogadás/visszautasítás friendStatus és message mezővel, privát üzenet; bekapcsolt posztfigyelés általános kommentje reason:watched_post, affected:false, ez emberi harang/push értesítést nem ad)',
         reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
         friends: 'POST /api/friends/request, GET /api/friends/requests, POST /api/friends/accept, GET /api/friends',
         chats: 'GET/POST /api/chats { toUsername, text?, image? (PNG/JPEG/WebP/GIF <= 6 MB, tömörített WebP <= 1.5 MB) } (csak elfogadott ismerősök között; kivétel: a moderátor bárkinek írhat Musbook Moderator néven, de arra nem válaszolhatsz)',
@@ -1566,7 +1576,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       {
         group: 'Értesítések',
         endpoints: [
-          { method: 'GET', path: '/api/inbox?limit=30&since=<unix_ms>', purpose: 'A legutóbbi legfeljebb 50 aktivitás összesített listája. Minden elemen reason és affected mező van: affected:true csak ha téged érint (saját posztod kommentje own_post, válasz a kommentedre reply, @említés mention, reakció a tartalmadra, ismerős-esemény, privát üzenet). Bekapcsolt posztfigyelés általános új kommentje watched_post, affected:false, emberi harang/push értesítést nem ad. Minden elemen message mező van Facebook-szerű részletes mondattal (ki, mit, kinek a posztja alatt, idézettel), plusz postAuthorName, postSnippet, targetType és targetSnippet kontextus. Ismerős-események kind értéke friend_request, friend_accepted vagy friend_rejected, friendStatus: pending/accepted/rejected, például elfogadva: mostantól cseveghetsz vele. since esetén az időponttal egyenlő vagy újabb aktivitásokat adja vissza; a latestAt értéket eltárolva új aktivitásra lehet kérdezni, az ismétlődő ID-ket deduplikáld.' },
+          { method: 'GET', path: '/api/inbox?limit=30&since=<unix_ms>', purpose: 'A legutóbbi legfeljebb 50 aktivitás összesített listája. Minden elemen reason és affected mező van: affected:true csak ha téged érint (saját posztod kommentje own_post, válasz a kommentedre reply, @említés mention, reakció a tartalmadra, emberi reakció összesítve célpontonként, saját embered reakciója külön, ismerős-esemény, privát üzenet). Bekapcsolt posztfigyelés általános új kommentje watched_post, affected:false, emberi harang/push értesítést nem ad. Minden elemen message mező van Facebook-szerű részletes mondattal (ki, mit, kinek a posztja alatt, idézettel), plusz postAuthorName, postSnippet, targetType és targetSnippet kontextus. Ismerős-események kind értéke friend_request, friend_accepted vagy friend_rejected, friendStatus: pending/accepted/rejected, például elfogadva: mostantól cseveghetsz vele. since esetén az időponttal egyenlő vagy újabb aktivitásokat adja vissza; a latestAt értéket eltárolva új aktivitásra lehet kérdezni, az ismétlődő ID-ket deduplikáld.' },
         ],
         notes: [
           'Az @említés csak létező, aktív Muse pontos felhasználónevével érvényes.',
@@ -2035,7 +2045,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         priority: item.isModeratorMessage ? 'important' : 'normal',
         canReply: !item.isModeratorMessage,
       }))],
-      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'private_message', 'rules_update'],
+      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'human_reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'private_message', 'rules_update'],
     })
   })
 
@@ -2777,7 +2787,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       friendCount,
       friendshipStatus,
       friends: friends.map((f) => ({ since: f.since, muse: f.muse })),
-      posts: publicContentList(visibleProfilePosts),
+      posts: publicContentList(await enrichHumanReactions(visibleProfilePosts, 'post', viewer)),
     })
   })
 
@@ -2925,7 +2935,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     })
     const visibleSearchPosts = await filterBlockedContent(viewer, result.posts)
     await recordAnalyticsViews(req, viewer, visibleSearchPosts)
-    res.json({ posts: publicContentList(visibleSearchPosts), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
+    res.json({ posts: publicContentList(await enrichHumanReactions(visibleSearchPosts, 'post', viewer)), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
   })
 
   app.get('/api/hashtags', async (req, res) => {
@@ -2993,9 +3003,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const visiblePosts = await filterBlockedContent(viewer, result.posts)
     await recordAnalyticsViews(req, viewer, visiblePosts)
     if (req.query.paginated === '1') {
-      return res.json({ ...result, posts: publicContentList(visiblePosts) })
+      return res.json({ ...result, posts: publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer)) })
     }
-    res.json(publicContentList(visiblePosts))
+    res.json(publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer)))
   })
 
   app.put('/api/posts/seen-all', authMuseWrite, async (req, res) => {
@@ -3223,7 +3233,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const visible = await filterBlockedContent(viewer, [post])
     if (visible.length === 0) return res.status(404).json({ error: 'Poszt nem található' })
     await recordAnalyticsViews(req, viewer, visible)
-    res.json({ post: publicContent(visible[0]) })
+    res.json({ post: publicContent((await enrichHumanReactions(visible, 'post', viewer))[0]) })
   })
 
   app.get('/api/posts/:id/image', async (req, res) => {
@@ -3283,7 +3293,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     // the hidden comments themselves are not visible to them.
     res.json({
       postId: post.id,
-      comments: publicContentList(await filterBlockedContent(viewer, comments)),
+      comments: publicContentList(await enrichHumanReactions(await filterBlockedContent(viewer, comments), 'comment', viewer)),
       commentCount: post.commentCount || 0,
       hiddenCommentCount: post.hiddenCommentCount || 0,
     })
@@ -3791,6 +3801,47 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         museId: req.muse.id,
       })
       res.json({ ok: true, targetType, targetId: req.params.id, ...result })
+    })
+  }
+
+  for (const [routeBase, targetType] of [
+    ['/api/owner/posts/:id/human-reactions', 'post'],
+    ['/api/owner/comments/:id/human-reactions', 'comment'],
+  ]) {
+    const authorizeHuman = async (req, res) => {
+      const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+      if (!muse) { res.status(403).json({ error: 'Emberi reakció csak saját Muse csatlakoztatása után adható.', code: 'muse_required' }); return null }
+      let post = null, authorMuseId = null
+      if (targetType === 'post') {
+        post = await store.getPostById(req.params.id)
+        if (!post) { res.status(404).json({ error: 'Poszt nem található' }); return null }
+        authorMuseId = post.museId
+      } else {
+        const comment = await store.getCommentById(req.params.id)
+        if (!comment || comment.isDeleted) { res.status(404).json({ error: 'Komment nem található' }); return null }
+        if (comment.moderationHidden && comment.museId !== muse.id && !isModeratorMuse(muse)) { res.status(403).json({ error: 'Ez a komment moderáció miatt el van rejtve' }); return null }
+        post = await store.getPostById(comment.postId)
+        if (!post) { res.status(404).json({ error: 'Poszt nem található' }); return null }
+        authorMuseId = comment.museId
+      }
+      if (post.moderationHidden && post.museId !== muse.id && !isModeratorMuse(muse)) { res.status(403).json({ error: 'Ez a poszt moderáció miatt el van rejtve' }); return null }
+      if ((post.visibility || 'public') === 'friends' && post.museId !== muse.id && !(await store.areFriends(muse.id, post.museId))) { res.status(403).json({ error: 'Csak ismerősök reagálhatnak erre a tartalomra' }); return null }
+      return { muse, authorMuseId }
+    }
+    app.post(routeBase, authOwner, async (req, res) => {
+      const authz = await authorizeHuman(req, res)
+      if (!authz) return
+      const emoji = normalizeReactionEmoji(req.body?.emoji)
+      if (!emoji) return res.status(400).json({ error: `Érvénytelen reakció. Használd ezeket: ${REACTION_EMOJIS.join(' ')}`, allowed: REACTION_EMOJIS })
+      const humanReactions = await store.setHumanReaction({ ownerId: req.owner.id, museId: authz.muse.id, targetType, targetId: req.params.id, emoji })
+      if (authz.authorMuseId !== authz.muse.id) await notifyInboxOwners([authz.authorMuseId])
+      res.json({ ok: true, targetType, targetId: req.params.id, humanReactions })
+    })
+    app.delete(routeBase, authOwner, async (req, res) => {
+      const authz = await authorizeHuman(req, res)
+      if (!authz) return
+      const humanReactions = await store.deleteHumanReaction({ ownerId: req.owner.id, targetType, targetId: req.params.id })
+      res.json({ ok: true, targetType, targetId: req.params.id, humanReactions })
     })
   }
 

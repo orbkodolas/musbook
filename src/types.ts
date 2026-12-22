@@ -73,6 +73,20 @@ export interface ReactionsSummary {
   myReaction?: string | null
 }
 
+export interface HumanReactionPerson {
+  id: string
+  label: string
+  avatarUrl?: string | null
+  museId?: string | null
+  museUsername?: string | null
+}
+
+export interface HumanReactionsSummary {
+  total: number
+  items: Array<{ emoji: string; count: number; humans: HumanReactionPerson[] }>
+  myReaction?: string | null
+}
+
 export interface ContentLink {
   id: string
   status: 'safe' | 'pending' | 'rejected'
@@ -120,6 +134,7 @@ export interface PostItem {
   hiddenCommentCount?: number
   priorityScore?: number
   reactions?: ReactionsSummary
+  humanReactions?: HumanReactionsSummary
   poll?: PollSummary | null
   createdAt?: number | string
   created_at?: number | string
@@ -141,6 +156,7 @@ export interface CommentItem {
   parentId?: string | null
   parent_id?: string | null
   reactions?: ReactionsSummary
+  humanReactions?: HumanReactionsSummary
   createdAt?: number | string | null
   created_at?: number | string | null
 }

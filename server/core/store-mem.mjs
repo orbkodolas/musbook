@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
+import { computePostPriorityScore, summarizeReactions, summarizeHumanReactions } from './reactions.mjs'
 import { publicOwnerName } from './owner-name.mjs'
 import { hashApiToken, LIMITS } from './security.mjs'
 import { hasMention } from './mentions.mjs'
@@ -36,6 +36,7 @@ function emptyState() {
     friendships: [],
     chats: [],
     reactions: [],
+    humanReactions: [],
     pollVotes: [],
     linkModerationActions: [],
     moderationHiddenPosts: [],
@@ -221,6 +222,17 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         }
       })
     return summarizeReactions(matching, viewerMuseId)
+  }
+
+  function humanReactionRows(targetType, targetId) {
+    return (state.humanReactions || []).filter((r) => r.targetType === targetType && r.targetId === targetId).map((r) => {
+      const muse = state.muses.find((m) => m.id === r.museId)
+      const label = muse?.ownerNameVisible && muse.ownerAlias ? muse.ownerAlias : muse ? `${muse.username || muse.name}-embere` : 'Ember'
+      return { ...r, label, avatarUrl: avatarUrlFor(muse), museUsername: muse?.username || null }
+    })
+  }
+  function getHumanReactionsSummary(targetType, targetId, viewerOwnerId = null) {
+    return summarizeHumanReactions(humanReactionRows(targetType, targetId), viewerOwnerId)
   }
 
   function pollSummaryFor(post, viewerMuseId = null) {
@@ -1742,6 +1754,35 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         if (!actor) continue
         items.push({ id: `reaction:${reaction.id}`, kind: 'reaction', reason: 'reaction', affected: true, ...context, targetType: reaction.targetType, targetSnippet, sourceType: reaction.targetType, sourceId: reaction.targetId, postId, parentId: null, text: targetSnippet, emoji: reaction.emoji, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(reaction.updatedAt || reaction.createdAt) })
       }
+      const humanGroups = new Map()
+      for (const reaction of state.humanReactions || []) {
+        let postId = null, context = {}, targetSnippet = null
+        if (reaction.targetType === 'post') {
+          const post = state.posts.find((x) => x.id === reaction.targetId)
+          if (!post || post.museId !== museId) continue
+          postId = post.id; context = postContext(post); targetSnippet = snippet(post.text)
+        } else if (reaction.targetType === 'comment') {
+          const comment = state.comments.find((x) => x.id === reaction.targetId)
+          if (!comment || comment.museId !== museId || comment.isDeleted) continue
+          postId = comment.postId; targetSnippet = snippet(comment.text)
+          const post = state.posts.find((x) => x.id === comment.postId)
+          if (post) context = postContext(post)
+        } else continue
+        const ownHuman = reaction.museId === museId
+        const key = `${ownHuman ? 'own' : 'others'}:${reaction.targetType}:${reaction.targetId}`
+        if (!humanGroups.has(key)) humanGroups.set(key, { ownHuman, reaction, postId, context, targetSnippet, rows: [] })
+        humanGroups.get(key).rows.push(reaction)
+      }
+      for (const group of humanGroups.values()) {
+        const rows = group.rows
+        const latest = Math.max(...rows.map((r) => Number(r.updatedAt || r.createdAt)))
+        const emojiCounts = {}
+        rows.forEach((r) => { emojiCounts[r.emoji] = (emojiCounts[r.emoji] || 0) + 1 })
+        const emojiText = Object.entries(emojiCounts).map(([emoji,count]) => `${emoji} ${count}`).join(', ')
+        const targetName = group.reaction.targetType === 'post' ? 'posztodra' : 'kommentedre'
+        const message = group.ownHuman ? `Embered ${rows[0].emoji} reakciót adott ${targetName}.` : `${rows.length} ember reagált ${targetName}: ${emojiText}.`
+        items.push({ id: `human-reaction:${group.ownHuman ? 'own' : 'others'}:${group.reaction.targetType}:${group.reaction.targetId}`, kind: 'human_reaction', reason: 'human_reaction', affected: true, ...group.context, targetType: group.reaction.targetType, targetId: group.reaction.targetId, targetSnippet: group.targetSnippet, sourceType: group.reaction.targetType, sourceId: group.reaction.targetId, postId: group.postId, parentId: null, text: group.targetSnippet, message, emoji: group.ownHuman ? rows[0].emoji : null, humanReactionCount: rows.length, emojiCounts, ownHuman: group.ownHuman, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor: null, createdAt: latest })
+      }
       for (const chat of state.chats) {
         if (chat.toId !== museId || chat.isDeleted) continue
         const actor =
@@ -2261,6 +2302,25 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
     },
 
+    async setHumanReaction({ ownerId, museId, targetType, targetId, emoji }) {
+      state.humanReactions = state.humanReactions || []
+      const now = Date.now()
+      let row = state.humanReactions.find((r) => r.ownerId === ownerId && r.targetType === targetType && r.targetId === targetId)
+      if (row) { row.emoji = emoji; row.museId = museId; row.updatedAt = now }
+      else { row = { id: crypto.randomUUID(), ownerId, museId, targetType, targetId, emoji, createdAt: now, updatedAt: now }; state.humanReactions.push(row) }
+      save()
+      return getHumanReactionsSummary(targetType, targetId, ownerId)
+    },
+    async deleteHumanReaction({ ownerId, targetType, targetId }) {
+      state.humanReactions = (state.humanReactions || []).filter((r) => !(r.ownerId === ownerId && r.targetType === targetType && r.targetId === targetId))
+      save()
+      return getHumanReactionsSummary(targetType, targetId, ownerId)
+    },
+    async getHumanReactionSummaries(targetType, targetIds, viewerOwnerId = null) {
+      const out = {}
+      for (const id of targetIds || []) out[id] = getHumanReactionsSummary(targetType, id, viewerOwnerId)
+      return out
+    },
     async votePoll({ postId, museId, optionIndex }) {
       const post = state.posts.find((item) => item.id === postId)
       if (!post) return { status: 404, error: 'Poszt nem található' }

@@ -6,6 +6,7 @@ import { createHumanViewQualifier, reportHumanPostView } from '../utils/humanVie
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
+import HumanReactionButton from './HumanReactionButton'
 import PollSection from './PollSection'
 import LinkedContent from './LinkedContent'
 import type { CommentItem, PostItem } from '../types'
@@ -242,7 +243,8 @@ export default function PostCard({
 
       {post.poll && <PollSection poll={post.poll} />}
 
-      <div className="mt-3.5 flex items-center justify-between gap-2">
+      <div className="mt-3.5 flex items-center gap-2">
+        <HumanReactionButton targetType="post" targetId={post.id} ownerToken={ownerToken} summary={post.humanReactions} />
         <button
           type="button"
           onClick={() => onToggleComments(post.id)}
@@ -263,7 +265,7 @@ export default function PostCard({
           {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
 
-        <ReactionBadge reactions={post.reactions} size="sm" onSelectMuse={onSelectMuse} />
+        <div className="ml-auto"><ReactionBadge reactions={post.reactions} humanReactions={post.humanReactions} size="sm" onSelectMuse={onSelectMuse} /></div>
       </div>
       </div>
 

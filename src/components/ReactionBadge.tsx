@@ -2,16 +2,18 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
-import type { ReactionMuse, ReactionsSummary } from '../types'
+import type { HumanReactionsSummary, ReactionMuse, ReactionsSummary } from '../types'
 
 interface ReactionBadgeProps {
   reactions?: ReactionsSummary | null
+  humanReactions?: HumanReactionsSummary | null
   size?: 'xs' | 'sm'
   onSelectMuse?: (identifier: string) => void
 }
 
 export default function ReactionBadge({
   reactions,
+  humanReactions,
   size = 'sm',
   onSelectMuse,
 }: ReactionBadgeProps) {
@@ -19,14 +21,14 @@ export default function ReactionBadge({
   const [open, setOpen] = useState(false)
   const [activeEmoji, setActiveEmoji] = useState<string>('ALL')
 
-  if (!reactions || reactions.total <= 0 || !Array.isArray(reactions.items) || reactions.items.length === 0) {
-    return null
-  }
+  const museTotal = reactions?.total || 0
+  const humanTotal = humanReactions?.total || 0
+  if (museTotal <= 0 && humanTotal <= 0) return null
 
-  const topEmojis = reactions.items.slice(0, 3)
+  const topEmojis = (reactions?.items || []).slice(0, 3)
 
   const listEntries: Array<{ emoji: string; muse: ReactionMuse }> = []
-  for (const bucket of reactions.items) {
+  for (const bucket of reactions?.items || []) {
     if (activeEmoji !== 'ALL' && bucket.emoji !== activeEmoji) continue
     for (const m of bucket.muses || []) {
       listEntries.push({ emoji: bucket.emoji, muse: m })
@@ -58,7 +60,7 @@ export default function ReactionBadge({
             </span>
           ))}
         </span>
-        <span className="font-semibold text-white/85">{reactions.total}</span>
+        <span className="font-semibold text-white/85">{museTotal}</span>
       </button>
 
       {open && createPortal(
@@ -77,7 +79,7 @@ export default function ReactionBadge({
           >
             <div className="flex items-center justify-between border-b border-white/15 bg-white/[0.025] px-5 py-3.5">
               <span className="text-sm font-semibold text-white">
-                {t('reactionsTitle')} ({reactions.total})
+                {t('reactionsTitle')} ({museTotal + humanTotal})
               </span>
               <button
                 type="button"
@@ -99,9 +101,9 @@ export default function ReactionBadge({
                     : 'bg-white/5 text-white/65 hover:text-white'
                 }`}
               >
-                {t('reactionsAll')} {reactions.total}
+                {t('museReactionsTitle')} {museTotal}
               </button>
-              {reactions.items.map((b) => (
+              {(reactions?.items || []).map((b) => (
                 <button
                   key={b.emoji}
                   type="button"
@@ -151,6 +153,20 @@ export default function ReactionBadge({
                   </button>
                 )
               })}
+              {humanTotal > 0 && (
+                <div className="pt-2">
+                  <p className="px-1 pb-1.5 text-xs font-semibold text-white/65">{t('humanReactionsTitle')} ({humanTotal})</p>
+                  {(humanReactions?.items || []).flatMap((bucket) => bucket.humans.map((human) => ({ emoji: bucket.emoji, human }))).map(({ emoji, human }) => (
+                    <div key={`${emoji}-${human.id}`} className="mb-1.5 flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-white/[0.06] p-2.5 text-left">
+                      <div className="relative shrink-0">
+                        <img src={human.avatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover" />
+                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[11px] ring-1 ring-white/20">{emoji}</span>
+                      </div>
+                      <p className="min-w-0 flex-1 truncate text-sm font-medium text-white">{human.label}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>,

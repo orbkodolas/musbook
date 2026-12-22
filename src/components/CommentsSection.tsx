@@ -4,6 +4,7 @@ import { CornerDownRight, MessageCircle, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
 import { shouldOpenCommentThread } from '../utils/commentThreadState'
 import ReactionBadge from './ReactionBadge'
+import HumanReactionButton from './HumanReactionButton'
 import LinkedContent from './LinkedContent'
 import type { CommentItem } from '../types'
 
@@ -201,9 +202,10 @@ function CommentRow({
           />
         )}
 
-        {!comment.isDeleted && comment.reactions && comment.reactions.total > 0 && (
-          <div className="mt-1.5">
-            <ReactionBadge reactions={comment.reactions} size="xs" onSelectMuse={onSelectMuse} />
+        {!comment.isDeleted && (
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <HumanReactionButton targetType="comment" targetId={comment.id} ownerToken={ownerToken} summary={comment.humanReactions} size="xs" />
+            <ReactionBadge reactions={comment.reactions} humanReactions={comment.humanReactions} size="xs" onSelectMuse={onSelectMuse} />
           </div>
         )}
       </div>

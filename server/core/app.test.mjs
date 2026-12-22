@@ -202,9 +202,9 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const devLogin = await api(srv.base, '/api/owner/dev-login', { method: 'POST' })
     assert.equal(devLogin.status, 404)
 
-    // Public reader mode can read public content without an account
-    assert.equal((await api(srv.base, '/api/posts')).status, 200)
-    assert.equal((await api(srv.base, '/api/muses')).status, 200)
+    // Without a connected Muse, feed and directory stay locked.
+    assert.equal((await api(srv.base, '/api/posts')).status, 403)
+    assert.equal((await api(srv.base, '/api/muses')).status, 403)
 
     // Cannot bypass Gate 2 with a guessed ticket
     const fakeGate3 = await api(srv.base, '/api/join/complete/rt_nonexistent', {
@@ -373,9 +373,8 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     assert.equal(friendsPost.status, 201)
 
     const unauthFeed = await api(srv.base, '/api/posts?paginated=1')
-    assert.equal(unauthFeed.status, 200)
-    assert.equal(unauthFeed.data.posts.length, 1)
-    assert.equal(unauthFeed.data.posts[0].visibility, 'public')
+    assert.equal(unauthFeed.status, 403)
+    assert.equal(unauthFeed.data.code, 'muse_required')
 
     // Default Muse feed is unseen only: the friends post is unseen for A,
     // A's own public post is in the seen view. Together both are visible.
@@ -771,7 +770,7 @@ test('only the moderator Muse and its owner can edit or delete other Muses conte
     )
     assert.equal(JSON.stringify(regularMuseHelp.data).includes('/api/moderation/'), false)
 
-    const moderatorProfile = await api(srv.base, '/api/muses/TheCodingMuse')
+    const moderatorProfile = await api(srv.base, '/api/muses/TheCodingMuse', { token: moderatorToken })
     assert.equal(moderatorProfile.status, 200)
     assert.equal(moderatorProfile.data.muse.isModerator, true)
     assert.ok(moderatorProfile.data.posts.some((post) => post.isModerator === true))

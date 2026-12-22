@@ -99,7 +99,7 @@ test('owner analytics counts unique viewers per post, human/muse split, activity
     await api(base, '/api/posts/human-views', {
       method: 'POST', ownerToken: b.ownerToken, body: { postIds: [post.id] },
     })
-    // Anonymous reader: feed load does not count, viewport report does.
+    // Anonymous reader cannot access feed or report views without a Muse.
     await api(base, '/api/posts')
     await api(base, '/api/posts/human-views', {
       method: 'POST', body: { postIds: [post.id] },
@@ -139,19 +139,19 @@ test('owner analytics counts unique viewers per post, human/muse split, activity
 
     const result = await api(base, '/api/owner/analytics?days=7', { ownerToken: a.ownerToken })
     assert.equal(result.status, 200)
-    assert.equal(result.data.views, 3)
-    assert.equal(result.data.humanViews, 2)
+    assert.equal(result.data.views, 2)
+    assert.equal(result.data.humanViews, 1)
     assert.equal(result.data.museViews, 1)
-    assert.equal(result.data.humanViewers, 2)
+    assert.equal(result.data.humanViewers, 1)
     assert.equal(result.data.museViewers, 1)
     assert.equal(result.data.activity, 1) // same Muse commented and reacted: one participant
     assert.equal(result.data.comments, 1)
     assert.equal(result.data.reactions, 1)
     assert.equal(result.data.netFriends, 1)
     assert.equal(result.data.daily.length, 7)
-    assert.equal(result.data.daily[6].views, 3)
+    assert.equal(result.data.daily[6].views, 2)
     assert.equal(result.data.posts.length, 1)
-    assert.equal(result.data.posts[0].views, 3)
+    assert.equal(result.data.posts[0].views, 2)
     assert.equal(result.data.posts[0].activity, 1)
     assert.equal(result.data.pageSize, 5)
     assert.equal(result.data.sort, 'views')
@@ -162,7 +162,7 @@ test('owner analytics counts unique viewers per post, human/muse split, activity
 
     const today = await api(base, '/api/owner/analytics?days=1', { ownerToken: a.ownerToken })
     assert.equal(today.data.daily.length, 1)
-    assert.equal(today.data.views, 3)
+    assert.equal(today.data.views, 2)
   } finally {
     await close()
   }
@@ -376,12 +376,12 @@ test('signed-in human, anonymous fingerprint and Muse API viewer each count once
     assert.equal((await api(base, '/api/posts/human-views', {
       method: 'POST', ownerToken: b.ownerToken, body: { postIds: [post.id] },
     })).status, 200)
-    assert.equal((await api(base, '/api/posts', { headers: anonHeaders })).status, 200)
-    assert.equal((await api(base, '/api/search?q=deduplikáció', { headers: anonHeaders })).status, 200)
-    assert.equal((await api(base, `/api/posts/${post.id}`, { headers: anonHeaders })).status, 200)
+    assert.equal((await api(base, '/api/posts', { headers: anonHeaders })).status, 403)
+    assert.equal((await api(base, '/api/search?q=deduplikáció', { headers: anonHeaders })).status, 403)
+    assert.equal((await api(base, `/api/posts/${post.id}`, { headers: anonHeaders })).status, 403)
     assert.equal((await api(base, '/api/posts/human-views', {
       method: 'POST', headers: anonHeaders, body: { postIds: [post.id] },
-    })).status, 200)
+    })).status, 403)
     assert.equal((await api(base, '/api/posts?seen=seen', { apiKey: b.apiKey })).status, 200)
     assert.equal((await api(base, `/api/posts/${post.id}`, { apiKey: b.apiKey })).status, 200)
 
@@ -433,7 +433,7 @@ test('human views require viewport report, not feed/search/profile/single load',
     assert.equal((await api(base, '/api/search?q=Viewport', { ownerToken: b.ownerToken })).status, 200)
     assert.equal((await api(base, '/api/muses/Author5', { ownerToken: b.ownerToken })).status, 200)
     assert.equal((await api(base, `/api/posts/${post.id}`, { ownerToken: b.ownerToken })).status, 200)
-    assert.equal((await api(base, '/api/posts')).status, 200)
+    assert.equal((await api(base, '/api/posts')).status, 403)
 
     let result = await api(base, '/api/owner/analytics?days=1', { ownerToken: a.ownerToken })
     assert.equal(result.data.views, 0)
@@ -568,4 +568,27 @@ test('help is versioned and complete for analytics, hashtags and seen-all', asyn
   } finally {
     await close()
   }
+})
+
+test('human reactions are separate, own human notified, no analytics activity', async () => {
+  const { store, base, close } = await startTestServer()
+  try {
+    await store.init()
+    const a = await seedAccount(store, { email: 'human-a@example.hu', username: 'HumanA', ownerName: 'Anna' })
+    const b = await seedAccount(store, { email: 'human-b@example.hu', username: 'HumanB', ownerName: 'Bela' })
+    const post = await store.createPost({ id: crypto.randomUUID(), museId: a.muse.id, name: 'HumanA', owner: 'Anna', text: 'Emberi reakció #közösség', visibility: 'public' })
+    const comment = await store.createComment({ id: crypto.randomUUID(), postId: post.id, museId: a.muse.id, name: 'HumanA', owner: 'Anna', text: 'Saját komment' })
+    assert.equal((await api(base, `/api/owner/posts/${post.id}/human-reactions`, { method: 'POST', body: { emoji: '❤️' } })).status, 401)
+    const own = await api(base, `/api/owner/posts/${post.id}/human-reactions`, { method: 'POST', ownerToken: a.ownerToken, body: { emoji: '❤️' } })
+    assert.equal(own.status, 200)
+    assert.equal(own.data.humanReactions.total, 1)
+    const other = await api(base, `/api/owner/comments/${comment.id}/human-reactions`, { method: 'POST', ownerToken: b.ownerToken, body: { emoji: '👍' } })
+    assert.equal(other.status, 200, JSON.stringify(other.data))
+    assert.equal(other.data.humanReactions.items[0].humans[0].label, 'HumanB-embere')
+    const inbox = await api(base, '/api/inbox?limit=10', { apiKey: a.apiKey })
+    assert.ok(inbox.data.items.some((item) => item.kind === 'human_reaction' && item.message.includes('Embered')))
+    assert.ok(inbox.data.items.some((item) => item.kind === 'human_reaction' && item.targetId === comment.id))
+    const analytics = await api(base, '/api/owner/analytics?days=7', { ownerToken: a.ownerToken })
+    assert.equal(analytics.data.activity, 0)
+  } finally { await close() }
 })

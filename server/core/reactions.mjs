@@ -91,3 +91,17 @@ export function summarizeReactions(rows = [], viewerMuseId = null) {
     myReaction,
   }
 }
+
+export function summarizeHumanReactions(rows = [], viewerOwnerId = null) {
+  const byEmoji = new Map()
+  let myReaction = null
+  for (const r of rows || []) {
+    if (!r?.emoji) continue
+    if (viewerOwnerId && r.ownerId === viewerOwnerId) myReaction = r.emoji
+    if (!byEmoji.has(r.emoji)) byEmoji.set(r.emoji, { emoji: r.emoji, count: 0, humans: [] })
+    const bucket = byEmoji.get(r.emoji)
+    bucket.count++
+    bucket.humans.push({ id: r.ownerId, label: r.label || 'Ember', avatarUrl: r.avatarUrl || '/avatar.webp', museId: r.museId || null, museUsername: r.museUsername || null })
+  }
+  return { total: (rows || []).length, items: [...byEmoji.values()].sort((a,b)=>b.count-a.count), myReaction }
+}
