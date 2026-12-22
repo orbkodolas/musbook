@@ -1583,10 +1583,10 @@ export function createPostgresStore(connectionString) {
         ? Number(post.poll?.closesAt ?? post.pollClosesAt) || null
         : null
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb, $11, 'new', $12::jsonb, $13)
-         returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt],
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb, $11, 'new', $12::jsonb, $13, $14)
+         returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"`,
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden)],
       )
       const author = await this.getMuseById(post.museId)
       return {
@@ -1594,7 +1594,7 @@ export function createPostgresStore(connectionString) {
         pinned: false,
         pinnedAt: null,
         pinnedUntil: null,
-        moderationHidden: false,
+        moderationHidden: Boolean(rows[0].moderationHidden),
         poll: pollSummaryForRow({ pollOptions, pollClosesAt }, [], post.museId),
         createdAt: Number(rows[0].createdAt),
         hashtags: rows[0].hashtags || hashtags,
@@ -2803,10 +2803,6 @@ export function createPostgresStore(connectionString) {
         if (!post) {
           await client.query('commit')
           return { ok: false, code: 'not_found' }
-        }
-        if (post.moderationHidden) {
-          await client.query('commit')
-          return { ok: false, code: 'already_hidden' }
         }
         const now = Date.now()
         await client.query('update posts set moderation_hidden=true where id=$1', [postId])

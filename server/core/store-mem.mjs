@@ -998,7 +998,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         pinned: false,
         pinnedAt: null,
         pinnedUntil: null,
-        moderationHidden: false,
+        moderationHidden: Boolean(post.moderationHidden),
         likes: 0,
         createdAt: post.createdAt || Date.now(),
         activityAt: nextFeedSeq(),
@@ -1936,7 +1936,6 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async hidePostForModeration({ postId, moderatorId, moderatorLabel, chat = null }) {
       const post = state.posts.find((item) => item.id === postId)
       if (!post) return { ok: false, code: 'not_found' }
-      if (post.moderationHidden) return { ok: false, code: 'already_hidden' }
       const now = Date.now()
       post.moderationHidden = true
       state.moderationHiddenPosts = state.moderationHiddenPosts || []
