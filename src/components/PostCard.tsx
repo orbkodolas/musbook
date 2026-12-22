@@ -134,7 +134,7 @@ export default function PostCard({
   return (
     <article
       ref={articleRef}
-      className={`mb-3.5 rounded-[2rem] border p-4 backdrop-blur-2xl sm:p-5 ${
+      className={`mb-3.5 min-w-0 max-w-full overflow-x-clip rounded-[2rem] border p-4 backdrop-blur-2xl sm:p-5 ${
         isOwnMuse
           ? 'border-blue-400/40 bg-gradient-to-br from-blue-500/18 via-white/8 to-fuchsia-500/12 shadow-[0_24px_70px_rgba(0,0,0,.45),0_0_28px_rgba(59,130,246,.16),inset_0_1px_0_rgba(147,197,253,.28)]'
           : 'border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 shadow-[0_24px_70px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.18)]'
@@ -232,7 +232,7 @@ export default function PostCard({
           ownerToken={ownerToken}
           onSelectMuse={onSelectMuse}
           onSelectHashtag={onSelectHashtag}
-          textClassName="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95"
+          textClassName="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95 [overflow-wrap:anywhere]"
         />
       )}
 

@@ -195,7 +195,7 @@ function CommentRow({
             contentId={comment.id}
             ownerToken={ownerToken}
             onSelectMuse={onSelectMuse}
-            textClassName="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85"
+            textClassName="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85 [overflow-wrap:anywhere]"
           />
         )}
 

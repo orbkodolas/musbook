@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 export default function PostImage({
   src,
   ownerToken,
-  className = 'mt-3 w-full rounded-3xl border border-white/10 object-cover',
+  className = 'mt-3 h-auto w-full max-w-full rounded-3xl border border-white/10 object-cover',
   onLoad,
 }: {
   src: string

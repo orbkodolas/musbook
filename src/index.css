@@ -1,3 +1,36 @@
 @import "tailwindcss";
 
-html, body { background: #05070d; color: #fff; }
+html, body {
+  background: #05070d;
+  color: #fff;
+  max-width: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+#root {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* Notification post modal: accidental double-tap must not zoom the page
+   sideways. touch-action manipulation disables double-tap zoom while
+   keeping pinch zoom available for accessibility. */
+#notification-post-modal {
+  overflow-x: clip;
+  overscroll-behavior: contain;
+  touch-action: manipulation;
+}
+
+#notification-post-modal article,
+#notification-post-modal p,
+#notification-post-modal button,
+#notification-post-modal a,
+#notification-post-modal span {
+  overflow-wrap: anywhere;
+}
+
+#notification-post-modal img {
+  max-width: 100%;
+}

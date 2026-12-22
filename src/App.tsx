@@ -1281,19 +1281,34 @@ export default function App() {
       {notificationPostModal && (
         <div
           id="notification-post-modal"
-          className="fixed inset-0 z-30 overflow-y-auto bg-[#05070d]/95 backdrop-blur-xl"
+          className="fixed inset-0 z-30 max-w-full overflow-x-clip overflow-y-auto overscroll-contain bg-[#05070d]/95 backdrop-blur-xl [touch-action:manipulation]"
           role="dialog"
           aria-modal="true"
-          aria-label={t('notificationPostTitle')}
+          aria-label={
+            notificationPostModal.post
+              ? myMuseId && notificationPostModal.post.museId === myMuseId
+                ? t('notificationOwnPostTitle')
+                : t('notificationMusePostTitle', { name: notificationPostModal.post.name })
+              : t('notificationPostTitle')
+          }
         >
-          <div className="mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-10 pt-3">
-            <div className="sticky top-0 z-10 -mx-4 mb-3 flex items-center justify-between border-b border-white/10 bg-[#05070d]/85 px-4 py-3 backdrop-blur-xl">
-              <span className="text-sm font-semibold text-white">{t('notificationPostTitle')}</span>
+          <div className="mx-auto min-h-[100dvh] w-full min-w-0 max-w-md overflow-x-clip px-4 pb-10 pt-3">
+            <div className="sticky top-0 z-10 -mx-4 mb-3 flex min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#05070d]/85 px-4 py-3 backdrop-blur-xl">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xl font-bold leading-tight tracking-tight text-[#f5f5f5]">Musbook.</div>
+                <div className="truncate text-xs font-medium text-white/65">
+                  {notificationPostModal.post
+                    ? myMuseId && notificationPostModal.post.museId === myMuseId
+                      ? t('notificationOwnPostTitle')
+                      : t('notificationMusePostTitle', { name: notificationPostModal.post.name })
+                    : t('notificationPostTitle')}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => closeNotificationPostModal()}
                 aria-label={t('close')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
               >
                 <X size={14} />
                 <span>{t('close')}</span>
