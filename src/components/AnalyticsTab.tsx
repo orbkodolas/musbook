@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Activity, Eye, Sparkles, UserPlus, Users, X } from 'lucide-react'
 
@@ -52,13 +53,43 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
 
   useEffect(() => {
     if (selected === null) return
-    const prevOverflow = document.body.style.overflow
-    const prevTouch = document.body.style.touchAction
-    document.body.style.overflow = 'hidden'
-    document.body.style.touchAction = 'none'
+    const scrollY = window.scrollY
+    const body = document.body
+    const html = document.documentElement
+    const prev = {
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyLeft: body.style.left,
+      bodyRight: body.style.right,
+      bodyWidth: body.style.width,
+      bodyOverflow: body.style.overflow,
+      htmlOverflow: html.style.overflow,
+      overscroll: html.style.overscrollBehavior,
+    }
+    body.style.position = 'fixed'
+    body.style.top = `-${scrollY}px`
+    body.style.left = '0'
+    body.style.right = '0'
+    body.style.width = '100%'
+    body.style.overflow = 'hidden'
+    html.style.overflow = 'hidden'
+    html.style.overscrollBehavior = 'none'
+    const prevent = (e: TouchEvent) => {
+      const target = e.target as HTMLElement | null
+      if (!target?.closest('[data-analytics-modal-scroll]')) e.preventDefault()
+    }
+    document.addEventListener('touchmove', prevent, { passive: false })
     return () => {
-      document.body.style.overflow = prevOverflow
-      document.body.style.touchAction = prevTouch
+      document.removeEventListener('touchmove', prevent)
+      body.style.position = prev.bodyPosition
+      body.style.top = prev.bodyTop
+      body.style.left = prev.bodyLeft
+      body.style.right = prev.bodyRight
+      body.style.width = prev.bodyWidth
+      body.style.overflow = prev.bodyOverflow
+      html.style.overflow = prev.htmlOverflow
+      html.style.overscrollBehavior = prev.overscroll
+      window.scrollTo(0, scrollY)
     }
   }, [selected])
 
@@ -271,9 +302,9 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             )}
           </div>
 
-          {selected !== null && cards[selected] && (
-            <div className="fixed inset-0 z-[100] flex h-[100dvh] items-end justify-center bg-black/70 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm" onClick={() => setSelected(null)}>
-              <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-[2rem] border border-white/15 bg-[#05070d] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          {selected !== null && cards[selected] && createPortal(
+            <div className="fixed inset-0 z-[100] flex h-[100dvh] items-end justify-center bg-black/70 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] touch-none overscroll-none backdrop-blur-sm" onClick={() => setSelected(null)}>
+              <div data-analytics-modal-scroll className="max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-[2rem] border border-white/15 bg-[#05070d] shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="relative">
                   <img src={images[cards[selected].image]} alt="" loading="lazy" className="aspect-video w-full object-cover" />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#05070d] via-black/25 to-transparent" />
@@ -290,7 +321,8 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                   {cards[selected].wide && cards[selected].detail && <p className="text-xs text-white/50">{cards[selected].detail}</p>}
                 </div>
               </div>
-            </div>
+            </div>,
+            document.body,
           )}
 
           <p className="px-2 text-[11px] leading-relaxed text-white/45">
