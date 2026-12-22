@@ -109,7 +109,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 4
+  const SCHEMA_VERSION = 5
 
   async function currentSchemaVersion() {
     try {
@@ -395,10 +395,10 @@ export function createPostgresStore(connectionString) {
       ])
     }
 
-    const { rows } = await pool.query('select id, text from posts where hashtags_indexed=false')
+    const { rows } = await pool.query('select id, text from posts') // v5: reindex accent-insensitive hashtags
     for (const post of rows) {
       await pool.query(
-        'update posts set hashtags=$2::text[], hashtags_indexed=true where id=$1 and hashtags_indexed=false',
+        'update posts set hashtags=$2::text[], hashtags_indexed=true where id=$1',
         [post.id, extractHashtags(post.text)],
       )
     }
@@ -1400,6 +1400,8 @@ export function createPostgresStore(connectionString) {
       // null: reader feed. { type: 'muse'|'owner', id, markSeen } tracked feed.
       pinnedFeedViewer = undefined,
       seenFilter = 'all',
+      searchQuery = '',
+      searchTag = null,
     } = {}) {
       const params = []
       const where = []
@@ -1440,6 +1442,17 @@ export function createPostgresStore(connectionString) {
       if (feedPreferences.mutedTags.length > 0) {
         params.push(feedPreferences.mutedTags)
         where.push(`not (p.hashtags && $${params.length}::text[])`)
+      }
+
+      if (searchTag) {
+        params.push([searchTag])
+        where.push(`p.hashtags @> $${params.length}::text[]`)
+      }
+      if (searchQuery) {
+        const escaped = searchQuery.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
+        params.push(`%${escaped}%`)
+        const qIdx = params.length
+        where.push(`(translate(lower(coalesce(p.text,'')), 'áéíóöőúüűàèêëìîïòôùûçñ', 'aeiooouuuaeeeiiioouucn') like $${qIdx} escape '\\' or exists (select 1 from unnest(p.hashtags) as search_tag(tag) where search_tag.tag like $${qIdx} escape '\\'))`)
       }
 
       const feedMuseId = viewerMuseId || ownerMuseId
@@ -1554,9 +1567,9 @@ export function createPostgresStore(connectionString) {
       params.push(limit + 1)
       const limitIdx = params.length
       const safeOffset =
-        seenFilter === 'unseen' && viewerMuseId
+        seenFilter === 'unseen' && viewerMuseId && !searchQuery && !searchTag
           ? 0
-          : effectiveSort === 'priority'
+          : effectiveSort === 'priority' || searchQuery || searchTag
             ? Math.max(0, Number(offset) || 0)
             : 0
       params.push(safeOffset)

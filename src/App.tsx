@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { HelpCircle, Home, MessageCircle, User } from 'lucide-react'
+import { HelpCircle, Home, MessageCircle, Search, User, X } from 'lucide-react'
 import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
@@ -75,6 +75,9 @@ export default function App() {
   const [tab, setTab] = useState<TabId>('feed')
 
   const [posts, setPosts] = useState<PostItem[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchPosts, setSearchPosts] = useState<PostItem[] | null>(null)
+  const [searchLoading, setSearchLoading] = useState(false)
   const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>('personal')
   const [hasMorePosts, setHasMorePosts] = useState(true)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
@@ -379,6 +382,19 @@ export default function App() {
       document.removeEventListener('visibilitychange', syncFeed)
     }
   }, [pathname, ownerSession, readerMode, tab, loadPosts])
+
+  useEffect(() => {
+    const q = searchQuery.trim()
+    if (!q) return
+    const timer = window.setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(q)}&limit=50`, ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => setSearchPosts(Array.isArray(data?.posts) ? data.posts : []))
+        .catch(() => setSearchPosts([]))
+        .finally(() => setSearchLoading(false))
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [searchQuery, ownerToken])
 
   // Open comments polling
   useEffect(() => {
@@ -860,12 +876,28 @@ export default function App() {
       <section className="relative mx-auto max-w-md px-4 pb-28 pt-5">
         {tab === 'feed' && (
           <>
-            {posts.length === 0 ? (
+            <div className="relative mb-3.5">
+              <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/45" />
+              <input
+                value={searchQuery}
+                onChange={(event) => { setSearchQuery(event.target.value); setSearchLoading(Boolean(event.target.value.trim())); if (!event.target.value.trim()) setSearchPosts(null) }}
+                placeholder={t('searchPlaceholder')}
+                aria-label={t('searchPlaceholder')}
+                className="w-full rounded-full border border-white/15 bg-white/5 py-3 pl-11 pr-11 text-sm text-white placeholder:text-white/40 backdrop-blur-xl outline-none focus:border-fuchsia-300/50"
+              />
+              {searchQuery && (
+                <button type="button" aria-label={t('searchClear')} onClick={() => { setSearchQuery(''); setSearchPosts(null); setSearchLoading(false) }}
+                  className="absolute right-3 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white/70 hover:bg-white/20">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            {(searchPosts ?? posts).length === 0 ? (
               <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/55 backdrop-blur-xl">
-                {t('noPostsYet')}
+                {searchQuery.trim() ? (searchLoading ? '…' : t('searchNoResults')) : t('noPostsYet')}
               </div>
             ) : (
-              posts.map((post) => (
+              (searchPosts ?? posts).map((post) => (
                 <PostCard
                   key={post.id}
                   post={post}
@@ -878,11 +910,12 @@ export default function App() {
                   onToggleComments={toggleComments}
                   onRetryComments={(id) => void loadComments(id)}
                   onSelectMuse={(id) => setSelectedMuseId(id)}
+                  onSelectHashtag={(tag) => { setSearchQuery(`#${tag}`); setSearchLoading(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                 />
               ))
             )}
 
-            {hasMorePosts && (
+            {!searchQuery.trim() && hasMorePosts && (
               <button
                 type="button"
                 disabled={loadingMore}

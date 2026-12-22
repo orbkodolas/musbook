@@ -185,6 +185,7 @@ interface LinkedContentProps {
   contentId: string
   ownerToken?: string
   onSelectMuse?: (identifier: string) => void
+  onSelectHashtag?: (tag: string) => void
   textClassName?: string
 }
 
@@ -197,6 +198,7 @@ export default function LinkedContent({
   contentId,
   ownerToken,
   onSelectMuse,
+  onSelectHashtag,
   textClassName = 'whitespace-pre-wrap break-words leading-relaxed text-white/95',
 }: LinkedContentProps) {
   const { t } = useTranslation()
@@ -214,6 +216,7 @@ export default function LinkedContent({
           key={`text-${cursor}`}
           text={safeText.slice(cursor, match.index)}
           onSelectMuse={onSelectMuse}
+          onSelectHashtag={onSelectHashtag}
         />,
       )
     }
@@ -239,7 +242,7 @@ export default function LinkedContent({
 
   if (cursor < safeText.length) {
     textParts.push(
-      <MentionText key={`text-${cursor}`} text={safeText.slice(cursor)} onSelectMuse={onSelectMuse} />,
+      <MentionText key={`text-${cursor}`} text={safeText.slice(cursor)} onSelectMuse={onSelectMuse} onSelectHashtag={onSelectHashtag} />,
     )
   }
   markerPattern.lastIndex = 0

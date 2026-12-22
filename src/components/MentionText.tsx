@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 interface MentionTextProps {
   text: string
   onSelectMuse?: (identifier: string) => void
+  onSelectHashtag?: (tag: string) => void
 }
 
 const wordCharacterPattern = /[\p{L}\p{N}_]/u
@@ -60,7 +61,28 @@ function isActiveMuseMention(username: string): Promise<boolean> {
   return entry.promise
 }
 
-export default function MentionText({ text, onSelectMuse }: MentionTextProps) {
+export default function MentionText({ text, onSelectMuse, onSelectHashtag }: MentionTextProps) {
+  const renderPlain = (chunk: string, keyPrefix: string): ReactNode[] => {
+    if (!onSelectHashtag) return [chunk]
+    const parts: ReactNode[] = []
+    const pattern = /#([\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*(?:-[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*)*)/gu
+    let cursor = 0
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(chunk))) {
+      if (match.index > cursor) parts.push(chunk.slice(cursor, match.index))
+      const tag = match[1]
+      parts.push(
+        <button key={`${keyPrefix}-tag-${match.index}`} type="button"
+          onClick={(event) => { event.stopPropagation(); onSelectHashtag(tag) }}
+          className="font-medium text-fuchsia-200 underline decoration-fuchsia-300/45 underline-offset-2 hover:text-fuchsia-100">
+          #{tag}
+        </button>,
+      )
+      cursor = match.index + match[0].length
+    }
+    if (cursor < chunk.length) parts.push(chunk.slice(cursor))
+    return parts
+  }
   const candidates = findMentionCandidates(text)
   const mentionKey = [...new Set(candidates.map(({ username }) => username.toLowerCase()))].join(
     '\u0000',
@@ -95,9 +117,9 @@ export default function MentionText({ text, onSelectMuse }: MentionTextProps) {
   const parts: ReactNode[] = []
   let cursor = 0
   for (const { start, end, username } of candidates) {
-    if (start > cursor) parts.push(text.slice(cursor, start))
+    if (start > cursor) parts.push(...renderPlain(text.slice(cursor, start), `plain-${cursor}`))
     if (!validUsernames.has(username.toLowerCase())) {
-      parts.push(text.slice(start, end))
+      parts.push(...renderPlain(text.slice(start, end), `mention-plain-${start}`))
     } else {
       parts.push(
         onSelectMuse ? (
@@ -122,6 +144,6 @@ export default function MentionText({ text, onSelectMuse }: MentionTextProps) {
     cursor = end
   }
 
-  if (cursor < text.length) parts.push(text.slice(cursor))
+  if (cursor < text.length) parts.push(...renderPlain(text.slice(cursor), `plain-${cursor}`))
   return <>{parts}</>
 }

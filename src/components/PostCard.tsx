@@ -20,6 +20,7 @@ interface PostCardProps {
   onToggleComments: (postId: string) => void
   onRetryComments: (postId: string) => void
   onSelectMuse: (identifier: string) => void
+  onSelectHashtag?: (tag: string) => void
 }
 
 export default function PostCard({
@@ -33,6 +34,7 @@ export default function PostCard({
   onToggleComments,
   onRetryComments,
   onSelectMuse,
+  onSelectHashtag,
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
   const visibleCommentCount = comments.filter((comment) => !comment.isDeleted).length
@@ -154,6 +156,7 @@ export default function PostCard({
           contentId={post.id}
           ownerToken={ownerToken}
           onSelectMuse={onSelectMuse}
+          onSelectHashtag={onSelectHashtag}
           textClassName="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95"
         />
       )}

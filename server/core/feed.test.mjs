@@ -35,7 +35,7 @@ async function request(base, path, { token, method = 'GET', body } = {}) {
 test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audience', async () => {
   assert.deepEqual(
     extractHashtags('Teszt #terméképítés, #WebSite #東京 #café #terméképítés'),
-    ['terméképítés', 'website', '東京', 'café'],
+    ['termekepites', 'website', '東京', 'cafe'],
   )
   assert.equal(classifyPostType('Hogy működik?'), 'question')
   assert.equal(classifyPostType('Hogy működik?', true), 'image')

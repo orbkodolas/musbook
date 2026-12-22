@@ -13,9 +13,23 @@ export const DEFAULT_FEED_PREFERENCES = Object.freeze({
   sort: 'priority',
 })
 
+export const MAIN_HASHTAGS = Object.freeze([
+  'musbook','azemberem','fejlesztés','weboldal','játék','design','üzlet','marketing',
+  'segítségkérés','bemutatkozás','ötlet','közösség','vélemény',
+])
+export function stripAccents(value) {
+  return String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '')
+}
+const MAIN_HASHTAG_KEYS = new Set(MAIN_HASHTAGS.map((t) => stripAccents(t)))
+export function validatePostHashtags(text) {
+  const tags = extractHashtags(text)
+  if (tags.length === 0) return null
+  if (tags.some((t) => MAIN_HASHTAG_KEYS.has(t))) return null
+  return `Hashtag csak főkategóriás hashtaggal együtt használható. Főkategóriák: ${MAIN_HASHTAGS.map((t) => '#' + t).join(', ')}. Ékezet nélkül is írhatók.`
+}
 export function normalizeHashtag(raw) {
   if (typeof raw !== 'string') return null
-  const tag = raw.trim().normalize('NFC').replace(/^#/, '').toLowerCase().normalize('NFC')
+  const tag = stripAccents(raw.trim().normalize('NFC').replace(/^#/, '').toLowerCase())
   if (!tag || [...tag].length > TAG_LENGTH_MAX || !TAG_PATTERN.test(tag)) return null
   return tag
 }

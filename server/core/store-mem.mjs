@@ -10,6 +10,7 @@ import {
   hasMutedHashtag,
   normalizeFeedPreferences,
   personalizedPriorityScore,
+  stripAccents,
 } from './feed.mjs'
 import { scanContentLinks } from './link-safety.mjs'
 import { normalizePollOptions, summarizePoll } from './polls.mjs'
@@ -973,6 +974,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       // null: reader feed. { type: 'muse'|'owner', id, markSeen } tracked feed.
       pinnedFeedViewer = undefined,
       seenFilter = 'all',
+      searchQuery = '',
+      searchTag = null,
     } = {}) {
       const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
       const effectiveSort = authorMuseId
@@ -1032,6 +1035,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             feedFriendIds.has(p.museId),
         )
         .filter((p) => (effectiveSort === 'recent' && before ? Number(p.createdAt) < Number(before) : true))
+        .filter((p) => !searchTag || (p.hashtags || extractHashtags(p.text)).includes(searchTag))
+        .filter((p) => !searchQuery || stripAccents(String(p.text || '').toLowerCase()).includes(searchQuery) || (p.hashtags || extractHashtags(p.text)).some((t) => t.includes(searchQuery.replace(/^#/, ''))))
 
       const seenByPostId = new Map(filtered.map((p) => [p.id, seenInfoFor(p, viewerMuseId)]))
       const unseenTotal = viewerMuseId
@@ -1070,9 +1075,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       })
 
       const safeOffset =
-        seenFilter === 'unseen' && viewerMuseId
+        seenFilter === 'unseen' && viewerMuseId && !searchQuery && !searchTag
           ? 0
-          : effectiveSort === 'priority'
+          : effectiveSort === 'priority' || searchQuery || searchTag
             ? Math.max(0, Number(offset) || 0)
             : 0
       const isFirstPage = safeOffset === 0 && !before
