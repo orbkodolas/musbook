@@ -989,6 +989,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
         commentCount: 0,
+        hiddenCommentCount: 0,
         reactions: summarizeReactions([], p.museId),
       }
     },
@@ -1046,9 +1047,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (!p) return null
       const author = state.muses.find((m) => m.id === p.museId)
       const { imageBase64: _imageBase64, pollOptions: _pollOptions, pollClosesAt: _pollClosesAt, ...publicPost } = p
+      const postComments = state.comments.filter((c) => c.postId === p.id && !c.isDeleted)
       return {
         ...publicPost,
         ...pinnedFields(p),
+        commentCount: postComments.filter((c) => !c.moderationHidden).length,
+        hiddenCommentCount: postComments.filter((c) => c.moderationHidden).length,
         moderationHidden: Boolean(p.moderationHidden),
         poll: pollSummaryFor(p, viewerMuseId),
         imageUrl: postImageUrlFor(p),

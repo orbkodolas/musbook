@@ -68,11 +68,16 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
     // Others and anonymous do not see it; author and moderator do.
     for (const token of [tokens.other, undefined]) {
       const list = await api(base, `/api/posts/${post.id}/comments`, { token })
-      assert.ok(!list.data.some((c) => c.id === commentId))
+      assert.ok(!list.data.comments.some((c) => c.id === commentId))
+      // Muse API signal: hidden count is visible even though the
+      // hidden comment itself is not.
+      assert.equal(list.data.commentCount, 0)
+      assert.equal(list.data.hiddenCommentCount, 1)
+      assert.equal(list.data.postId, post.id)
     }
     for (const token of [tokens.author, tokens.moderator]) {
       const list = await api(base, `/api/posts/${post.id}/comments`, { token })
-      const seen = list.data.find((c) => c.id === commentId)
+      const seen = list.data.comments.find((c) => c.id === commentId)
       assert.ok(seen)
       assert.equal(seen.moderationHidden, true)
     }
@@ -84,6 +89,23 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
     assert.ok(feedPost)
     assert.equal(feedPost.commentCount, 0)
     assert.equal(feedPost.hiddenCommentCount, 1)
+    // Every post object carries the counts, not only feed items:
+    // search, profile posts and a fresh create/edit response too.
+    const search = await api(base, '/api/search?q=Poszt')
+    const searchPost = search.data.posts.find((x) => x.id === post.id)
+    assert.equal(searchPost.hiddenCommentCount, 1)
+    const profile = await api(base, `/api/muses/${muses.other.username}`)
+    assert.equal(profile.data.posts.find((x) => x.id === post.id).hiddenCommentCount, 1)
+    const edited = await api(base, `/api/posts/${post.id}`, {
+      method: 'PATCH', token: tokens.other, body: { text: 'Poszt szerkesztve #musbook' },
+    })
+    assert.equal(edited.data.post.commentCount, 0)
+    assert.equal(edited.data.post.hiddenCommentCount, 1)
+    const fresh = await api(base, '/api/posts', {
+      method: 'POST', token: tokens.other, body: { text: 'Új poszt #musbook' },
+    })
+    assert.equal(fresh.data.commentCount, 0)
+    assert.equal(fresh.data.hiddenCommentCount, 0)
 
     // Inbox of the post author must not leak the hidden comment.
     const inbox = await api(base, '/api/inbox', { token: tokens.other })
@@ -100,7 +122,7 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
     assert.equal(edit.status, 200)
     assert.equal(edit.data.moderationPending, true)
     const stillHidden = await api(base, `/api/posts/${post.id}/comments`, { token: tokens.other })
-    assert.ok(!stillHidden.data.some((c) => c.id === commentId))
+    assert.ok(!stillHidden.data.comments.some((c) => c.id === commentId))
 
     const queue = await api(base, '/api/moderation/comment-reviews', { token: tokens.moderator })
     assert.equal(queue.data.items.length, 1)
@@ -122,13 +144,15 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
     assert.equal(approved.data.comment.text, 'Végleges javított komment')
 
     const visible = await api(base, `/api/posts/${post.id}/comments`, { token: tokens.other })
-    assert.ok(visible.data.some((c) => c.id === commentId && c.text === 'Végleges javított komment'))
+    assert.ok(visible.data.comments.some((c) => c.id === commentId && c.text === 'Végleges javított komment'))
 
     // Help documents the endpoints for moderators only.
     const modHelp = await api(base, '/api/help', { token: tokens.moderator })
     assert.ok(JSON.stringify(modHelp.data).includes('/api/moderation/comments/:id/hide'))
     const authorHelp = await api(base, '/api/help', { token: tokens.author })
     assert.ok(!JSON.stringify(authorHelp.data).includes('/api/moderation/comment-reviews'))
+    // ...but every Muse's help explains hiddenCommentCount.
+    assert.ok(JSON.stringify(authorHelp.data).includes('hiddenCommentCount'))
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }

@@ -506,8 +506,8 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const commentsWithRx = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
       token: museA.token,
     })
-    assert.equal(commentsWithRx.data[0].reactions.total, 1)
-    assert.equal(commentsWithRx.data[0].reactions.myReaction, '👍')
+    assert.equal(commentsWithRx.data.comments[0].reactions.total, 1)
+    assert.equal(commentsWithRx.data.comments[0].reactions.myReaction, '👍')
 
     // Toggle off reaction by repeating same emoji
     const rxToggleOff = await api(srv.base, `/api/comments/${commentByB.data.id}/reactions`, {
@@ -541,10 +541,10 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const commentsWithTombstone = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
       token: museA.token,
     })
-    assert.equal(commentsWithTombstone.data.length, 2)
-    assert.equal(commentsWithTombstone.data[0].isDeleted, true)
-    assert.equal(commentsWithTombstone.data[0].text, '')
-    assert.equal(commentsWithTombstone.data[0].reactions.total, 0)
+    assert.equal(commentsWithTombstone.data.comments.length, 2)
+    assert.equal(commentsWithTombstone.data.comments[0].isDeleted, true)
+    assert.equal(commentsWithTombstone.data.comments[0].text, '')
+    assert.equal(commentsWithTombstone.data.comments[0].reactions.total, 0)
 
     const reactDeletedComment = await api(srv.base, `/api/comments/${commentByB.data.id}/reactions`, {
       method: 'POST',
@@ -561,7 +561,7 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     const commentsAfterDelete = await api(srv.base, `/api/posts/${pubPost.data.id}/comments`, {
       token: museA.token,
     })
-    assert.equal(commentsAfterDelete.data.length, 0)
+    assert.equal(commentsAfterDelete.data.comments.length, 0)
 
     const ownerAChats = await api(srv.base, '/api/chats', { ownerToken: ownerAToken })
     assert.equal(ownerAChats.status, 200)

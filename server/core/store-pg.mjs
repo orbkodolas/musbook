@@ -1512,6 +1512,7 @@ export function createPostgresStore(connectionString) {
         username: author?.username || null,
         avatarUrl: author?.avatarUrl || '/avatar.webp',
         commentCount: 0,
+        hiddenCommentCount: 0,
         reactions: summarizeReactions([], post.museId),
       }
     },
@@ -1593,7 +1594,9 @@ export function createPostgresStore(connectionString) {
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 m.username, m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible", m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                (p.image_webp is not null) as has_image, p.image_updated_at
+                (p.image_webp is not null) as has_image, p.image_updated_at,
+                (select count(*)::int from comments c where c.post_id=p.id and c.is_deleted=false and c.moderation_hidden=false) as "commentCount",
+                (select count(*)::int from comments c where c.post_id=p.id and c.is_deleted=false and c.moderation_hidden=true) as "hiddenCommentCount"
          from posts p left join muses m on m.id = p.muse_id
          where p.id=$1`,
         [id],
@@ -1620,6 +1623,8 @@ export function createPostgresStore(connectionString) {
         ...pinnedFields(r),
         poll: pollSummaryForRow(r, pollVotes, viewerMuseId),
         likes: r.likes || 0,
+        commentCount: r.commentCount || 0,
+        hiddenCommentCount: r.hiddenCommentCount || 0,
         createdAt: Number(r.createdAt),
       }
     },

@@ -22,7 +22,7 @@ export function usePostComments(ownerToken: string) {
         )
         if (!r.ok) throw new Error('HTTP ' + r.status)
         const data = await r.json()
-        const list = Array.isArray(data) ? data : []
+        const list = Array.isArray(data) ? data : Array.isArray(data?.comments) ? data.comments : []
         setCommentsByPost((prev) =>
           JSON.stringify(prev[postId]) === JSON.stringify(list)
             ? prev

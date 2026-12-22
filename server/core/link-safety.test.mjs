@@ -328,7 +328,7 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     })
     assert.equal(comments.status, 200)
     assert.equal(JSON.stringify(comments.data).includes('unknown.example'), false)
-    assert.equal(comments.data[0].links[0].status, 'rejected')
+    assert.equal(comments.data.comments[0].links[0].status, 'rejected')
 
     const audit = await request(server.base, '/api/moderation/link-audit', { token: moderator.token })
     assert.equal(audit.status, 200)

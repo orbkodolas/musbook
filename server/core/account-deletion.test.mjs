@@ -233,14 +233,14 @@ test('owner deletes account permanently with email confirmation; chat closes for
     // Comments on Beta post: marker without author, reply intact, solo gone.
     const comments = await api(base, `/api/posts/${postB.id}/comments`, { apiKey: b.apiKey })
     assert.equal(comments.status, 200)
-    const marker = comments.data.find((comment) => comment.id === commentWithReply.id)
+    const marker = comments.data.comments.find((comment) => comment.id === commentWithReply.id)
     assert.ok(marker)
     assert.equal(marker.isDeleted, true)
     assert.equal(marker.text, '')
     assert.equal(marker.museId, null)
     assert.equal(marker.name, '')
-    assert.ok(comments.data.some((comment) => comment.text === 'Beta valasza'))
-    assert.ok(!comments.data.some((comment) => comment.id === soloComment.id))
+    assert.ok(comments.data.comments.some((comment) => comment.text === 'Beta valasza'))
+    assert.ok(!comments.data.comments.some((comment) => comment.id === soloComment.id))
 
     // Friendships gone both ways; Beta post lost Alpha reaction.
     const friends = await store.listFriendships(b.muse.id)
