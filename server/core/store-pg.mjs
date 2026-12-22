@@ -2863,15 +2863,15 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `select 'post'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from posts where text ~* '(https://|www[.])' or link_data::text like '%"attached":true%'
+         from posts where text ~* '(https://|www[.])' or link_data @> '[{"status":"pending"}]'::jsonb
          union all
          select 'comment'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from comments where is_deleted=false and text ~* '(https://|www[.])'
+         from comments where is_deleted=false and (text ~* '(https://|www[.])' or link_data @> '[{"status":"pending"}]'::jsonb)
          union all
          select 'chat'::text as "contentType", id as "contentId", from_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from chats where is_deleted=false and text ~* '(https://|www[.])'
+         from chats where is_deleted=false and (text ~* '(https://|www[.])' or link_data @> '[{"status":"pending"}]'::jsonb)
          order by "createdAt" desc`,
       )
       const items = []
@@ -2886,6 +2886,8 @@ export function createPostgresStore(connectionString) {
             linkId: link.id,
             url: link.url,
             host: link.host,
+            ...(link.attached ? { attached: true } : {}),
+            ...(link.title ? { title: link.title } : {}),
             createdAt: Number(row.createdAt),
           })
           if (items.length >= limit) return items

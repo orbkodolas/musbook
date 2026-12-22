@@ -2010,6 +2010,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             linkId: link.id,
             url: link.url,
             host: link.host,
+            ...(link.attached ? { attached: true } : {}),
+            ...(link.title ? { title: link.title } : {}),
             createdAt: row.createdAt,
           })
           if (items.length >= limit) return items

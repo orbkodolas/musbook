@@ -367,6 +367,8 @@ test('attached links via links array are moderated, presented as cards, editable
     const queue = await request(server.base, '/api/moderation/links', { token: moderator.token })
     const item = queue.data.items.find((i) => i.url === 'https://attached.example/page')
     assert.ok(item)
+    assert.equal(item.attached, true)
+    assert.equal(item.title, 'Csatolt cím')
     const approve = await request(server.base, `/api/moderation/links/post/${created.data.id}/${item.linkId}`, {
       method: 'PUT', token: moderator.token, body: { decision: 'approve', reason: 'Ellenőrizve.' },
     })
@@ -388,4 +390,12 @@ test('attached links via links array are moderated, presented as cards, editable
   } finally {
     await server.close()
   }
+})
+
+test('postgres pending-link queue selects attached links via jsonb containment', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const source = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const queueSql = source.slice(source.indexOf('async listPendingLinks'), source.indexOf('async reviewLink'))
+  assert.equal(queueSql.includes('link_data::text like'), false)
+  assert.equal((queueSql.match(/link_data @> '\[\{"status":"pending"\}\]'::jsonb/g) || []).length, 3)
 })
