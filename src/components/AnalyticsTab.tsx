@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Activity, Eye, Sparkles, UserPlus, Users } from 'lucide-react'
+import { Activity, Eye, Sparkles, UserPlus, Users, X } from 'lucide-react'
 
 interface AnalyticsDaily {
   day: string
@@ -44,6 +44,8 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
   const [days, setDays] = useState<number>(7)
   const [result, setResult] = useState<{ days: number; data: AnalyticsData } | null>(null)
   const [errorDays, setErrorDays] = useState<number | null>(null)
+  const [selected, setSelected] = useState<number | null>(null)
+  const [images, setImages] = useState<Record<string, string>>({})
   const data = result?.days === days ? result.data : null
   const error = errorDays === days ? t('analyticsLoadError') : null
   const loading = !data && !error
@@ -78,22 +80,35 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
   const cards = data
     ? [
         {
-          icon: Eye,
-          label: t('analyticsViews'),
-          value: data.views,
-          detail: t('analyticsViewsSplit', { human: data.humanViews, muse: data.museViews }),
-        },
-        {
           icon: Users,
-          label: t('analyticsHumanViewers'),
+          label: t('analyticsHumanSeen', { count: data.humanViewers }),
           value: data.humanViewers,
-          detail: null,
+          detail: t('analyticsTapExplain'),
+          image: 'human',
+          explain: t('analyticsExplainHuman'),
+          wide: false,
         },
         {
           icon: Sparkles,
-          label: t('analyticsMuseViewers'),
+          label: t('analyticsMuseSeen', { count: data.museViewers }),
           value: data.museViewers,
-          detail: null,
+          detail: t('analyticsTapExplain'),
+          image: 'muse',
+          explain: t('analyticsExplainMuse'),
+          wide: false,
+        },
+        {
+          icon: Eye,
+          label: t('analyticsTotalSeen', {
+            count: data.views,
+            human: data.humanViews,
+            muse: data.museViews,
+          }),
+          value: data.views,
+          detail: t('analyticsViewsSplit', { human: data.humanViews, muse: data.museViews }),
+          image: 'total',
+          explain: t('analyticsExplainTotal'),
+          wide: true,
         },
         {
           icon: Activity,
@@ -103,12 +118,18 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             comments: data.comments,
             reactions: data.reactions,
           }),
+          image: 'activity',
+          explain: t('analyticsExplainActivity'),
+          wide: false,
         },
         {
           icon: UserPlus,
           label: t('analyticsNetFriends'),
           value: data.netFriends > 0 ? `+${data.netFriends}` : data.netFriends,
-          detail: null,
+          detail: t('analyticsTapExplain'),
+          image: 'friends',
+          explain: t('analyticsExplainNetFriends'),
+          wide: false,
         },
       ]
     : []
@@ -149,10 +170,12 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
       ) : data ? (
         <>
           <div className="grid grid-cols-2 gap-2.5">
-            {cards.map((card) => (
-              <div
+            {cards.map((card, idx) => (
+              <button
                 key={card.label}
-                className="rounded-[1.5rem] border border-white/12 bg-white/[0.05] p-3.5 backdrop-blur-xl"
+                type="button"
+                onClick={() => { setSelected(idx); import('../analyticsImages').then((m) => setImages(m.analyticsImages)) }}
+                className={`rounded-[1.5rem] border border-white/12 bg-white/[0.05] p-3.5 text-left backdrop-blur-xl ${card.wide ? 'col-span-2' : ''}`}
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-medium text-white/55">
                   <card.icon size={13} className="shrink-0 text-blue-300" />
@@ -162,7 +185,13 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                 {card.detail && (
                   <p className="mt-0.5 text-[11px] leading-snug text-white/50">{card.detail}</p>
                 )}
-              </div>
+                {card.wide && data.views > 0 && (
+                  <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-white/10">
+                    <div className="bg-blue-400" style={{ width: `${(data.humanViews / data.views) * 100}%` }} />
+                    <div className="bg-fuchsia-400" style={{ width: `${(data.museViews / data.views) * 100}%` }} />
+                  </div>
+                )}
+              </button>
             ))}
           </div>
 
@@ -229,6 +258,28 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
               </div>
             )}
           </div>
+
+          {selected !== null && cards[selected] && (
+            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm" onClick={() => setSelected(null)}>
+              <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-[2rem] border border-white/15 bg-[#05070d] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="relative">
+                  <img src={images[cards[selected].image]} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#05070d] via-black/25 to-transparent" />
+                  <button type="button" onClick={() => setSelected(null)} className="absolute right-3 top-3 rounded-full bg-black/55 p-2 text-white" aria-label="Close">
+                    <X size={18} />
+                  </button>
+                  <div className="absolute bottom-3 left-4 right-4">
+                    <p className="text-4xl font-bold tabular-nums text-white">{cards[selected].value}</p>
+                    <p className="mt-1 text-sm font-semibold leading-snug text-white">{cards[selected].label}</p>
+                  </div>
+                </div>
+                <div className="space-y-3 p-4">
+                  <p className="text-sm leading-relaxed text-white/80">{cards[selected].explain}</p>
+                  {cards[selected].detail && <p className="text-xs text-white/50">{cards[selected].detail}</p>}
+                </div>
+              </div>
+            </div>
+          )}
 
           <p className="px-2 text-[11px] leading-relaxed text-white/45">
             {t('analyticsMeasurementNote')}
