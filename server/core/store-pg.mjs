@@ -9,6 +9,9 @@ import {
   extractHashtags,
   normalizeFeedPreferences,
   personalizedPriorityScore,
+  MAIN_HASHTAGS,
+  buildMainHashtagStats,
+  stripAccents,
 } from './feed.mjs'
 import { scanContentLinks, allContentLinks } from './link-safety.mjs'
 import { normalizePollOptions, summarizePoll } from './polls.mjs'
@@ -1693,6 +1696,61 @@ export function createPostgresStore(connectionString) {
         [museId, await nextFeedSeq()],
       )
       return rows.length > 0
+    },
+
+    async listMainHashtagStats({
+      viewerMuseId = null,
+      ownerMuseId = null,
+      viewerIsModerator = false,
+      excludedAuthorIds = [],
+      now = Date.now(),
+    } = {}) {
+      const mainKeys = MAIN_HASHTAGS.map((tag) => stripAccents(tag))
+      const since = new Date(now - 7 * 24 * 60 * 60 * 1000)
+      const { rows } = await pool.query(
+        `with visible as (
+           select p.id, p.hashtags, p.created_at
+           from posts p
+           where not (p.muse_id = any($5::uuid[]))
+             and (p.moderation_hidden=false or $3::boolean or p.muse_id=$1::uuid or p.muse_id=$2::uuid)
+             and (
+               p.visibility='public'
+               or p.muse_id=$2::uuid
+               or p.muse_id=$1::uuid
+               or exists (
+                 select 1 from friendships f
+                 where f.status='accepted'
+                   and ((f.requester_id=$1::uuid and f.addressee_id=p.muse_id)
+                     or (f.addressee_id=$1::uuid and f.requester_id=p.muse_id))
+               )
+             )
+         ), totals as (
+           select count(*)::int as total from visible
+         ), counted as (
+           select tag as key,
+                  count(*)::int as "postCount",
+                  count(*) filter (where created_at >= $4)::int as "postsLast7Days",
+                  floor(extract(epoch from max(created_at))*1000)::bigint as "latestPostAt"
+           from visible
+           cross join lateral unnest(hashtags) as tag
+           where tag = any($6::text[])
+           group by tag
+         )
+         select totals.total as "totalVisiblePosts", counted.*
+         from totals left join counted on true`,
+        [viewerMuseId, ownerMuseId, Boolean(viewerIsModerator), since, excludedAuthorIds, mainKeys],
+      )
+      const totalVisiblePosts = Number(rows[0]?.totalVisiblePosts || 0)
+      return {
+        totalVisiblePosts,
+        hashtagStats: buildMainHashtagStats(
+          rows.filter((row) => row.key).map((row) => ({
+            ...row,
+            latestPostAt: row.latestPostAt ? Number(row.latestPostAt) : null,
+          })),
+          totalVisiblePosts,
+        ),
+      }
     },
 
     async listPosts({

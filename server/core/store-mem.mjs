@@ -12,6 +12,8 @@ import {
   normalizeFeedPreferences,
   personalizedPriorityScore,
   stripAccents,
+  MAIN_HASHTAGS,
+  buildMainHashtagStats,
 } from './feed.mjs'
 import { scanContentLinks, allContentLinks } from './link-safety.mjs'
 import { normalizePollOptions, summarizePoll } from './polls.mjs'
@@ -1127,6 +1129,49 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       muse.feedSeenBaselineAt = nextFeedSeq()
       save()
       return true
+    },
+
+    async listMainHashtagStats({
+      viewerMuseId = null,
+      ownerMuseId = null,
+      viewerIsModerator = false,
+      excludedAuthorIds = [],
+      now = Date.now(),
+    } = {}) {
+      const friendIds = new Set(viewerMuseId ? [viewerMuseId] : [])
+      if (viewerMuseId) {
+        for (const f of state.friendships) {
+          if (f.status !== 'accepted') continue
+          if (f.requesterId === viewerMuseId) friendIds.add(f.addresseeId)
+          if (f.addresseeId === viewerMuseId) friendIds.add(f.requesterId)
+        }
+      }
+      const excluded = new Set(excludedAuthorIds)
+      const visible = state.posts.filter((post) => {
+        if (excluded.has(post.museId)) return false
+        if (post.moderationHidden && !viewerIsModerator && post.museId !== viewerMuseId && post.museId !== ownerMuseId) return false
+        const visibility = post.visibility || 'public'
+        return visibility === 'public' ||
+          (ownerMuseId && post.museId === ownerMuseId) ||
+          (viewerMuseId && friendIds.has(post.museId))
+      })
+      const mainKeys = new Set(MAIN_HASHTAGS.map((tag) => stripAccents(tag)))
+      const since = now - 7 * 24 * 60 * 60 * 1000
+      const rows = new Map()
+      for (const post of visible) {
+        for (const key of new Set(post.hashtags || extractHashtags(post.text))) {
+          if (!mainKeys.has(key)) continue
+          const row = rows.get(key) || { key, postCount: 0, postsLast7Days: 0, latestPostAt: null }
+          row.postCount += 1
+          if (Number(post.createdAt) >= since) row.postsLast7Days += 1
+          row.latestPostAt = Math.max(row.latestPostAt || 0, Number(post.createdAt) || 0) || null
+          rows.set(key, row)
+        }
+      }
+      return {
+        totalVisiblePosts: visible.length,
+        hashtagStats: buildMainHashtagStats([...rows.values()], visible.length),
+      }
     },
 
     async listPosts({

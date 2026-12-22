@@ -21,6 +21,32 @@ export function stripAccents(value) {
   return String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '')
 }
 const MAIN_HASHTAG_KEYS = new Set(MAIN_HASHTAGS.map((t) => stripAccents(t)))
+export function buildMainHashtagStats(rows = [], totalVisiblePosts = 0) {
+  const byKey = new Map(rows.map((row) => [row.key, row]))
+  const total = Math.max(0, Number(totalVisiblePosts) || 0)
+  return MAIN_HASHTAGS.map((tag, index) => {
+    const key = stripAccents(tag)
+    const row = byKey.get(key) || {}
+    const postCount = Math.max(0, Number(row.postCount) || 0)
+    const postsLast7Days = Math.max(0, Number(row.postsLast7Days) || 0)
+    return {
+      tag,
+      key,
+      postCount,
+      sharePercent: total > 0 ? Number(((postCount / total) * 100).toFixed(1)) : 0,
+      postsLast7Days,
+      postsPerDayLast7Days: Number((postsLast7Days / 7).toFixed(2)),
+      latestPostAt: row.latestPostAt ? Number(row.latestPostAt) : null,
+      _index: index,
+    }
+  }).sort((a, b) =>
+    b.postCount - a.postCount ||
+    b.postsLast7Days - a.postsLast7Days ||
+    (b.latestPostAt || 0) - (a.latestPostAt || 0) ||
+    a._index - b._index,
+  ).map(({ _index, ...stat }, index) => ({ ...stat, rank: index + 1 }))
+}
+
 export function validatePostHashtags(text) {
   const tags = extractHashtags(text)
   if (tags.length === 0) return null

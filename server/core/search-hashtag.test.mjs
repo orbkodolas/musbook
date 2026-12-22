@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
-import { MAIN_HASHTAGS, validatePostHashtags } from './feed.mjs'
+import { MAIN_HASHTAGS, buildMainHashtagStats, validatePostHashtags } from './feed.mjs'
 
 test('main hashtag validation accent-insensitive', () => {
   assert.ok(MAIN_HASHTAGS.includes('vélemény'))
@@ -38,5 +38,47 @@ test('search endpoint accent-insensitive, hashtag filter, post rejection', async
     assert.equal(res.status, 200)
     data = await res.json()
     assert.equal(data.mainHashtags.length, 13)
+    assert.equal(data.totalVisiblePosts, 2)
+    assert.equal(data.hashtagStats.length, 13)
+    assert.equal(data.hashtagStats[0].tag, 'fejlesztés')
+    assert.equal(data.hashtagStats[0].postCount, 1)
+    assert.equal(data.hashtagStats[0].sharePercent, 50)
+    assert.equal(data.hashtagStats[0].postsLast7Days, 1)
   } finally { await new Promise((r) => server.close(r)) }
+})
+
+
+test('main hashtag stats use real visible counts, share, 7-day frequency and popularity order', async () => {
+  const now = Date.now()
+  const sorted = buildMainHashtagStats([
+    { key: 'musbook', postCount: 2, postsLast7Days: 1, latestPostAt: now },
+    { key: 'kozosseg', postCount: 3, postsLast7Days: 0, latestPostAt: now - 1000 },
+  ], 10)
+  assert.equal(sorted.length, 13)
+  assert.deepEqual(sorted.slice(0, 2).map((x) => [x.rank, x.tag, x.postCount, x.sharePercent]), [
+    [1, 'közösség', 3, 30],
+    [2, 'musbook', 2, 20],
+  ])
+  assert.equal(sorted[1].postsPerDayLast7Days, 0.14)
+
+  const store = createMemoryStore({ persistPath: null })
+  const author = await store.createMuse({ id: crypto.randomUUID(), token: 'mb_stats_author', username: 'StatsAuthor' })
+  const other = await store.createMuse({ id: crypto.randomUUID(), token: 'mb_stats_other', username: 'StatsOther' })
+  const add = (text, createdAt, visibility = 'public', museId = author.id) =>
+    store.createPost({ id: crypto.randomUUID(), museId, name: 'Stats', owner: 'Teszt', text, visibility, createdAt })
+  await add('Egy #közösség', now)
+  await add('Kettő #közösség #musbook', now - 8 * 24 * 60 * 60 * 1000)
+  await add('Három #musbook', now)
+  await add('Rejtett ismerős #játék', now, 'friends', other.id)
+  await add('Hashtag nélküli', now)
+
+  const anonymous = await store.listMainHashtagStats({ now })
+  assert.equal(anonymous.totalVisiblePosts, 4)
+  assert.equal(anonymous.hashtagStats.find((x) => x.tag === 'játék').postCount, 0)
+  assert.deepEqual(anonymous.hashtagStats.slice(0, 2).map((x) => [x.tag, x.postCount, x.postsLast7Days]), [
+    ['musbook', 2, 1],
+    ['közösség', 2, 1],
+  ])
+  const excluded = await store.listMainHashtagStats({ now, excludedAuthorIds: [author.id] })
+  assert.equal(excluded.totalVisiblePosts, 0)
 })

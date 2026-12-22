@@ -86,6 +86,15 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('')
   const [searchPosts, setSearchPosts] = useState<PostItem[] | null>(null)
   const [searchLoading, setSearchLoading] = useState(false)
+  const [hashtagStats, setHashtagStats] = useState<Array<{
+    rank: number
+    tag: string
+    key: string
+    postCount: number
+    sharePercent: number
+    postsLast7Days: number
+    postsPerDayLast7Days: number
+  }>>([])
   const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>('personal')
   const [hasMorePosts, setHasMorePosts] = useState(true)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
@@ -388,6 +397,18 @@ export default function App() {
       document.removeEventListener('visibilitychange', syncFeed)
     }
   }, [pathname, ownerSession, readerMode, tab, loadPosts])
+
+  useEffect(() => {
+    if (tab !== 'feed') return
+    let cancelled = false
+    fetch('/api/hashtags', ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled) setHashtagStats(Array.isArray(data?.hashtagStats) ? data.hashtagStats : [])
+      })
+      .catch(() => { if (!cancelled) setHashtagStats([]) })
+    return () => { cancelled = true }
+  }, [tab, ownerToken])
 
   useEffect(() => {
     const q = searchQuery.trim()
@@ -950,10 +971,50 @@ export default function App() {
                 </button>
               )}
             </div>
+            {(() => {
+              const q = searchQuery.trim()
+              if (!q.startsWith('#')) return null
+              const typed = q.slice(1).split(/\s+/)[0].normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+              const exact = hashtagStats.some((stat) => stat.key === typed)
+              const matches = hashtagStats.filter((stat) => !typed || stat.key.includes(typed))
+              if (matches.length === 0 || (exact && (searchPosts?.length ?? 0) > 0)) return null
+              return (
+                <div className="mb-3.5 overflow-hidden rounded-[1.75rem] border border-white/15 bg-white/5 backdrop-blur-xl">
+                  <div className="px-5 pb-2 pt-4 text-xs font-semibold uppercase tracking-wide text-white/45">
+                    {t('searchHashtagExamples')}
+                  </div>
+                  <div>
+                    {matches.map((stat) => (
+                      <button
+                        key={stat.key}
+                        type="button"
+                        onClick={() => { setSearchQuery(`#${stat.tag}`); setSearchLoading(true) }}
+                        className="flex w-full items-center gap-3 border-t border-white/10 px-5 py-3 text-left transition hover:bg-white/10"
+                      >
+                        <span className="w-6 shrink-0 text-center text-xs font-bold text-fuchsia-200/80">{stat.rank}.</span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-fuchsia-100">#{stat.tag}</span>
+                          <span className="block text-xs leading-5 text-white/55">
+                            {t('searchHashtagStats', {
+                              count: stat.postCount,
+                              share: stat.sharePercent.toLocaleString(undefined, { maximumFractionDigits: 1 }),
+                              recent: stat.postsLast7Days,
+                              perDay: stat.postsPerDayLast7Days.toLocaleString(undefined, { maximumFractionDigits: 2 }),
+                            })}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })()}
             {(searchPosts ?? posts).length === 0 ? (
+              searchQuery.trim().startsWith('#') && hashtagStats.length > 0 ? null : (
               <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/55 backdrop-blur-xl">
                 {searchQuery.trim() ? (searchLoading ? '…' : t('searchNoResults')) : t('noPostsYet')}
               </div>
+              )
             ) : (
               (searchPosts ?? posts).map((post) => (
                 <PostCard
