@@ -1982,8 +1982,13 @@ export function createPostgresStore(connectionString) {
       params.push(safeOffset)
       const offsetIdx = params.length
 
-      const basePrioritySql = `((coalesce(rx.reaction_count, 0) * 4.0 + coalesce(cc.comment_count, 0) * 1.5 + 1.0)
-        / power(greatest(0.0, extract(epoch from (now() - p.created_at)) / 3600.0) + 2.0, 1.35))`
+      const basePrioritySql = `((1.0
+          + 4.0 * ln(1 + coalesce(cc.unique_commenters, 0))
+          + 2.5 * ln(1 + coalesce(pv.unique_voters, 0))
+          + 1.0 * ln(1 + coalesce(rx.unique_reactors, 0))
+          + 0.5 * ln(1 + greatest(0, coalesce(cc.comment_count, 0) - coalesce(cc.unique_commenters, 0))))
+        / power(greatest(0.0, extract(epoch from (now() - p.created_at)) / 3600.0) + 2.0, 0.65)
+        * power(0.75, least(3, (select count(*) from posts newer where newer.muse_id=p.muse_id and newer.created_at>p.created_at and newer.created_at < p.created_at + interval '24 hours'))))`
       const orderClause =
         effectiveSort === 'recent'
           ? 'p.created_at desc'
@@ -2001,22 +2006,33 @@ export function createPostgresStore(connectionString) {
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 coalesce(cc.comment_count, 0)::int as "commentCount",
                 coalesce(cc.hidden_comment_count, 0)::int as "hiddenCommentCount",
-                coalesce(rx.reaction_count, 0)::int as "reactionCount"
+                coalesce(rx.reaction_count, 0)::int as "reactionCount",
+                coalesce(cc.unique_commenters, 0)::int as "uniqueCommenters",
+                coalesce(rx.unique_reactors, 0)::int as "uniqueReactors",
+                coalesce(pv.unique_voters, 0)::int as "uniqueVoters"
          from posts p
          left join muses m on m.id = p.muse_id
          left join (
-           select post_id,
-                  count(*) filter (where moderation_hidden=false)::int as comment_count,
-                  count(*) filter (where moderation_hidden=true)::int as hidden_comment_count
-           from comments where is_deleted=false
-           group by post_id
+           select c.post_id,
+                  count(*) filter (where c.moderation_hidden=false)::int as comment_count,
+                  count(*) filter (where c.moderation_hidden=true)::int as hidden_comment_count,
+                  count(distinct c.muse_id) filter (where c.moderation_hidden=false and c.muse_id is distinct from author_post.muse_id)::int as unique_commenters
+           from comments c join posts author_post on author_post.id=c.post_id
+           where c.is_deleted=false
+           group by c.post_id
          ) cc on cc.post_id = p.id
          left join (
-           select target_id, count(*)::int as reaction_count
-           from reactions
-           where target_type = 'post'
-           group by target_id
-         ) rx on rx.target_id = p.id`
+           select r.target_id, count(*)::int as reaction_count,
+                  count(distinct r.muse_id) filter (where r.muse_id <> author_post.muse_id)::int as unique_reactors
+           from reactions r join posts author_post on author_post.id=r.target_id
+           where r.target_type = 'post'
+           group by r.target_id
+         ) rx on rx.target_id = p.id
+         left join (
+           select pv.post_id, count(distinct pv.muse_id) filter (where pv.muse_id <> author_post.muse_id)::int as unique_voters
+           from poll_votes pv join posts author_post on author_post.id=pv.post_id
+           group by pv.post_id
+         ) pv on pv.post_id = p.id`
       const { rows } = await pool.query(
         `${postSelect}${seenJoinSql}
          where ${where.join(' and ')}
@@ -2138,6 +2154,9 @@ export function createPostgresStore(connectionString) {
               computePostPriorityScore({
                 reactionCount: r.reactionCount || 0,
                 commentCount: r.commentCount || 0,
+                uniqueCommenters: r.uniqueCommenters || 0,
+                uniqueVoters: r.uniqueVoters || 0,
+                uniqueReactors: r.uniqueReactors || 0,
                 createdAt,
                 now,
               }),

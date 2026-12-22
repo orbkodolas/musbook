@@ -33,13 +33,22 @@ export function normalizeReactionEmoji(raw) {
 }
 
 export function computePostPriorityScore({
-  reactionCount = 0,
   commentCount = 0,
+  uniqueCommenters = 0,
+  uniqueVoters = 0,
+  uniqueReactors = 0,
   createdAt = Date.now(),
   now = Date.now(),
 }) {
   const ageHours = Math.max(0, (now - Number(createdAt || now)) / 3_600_000)
-  return (Number(reactionCount) * 4 + Number(commentCount) * 1.5 + 1) / Math.pow(ageHours + 2, 1.35)
+  const extraComments = Math.max(0, Number(commentCount) - Number(uniqueCommenters))
+  const base =
+    1 +
+    4 * Math.log1p(Math.max(0, Number(uniqueCommenters))) +
+    2.5 * Math.log1p(Math.max(0, Number(uniqueVoters))) +
+    1 * Math.log1p(Math.max(0, Number(uniqueReactors))) +
+    0.5 * Math.log1p(extraComments)
+  return base / Math.pow(ageHours + 2, 0.65)
 }
 
 export function summarizeReactions(rows = [], viewerMuseId = null) {

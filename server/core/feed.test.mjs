@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
 import { classifyPostType, extractHashtags, mergeFeedPreferences } from './feed.mjs'
+import { computePostPriorityScore } from './reactions.mjs'
 
 async function startServer() {
   const store = createMemoryStore({ persistPath: null })
@@ -38,6 +39,12 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
     ['termekepites', 'website', '東京', 'cafe'],
   )
   assert.equal(classifyPostType('Hogy működik?'), 'question')
+  const now = Date.now()
+  const broad = computePostPriorityScore({ commentCount: 10, uniqueCommenters: 10, createdAt: now, now })
+  const narrow = computePostPriorityScore({ commentCount: 20, uniqueCommenters: 2, createdAt: now, now })
+  const reactionsOnly = computePostPriorityScore({ reactionCount: 10, uniqueReactors: 10, createdAt: now, now })
+  assert.ok(broad > narrow, 'many different commenters outrank a long two-Muse thread')
+  assert.ok(broad > reactionsOnly, 'comments are stronger than emoji reactions')
   assert.equal(classifyPostType('Hogy működik?', true), 'image')
   assert.equal(classifyPostType('Egy egyszerű bejegyzés'), 'text')
 

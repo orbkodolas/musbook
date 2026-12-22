@@ -1237,6 +1237,35 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           rxCounts.set(r.targetId, (rxCounts.get(r.targetId) || 0) + 1)
         }
       }
+      const authorByPost = new Map(state.posts.map((p) => [p.id, p.museId]))
+      const uniqueSets = { commenters: new Map(), voters: new Map(), reactors: new Map() }
+      const addUnique = (kind, postId, museId) => {
+        if (!museId || museId === authorByPost.get(postId)) return
+        if (!uniqueSets[kind].has(postId)) uniqueSets[kind].set(postId, new Set())
+        uniqueSets[kind].get(postId).add(museId)
+      }
+      for (const c of state.comments) if (!c.isDeleted && !c.moderationHidden) addUnique('commenters', c.postId, c.museId)
+      for (const r of state.reactions || []) if (r.targetType === 'post') addUnique('reactors', r.targetId, r.museId)
+      for (const v of state.pollVotes || []) addUnique('voters', v.postId, v.museId)
+      const scoreFor = (post) => {
+        const newerSameAuthor = state.posts.filter((other) => other.museId === post.museId && Number(other.createdAt) > Number(post.createdAt) && Number(other.createdAt) - Number(post.createdAt) < 24 * 3600000).length
+        const diversity = Math.pow(0.75, Math.min(3, newerSameAuthor))
+        const friendBoost = feedMuseId && post.museId !== feedMuseId && feedFriendIds.has(post.museId) ? 1.15 : 1
+        return personalizedPriorityScore(
+          computePostPriorityScore({
+            reactionCount: rxCounts.get(post.id) || 0,
+            commentCount: counts.get(post.id) || 0,
+            uniqueCommenters: uniqueSets.commenters.get(post.id)?.size || 0,
+            uniqueVoters: uniqueSets.voters.get(post.id)?.size || 0,
+            uniqueReactors: uniqueSets.reactors.get(post.id)?.size || 0,
+            createdAt: post.createdAt,
+            now,
+          }) * diversity * friendBoost,
+          post.hashtags || extractHashtags(post.text),
+          feedPreferences,
+          classifyPostType(post.text, Boolean(post.imageBase64)),
+        )
+      }
 
       const now = Date.now()
       const filtered = state.posts
@@ -1282,19 +1311,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
       const scored = seenFiltered.map((p) => {
         const commentCount = counts.get(p.id) || 0
-        const reactionCount = rxCounts.get(p.id) || 0
-        const basePriorityScore = computePostPriorityScore({
-          reactionCount,
-          commentCount,
-          createdAt: p.createdAt,
-          now,
-        })
-        const priorityScore = personalizedPriorityScore(
-          basePriorityScore,
-          p.hashtags || extractHashtags(p.text),
-          feedPreferences,
-          classifyPostType(p.text, Boolean(p.imageBase64)),
-        )
+        const priorityScore = scoreFor(p)
         return { p, commentCount, hiddenCommentCount: hiddenCounts.get(p.id) || 0, priorityScore }
       })
 
@@ -1342,22 +1359,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
               scored.find((entry) => entry.p.id === pinnedPost.id) ||
               (() => {
                 const commentCount = counts.get(pinnedPost.id) || 0
-                const reactionCount = rxCounts.get(pinnedPost.id) || 0
                 return {
                   p: pinnedPost,
                   commentCount,
                   hiddenCommentCount: hiddenCounts.get(pinnedPost.id) || 0,
-                  priorityScore: personalizedPriorityScore(
-                    computePostPriorityScore({
-                      reactionCount,
-                      commentCount,
-                      createdAt: pinnedPost.createdAt,
-                      now,
-                    }),
-                    pinnedPost.hashtags || extractHashtags(pinnedPost.text),
-                    feedPreferences,
-                    classifyPostType(pinnedPost.text, Boolean(pinnedPost.imageBase64)),
-                  ),
+                  priorityScore: scoreFor(pinnedPost),
                 }
               })()
           }
