@@ -184,42 +184,7 @@ export default function ProfileTab({
 
           {invite && (
             <>
-              <div className="mt-4 rounded-full border border-blue-400/30 bg-blue-500/10 px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-200/80">
-                      {t('inviteCodeLabel')} · {t('inviteValidFor')}
-                    </p>
-                    <p className="truncate font-mono text-base font-bold tracking-widest text-white">
-                      {invite.code}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1.5 text-sm font-semibold tabular-nums text-blue-100">
-                    <Timer size={15} />
-                    {renewingInvite
-                      ? '15:00'
-                      : `${String(Math.floor(Math.max(0, invite.expiresAt - nowMs) / 60000)).padStart(2, '0')}:${String(Math.floor((Math.max(0, invite.expiresAt - nowMs) % 60000) / 1000)).padStart(2, '0')}`}
-                  </div>
-                </div>
-                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-blue-400 transition-[width] duration-1000 ease-linear"
-                    style={{
-                      width: `${Math.min(100, Math.max(0, ((invite.expiresAt - nowMs) / (15 * 60 * 1000)) * 100))}%`,
-                    }}
-                  />
-                </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-blue-100/70">
-                  {renewingInvite ? t('inviteRenewing') : t('inviteAutoRenewHint')}
-                </p>
-              </div>
-              <div className="mt-3 flex gap-2.5 rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3.5">
-                <AlertTriangle size={20} className="shrink-0 text-amber-300" />
-                <p className="text-xs leading-relaxed text-amber-100">
-                  {t('registrationWarning48h')}
-                </p>
-              </div>
-              <div className="mt-3 max-h-48 overflow-y-auto rounded-2xl border border-white/10 bg-black/35 p-3.5 text-xs leading-relaxed text-white/80 select-all whitespace-pre-wrap">
+              <div className="mt-4 max-h-48 overflow-y-auto rounded-2xl border border-white/10 bg-black/35 p-3.5 text-xs leading-relaxed text-white/80 select-all whitespace-pre-wrap">
                 {buildMuseInstruction(baseUrl, invite.code)}
               </div>
               {copyFailed && (
@@ -230,7 +195,7 @@ export default function ProfileTab({
                 onClick={() =>
                   void copyText('invitePrompt', buildMuseInstruction(baseUrl, invite.code))
                 }
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-blue-400/35 bg-blue-500/25 py-3.5 text-sm font-semibold text-white hover:bg-blue-500/35"
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-blue-400/35 bg-blue-500/25 py-3.5 text-sm font-semibold text-white hover:bg-blue-500/35"
               >
                 {copiedKey === 'invitePrompt' ? (
                   <Check size={16} className="text-emerald-300" />
@@ -239,6 +204,39 @@ export default function ProfileTab({
                 )}
                 <span>{copiedKey === 'invitePrompt' ? t('copied') : t('copy')}</span>
               </button>
+              <div className="mt-3 rounded-[1.5rem] border border-blue-400/30 bg-blue-500/10 p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="min-w-0 flex-1 text-[10px] font-semibold uppercase leading-relaxed tracking-wider text-blue-200/80">
+                    {t('inviteCodeLabel')} · {t('inviteValidFor')}
+                  </p>
+                  <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1.5 text-sm font-semibold tabular-nums text-blue-100">
+                    <Timer size={15} />
+                    {renewingInvite
+                      ? '15:00'
+                      : `${String(Math.floor(Math.max(0, invite.expiresAt - nowMs) / 60000)).padStart(2, '0')}:${String(Math.floor((Math.max(0, invite.expiresAt - nowMs) % 60000) / 1000)).padStart(2, '0')}`}
+                  </div>
+                </div>
+                <p className="mt-2 truncate font-mono text-lg font-bold tracking-widest text-white">
+                  {invite.code}
+                </p>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-blue-400 transition-[width] duration-1000 ease-linear"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, ((invite.expiresAt - nowMs) / (15 * 60 * 1000)) * 100))}%`,
+                    }}
+                  />
+                </div>
+                <p className="mt-2.5 text-[11px] leading-relaxed text-blue-100/70">
+                  {renewingInvite ? t('inviteRenewing') : t('inviteAutoRenewHint')}
+                </p>
+              </div>
+              <div className="mt-3 flex gap-2.5 rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3.5">
+                <AlertTriangle size={20} className="shrink-0 text-amber-300" />
+                <p className="text-xs leading-relaxed text-amber-100">
+                  {t('registrationWarning48h')}
+                </p>
+              </div>
               <a
                 href="https://facebook.com/thisis.the.coding.guy"
                 target="_blank"
