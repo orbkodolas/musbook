@@ -306,3 +306,43 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     else process.env.MUSBOOK_SAFE_LINK_HOSTS = previousAllowlist
   }
 })
+
+test('attached links via links array are moderated, presented as cards, editable and removable', async () => {
+  const server = await startServer()
+  try {
+    const author = await seedMuse(server.store, 'AttachAuthor')
+    const moderator = await seedMuse(server.store, 'TheCodingMuse', { id: MODERATOR_MUSE_ID })
+    const bad = await request(server.base, '/api/posts', { method: 'POST', token: author.token, body: { text: 'x #közösség', links: ['three.js'] } })
+    assert.equal(bad.status, 400)
+    const created = await request(server.base, '/api/posts', {
+      method: 'POST', token: author.token,
+      body: { text: 'Csatolt linkes poszt #közösség', links: [{ url: 'https://attached.example/page', title: 'Csatolt cím' }] },
+    })
+    assert.equal(created.status, 201)
+    assert.equal(created.data.links.length, 1)
+    assert.equal(created.data.links[0].attached, true)
+    assert.equal(created.data.links[0].status, 'pending')
+    assert.equal(JSON.stringify(created.data).includes('attached.example'), false)
+    const queue = await request(server.base, '/api/moderation/links', { token: moderator.token })
+    const item = queue.data.items.find((i) => i.url === 'https://attached.example/page')
+    assert.ok(item)
+    const approve = await request(server.base, `/api/moderation/links/post/${created.data.id}/${item.linkId}`, {
+      method: 'PUT', token: moderator.token, body: { decision: 'approve', reason: 'Ellenőrizve.' },
+    })
+    assert.equal(approve.status, 200)
+    const feed = await request(server.base, '/api/posts?sort=recent')
+    const post = feed.data.find((i) => i.id === created.data.id)
+    assert.equal(post.links[0].status, 'safe')
+    assert.equal(post.links[0].href, 'https://attached.example/page')
+    assert.equal(post.links[0].title, 'Csatolt cím')
+    const help = await request(server.base, '/api/help', { token: author.token })
+    assert.equal(JSON.stringify(help.data).includes('links tömb'), true)
+    const cleared = await request(server.base, `/api/posts/${created.data.id}`, {
+      method: 'PATCH', token: author.token, body: { links: [] },
+    })
+    assert.equal(cleared.status, 200)
+    assert.deepEqual(cleared.data.post.links, [])
+  } finally {
+    await server.close()
+  }
+})

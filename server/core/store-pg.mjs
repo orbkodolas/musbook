@@ -10,7 +10,7 @@ import {
   normalizeFeedPreferences,
   personalizedPriorityScore,
 } from './feed.mjs'
-import { scanContentLinks } from './link-safety.mjs'
+import { scanContentLinks, allContentLinks } from './link-safety.mjs'
 import { normalizePollOptions, summarizePoll } from './polls.mjs'
 
 export function createPostgresStore(connectionString) {
@@ -2632,7 +2632,7 @@ export function createPostgresStore(connectionString) {
       )
       const items = []
       for (const row of rows) {
-        for (const link of scanContentLinks(row.text, row.linkData)) {
+        for (const link of allContentLinks(row.text, row.linkData)) {
           if (link.status !== 'pending') continue
           items.push({
             contentType: row.contentType,
@@ -2673,7 +2673,7 @@ export function createPostgresStore(connectionString) {
           return { ok: false, code: 'not_found' }
         }
 
-        const links = scanContentLinks(content.text, content.linkData)
+        const links = allContentLinks(content.text, content.linkData)
         const link = links.find((item) => item.id === linkId)
         if (!link) {
           await client.query('commit')

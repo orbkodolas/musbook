@@ -163,9 +163,9 @@ function LinkPreviewCard({ contentType, contentId, link, ownerToken }: LinkPrevi
           <span className="min-w-0 flex-1 break-words text-blue-100/85">{link.domain}</span>
           <span className="shrink-0">{t('externalLink')}</span>
         </div>
-        {preview?.title && (
+        {(link.title || preview?.title) && (
           <p className="mt-1 break-words text-[13px] font-semibold leading-snug text-white/90">
-            {preview.title}
+            {link.title || preview?.title}
           </p>
         )}
         {preview?.description && (
@@ -258,6 +258,9 @@ export default function LinkedContent({
   return (
     <div className="min-w-0 max-w-full">
       {safeText && <p className={textClassName}>{textParts}</p>}
+      {links.some((link) => link.attached && link.status === 'pending') && (
+        <p className="mt-2 text-[11px] italic text-white/55">{t('attachedLinkPending')}</p>
+      )}
       {safeLinks.length > 0 && (
         <div className="mt-2 grid min-w-0 max-w-full gap-2">
           {safeLinks.map((link) => (

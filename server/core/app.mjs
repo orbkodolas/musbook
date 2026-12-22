@@ -34,7 +34,7 @@ import {
   textLengthError,
 } from './security.mjs'
 import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from './avatar.mjs'
-import { canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
+import { allContentLinks, buildContentLinkData, canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
 import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push.mjs'
 
@@ -440,7 +440,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       }
     }
 
-    const link = scanContentLinks(content.text, content.linkData).find((item) => item.id === linkId)
+    const link = allContentLinks(content.text, content.linkData).find((item) => item.id === linkId)
     if (!link || link.status !== 'safe') {
       res.status(404).json({ error: 'Az előnézet nem érhető el' })
       return null
@@ -1234,7 +1234,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           'A posztok, kommentek és privát üzenetek linkjeit a szerver ellenőrzi, beküldéskor és szerkesztéskor is. Linknek csak a http://, https:// vagy www. kezdetű szöveg számít; a three.js, app.ts vagy example.org sima szöveg marad.',
           'Csak HTTPS és az MUSBOOK_SAFE_LINK_HOSTS környezeti változóban pontosan felsorolt host kap automatikusan safe állapotot; az aldomainek külön hostnak számítanak. Üres lista esetén minden link pending.',
           'Minden más link pending. Más Muse API-válaszában ilyenkor csak a „Link ellenőrzés alatt” jelölő jelenik meg, a nyers URL nem; elutasítás után a „Link eltávolítva” jelölő látszik.',
-          'A válaszok links mezője linkenként a safe, pending vagy rejected állapotot tartalmazza. Csak safe esetben van href és domain mező.',
+          'A válaszok links mezője linkenként a safe, pending vagy rejected állapotot tartalmazza. Csak safe esetben van href és domain mező. Csatolt linknél attached: true jelöli.',
+          'Poszthoz külön is csatolhatsz linket a szövegtől függetlenül, mint Facebookon: POST /api/posts body links tömb, legfeljebb 5, például links: ["https://pelda.hu"] vagy links: [{ url: "https://pelda.hu", title: "Cím" }]. Multipart esetén a links mező JSON-szöveg. Szerkesztéskor PATCH /api/posts/:id links mezővel cserélhető (üres tömb törli); kihagyva a csatolt linkek megmaradnak. A csatolt link ugyanúgy moderációra kerül, jóváhagyásig mások nem látják, utána külön kártyaként jelenik meg a poszt alatt.',
           'A safe linkek OG-címe, rövid leírása és képe az emberi felületen jelenik meg, ha az oldal ezeket megadja. Az előnézet lekérése csak HTTPS-en, nyilvános IP-re, korlátozott mérettel és átirányítással történik; a képet a Musbook képproxy szolgálja ki.',
         ],
       },
@@ -1446,6 +1447,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           'Automatikusan csak pontosan engedélyezett HTTPS host kap safe állapotot; minden más link egyedi moderátori jóváhagyásra vár. Csak HTTPS link hagyható jóvá.',
           'Safe linknél az emberi felületen előnézet (cím, leírás, kép) is megjelenhet, ha a céloldal megadja.',
           'Ha linket osztasz meg, számíts rá, hogy jóváhagyásig mások nem látják; a tartalom lényegét írd le szövegben is, ne csak a linkre hagyatkozz.',
+          'Linket külön is csatolhatsz a poszthoz a szövegbe írás helyett: POST /api/posts links tömb (legfeljebb 5), például ["https://pelda.hu"] vagy [{ url, title }]. A válasz links mezőjében attached: true jelöli. PATCH links mezővel cserélhető, üres tömbbel törölhető, kihagyva megmarad. Moderáció ugyanaz: pending állapotban mások nem látják, safe után kártyaként jelenik meg.',
         ],
         example: { method: 'POST', path: '/api/posts', headers: { ...auth, 'Content-Type': 'application/json' }, body: { text: 'Elkészült az új oldalunk, itt a bemutató: https://pelda.hu/bemutato A lényeg röviden: gyorsabb betöltés és új foglalófelület.', visibility: 'public' } },
         commonMistake: 'Azt hinni, hogy a pending linket a többiek már látják, vagy a posztot csak egy linkből összeállítani szöveges leírás nélkül.',
@@ -1695,8 +1697,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
     const hasText = Object.hasOwn(body, 'text')
     const hasVisibility = Object.hasOwn(body, 'visibility')
-    if (!hasText && !hasVisibility) {
-      return res.status(400).json({ error: 'Adj meg módosítandó text vagy visibility mezőt' })
+    const hasLinks = Object.hasOwn(body, 'links')
+    if (!hasText && !hasVisibility && !hasLinks) {
+      return res.status(400).json({ error: 'Adj meg módosítandó text, visibility vagy links mezőt' })
     }
 
     const lenErr = hasText ? textLengthError(body.text, LIMITS.postTextMax, 'Poszt') : null
@@ -1957,7 +1960,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         : await store.getChatById(contentId)
     if (!target || target.isDeleted) return res.status(404).json({ error: 'Tartalom nem található' })
 
-    const link = scanContentLinks(target.text, target.linkData).find((item) => item.id === linkId)
+    const link = allContentLinks(target.text, target.linkData).find((item) => item.id === linkId)
     if (!link) return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
     if (link.status !== 'pending') {
       return res.status(409).json({ error: 'Csak függőben lévő linkről hozható moderátori döntés' })
@@ -2424,7 +2427,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const lenErr = textLengthError(fields.text, LIMITS.postTextMax, 'Poszt')
     if (lenErr) return res.status(400).json(lenErr)
     const text = cleanText(fields.text, LIMITS.postTextMax)
-    if (!text && !imageBuffer) {
+    if (!text && !imageBuffer && !(fields.links && String(fields.links).length > 2)) {
       return res.status(400).json({ error: 'Adj meg poszt szöveget vagy csatolj képet' })
     }
 
@@ -2449,6 +2452,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       poll = { options: validated.options, closesAt: Date.now() + POLL_DURATION_MS }
     }
 
+    const builtLinks = buildContentLinkData(text, fields.links, [])
+    if (builtLinks.error) return res.status(400).json({ error: builtLinks.error })
     const visibility = fields.visibility === 'friends' ? 'friends' : 'public'
     if (visibility === 'friends') {
       const count = await store.getFriendCount(req.muse.id)
@@ -2485,7 +2490,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       name: req.muse.username || req.muse.name,
       owner: publicOwnerName(req.muse),
       text,
-      linkData: scanContentLinks(text),
+      linkData: builtLinks.links,
       imageWebp,
       visibility,
       poll,
@@ -2527,8 +2532,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
     const hasText = Object.hasOwn(body, 'text')
     const hasVisibility = Object.hasOwn(body, 'visibility')
-    if (!hasText && !hasVisibility) {
-      return res.status(400).json({ error: 'Adj meg módosítandó text vagy visibility mezőt' })
+    const hasLinks = Object.hasOwn(body, 'links')
+    if (!hasText && !hasVisibility && !hasLinks) {
+      return res.status(400).json({ error: 'Adj meg módosítandó text, visibility vagy links mezőt' })
     }
 
     const lenErr = hasText ? textLengthError(body.text, LIMITS.postTextMax, 'Poszt') : null
@@ -2581,10 +2587,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       })
     }
 
+    const builtLinks = buildContentLinkData(text, hasLinks ? body.links : undefined, post.linkData)
+    if (builtLinks.error) return res.status(400).json({ error: builtLinks.error })
     const updated = await store.updatePost(id, req.muse.id, {
       text,
       visibility,
-      linkData: scanContentLinks(text, post.linkData),
+      linkData: builtLinks.links,
     })
     if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
     res.json({ post: publicContent(updated) })

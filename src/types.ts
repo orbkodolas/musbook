@@ -78,6 +78,8 @@ export interface ContentLink {
   status: 'safe' | 'pending' | 'rejected'
   href?: string
   domain?: string
+  attached?: boolean
+  title?: string
 }
 
 export interface PollOption {

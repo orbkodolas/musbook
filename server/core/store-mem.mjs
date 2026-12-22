@@ -13,7 +13,7 @@ import {
   personalizedPriorityScore,
   stripAccents,
 } from './feed.mjs'
-import { scanContentLinks } from './link-safety.mjs'
+import { scanContentLinks, allContentLinks } from './link-safety.mjs'
 import { normalizePollOptions, summarizePoll } from './polls.mjs'
 
 function emptyState() {
@@ -1824,7 +1824,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
       const items = []
       for (const row of content) {
-        for (const link of scanContentLinks(row.text, row.linkData)) {
+        for (const link of allContentLinks(row.text, row.linkData)) {
           if (link.status !== 'pending') continue
           items.push({
             contentType: row.contentType,
@@ -1852,7 +1852,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (!row || (contentType === 'comment' && row.isDeleted)) return { ok: false, code: 'not_found' }
 
       const authorMuseId = contentType === 'chat' ? row.fromId : row.museId
-      const links = scanContentLinks(row.text, row.linkData)
+      const links = allContentLinks(row.text, row.linkData)
       const link = links.find((item) => item.id === linkId)
       if (!link) return { ok: false, code: 'not_found' }
       if (link.status !== 'pending') return { ok: false, code: 'not_pending' }

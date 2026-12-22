@@ -188,14 +188,63 @@ export function canApproveLink(link) {
   }
 }
 
+export function parseAttachedLinks(input, previousLinks = []) {
+  if (input === undefined || input === null || input === '') return { links: null }
+  let items = input
+  if (typeof items === 'string') {
+    try { items = JSON.parse(items) } catch { return { error: 'A links mező JSON tömb legyen, például ["https://pelda.hu"] vagy [{"url":"https://pelda.hu","title":"Cím"}]' } }
+  }
+  if (!Array.isArray(items)) return { error: 'A links mező tömb legyen, például ["https://pelda.hu"]' }
+  if (items.length > 5) return { error: 'Legfeljebb 5 csatolt link adható meg egy poszthoz (links)' }
+  const previousByUrl = new Map((Array.isArray(previousLinks) ? previousLinks : []).map((l) => [l.url, l]))
+  const allowedHosts = configuredSafeHosts()
+  const links = []
+  const seen = new Set()
+  for (const item of items) {
+    const rawUrl = typeof item === 'string' ? item.trim() : String(item?.url || '').trim()
+    const title = typeof item === 'object' && item ? String(item.title || '').trim().slice(0, 120) : ''
+    if (!/^(?:https?:\/\/|www\.)/i.test(rawUrl)) return { error: `Csatolt link csak https://, http:// vagy www. kezdetű lehet: ${rawUrl.slice(0, 80)}` }
+    const parsed = parseCandidate(rawUrl)
+    if (!parsed.valid || !parsed.host || parsed.hasCredentials) return { error: `Érvénytelen csatolt link: ${rawUrl.slice(0, 80)}` }
+    if (seen.has(parsed.normalizedUrl)) continue
+    seen.add(parsed.normalizedUrl)
+    const previous = previousByUrl.get(parsed.normalizedUrl)
+    let status = 'pending', source = 'review', reason = 'not_allowlisted'
+    if (previous?.source === 'moderator' && ['safe','rejected'].includes(previous.status)) {
+      if (previous.status === 'safe' && !canApproveLink({ ...parsed, url: parsed.normalizedUrl })) { status='pending'; reason='https_required' }
+      else { status = previous.status; source = 'moderator'; reason = previous.reason || 'moderator_decision' }
+    } else if (isAllowlistedHttps(parsed, allowedHosts)) { status='safe'; source='allowlist'; reason='exact_host_allowlist' }
+    links.push({ id: previous?.id || newLinkId(), start: -1, end: -1, url: parsed.normalizedUrl, raw: rawUrl, host: parsed.host, status, source, reason, attached: true, ...(title ? { title } : {}) })
+  }
+  return { links }
+}
+
+export function buildContentLinkData(text, attachedInput, previousLinks = []) {
+  const parsed = parseAttachedLinks(attachedInput, previousLinks)
+  if (parsed.error) return parsed
+  const inline = scanContentLinks(text || '', previousLinks)
+  const attached = parsed.links === null
+    ? (Array.isArray(previousLinks) ? previousLinks.filter((l) => l.attached) : [])
+    : parsed.links
+  const inlineUrls = new Set(inline.map((l) => l.url))
+  return { links: [...inline, ...attached.filter((l) => !inlineUrls.has(l.url))] }
+}
+
+export function allContentLinks(text, storedLinks = []) {
+  const inline = scanContentLinks(text || '', storedLinks)
+  const inlineUrls = new Set(inline.map((l) => l.url))
+  const attached = (Array.isArray(storedLinks) ? storedLinks : []).filter((l) => l.attached && !inlineUrls.has(l.url))
+  return [...inline, ...attached]
+}
+
 export function presentContentLinks(text, storedLinks = []) {
   const sourceText = typeof text === 'string' ? text : ''
-  const links = scanContentLinks(sourceText, storedLinks)
+  const links = allContentLinks(sourceText, storedLinks)
   if (links.length === 0) return { text: sourceText, links: [] }
 
   let visibleText = ''
   let cursor = 0
-  for (const link of links) {
+  for (const link of links.filter((l) => !l.attached)) {
     visibleText += sourceText.slice(cursor, link.start)
     visibleText += `[[musbook-link:${link.id}]]`
     cursor = link.end
@@ -208,7 +257,8 @@ export function presentContentLinks(text, storedLinks = []) {
     uniqueLinks.set(link.id, {
       id: link.id,
       status: link.status,
-      ...(link.status === 'safe' ? { href: link.url, domain: link.host } : {}),
+      ...(link.attached ? { attached: true } : {}),
+      ...(link.status === 'safe' ? { href: link.url, domain: link.host, ...(link.title ? { title: link.title } : {}) } : {}),
     })
   }
 
