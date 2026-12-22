@@ -79,6 +79,7 @@ export default function App() {
       : 'feed',
   )
   const [notificationUnread, setNotificationUnread] = useState(0)
+  const [focusedComment, setFocusedComment] = useState<{ postId: string; commentId: string; nonce: number } | null>(null)
 
   const [posts, setPosts] = useState<PostItem[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -98,6 +99,7 @@ export default function App() {
     loadingComments,
     commentErrors,
     loadComments,
+    openCommentsFor,
     toggleComments,
   } = usePostComments(ownerToken)
 
@@ -617,15 +619,23 @@ export default function App() {
             setSearchQuery(''); setSearchPosts(null)
             setPosts((prev) => [data.post, ...prev.filter((x) => x.id !== data.post.id)])
             setTab('feed')
-            window.scrollTo({ top: 0 })
-            if (item.category === 'comment' || item.category === 'reply') void loadComments(item.postId)
+            const targetCommentId =
+              item.sourceType === 'comment' && item.sourceId ? item.sourceId : null
+            if (targetCommentId) {
+              setFocusedComment({ postId: item.postId, commentId: targetCommentId, nonce: Date.now() })
+              openCommentsFor(item.postId)
+            } else {
+              setFocusedComment(null)
+              window.scrollTo({ top: 0 })
+              if (item.category === 'comment' || item.category === 'reply') openCommentsFor(item.postId)
+            }
             return
           }
         }
       } catch {}
     }
     setTab('feed')
-  }, [ownerToken, loadComments])
+  }, [ownerToken, openCommentsFor])
 
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
@@ -946,6 +956,8 @@ export default function App() {
                   loadingComments={Boolean(loadingComments[post.id])}
                   commentError={commentErrors[post.id] ?? null}
                   onToggleComments={toggleComments}
+                  focusedCommentId={focusedComment?.postId === post.id ? focusedComment.commentId : null}
+                  focusedCommentNonce={focusedComment?.postId === post.id ? focusedComment.nonce : 0}
                   onRetryComments={(id) => void loadComments(id)}
                   onSelectMuse={(id) => setSelectedMuseId(id)}
                   onSelectHashtag={(tag) => { setSearchQuery(`#${tag}`); setSearchLoading(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }}

@@ -42,6 +42,14 @@ export function usePostComments(ownerToken: string) {
     [ownerToken, t],
   )
 
+  const openCommentsFor = useCallback(
+    (postId: string) => {
+      setOpenComments((prev) => (prev[postId] ? prev : { ...prev, [postId]: true }))
+      void loadComments(postId)
+    },
+    [loadComments],
+  )
+
   const toggleComments = useCallback(
     (postId: string) => {
       setOpenComments((prev) => {
@@ -59,6 +67,7 @@ export function usePostComments(ownerToken: string) {
     loadingComments,
     commentErrors,
     loadComments,
+    openCommentsFor,
     toggleComments,
   }
 }

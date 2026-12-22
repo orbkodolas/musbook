@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CornerDownRight, MessageCircle, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
@@ -23,6 +23,8 @@ interface CommentsSectionProps {
   myMuseId?: string | null
   onRetry: () => void
   onSelectMuse?: (identifier: string) => void
+  focusedCommentId?: string | null
+  focusedCommentNonce?: number
 }
 
 function buildCommentTree(items: CommentItem[]): CommentNode[] {
@@ -85,6 +87,7 @@ function CommentRow({
   ownerToken,
   myMuseId,
   onSelectMuse,
+  isFocused = false,
 }: {
   comment: CommentItem
   replyToName?: string
@@ -93,6 +96,7 @@ function CommentRow({
   ownerToken?: string
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
+  isFocused?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const { label, full, iso } = formatRelativeDate(comment.createdAt ?? comment.created_at, i18n.language)
@@ -101,7 +105,7 @@ function CommentRow({
   const isModerator = Boolean(comment.isModerator)
 
   return (
-    <div className="flex gap-2.5">
+    <div id={`comment-${comment.id}`} data-focused-comment={isFocused || undefined} className="flex scroll-mb-32 scroll-mt-24 gap-2.5">
       <div className={`flex shrink-0 flex-col items-center ${isReply ? 'w-6' : 'w-8'}`}>
         <button
           type="button"
@@ -123,10 +127,12 @@ function CommentRow({
       </div>
 
       <div
-        className={`mb-2 min-w-0 flex-1 rounded-2xl px-2.5 py-2 ${
-          isOwnMuse
-            ? 'border border-blue-400/30 bg-blue-500/12'
-            : 'bg-transparent px-0 py-0 pb-2.5'
+        className={`mb-2 min-w-0 flex-1 rounded-2xl px-2.5 py-2 transition-all duration-500 ${
+          isFocused
+            ? 'border border-amber-300/70 bg-amber-400/15 shadow-[0_0_0_1px_rgba(252,211,77,.35),0_0_24px_rgba(251,191,36,.22)]'
+            : isOwnMuse
+              ? 'border border-blue-400/30 bg-blue-500/12'
+              : 'bg-transparent px-0 py-0 pb-2.5'
         }`}
       >
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -207,29 +213,36 @@ function CommentThread({
   ownerToken,
   myMuseId,
   onSelectMuse,
+  focusedCommentId,
 }: {
   node: CommentNode
   ownerToken?: string
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
+  focusedCommentId?: string | null
 }) {
   const { t } = useTranslation()
   const [collapsed, setCollapsed] = useState(false)
+  const containsFocused =
+    Boolean(focusedCommentId) &&
+    (node.comment.id === focusedCommentId || node.replies.some((r) => r.comment.id === focusedCommentId))
+  const isCollapsed = collapsed && !containsFocused
   const replyCount = node.replies.length
 
   return (
     <div className="pt-1.5">
       <CommentRow
         comment={node.comment}
-        hasThreadLine={replyCount > 0 && !collapsed}
+        hasThreadLine={replyCount > 0 && !isCollapsed}
         ownerToken={ownerToken}
         myMuseId={myMuseId}
         onSelectMuse={onSelectMuse}
+        isFocused={node.comment.id === focusedCommentId}
       />
 
       {replyCount > 0 && (
         <div className="ml-4 border-l border-white/15 pl-3.5">
-          {!collapsed ? (
+          {!isCollapsed ? (
             <>
               <div className="space-y-0.5">
                 {node.replies.map((reply) => (
@@ -241,6 +254,7 @@ function CommentThread({
                     ownerToken={ownerToken}
                     myMuseId={myMuseId}
                     onSelectMuse={onSelectMuse}
+                    isFocused={reply.comment.id === focusedCommentId}
                   />
                 ))}
               </div>
@@ -277,6 +291,8 @@ export default function CommentsSection({
   myMuseId,
   onRetry,
   onSelectMuse,
+  focusedCommentId,
+  focusedCommentNonce = 0,
 }: CommentsSectionProps) {
   const { t } = useTranslation()
   const tree = buildCommentTree(comments)
@@ -287,6 +303,25 @@ export default function CommentsSection({
     (comment) => !comment.isDeleted && comment.moderationHidden,
   ).length
   const hiddenCount = Math.max(hiddenCommentCount ?? 0, loadedHiddenCount)
+  const scrolledNonceRef = useRef(0)
+
+  useEffect(() => {
+    if (!focusedCommentId || focusedCommentNonce === 0) return
+    if (scrolledNonceRef.current === focusedCommentNonce) return
+    if (!comments.some((comment) => comment.id === focusedCommentId)) return
+    scrolledNonceRef.current = focusedCommentNonce
+    const scroll = () => {
+      document
+        .getElementById(`comment-${focusedCommentId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+    const raf = requestAnimationFrame(scroll)
+    const timers = [window.setTimeout(scroll, 350), window.setTimeout(scroll, 900)]
+    return () => {
+      cancelAnimationFrame(raf)
+      timers.forEach((timer) => window.clearTimeout(timer))
+    }
+  }, [comments, focusedCommentId, focusedCommentNonce])
 
   return (
     <div className="mt-3.5 border-t border-white/10 pt-3">
@@ -342,6 +377,7 @@ export default function CommentsSection({
               ownerToken={ownerToken}
               myMuseId={myMuseId}
               onSelectMuse={onSelectMuse}
+              focusedCommentId={focusedCommentId}
             />
           ))}
         </div>

@@ -10,6 +10,8 @@ export interface OwnerNotification {
   text: string | null
   emoji: string | null
   postId: string | null
+  sourceType: string | null
+  sourceId: string | null
   important: boolean
   createdAt: number
 }

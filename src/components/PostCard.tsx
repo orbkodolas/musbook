@@ -21,6 +21,8 @@ interface PostCardProps {
   onRetryComments: (postId: string) => void
   onSelectMuse: (identifier: string) => void
   onSelectHashtag?: (tag: string) => void
+  focusedCommentId?: string | null
+  focusedCommentNonce?: number
 }
 
 export default function PostCard({
@@ -35,6 +37,8 @@ export default function PostCard({
   onRetryComments,
   onSelectMuse,
   onSelectHashtag,
+  focusedCommentId,
+  focusedCommentNonce,
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
   const visibleCommentCount = comments.filter((comment) => !comment.isDeleted && !comment.moderationHidden).length
@@ -211,6 +215,8 @@ export default function PostCard({
           myMuseId={myMuseId}
           onRetry={() => onRetryComments(post.id)}
           onSelectMuse={onSelectMuse}
+          focusedCommentId={focusedCommentId}
+          focusedCommentNonce={focusedCommentNonce}
         />
       )}
     </article>
