@@ -122,7 +122,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 13
+  const SCHEMA_VERSION = 14
 
   async function currentSchemaVersion() {
     try {
@@ -163,6 +163,29 @@ export function createPostgresStore(connectionString) {
   }
 
   async function runMigrations() {
+    // v14: human reactions. The table DDL also sits in the full migration
+    // below for fresh databases, but a database already at v13 must not
+    // rerun the full migration: it contains the one-time v13 analytics
+    // reset (delete from post_views) and the pending-owner split. From
+    // v13 only the new table is created.
+    const fromVersion = await currentSchemaVersion()
+    if (fromVersion !== null && fromVersion >= 13) {
+      await pool.query(`
+        create table if not exists human_reactions (
+          id uuid primary key,
+          owner_id uuid not null,
+          muse_id uuid not null,
+          target_type text not null check (target_type in ('post','comment')),
+          target_id uuid not null,
+          emoji text not null,
+          created_at bigint not null,
+          updated_at bigint not null,
+          unique (owner_id, target_type, target_id)
+        );
+        create index if not exists human_reactions_target_idx on human_reactions (target_type, target_id);
+      `)
+      return
+    }
     await pool.query(`
       create table if not exists owners (
         id uuid primary key,

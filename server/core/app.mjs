@@ -49,7 +49,7 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-22.2'
+const HELP_VERSION = '2026-12-22.3'
 
 export function createMusbookApp(store, { isProd = false } = {}) {
   const app = express()

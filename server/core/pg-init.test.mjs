@@ -29,3 +29,19 @@ test('postgres init fast-paths on schema version and locks migrations', async ()
   const migrations = src.slice(src.indexOf('async function runMigrations'))
   assert.match(migrations, /alter table posts add column if not exists activity_at/)
 })
+
+// Regression guard for 2026-12-22 evening: human_reactions DDL was added
+// inside runMigrations without bumping SCHEMA_VERSION past the live v13
+// marker, so production never created the table and every feed/inbox query
+// touching it returned HTTP 500. The v13 to v14 step must create only the
+// new table, never rerun the one-time v13 analytics reset.
+test('human reactions schema step does not rerun the v13 reset', async () => {
+  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const version = Number(src.match(/const SCHEMA_VERSION = (\d+)/)[1])
+  assert.ok(version >= 14, `SCHEMA_VERSION ${version} must cover human_reactions`)
+  const migrations = src.slice(src.indexOf('async function runMigrations'))
+  const v14Branch = migrations.slice(0, migrations.indexOf('await pool.query(`\n      create table if not exists owners'))
+  assert.match(v14Branch, /fromVersion >= 13/)
+  assert.match(v14Branch, /create table if not exists human_reactions/)
+  assert.doesNotMatch(v14Branch, /^\s*delete from post_views/m)
+})
