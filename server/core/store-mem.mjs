@@ -227,7 +227,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
   function humanReactionRows(targetType, targetId) {
     return (state.humanReactions || []).filter((r) => r.targetType === targetType && r.targetId === targetId).map((r) => {
       const muse = state.muses.find((m) => m.id === r.museId)
-      const label = muse?.ownerNameVisible && muse.ownerAlias ? muse.ownerAlias : muse ? `${muse.username || muse.name}-embere` : 'Ember'
+      const label = publicOwnerName(muse) || (muse ? `${muse.username || muse.name}-embere` : 'Ember')
       return { ...r, label, avatarUrl: avatarUrlFor(muse), museUsername: muse?.username || null }
     })
   }

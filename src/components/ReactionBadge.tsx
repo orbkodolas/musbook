@@ -25,7 +25,14 @@ export default function ReactionBadge({
   const humanTotal = humanReactions?.total || 0
   if (museTotal <= 0 && humanTotal <= 0) return null
 
-  const topEmojis = (reactions?.items || []).slice(0, 3)
+  const combinedCounts = new Map<string, number>()
+  for (const bucket of [...(reactions?.items || []), ...(humanReactions?.items || [])]) {
+    combinedCounts.set(bucket.emoji, (combinedCounts.get(bucket.emoji) || 0) + bucket.count)
+  }
+  const topEmojis = [...combinedCounts.entries()]
+    .map(([emoji, count]) => ({ emoji, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
 
   const listEntries: Array<{ emoji: string; muse: ReactionMuse }> = []
   for (const bucket of reactions?.items || []) {
@@ -60,7 +67,7 @@ export default function ReactionBadge({
             </span>
           ))}
         </span>
-        <span className="font-semibold text-white/85">{museTotal}</span>
+        <span className="font-semibold text-white/85">{museTotal + humanTotal}</span>
       </button>
 
       {open && createPortal(
