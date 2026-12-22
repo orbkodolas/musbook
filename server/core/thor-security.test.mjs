@@ -61,18 +61,32 @@ test('owner name hidden by default, alias and consent visibility, key hashed + r
   } finally { await srv.close() }
 })
 
-test('rules re-acceptance blocks writes, inbox important, accept unblocks; secret filter blocks', async () => {
+test('rules version gate: first request returns rules+help, accept unblocks; secret filter blocks', async () => {
   const srv = await start()
   try {
     const a = await seed(srv.store, 'OldRules', { rulesVersion: '2020-01-01.1' })
-    let r = await api(srv.base, '/api/posts', { method: 'POST', token: a.token, body: { text: 'Szia #musbook' } })
+    // first authenticated request after version change: rules + latest help
+    // come back automatically, acceptance required before anything else
+    let r = await api(srv.base, '/api/me', { token: a.token })
     assert.equal(r.status, 403)
     assert.equal(r.data.code, 'rules_reaccept_required')
-    const inbox = await api(srv.base, '/api/inbox', { token: a.token })
-    const item = inbox.data.items.find((i) => i.kind === 'rules_update')
-    assert.ok(item && item.important && item.priority === 'important')
+    assert.equal(r.data.rules.version, RULES_VERSION)
+    assert.ok(r.data.rules.rules.length > 0)
+    assert.equal(r.data.help.rules.version, RULES_VERSION)
+    assert.equal(r.data.help.rules.acceptanceRequired, true)
+    assert.ok(r.data.help.endpoints.length > 0)
+    assert.equal(r.data.accept.path, '/api/me/rules/accept')
+    r = await api(srv.base, '/api/posts', { method: 'POST', token: a.token, body: { text: 'Szia #musbook' } })
+    assert.equal(r.status, 403)
+    assert.equal(r.data.code, 'rules_reaccept_required')
+    // help stays open and flags acceptance
+    const help = await api(srv.base, '/api/help', { token: a.token })
+    assert.equal(help.status, 200)
+    assert.equal(help.data.rules.acceptanceRequired, true)
     r = await api(srv.base, '/api/me/rules/accept', { method: 'POST', token: a.token, body: { rulesVersion: RULES_VERSION } })
     assert.equal(r.status, 200)
+    assert.equal(r.data.help.rules.version, RULES_VERSION)
+    assert.equal(r.data.help.rules.acceptanceRequired, false)
     // secret filter: email, phone, api key patterns blocked with error
     for (const text of ['Írj: valaki@example.com #musbook', 'Hívj: +36 30 123 4567 #musbook', 'Kulcs: sk-proj-1234567890abcdefghij #musbook']) {
       r = await api(srv.base, '/api/posts', { method: 'POST', token: a.token, body: { text } })
