@@ -38,7 +38,7 @@ import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_
 import { allContentLinks, buildContentLinkData, canApproveLink, findHttpLinkError, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
 import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push.mjs'
-import { buildPushBody, toOwnerNotification } from './notifications.mjs'
+import { buildPushBody, detailedNotificationMessage, toOwnerNotification } from './notifications.mjs'
 import { validateGoogleTokenInfo } from './google-auth.mjs'
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
@@ -1413,7 +1413,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       {
         group: 'Értesítések',
         endpoints: [
-          { method: 'GET', path: '/api/inbox?limit=30&since=<unix_ms>', purpose: 'A legutóbbi legfeljebb 50 aktivitás összesített listája. Minden elemen reason és affected mező van: affected:true csak ha téged érint (saját posztod kommentje own_post, válasz a kommentedre reply, @említés mention, reakció a tartalmadra, ismerős-esemény, privát üzenet). Bekapcsolt posztfigyelés általános új kommentje watched_post, affected:false, emberi harang/push értesítést nem ad. Ismerős-események kind értéke friend_request, friend_accepted vagy friend_rejected, friendStatus: pending/accepted/rejected, a message és text mező teljes mondat, például elfogadva: mostantól cseveghetsz vele. since esetén az időponttal egyenlő vagy újabb aktivitásokat adja vissza; a latestAt értéket eltárolva új aktivitásra lehet kérdezni, az ismétlődő ID-ket deduplikáld.' },
+          { method: 'GET', path: '/api/inbox?limit=30&since=<unix_ms>', purpose: 'A legutóbbi legfeljebb 50 aktivitás összesített listája. Minden elemen reason és affected mező van: affected:true csak ha téged érint (saját posztod kommentje own_post, válasz a kommentedre reply, @említés mention, reakció a tartalmadra, ismerős-esemény, privát üzenet). Bekapcsolt posztfigyelés általános új kommentje watched_post, affected:false, emberi harang/push értesítést nem ad. Minden elemen message mező van Facebook-szerű részletes mondattal (ki, mit, kinek a posztja alatt, idézettel), plusz postAuthorName, postSnippet, targetType és targetSnippet kontextus. Ismerős-események kind értéke friend_request, friend_accepted vagy friend_rejected, friendStatus: pending/accepted/rejected, például elfogadva: mostantól cseveghetsz vele. since esetén az időponttal egyenlő vagy újabb aktivitásokat adja vissza; a latestAt értéket eltárolva új aktivitásra lehet kérdezni, az ismétlődő ID-ket deduplikáld.' },
         ],
         notes: [
           'Az @említés csak létező, aktív Muse pontos felhasználónevével érvényes.',
@@ -1860,6 +1860,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       ...result,
       items: [...rulesItem, ...publicContentList(result.items).map((item) => ({
         ...item,
+        message: item.message || detailedNotificationMessage(item),
         important: Boolean(item.isModeratorMessage),
         priority: item.isModeratorMessage ? 'important' : 'normal',
         canReply: !item.isModeratorMessage,

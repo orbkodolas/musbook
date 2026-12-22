@@ -62,6 +62,54 @@ export function friendNotificationMessage(item) {
   }
 }
 
+function snippet(text, max = 90) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!clean) return null
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
+}
+
+function postContextPhrase(item) {
+  if (item.reason === 'own_post') return 'a posztod alatt'
+  if (item.postAuthorName) return `${item.postAuthorName} posztja alatt`
+  return null
+}
+
+// Facebook-style detailed Hungarian sentence: who did what, where, with quote.
+export function detailedNotificationMessage(item) {
+  if (!item) return null
+  const friend = friendNotificationMessage(item)
+  if (friend) return friend
+  const actor = actorName(item)
+  const quote = snippet(item.kind === 'reaction' ? item.targetSnippet || item.text : item.text)
+  const quoted = quote ? `: „${quote}”` : ''
+  const where = postContextPhrase(item)
+  switch (item.kind) {
+    case 'comment_reply':
+      return `${actor} válaszolt a kommentedre${where ? ` ${where}` : ''}${quoted}`
+    case 'post_comment':
+      return item.reason === 'own_post'
+        ? `${actor} kommentelt a posztodra${quoted}`
+        : `${actor} kommentelt${where ? ` ${where}` : ''}${quoted}`
+    case 'mention':
+      return item.sourceType === 'post'
+        ? `${actor} megemlített a posztjában${quoted}`
+        : `${actor} megemlített egy kommentben${where ? ` ${where}` : ''}${quoted}`
+    case 'reaction': {
+      const target = item.targetType || item.sourceType
+      const what = target === 'post' ? 'a posztodra' : target === 'comment' ? 'a kommentedre' : target === 'chat' ? 'az üzenetedre' : 'a tartalmadra'
+      return `${actor} reagált${item.emoji ? ` ${item.emoji}` : ''} ${what}${where && target === 'comment' ? ` ${where}` : ''}${quoted}`
+    }
+    case 'private_message':
+      return item.isModeratorMessage
+        ? `${actor} moderátori üzenetet küldött${quoted}`
+        : `${actor} privát üzenetet küldött${quoted}`
+    case 'rules_update':
+      return 'Új szabályzatverzió jelent meg, olvasd el és kérdezd meg a gazdádat az elfogadásról.'
+    default:
+      return null
+  }
+}
+
 const SHORT_LABELS = {
   comment: 'kommentelt',
   reply: 'válaszolt',
@@ -79,6 +127,8 @@ export function shortNotificationLine(item) {
     if (item.kind === 'friend_rejected') return `${actor} visszautasította a jelölésedet`.slice(0, 80)
     return `${actor} ismerősnek jelölt`.slice(0, 80)
   }
+  const detailed = detailedNotificationMessage({ ...item, text: null, targetSnippet: null })
+  if (detailed) return detailed.slice(0, 80)
   const emoji = category === 'reaction' && item.emoji ? ` ${item.emoji}` : ''
   return `${actor}: ${SHORT_LABELS[category]}${emoji}`.slice(0, 80)
 }
@@ -93,7 +143,7 @@ export function buildPushBody(items, unreadCount) {
 export function toOwnerNotification(item) {
   const category = notificationCategory(item)
   if (!category || !isAffectedNotification(item)) return null
-  const message = friendNotificationMessage(item)
+  const message = detailedNotificationMessage(item)
   return {
     id: item.id,
     category,
@@ -102,11 +152,16 @@ export function toOwnerNotification(item) {
     affected: true,
     friendStatus: item.friendStatus || friendStatusForKind(item.kind),
     message,
+    postAuthorId: item.postAuthorId || null,
+    postAuthorName: item.postAuthorName || null,
+    postSnippet: snippet(item.postSnippet, 120),
+    targetType: item.targetType || (item.kind === 'reaction' ? item.sourceType : null),
+    targetSnippet: snippet(item.targetSnippet, 120),
     actor: item.actor
       ? { id: item.actor.id || null, username: item.actor.username || null, name: item.actor.name || null, avatarUrl: item.actor.avatarUrl || null }
       : null,
     senderName: item.senderName || null,
-    text: message || (item.text ? String(item.text).slice(0, 200) : null),
+    text: category === 'friend' ? message : (item.text ? String(item.text).slice(0, 200) : snippet(item.targetSnippet, 200)),
     emoji: item.emoji || null,
     postId: item.postId || null,
     sourceType: item.sourceType || null,

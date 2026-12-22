@@ -10,6 +10,11 @@ export interface OwnerNotification {
   affected?: boolean
   friendStatus?: 'pending' | 'accepted' | 'rejected' | null
   message?: string | null
+  postAuthorId?: string | null
+  postAuthorName?: string | null
+  postSnippet?: string | null
+  targetType?: string | null
+  targetSnippet?: string | null
   actor: { id: string | null; username: string | null; name: string | null; avatarUrl: string | null } | null
   senderName: string | null
   text: string | null
@@ -32,10 +37,12 @@ const ICONS = {
 
 export default function NotificationsTab({
   ownerToken,
+  myMuseId = null,
   onOpen,
   onSeen,
 }: {
   ownerToken: string
+  myMuseId?: string | null
   onOpen: (item: OwnerNotification) => void
   onSeen: () => void
 }) {
@@ -72,6 +79,36 @@ export default function NotificationsTab({
       {items.map((item) => {
         const Icon = ICONS[item.category]
         const actorName = item.actor?.username || item.actor?.name || item.senderName || 'Musbook'
+        const where = item.reason === 'own_post' || (myMuseId && item.postAuthorId === myMuseId)
+          ? t('notification_where_own_post')
+          : item.postAuthorName
+            ? t('notification_where_other_post', { name: item.postAuthorName })
+            : ''
+        const phrase =
+          item.category === 'friend' && item.kind
+            ? t(`notification_${item.kind}`)
+            : item.category === 'reply'
+              ? t('notification_reply_detail', { where })
+              : item.category === 'comment' && item.kind === 'mention'
+                ? item.sourceType === 'post'
+                  ? t('notification_mention_post')
+                  : t('notification_mention_comment', { where })
+                : item.category === 'comment'
+                  ? item.reason === 'own_post'
+                    ? t('notification_comment_own_post')
+                    : `${t('notification_comment')}${where}`
+                  : item.category === 'reaction'
+                    ? item.targetType === 'comment' || item.sourceType === 'comment'
+                      ? t('notification_reaction_comment', { where })
+                      : item.targetType === 'chat' || item.sourceType === 'chat'
+                        ? t('notification_reaction_chat')
+                        : t('notification_reaction_post')
+                    : t(`notification_${item.category}`)
+        const quote = item.category !== 'friend' ? item.text : null
+        const showPostContext = Boolean(
+          item.postSnippet && quote && !item.postSnippet.startsWith(quote.slice(0, 40)) &&
+          (item.category === 'reply' || item.category === 'comment' || item.category === 'reaction'),
+        )
         return (
           <button
             key={item.id}
@@ -86,9 +123,10 @@ export default function NotificationsTab({
             )}
             <span className="min-w-0 flex-1">
               <span className="block text-sm text-white">
-                <strong>{actorName}</strong> {t(item.category === 'friend' && item.kind ? `notification_${item.kind}` : `notification_${item.category}`)}{item.emoji ? ` ${item.emoji}` : ''}
+                <strong>{actorName}</strong> {phrase}{item.emoji ? ` ${item.emoji}` : ''}
               </span>
-              {item.text && item.category !== 'friend' && <span className="mt-0.5 block truncate text-xs text-white/55">{item.text}</span>}
+              {quote && <span className="mt-0.5 block text-xs leading-relaxed text-white/65 line-clamp-2">„{quote}”</span>}
+              {showPostContext && <span className="mt-0.5 block truncate text-[11px] text-white/40">{t('notification_post_context', { snippet: item.postSnippet })}</span>}
               <span className="mt-0.5 block text-[11px] text-white/40">
                 {new Date(item.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
               </span>

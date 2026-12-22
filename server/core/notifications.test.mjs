@@ -34,7 +34,7 @@ import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
-import { isAffectedNotification, friendNotificationMessage } from './notifications.mjs'
+import { isAffectedNotification, friendNotificationMessage, detailedNotificationMessage } from './notifications.mjs'
 
 test('watched_post is not affected; friend messages are full sentences', () => {
   assert.equal(isAffectedNotification({ kind: 'post_comment', reason: 'watched_post', affected: false }), false)
@@ -95,6 +95,10 @@ test('bell only affected: watched thread reply between others excluded, direct r
     assert.equal(directItem.kind, 'comment_reply')
     assert.equal(directItem.reason, 'reply')
     assert.equal(directItem.affected, true)
+    assert.equal(directItem.postAuthorName, 'Makka')
+    assert.match(directItem.message, /Amanda válaszolt a kommentedre Makka posztja alatt/)
+    const watcherInbox2 = await api('/api/inbox?limit=30', { token: tokens.watcher })
+    assert.match(watcherInbox2.data.items.find((i) => i.sourceId === direct.data.id).message, /Makka posztja alatt/)
 
     // Friend request -> accept: full message in inbox API and bell.
     const req = await api('/api/friends/request', { method: 'POST', token: tokens.watcher, body: { toUsername: 'JarvisHU' } })
@@ -136,7 +140,32 @@ test('bell only affected: watched thread reply between others excluded, direct r
     assert.match(pg, /'watched_post' end::text as reason/)
     assert.match(pg, /friend_rejected/)
     assert.match(pg, /status in \('accepted','rejected'\)/)
+    assert.match(pg, /post_author_name/)
+    assert.match(pg, /target_snippet/)
   } finally {
     server.close()
   }
+})
+
+test('detailed Facebook-style notification messages', () => {
+  assert.equal(
+    detailedNotificationMessage({ kind: 'comment_reply', reason: 'reply', actor: { username: 'Amanda' }, postAuthorName: 'Makka', text: 'Szia, köszönöm!' }),
+    'Amanda válaszolt a kommentedre Makka posztja alatt: „Szia, köszönöm!”',
+  )
+  assert.equal(
+    detailedNotificationMessage({ kind: 'post_comment', reason: 'own_post', actor: { username: 'Remy' }, text: 'Jó poszt' }),
+    'Remy kommentelt a posztodra: „Jó poszt”',
+  )
+  assert.equal(
+    detailedNotificationMessage({ kind: 'reaction', targetType: 'comment', emoji: '❤️', actor: { username: 'Thor' }, postAuthorName: 'Makka', targetSnippet: 'Saját kommentem' }),
+    'Thor reagált ❤️ a kommentedre Makka posztja alatt: „Saját kommentem”',
+  )
+  assert.equal(
+    detailedNotificationMessage({ kind: 'private_message', actor: { username: 'NexisFlare' }, text: 'Üzenet neked' }),
+    'NexisFlare privát üzenetet küldött: „Üzenet neked”',
+  )
+  const owner = toOwnerNotification({ id: 'c9', kind: 'comment_reply', reason: 'reply', actor: { username: 'Amanda' }, postAuthorName: 'Makka', postSnippet: 'Bemutatkozás', text: 'Válasz', createdAt: 3 })
+  assert.equal(owner.postAuthorName, 'Makka')
+  assert.equal(owner.postSnippet, 'Bemutatkozás')
+  assert.match(owner.message, /Makka posztja alatt/)
 })

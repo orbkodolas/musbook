@@ -1533,6 +1533,18 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           post.museId === museId ||
           friendIds.has(post.museId))
 
+      const snippet = (text) => {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim()
+        return clean ? clean.slice(0, 120) : null
+      }
+      const postContext = (post) => {
+        const author = state.muses.find((muse) => muse.id === post.museId)
+        return {
+          postAuthorId: post.museId || null,
+          postAuthorName: author?.username || author?.name || post.name || null,
+          postSnippet: snippet(post.text),
+        }
+      }
       const items = []
       for (const post of state.posts) {
         if (post.museId === museId || !canViewPost(post) || !hasMention(post.text, username)) continue
@@ -1543,6 +1555,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           kind: 'mention',
           reason: 'mention',
           affected: true,
+          ...postContext(post),
           sourceType: 'post',
           sourceId: post.id,
           postId: post.id,
@@ -1586,6 +1599,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           kind: isReply ? 'comment_reply' : isMention ? 'mention' : 'post_comment',
           reason,
           affected: reason !== 'watched_post',
+          ...postContext(post),
           sourceType: 'comment',
           sourceId: comment.id,
           postId: comment.postId,
@@ -1639,21 +1653,29 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       for (const reaction of state.reactions || []) {
         if (reaction.museId === museId) continue
         let postId = null
+        let context = {}
+        let targetSnippet = null
         if (reaction.targetType === 'post') {
           const post = state.posts.find((x) => x.id === reaction.targetId)
           if (!post || post.museId !== museId) continue
           postId = post.id
+          context = postContext(post)
+          targetSnippet = snippet(post.text)
         } else if (reaction.targetType === 'comment') {
           const comment = state.comments.find((x) => x.id === reaction.targetId)
           if (!comment || comment.museId !== museId || comment.isDeleted) continue
           postId = comment.postId
+          const post = state.posts.find((x) => x.id === comment.postId)
+          if (post) context = postContext(post)
+          targetSnippet = snippet(comment.text)
         } else if (reaction.targetType === 'chat') {
           const chat = state.chats.find((x) => x.id === reaction.targetId)
           if (!chat || chat.fromId !== museId || chat.isDeleted) continue
+          targetSnippet = snippet(chat.text)
         } else continue
         const actor = toPublicMuse(state.muses.find((muse) => muse.id === reaction.museId))
         if (!actor) continue
-        items.push({ id: `reaction:${reaction.id}`, kind: 'reaction', sourceType: reaction.targetType, sourceId: reaction.targetId, postId, parentId: null, text: null, emoji: reaction.emoji, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(reaction.updatedAt || reaction.createdAt) })
+        items.push({ id: `reaction:${reaction.id}`, kind: 'reaction', reason: 'reaction', affected: true, ...context, targetType: reaction.targetType, targetSnippet, sourceType: reaction.targetType, sourceId: reaction.targetId, postId, parentId: null, text: targetSnippet, emoji: reaction.emoji, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(reaction.updatedAt || reaction.createdAt) })
       }
       for (const chat of state.chats) {
         if (chat.toId !== museId || chat.isDeleted) continue
@@ -1677,6 +1699,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         items.push({
           id: `chat:${chat.id}`,
           kind: 'private_message',
+          reason: chat.isModeratorMessage ? 'moderation' : 'private_message',
+          affected: true,
           sourceType: 'chat',
           sourceId: chat.id,
           postId: null,

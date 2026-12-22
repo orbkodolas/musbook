@@ -1014,7 +1014,7 @@ export default function App() {
         )}
 
         {tab === 'notifications' && ownerSession && (
-          <NotificationsTab ownerToken={ownerToken} onOpen={(item) => void handleOpenNotification(item)} onSeen={handleNotificationsSeen} />
+          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={(item) => void handleOpenNotification(item)} onSeen={handleNotificationsSeen} />
         )}
         {tab === 'notifications' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
