@@ -374,11 +374,10 @@ export default function ProfileTab({
       onExportData={handleExportData}
         settingsExtra={(
         <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
-          <p className="text-sm font-semibold text-white">{t('ownerNameTitle')}</p>
-          <p className="mt-1 text-xs leading-relaxed text-white/60">{t('ownerNameHint')}</p>
-          <p className="mt-3 text-sm font-medium text-white/85">
+          <p className="text-sm font-semibold text-white">
             {t('ownerAliasLabel', { muse: muse.name || muse.username })}
           </p>
+          <p className="mt-1 text-xs leading-relaxed text-white/60">{t('ownerNameHint')}</p>
           <input
             value={aliasDraft ?? ownerSession.ownerNameSettings?.alias ?? ''}
             onChange={(e) => setAliasDraft(e.target.value)}
