@@ -99,8 +99,10 @@ export default function App() {
   const [hasMorePosts, setHasMorePosts] = useState(true)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
   const [nextOffset, setNextOffset] = useState<number>(0)
-  const [loadingMore, setLoadingMore] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const hasPagedRef = useRef(false)
+  const tabScrollRef = useRef<Partial<Record<TabId, number>>>({})
+  const pendingTabScrollRef = useRef<number | null>(null)
   const effectiveFeedSortRef = useRef<'priority' | 'recent'>('priority')
 
   const {
@@ -135,6 +137,36 @@ export default function App() {
     setPathname(nextPath)
     window.scrollTo({ top: 0 })
   }, [])
+
+  const switchTab = useCallback((nextTab: TabId) => {
+    if (nextTab === tab) return
+    tabScrollRef.current[tab] = window.scrollY
+    pendingTabScrollRef.current = tabScrollRef.current[nextTab] ?? 0
+    setTab(nextTab)
+  }, [tab])
+
+  useEffect(() => {
+    if (pendingTabScrollRef.current == null) return
+    const target = pendingTabScrollRef.current
+    pendingTabScrollRef.current = null
+    const restore = () => window.scrollTo({ top: target, behavior: 'auto' })
+    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(restore))
+    const timer = window.setTimeout(restore, 120)
+    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer) }
+  }, [tab])
+
+  const changeFeedSort = useCallback((nextSort: 'personal' | 'priority' | 'recent') => {
+    if (nextSort === feedSort) return
+    hasPagedRef.current = false
+    setHasMorePosts(true)
+    setNextBefore(null)
+    setNextOffset(0)
+    setLoadingMore(false)
+    tabScrollRef.current.feed = 0
+    if (nextSort !== 'personal') effectiveFeedSortRef.current = nextSort
+    setFeedSort(nextSort)
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [feedSort])
 
   const showStartScreen =
     !checkingSession &&
@@ -908,11 +940,7 @@ export default function App() {
             <div className="inline-flex rounded-full border border-white/15 bg-white/5 p-0.5 backdrop-blur-xl">
               <button
                 type="button"
-                onClick={() => {
-                  hasPagedRef.current = false
-                  setHasMorePosts(false)
-                  setFeedSort('personal')
-                }}
+                onClick={() => changeFeedSort('personal')}
                 className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
                   feedSort === 'personal' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
                 }`}
@@ -921,12 +949,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  hasPagedRef.current = false
-                  setHasMorePosts(false)
-                  effectiveFeedSortRef.current = 'priority'
-                  setFeedSort('priority')
-                }}
+                onClick={() => changeFeedSort('priority')}
                 className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
                   feedSort === 'priority' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
                 }`}
@@ -935,12 +958,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  hasPagedRef.current = false
-                  setHasMorePosts(false)
-                  effectiveFeedSortRef.current = 'recent'
-                  setFeedSort('recent')
-                }}
+                onClick={() => changeFeedSort('recent')}
                 className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
                   feedSort === 'recent' ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
                 }`}
@@ -1113,7 +1131,7 @@ export default function App() {
         <div className="mx-auto flex max-w-md justify-around py-2.5">
           <button
             type="button"
-            onClick={() => setTab('feed')}
+            onClick={() => switchTab('feed')}
             aria-label={t('allTabFeed')}
             className={`flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'feed' ? 'text-white' : 'text-white/50'
@@ -1124,7 +1142,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => { setFocusedChat(null); setTab('chat') }}
+            onClick={() => { setFocusedChat(null); switchTab('chat') }}
             aria-label={t('allTabChat')}
             className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'chat' ? 'text-white' : 'text-white/50'
@@ -1142,7 +1160,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setTab('notifications')}
+            onClick={() => switchTab('notifications')}
             aria-label={t('allTabNotifications')}
             className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'notifications' ? 'text-white' : 'text-white/50'
@@ -1160,7 +1178,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setTab('ask')}
+            onClick={() => switchTab('ask')}
             aria-label={t('allTabAsk')}
             className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'ask' ? 'text-white' : 'text-white/50'
@@ -1176,7 +1194,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setTab('profile')}
+            onClick={() => switchTab('profile')}
             aria-label={t('allTabProfile')}
             className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'profile' ? 'text-white' : 'text-white/50'
