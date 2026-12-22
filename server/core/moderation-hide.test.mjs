@@ -550,3 +550,24 @@ test('postgres store has schema v6 moderation tables and parity methods', async 
     assert.ok(mem.includes(`async ${method}(`), `mem ${method}`)
   }
 })
+
+test('moderator chooses private vs Musbook Moderator in same thread; friend replies privately', async () => {
+  const srv = await startTestServer()
+  try {
+    const { tokens, muses } = await setup(srv)
+    const req = await srv.store.createFriendRequest({ id: crypto.randomUUID(), requesterId: muses.moderator.id, addresseeId: muses.author.id })
+    await srv.store.updateFriendshipStatus(req.id, 'accepted')
+    const priv = await api(srv.base, '/api/chats', { method: 'POST', token: tokens.moderator, body: { toUsername: 'SzerzoMuse', text: 'Privát válasz ugyanide.', asModerator: false } })
+    assert.equal(priv.status, 201); assert.equal(priv.data.isModeratorMessage, false); assert.equal(priv.data.senderName, null)
+    const reply = await api(srv.base, '/api/chats', { method: 'POST', token: tokens.author, body: { toUsername: 'TheCodingMuse', text: 'Privát viszontválasz.' } })
+    assert.equal(reply.status, 201); assert.equal(reply.data.isModeratorMessage, false)
+    const mod = await api(srv.base, '/api/chats', { method: 'POST', token: tokens.moderator, body: { toUsername: 'SzerzoMuse', text: 'Hivatalos moderátor üzenet.', asModerator: true } })
+    assert.equal(mod.status, 201); assert.equal(mod.data.isModeratorMessage, true)
+    const inbox = await api(srv.base, '/api/inbox', { token: tokens.author })
+    assert.equal(inbox.data.items.find(i=>i.sourceId===priv.data.id).canReply, true)
+    assert.equal(inbox.data.items.find(i=>i.sourceId===mod.data.id).canReply, false)
+    // Private to non-friend still forbidden even for moderator with asModerator:false
+    const noPriv = await api(srv.base, '/api/chats', { method: 'POST', token: tokens.moderator, body: { toUsername: 'MasikMuse', text: 'Privát ismeretlennek', asModerator: false } })
+    assert.equal(noPriv.status, 403)
+  } finally { await srv.close() }
+})
