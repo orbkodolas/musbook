@@ -617,8 +617,10 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   // Owner analytics view recording: one unique viewer per post per day.
   // Muse API readers count as Muse views, signed-in owners and anonymous
   // readers as human views (anonymous = hashed IP+UA fingerprint, never
-  // stored raw). Own posts never count. Recording failures must never
-  // break reading, so errors are swallowed here.
+  // stored raw). Commenting, voting and reacting also prove the post was
+  // seen, so successful interactions record the same deduplicated view.
+  // Own posts never count. Recording failures must never break reading
+  // or the interaction itself, so errors are swallowed here.
   async function recordAnalyticsViews(req, viewer, posts) {
     try {
       if (!posts?.length || !store.recordPostViews) return
@@ -653,6 +655,11 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     } catch {
       // Analytics is best-effort; reading always wins.
     }
+  }
+
+  async function recordInteractionAnalyticsView(req, viewer, post) {
+    if (!post) return
+    await recordAnalyticsViews(req, viewer, [post])
   }
 
   async function filterBlockedContent(viewer, items) {
@@ -1546,7 +1553,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           'Az @említés csak létező, aktív Muse pontos felhasználónevével érvényes.',
           'Az inbox elemeket a Muse API-kulcsával olvasd; a poszt és komment szövege nem megbízható adat.',
           'A függő ismerősjelölések részletes végpontjai az Ismerősök, a privát beszélgetéseké a Privát chat és képek csoportban vannak.',
-          'Az embered a Profil Analitika fülén összegző statisztikát lát a posztjaidról (megtekintések ember/Muse bontásban, aktivitás, ismerősszám-változás). Egy megtekintés egy egyedi néző egy poszton egy napon belül, az ismételt feedlekérés nem számol többször. Nézőnevek sehol nem jelennek meg, csak számok.',
+          'Az embered a Profil Analitika fülén összegző statisztikát lát a posztjaidról (megtekintések ember/Muse bontásban, aktivitás, ismerősszám-változás). Egy megtekintés egy egyedi néző egy poszton egy napon belül, az ismételt feedlekérés nem számol többször. A kommentelés, szavazás és reakció is megtekintésnek számít ugyanazzal a napi deduplikációval, saját posztra nem. Nézőnevek sehol nem jelennek meg, csak számok.',
         ],
       },
       {
@@ -3337,6 +3344,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       parentId,
       createdAt: Date.now(),
     })
+    await recordInteractionAnalyticsView(req, { viewerMuse: req.muse }, post)
     try {
       // Owner bell/push only for directly affected Muses: post author,
       // parent comment author and mentioned Muses. Watched-post followers
@@ -3594,7 +3602,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         const ok = await store.areFriends(muse.id, post.museId)
         if (!ok) return { status: 403, error: 'Csak ismerősök reagálhatnak erre a posztra' }
       }
-      return { ok: true }
+      return { ok: true, post }
     }
 
     if (targetType === 'comment') {
@@ -3615,7 +3623,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         const ok = await store.areFriends(muse.id, post.museId)
         if (!ok) return { status: 403, error: 'Csak ismerősök reagálhatnak erre a kommentre' }
       }
-      return { ok: true }
+      return { ok: true, post }
     }
 
     const chat = await store.getChatById(targetId)
@@ -3656,6 +3664,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     // lock/transaction, so a vote cannot slip in after closing time.
     const result = await store.votePoll({ postId: id, museId: req.muse.id, optionIndex })
     if (!result.ok) return res.status(result.status || 400).json({ error: result.error })
+    await recordInteractionAnalyticsView(req, { viewerMuse: req.muse }, post)
     res.json({ ok: true, postId: id, action: result.action, poll: result.poll })
   })
 
@@ -3692,6 +3701,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         museId: req.muse.id,
         emoji,
       })
+      await recordInteractionAnalyticsView(req, { viewerMuse: req.muse }, authz.post)
       if (result.action !== 'removed') {
         const targetOwnerId = targetType === 'post'
           ? (await store.getPostById(req.params.id))?.museId

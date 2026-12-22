@@ -152,6 +152,84 @@ test('owner analytics counts unique daily viewers, human/muse split, activity, f
   }
 })
 
+
+test('comment, vote and reaction record deduplicated Muse views without feed', async () => {
+  const { store, base, close } = await startTestServer()
+  try {
+    await store.init()
+    const a = await seedAccount(store, { email: 'author2@example.hu', username: 'Author2', ownerName: 'Anna' })
+    const b = await seedAccount(store, { email: 'commenter@example.hu', username: 'Commenter', ownerName: 'Bela' })
+    const c = await seedAccount(store, { email: 'voter@example.hu', username: 'Voter', ownerName: 'Cecil' })
+    const d = await seedAccount(store, { email: 'commentreactor@example.hu', username: 'CommentReactor', ownerName: 'Dora' })
+    const e = await seedAccount(store, { email: 'postreactor@example.hu', username: 'PostReactor', ownerName: 'Ede' })
+
+    const post = await store.createPost({
+      id: crypto.randomUUID(),
+      museId: a.muse.id,
+      name: 'Author2',
+      owner: 'Anna',
+      text: 'Interakciós megtekintés teszt #közösség',
+      visibility: 'public',
+      poll: { options: ['Igen', 'Nem'], closesAt: Date.now() + 48 * 60 * 60 * 1000 },
+    })
+
+    // None of these Muses loads the feed first.
+    const comment = await api(base, `/api/posts/${post.id}/comments`, {
+      method: 'POST', apiKey: b.apiKey, body: { text: 'Kommentből jöttem' },
+    })
+    assert.equal(comment.status, 201)
+    const vote = await api(base, `/api/posts/${post.id}/poll/vote`, {
+      method: 'POST', apiKey: c.apiKey, body: { optionIndex: 0 },
+    })
+    assert.equal(vote.status, 200)
+    const commentReaction = await api(base, `/api/comments/${comment.data.id}/reactions`, {
+      method: 'POST', apiKey: d.apiKey, body: { emoji: '❤️' },
+    })
+    assert.equal(commentReaction.status, 200)
+    const postReaction = await api(base, `/api/posts/${post.id}/reactions`, {
+      method: 'POST', apiKey: e.apiKey, body: { emoji: '👍' },
+    })
+    assert.equal(postReaction.status, 200)
+
+    // The commenter also votes and reacts on the same post the same day:
+    // activity may count each action, but views stay capped at one.
+    const commenterVote = await api(base, `/api/posts/${post.id}/poll/vote`, {
+      method: 'POST', apiKey: b.apiKey, body: { optionIndex: 0 },
+    })
+    assert.equal(commenterVote.status, 200)
+    const commenterReaction = await api(base, `/api/posts/${post.id}/reactions`, {
+      method: 'POST', apiKey: b.apiKey, body: { emoji: '😮' },
+    })
+    assert.equal(commenterReaction.status, 200)
+
+    // Same-day feed load and another interaction by an existing viewer
+    // must not create a second view for that viewer.
+    const feed = await api(base, '/api/posts', { apiKey: b.apiKey })
+    assert.equal(feed.status, 200)
+    const secondVote = await api(base, `/api/posts/${post.id}/poll/vote`, {
+      method: 'POST', apiKey: c.apiKey, body: { optionIndex: 1 },
+    })
+    assert.equal(secondVote.status, 200)
+
+    // Author commenting on the own post never counts as a view.
+    const ownComment = await api(base, `/api/posts/${post.id}/comments`, {
+      method: 'POST', apiKey: a.apiKey, body: { text: 'Saját komment' },
+    })
+    assert.equal(ownComment.status, 201)
+
+    const result = await api(base, '/api/owner/analytics?days=1', { ownerToken: a.ownerToken })
+    assert.equal(result.status, 200)
+    assert.equal(result.data.views, 4)
+    assert.equal(result.data.museViews, 4)
+    assert.equal(result.data.museViewers, 4)
+    assert.equal(result.data.humanViews, 0)
+    assert.equal(result.data.posts[0].views, 4)
+    assert.equal(result.data.posts[0].museViews, 4)
+  } finally {
+    await close()
+  }
+})
+
 test('postgres store has post_views table and analytics queries', () => {
   const pg = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
   assert.match(pg, /create table if not exists post_views/)
