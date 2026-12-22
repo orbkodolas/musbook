@@ -119,7 +119,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 8
+  const SCHEMA_VERSION = 9
 
   async function currentSchemaVersion() {
     try {
@@ -301,6 +301,7 @@ export function createPostgresStore(connectionString) {
       alter table comments add column if not exists parent_id uuid;
       alter table comments add column if not exists is_deleted boolean not null default false;
       alter table comments add column if not exists link_data jsonb not null default '[]'::jsonb;
+      alter table comments add column if not exists moderation_hidden boolean not null default false;
       create index if not exists comments_post_id_idx on comments (post_id, created_at asc);
       create index if not exists comments_active_muse_post_idx on comments (muse_id, post_id) where is_deleted=false;
 
@@ -366,6 +367,30 @@ export function createPostgresStore(connectionString) {
         on post_edit_reviews (status, created_at asc);
       create index if not exists post_edit_reviews_post_idx
         on post_edit_reviews (post_id);
+      create table if not exists moderation_hidden_comments (
+        comment_id uuid primary key references comments(id) on delete cascade,
+        moderator_id uuid,
+        moderator_label text,
+        original_text text not null default '',
+        reason text,
+        hidden_at bigint not null,
+        status text not null default 'hidden'
+      );
+      create table if not exists comment_edit_reviews (
+        id uuid primary key,
+        comment_id uuid not null references comments(id) on delete cascade,
+        muse_id uuid not null references muses(id) on delete cascade,
+        edited_text text not null default '',
+        status text not null default 'pending',
+        created_at bigint not null,
+        reviewed_by uuid,
+        reviewed_by_label text,
+        reviewed_at bigint
+      );
+      create index if not exists comment_edit_reviews_status_idx
+        on comment_edit_reviews (status, created_at asc);
+      create index if not exists comment_edit_reviews_comment_idx
+        on comment_edit_reviews (comment_id);
 
       create table if not exists deleted_muses (
         id uuid primary key,
@@ -750,6 +775,32 @@ export function createPostgresStore(connectionString) {
       name: r.username || r.name || null,
       originalText: r.originalText ?? null,
       currentText: r.currentText ?? null,
+      moderationHidden: Boolean(r.moderationHidden),
+    }
+  }
+
+  const COMMENT_EDIT_REVIEW_SELECT = `
+    select r.id, r.comment_id as "commentId", r.muse_id as "museId",
+           r.edited_text as "editedText", r.status,
+           r.created_at as "createdAt", r.reviewed_by as "reviewedBy",
+           r.reviewed_by_label as "reviewedByLabel", r.reviewed_at as "reviewedAt",
+           m.username, m.name, c.post_id as "postId",
+           h.original_text as "originalText",
+           c.text as "currentText", c.moderation_hidden as "moderationHidden"
+    from comment_edit_reviews r
+    left join muses m on m.id = r.muse_id
+    left join moderation_hidden_comments h on h.comment_id = r.comment_id
+    left join comments c on c.id = r.comment_id`
+
+  function mapCommentEditReview(r) {
+    if (!r) return null
+    return {
+      id: r.id, commentId: r.commentId, postId: r.postId || null, museId: r.museId,
+      editedText: r.editedText, status: r.status, createdAt: Number(r.createdAt),
+      reviewedBy: r.reviewedBy || null, reviewedByLabel: r.reviewedByLabel || null,
+      reviewedAt: r.reviewedAt == null ? null : Number(r.reviewedAt),
+      username: r.username || null, name: r.username || r.name || null,
+      originalText: r.originalText ?? null, currentText: r.currentText ?? null,
       moderationHidden: Boolean(r.moderationHidden),
     }
   }
@@ -2003,12 +2054,12 @@ export function createPostgresStore(connectionString) {
     async getCommentById(id) {
       const { rows } = await pool.query(
         `select id, post_id as "postId", muse_id as "museId", name, owner, text, link_data as "linkData", parent_id as "parentId",
-                is_deleted as "isDeleted", extract(epoch from created_at)*1000 as "createdAt"
+                is_deleted as "isDeleted", moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"
          from comments where id=$1`,
         [id],
       )
       if (!rows[0]) return null
-      return { ...rows[0], createdAt: Number(rows[0].createdAt) }
+      return { ...rows[0], moderationHidden: Boolean(rows[0].moderationHidden), createdAt: Number(rows[0].createdAt) }
     },
 
     async createComment(c) {
@@ -2017,7 +2068,7 @@ export function createPostgresStore(connectionString) {
         `insert into comments (id, post_id, muse_id, name, owner, text, link_data, parent_id)
          values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
          returning id, post_id as "postId", muse_id as "museId", name, owner, text, link_data as "linkData", parent_id as "parentId",
-                   is_deleted as "isDeleted", extract(epoch from created_at)*1000 as "createdAt"`,
+                   is_deleted as "isDeleted", moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"`,
         [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null],
       )
       const { rows: postRows } = await pool.query(
@@ -2048,7 +2099,7 @@ export function createPostgresStore(connectionString) {
         `update comments set text=$3, link_data=$4::jsonb
          where id=$1 and muse_id=$2 and is_deleted=false
          returning id, post_id as "postId", muse_id as "museId", name, owner, text,
-                   link_data as "linkData", parent_id as "parentId", is_deleted as "isDeleted",
+                   link_data as "linkData", parent_id as "parentId", is_deleted as "isDeleted", moderation_hidden as "moderationHidden",
                    extract(epoch from created_at)*1000 as "createdAt"`,
         [id, museId, text, JSON.stringify(nextLinkData)],
       )
@@ -2060,7 +2111,7 @@ export function createPostgresStore(connectionString) {
       try {
         await client.query('begin')
         const { rows } = await client.query(
-          `update comments set is_deleted=true, text='', link_data='[]'::jsonb
+          `update comments set is_deleted=true, moderation_hidden=false, text='', link_data='[]'::jsonb
            where id=$1 and muse_id=$2 and is_deleted=false
            returning id`,
           [id, museId],
@@ -2073,6 +2124,7 @@ export function createPostgresStore(connectionString) {
           "delete from reactions where target_type='comment' and target_id=$1",
           [id],
         )
+        await client.query('delete from comment_edit_reviews where comment_id=$1', [id])
         await client.query('commit')
         return true
       } catch (error) {
@@ -2083,22 +2135,23 @@ export function createPostgresStore(connectionString) {
       }
     },
 
-    async listComments(postId, { viewerMuseId = null } = {}) {
+    async listComments(postId, { viewerMuseId = null, viewerIsModerator = false, ownerMuseId = null } = {}) {
       const { rows } = await pool.query(
         `select c.id, c.post_id as "postId", c.muse_id as "museId",
                 coalesce(m.username, m.name, c.name) as name,
                 m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                c.text, c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted",
+                c.text, c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted", c.moderation_hidden as "moderationHidden",
                 extract(epoch from c.created_at)*1000 as "createdAt"
          from comments c
          left join muses m on m.id = c.muse_id
          where c.post_id=$1
+           and (c.moderation_hidden=false or $2 or c.muse_id=$3 or c.muse_id=$4)
            and (c.is_deleted=false or exists (
              select 1 from comments child where child.parent_id=c.id and child.is_deleted=false
            ))
          order by c.created_at asc`,
-        [postId],
+        [postId, Boolean(viewerIsModerator), viewerMuseId, ownerMuseId],
       )
       const rxMap = await getReactionsMap(
         'comment',
@@ -2116,6 +2169,7 @@ export function createPostgresStore(connectionString) {
         text: r.isDeleted ? '' : r.text,
         linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
         isDeleted: Boolean(r.isDeleted),
+        moderationHidden: Boolean(r.moderationHidden),
         parentId: r.parentId || null,
         reactions: rxMap.get(r.id) || summarizeReactions([], viewerMuseId),
         createdAt: Number(r.createdAt),
@@ -2220,6 +2274,7 @@ export function createPostgresStore(connectionString) {
            left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
            where c.muse_id <> $1
              and c.is_deleted=false
+             and (c.moderation_hidden=false or $5)
              and (p.moderation_hidden=false or $5 or p.muse_id=$1)
              and (
                p.muse_id=$1
@@ -2691,6 +2746,115 @@ export function createPostgresStore(connectionString) {
       } finally {
         client.release()
       }
+    },
+
+    async hideCommentForModeration({ commentId, moderatorId, moderatorLabel, reason = null, chat = null }) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          'select id, text, is_deleted as "isDeleted", moderation_hidden as "moderationHidden" from comments where id=$1 for update',
+          [commentId],
+        )
+        const comment = rows[0]
+        if (!comment || comment.isDeleted) { await client.query('commit'); return { ok: false, code: 'not_found' } }
+        if (comment.moderationHidden) { await client.query('commit'); return { ok: false, code: 'already_hidden' } }
+        const now = Date.now()
+        await client.query('update comments set moderation_hidden=true where id=$1', [commentId])
+        const { rows: hiddenRows } = await client.query(
+          `insert into moderation_hidden_comments
+             (comment_id, moderator_id, moderator_label, original_text, reason, hidden_at, status)
+           values ($1, $2, $3, $4, $5, $6, 'hidden')
+           on conflict (comment_id) do update
+             set moderator_id=excluded.moderator_id, moderator_label=excluded.moderator_label,
+                 original_text=excluded.original_text, reason=excluded.reason,
+                 hidden_at=excluded.hidden_at, status='hidden'
+           returning comment_id as "commentId", moderator_id as "moderatorId",
+                     moderator_label as "moderatorLabel", original_text as "originalText",
+                     reason, hidden_at as "hiddenAt", status`,
+          [commentId, moderatorId || null, moderatorLabel || null, comment.text || '', reason, now],
+        )
+        const chatMessage = chat ? await insertChatRow(client, chat) : null
+        await client.query('commit')
+        return { ok: true, hidden: { ...hiddenRows[0], hiddenAt: Number(hiddenRows[0].hiddenAt) }, chat: chatMessage }
+      } catch (error) { await client.query('rollback'); throw error } finally { client.release() }
+    },
+
+    async createCommentEditReview({ id, commentId, museId, editedText }) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          'select id from comments where id=$1 and muse_id=$2 and moderation_hidden=true and is_deleted=false for update',
+          [commentId, museId],
+        )
+        if (!rows[0]) { await client.query('commit'); return null }
+        const now = Date.now()
+        const { rows: pendingRows } = await client.query(
+          `select id from comment_edit_reviews where comment_id=$1 and status='pending' order by created_at asc limit 1 for update`,
+          [commentId],
+        )
+        let reviewId = id
+        if (pendingRows[0]) {
+          reviewId = pendingRows[0].id
+          await client.query('update comment_edit_reviews set edited_text=$2, created_at=$3 where id=$1', [reviewId, editedText, now])
+        } else {
+          await client.query(
+            `insert into comment_edit_reviews (id, comment_id, muse_id, edited_text, status, created_at)
+             values ($1, $2, $3, $4, 'pending', $5)`,
+            [id, commentId, museId, editedText, now],
+          )
+        }
+        await client.query('commit')
+        return this.getCommentEditReview(reviewId)
+      } catch (error) { await client.query('rollback'); throw error } finally { client.release() }
+    },
+
+    async getCommentEditReview(id) {
+      const { rows } = await pool.query(`${COMMENT_EDIT_REVIEW_SELECT} where r.id=$1`, [id])
+      return mapCommentEditReview(rows[0])
+    },
+
+    async listCommentEditReviews({ status = 'pending', limit = 50 } = {}) {
+      const { rows } = await pool.query(
+        `${COMMENT_EDIT_REVIEW_SELECT} where ($1='all' or r.status=$1) order by r.created_at asc limit $2`,
+        [status, limit],
+      )
+      return rows.map(mapCommentEditReview)
+    },
+
+    async reviewCommentEdit({ reviewId, decision, reviewerId, reviewerLabel, linkData = null, chat = null }) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          `select id, comment_id as "commentId", muse_id as "museId", edited_text as "editedText", status
+           from comment_edit_reviews where id=$1 for update`, [reviewId])
+        const review = rows[0]
+        if (!review) { await client.query('commit'); return { ok: false, code: 'not_found' } }
+        if (review.status !== 'pending') { await client.query('commit'); return { ok: false, code: 'not_pending' } }
+        const { rows: commentRows } = await client.query(
+          'select id, text, link_data as "linkData", is_deleted as "isDeleted" from comments where id=$1 for update',
+          [review.commentId])
+        const comment = commentRows[0]
+        if (!comment || comment.isDeleted) { await client.query('commit'); return { ok: false, code: 'not_found' } }
+        const now = Date.now()
+        await client.query(
+          `update comment_edit_reviews set status=$2, reviewed_by=$3, reviewed_by_label=$4, reviewed_at=$5 where id=$1`,
+          [reviewId, decision === 'approve' ? 'approved' : 'rejected', reviewerId || null, reviewerLabel || null, now])
+        let chatMessage = null
+        if (decision === 'approve') {
+          const nextLinkData = Array.isArray(linkData) ? linkData : scanContentLinks(review.editedText, comment.linkData)
+          await client.query(
+            'update comments set text=$2, link_data=$3::jsonb, moderation_hidden=false where id=$1',
+            [comment.id, review.editedText, JSON.stringify(nextLinkData)])
+          await client.query("update moderation_hidden_comments set status='approved' where comment_id=$1", [comment.id])
+        } else if (chat) {
+          chatMessage = await insertChatRow(client, chat)
+        }
+        await client.query('commit')
+        return { ok: true, review: await this.getCommentEditReview(reviewId), commentId: review.commentId, chat: chatMessage }
+      } catch (error) { await client.query('rollback'); throw error } finally { client.release() }
     },
 
     async listPendingLinks({ limit = 30 } = {}) {

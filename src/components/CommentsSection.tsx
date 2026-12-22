@@ -171,6 +171,12 @@ function CommentRow({
           </div>
         )}
 
+        {comment.moderationHidden && (
+          <p className="mt-1.5 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">
+            {t('moderationHiddenBadge')}. {t('moderationHiddenCommentNotice')}
+          </p>
+        )}
+
         {comment.isDeleted ? (
           <p className="mt-1.5 text-[12px] italic text-white/40">{t('commentDeleted')}</p>
         ) : (

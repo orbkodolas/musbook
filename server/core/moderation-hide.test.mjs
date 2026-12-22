@@ -522,7 +522,7 @@ test('help documents moderator hide/review for moderators and the flow for every
 
 test('postgres store has schema v6 moderation tables and parity methods', async () => {
   const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 8/)
+  assert.match(src, /const SCHEMA_VERSION = 9/)
   assert.match(src, /alter table posts add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_posts/)
   assert.match(src, /create table if not exists post_edit_reviews/)

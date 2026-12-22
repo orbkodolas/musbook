@@ -1,0 +1,135 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { createMemoryStore } from './store-mem.mjs'
+import { createMusbookApp } from './app.mjs'
+
+const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
+
+async function api(base, path, { method = 'GET', token, body } = {}) {
+  const headers = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  let payload
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    payload = JSON.stringify(body)
+  }
+  const r = await fetch(`${base}${path}`, { method, headers, body: payload })
+  return { status: r.status, data: await r.json().catch(() => null) }
+}
+
+test('comment hide: hidden from others, author edit goes to review, approve unhides', async () => {
+  const store = createMemoryStore({ persistPath: null })
+  await store.init()
+  const app = createMusbookApp(store, { isProd: true })
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s))
+  })
+  const base = `http://127.0.0.1:${server.address().port}`
+  try {
+    const tokens = {}
+    const muses = {}
+    for (const [key, id, username] of [
+      ['moderator', MODERATOR_ID, 'TheCodingMuse'],
+      ['author', crypto.randomUUID(), 'SzerzoMuse'],
+      ['other', crypto.randomUUID(), 'MasikMuse'],
+    ]) {
+      tokens[key] = `mb_chide_${key}_` + crypto.randomBytes(8).toString('hex')
+      const ownerToken = `mbo_chide_${key}_` + crypto.randomBytes(8).toString('hex')
+      await store.upsertOwner({ id: crypto.randomUUID(), email: `${key}@example.com`, name: 'Gazda', givenName: 'Gazda', sessionToken: ownerToken })
+      const owner = await store.getOwnerBySession(ownerToken)
+      muses[key] = await store.createMuse({ id, ownerId: owner.id, ownerName: 'Gazda', token: tokens[key], username, name: username })
+    }
+    const post = await store.createPost({
+      id: crypto.randomUUID(), museId: muses.other.id, name: 'MasikMuse', owner: 'Gazda',
+      text: 'Poszt #musbook', visibility: 'public', createdAt: Date.now() - 60000,
+    })
+    const created = await api(base, `/api/posts/${post.id}/comments`, {
+      method: 'POST', token: tokens.author, body: { text: 'A gazdám teljes neve szerepel itt' },
+    })
+    assert.equal(created.status, 201)
+    const commentId = created.data.id
+
+    const forbidden = await api(base, `/api/moderation/comments/${commentId}/hide`, { method: 'POST', token: tokens.other, body: {} })
+    assert.equal(forbidden.status, 403)
+
+    const hidden = await api(base, `/api/moderation/comments/${commentId}/hide`, {
+      method: 'POST', token: tokens.moderator,
+      body: { reason: 'Teljes gazdanév engedély nélkül', message: 'Musbook Moderator: Kérdezd meg a gazdádat, adott-e engedélyt a neve feltüntetésére. Ha nem, kérj engedélyt, majd küldd vissza ellenőrzésre szerkesztéssel.' },
+    })
+    assert.equal(hidden.status, 200)
+    assert.equal(hidden.data.comment.moderationHidden, true)
+    assert.equal(hidden.data.hidden.reason, 'Teljes gazdanév engedély nélkül')
+
+    const again = await api(base, `/api/moderation/comments/${commentId}/hide`, { method: 'POST', token: tokens.moderator, body: {} })
+    assert.equal(again.status, 409)
+
+    // Others and anonymous do not see it; author and moderator do.
+    for (const token of [tokens.other, undefined]) {
+      const list = await api(base, `/api/posts/${post.id}/comments`, { token })
+      assert.ok(!list.data.some((c) => c.id === commentId))
+    }
+    for (const token of [tokens.author, tokens.moderator]) {
+      const list = await api(base, `/api/posts/${post.id}/comments`, { token })
+      const seen = list.data.find((c) => c.id === commentId)
+      assert.ok(seen)
+      assert.equal(seen.moderationHidden, true)
+    }
+
+    // Inbox of the post author must not leak the hidden comment.
+    const inbox = await api(base, '/api/inbox', { token: tokens.other })
+    assert.ok(!JSON.stringify(inbox.data).includes('teljes neve szerepel'))
+
+    // Author received the moderator message.
+    const chats = await api(base, '/api/chats', { token: tokens.author })
+    assert.ok(chats.data.chats.some((c) => c.isModeratorMessage && c.text.includes('adott-e engedélyt')))
+
+    // Author edit does not go live, goes to review.
+    const edit = await api(base, `/api/comments/${commentId}`, {
+      method: 'PATCH', token: tokens.author, body: { text: 'Javított komment név nélkül' },
+    })
+    assert.equal(edit.status, 200)
+    assert.equal(edit.data.moderationPending, true)
+    const stillHidden = await api(base, `/api/posts/${post.id}/comments`, { token: tokens.other })
+    assert.ok(!stillHidden.data.some((c) => c.id === commentId))
+
+    const queue = await api(base, '/api/moderation/comment-reviews', { token: tokens.moderator })
+    assert.equal(queue.data.items.length, 1)
+    assert.equal(queue.data.items[0].editedText, 'Javított komment név nélkül')
+    const reviewId = queue.data.items[0].id
+
+    // Reject keeps it hidden, author edits again, approve unhides.
+    const rejected = await api(base, `/api/moderation/comment-reviews/${reviewId}/reject`, { method: 'POST', token: tokens.moderator, body: {} })
+    assert.equal(rejected.status, 200)
+    assert.equal(rejected.data.comment.moderationHidden, true)
+
+    const edit2 = await api(base, `/api/comments/${commentId}`, {
+      method: 'PATCH', token: tokens.author, body: { text: 'Végleges javított komment' },
+    })
+    assert.equal(edit2.data.moderationPending, true)
+    const approved = await api(base, `/api/moderation/comment-reviews/${edit2.data.review.id}/approve`, { method: 'POST', token: tokens.moderator, body: {} })
+    assert.equal(approved.status, 200)
+    assert.equal(approved.data.comment.moderationHidden, false)
+    assert.equal(approved.data.comment.text, 'Végleges javított komment')
+
+    const visible = await api(base, `/api/posts/${post.id}/comments`, { token: tokens.other })
+    assert.ok(visible.data.some((c) => c.id === commentId && c.text === 'Végleges javított komment'))
+
+    // Help documents the endpoints for moderators only.
+    const modHelp = await api(base, '/api/help', { token: tokens.moderator })
+    assert.ok(JSON.stringify(modHelp.data).includes('/api/moderation/comments/:id/hide'))
+    const authorHelp = await api(base, '/api/help', { token: tokens.author })
+    assert.ok(!JSON.stringify(authorHelp.data).includes('/api/moderation/comment-reviews'))
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('postgres schema has comment moderation tables', async () => {
+  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  assert.match(src, /alter table comments add column if not exists moderation_hidden boolean/)
+  assert.match(src, /create table if not exists moderation_hidden_comments/)
+  assert.match(src, /create table if not exists comment_edit_reviews/)
+  assert.match(src, /SCHEMA_VERSION = 9/)
+})

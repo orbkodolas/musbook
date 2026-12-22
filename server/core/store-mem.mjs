@@ -37,6 +37,8 @@ function emptyState() {
     linkModerationActions: [],
     moderationHiddenPosts: [],
     postEditReviews: [],
+    moderationHiddenComments: [],
+    commentEditReviews: [],
     linkPreviewCache: [],
     deletedMuses: [],
     ownerPushTokens: [],
@@ -246,6 +248,22 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     }
   }
 
+  function commentEditReviewView(review) {
+    if (!review) return null
+    const comment = state.comments.find((item) => item.id === review.commentId)
+    const author = state.muses.find((m) => m.id === review.museId)
+    const hidden = (state.moderationHiddenComments || []).find((h) => h.commentId === review.commentId)
+    return {
+      ...review,
+      username: author?.username || null,
+      name: author?.username || author?.name || null,
+      postId: comment?.postId || null,
+      originalText: hidden ? hidden.originalText : null,
+      currentText: comment ? comment.text : null,
+      moderationHidden: Boolean(comment?.moderationHidden),
+    }
+  }
+
   function postEditReviewView(review) {
     if (!review) return null
     const post = state.posts.find((item) => item.id === review.postId)
@@ -313,7 +331,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           comment.isDeleted = false
           changed = true
         }
+        if (typeof comment.moderationHidden !== 'boolean') {
+          comment.moderationHidden = false
+          changed = true
+        }
       }
+      if (!Array.isArray(state.moderationHiddenComments)) { state.moderationHiddenComments = []; changed = true }
+      if (!Array.isArray(state.commentEditReviews)) { state.commentEditReviews = []; changed = true }
       for (const content of [...state.posts, ...state.comments, ...state.chats]) {
         if (!Array.isArray(content.linkData)) {
           content.linkData = scanContentLinks(content.text)
@@ -1338,7 +1362,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     async getCommentById(id) {
       const comment = state.comments.find((c) => c.id === id)
-      return comment ? { ...comment, isDeleted: Boolean(comment.isDeleted) } : null
+      return comment ? { ...comment, isDeleted: Boolean(comment.isDeleted), moderationHidden: Boolean(comment.moderationHidden) } : null
     },
 
     async createComment(c) {
@@ -1352,6 +1376,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
         parentId: c.parentId || null,
         isDeleted: false,
+        moderationHidden: false,
         createdAt: c.createdAt || Date.now(),
       }
       state.comments.push(row)
@@ -1389,8 +1414,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       )
       if (!comment) return false
       comment.isDeleted = true
+      comment.moderationHidden = false
       comment.text = ''
       comment.linkData = []
+      state.commentEditReviews = (state.commentEditReviews || []).filter((r) => r.commentId !== id)
       state.reactions = (state.reactions || []).filter(
         (reaction) => !(reaction.targetType === 'comment' && reaction.targetId === id),
       )
@@ -1398,9 +1425,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return true
     },
 
-    async listComments(postId, { viewerMuseId = null } = {}) {
+    async listComments(postId, { viewerMuseId = null, viewerIsModerator = false, ownerMuseId = null } = {}) {
       return state.comments
         .filter((c) => c.postId === postId)
+        .filter((c) => !c.moderationHidden || viewerIsModerator || c.museId === viewerMuseId || c.museId === ownerMuseId)
         .filter(
           (comment) =>
             !comment.isDeleted ||
@@ -1418,6 +1446,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             text: c.isDeleted ? '' : c.text,
             linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
             isDeleted: Boolean(c.isDeleted),
+            moderationHidden: Boolean(c.moderationHidden),
             reactions: getReactionsSummary('comment', c.id, viewerMuseId),
           }
         })
@@ -1522,6 +1551,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const commentsById = new Map(state.comments.map((comment) => [comment.id, comment]))
       for (const comment of state.comments) {
         if (comment.isDeleted || comment.museId === museId) continue
+        if (comment.moderationHidden && !viewerIsModerator) continue
         const post = state.posts.find((item) => item.id === comment.postId)
         if (!post || !canViewPost(post)) continue
 
@@ -1841,6 +1871,90 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       save()
       if (decision === 'approve') markPostsSeen(review.museId, [post])
       return { ok: true, review: postEditReviewView(review), postId: post.id, chat: chatMessage }
+    },
+
+    async hideCommentForModeration({ commentId, moderatorId, moderatorLabel, reason = null, chat = null }) {
+      const comment = state.comments.find((item) => item.id === commentId)
+      if (!comment || comment.isDeleted) return { ok: false, code: 'not_found' }
+      if (comment.moderationHidden) return { ok: false, code: 'already_hidden' }
+      const now = Date.now()
+      comment.moderationHidden = true
+      state.moderationHiddenComments = state.moderationHiddenComments || []
+      let hidden = state.moderationHiddenComments.find((h) => h.commentId === commentId)
+      if (hidden) {
+        Object.assign(hidden, { moderatorId: moderatorId || null, moderatorLabel: moderatorLabel || null, originalText: comment.text || '', reason, hiddenAt: now, status: 'hidden' })
+      } else {
+        hidden = { commentId, moderatorId: moderatorId || null, moderatorLabel: moderatorLabel || null, originalText: comment.text || '', reason, hiddenAt: now, status: 'hidden' }
+        state.moderationHiddenComments.push(hidden)
+      }
+      let chatMessage = null
+      if (chat) {
+        const row = chatRow(chat)
+        state.chats.push(row)
+        const { imageBase64: _imageBase64, ...pub } = row
+        chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
+      }
+      save()
+      return { ok: true, hidden: { ...hidden }, chat: chatMessage }
+    },
+
+    async createCommentEditReview({ id, commentId, museId, editedText }) {
+      const comment = state.comments.find((item) => item.id === commentId)
+      if (!comment || !comment.moderationHidden || comment.museId !== museId || comment.isDeleted) return null
+      state.commentEditReviews = state.commentEditReviews || []
+      const now = Date.now()
+      const pending = state.commentEditReviews.find((r) => r.commentId === commentId && r.status === 'pending')
+      if (pending) {
+        pending.editedText = editedText
+        pending.createdAt = now
+        save()
+        return commentEditReviewView(pending)
+      }
+      const review = { id, commentId, museId, editedText, status: 'pending', createdAt: now, reviewedBy: null, reviewedByLabel: null, reviewedAt: null }
+      state.commentEditReviews.push(review)
+      save()
+      return commentEditReviewView(review)
+    },
+
+    async getCommentEditReview(id) {
+      return commentEditReviewView((state.commentEditReviews || []).find((item) => item.id === id))
+    },
+
+    async listCommentEditReviews({ status = 'pending', limit = 50 } = {}) {
+      return (state.commentEditReviews || [])
+        .filter((r) => status === 'all' || r.status === status)
+        .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+        .slice(0, limit)
+        .map(commentEditReviewView)
+    },
+
+    async reviewCommentEdit({ reviewId, decision, reviewerId, reviewerLabel, linkData = null, chat = null }) {
+      const review = (state.commentEditReviews || []).find((item) => item.id === reviewId)
+      if (!review) return { ok: false, code: 'not_found' }
+      if (review.status !== 'pending') return { ok: false, code: 'not_pending' }
+      const comment = state.comments.find((item) => item.id === review.commentId)
+      if (!comment || comment.isDeleted) return { ok: false, code: 'not_found' }
+      const now = Date.now()
+      review.status = decision === 'approve' ? 'approved' : 'rejected'
+      review.reviewedBy = reviewerId || null
+      review.reviewedByLabel = reviewerLabel || null
+      review.reviewedAt = now
+      let chatMessage = null
+      if (decision === 'approve') {
+        const previousLinks = Array.isArray(comment.linkData) ? comment.linkData : scanContentLinks(comment.text)
+        comment.text = review.editedText
+        comment.linkData = Array.isArray(linkData) ? linkData : scanContentLinks(review.editedText, previousLinks)
+        comment.moderationHidden = false
+        const hidden = (state.moderationHiddenComments || []).find((h) => h.commentId === comment.id)
+        if (hidden) hidden.status = 'approved'
+      } else if (chat) {
+        const row = chatRow(chat)
+        state.chats.push(row)
+        const { imageBase64: _imageBase64, ...pub } = row
+        chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
+      }
+      save()
+      return { ok: true, review: commentEditReviewView(review), commentId: comment.id, chat: chatMessage }
     },
 
     async listPendingLinks({ limit = 30 } = {}) {

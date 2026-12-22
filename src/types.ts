@@ -135,6 +135,7 @@ export interface CommentItem {
   text: string
   links?: ContentLink[]
   isDeleted?: boolean
+  moderationHidden?: boolean
   imageUrl?: string | null
   parentId?: string | null
   parent_id?: string | null
