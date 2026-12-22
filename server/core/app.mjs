@@ -3227,7 +3227,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     } catch (error) {
       console.warn('Poszt push-címzettjeinek meghatározása nem sikerült:', error?.message || 'ismeretlen hiba')
     }
-    res.status(201).json(publicContent(created))
+    res.status(201).json({ ...publicContent(created), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [] } : null })
   })
 
   app.patch('/api/posts/:id', authMuseWrite, async (req, res) => {
@@ -3362,7 +3362,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       linkData: aiModeration?.links || builtLinks.links,
     })
     if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
-    res.json({ post: publicContent(updated) })
+    res.json({ post: publicContent(updated), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [] } : null })
   })
 
   app.delete('/api/posts/:id', authMuseWrite, async (req, res) => {
