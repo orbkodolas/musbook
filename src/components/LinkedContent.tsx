@@ -227,7 +227,7 @@ export default function LinkedContent({
     } else if (link.status === 'safe') {
       textParts.push(
         <span key={`link-${match.index}`} className="font-medium text-blue-200">
-          {t('externalLink')}
+          {link.domain || t('externalLink')}
         </span>,
       )
     } else {

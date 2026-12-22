@@ -710,7 +710,7 @@ export default function ChatTab({
                 const link = lastMessageLinks.get(linkId)
                 if (link?.status === 'pending') return t('linkPending')
                 if (link?.status === 'rejected') return t('linkRemoved')
-                return t('externalLink')
+                return link?.domain || t('externalLink')
               })
               .replace(/(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu, t('linkPending'))
             const lastBody = g.lastMessage.isDeleted
