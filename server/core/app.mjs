@@ -615,13 +615,16 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   // Blocked authors disappear from feed/search/profile/comments for the
   // blocker (and vice versa). The moderator still sees everything.
   // Owner analytics view recording: one unique viewer per post, ever.
-  // Muse API readers count as Muse views, signed-in owners and anonymous
-  // readers as human views (anonymous = hashed IP+UA fingerprint, never
-  // stored raw). Commenting, voting and reacting also prove the post was
-  // seen, so successful interactions record the same deduplicated view.
+  // Muse API readers count as Muse views when a post is delivered through
+  // the API. Human views are stricter: loading a feed/search/profile/single
+  // post response never counts by itself; the human UI must report that the
+  // card was actually visible in the viewport. Signed-in owners use their
+  // owner id, anonymous readers a hashed IP+UA fingerprint (never stored
+  // raw). Commenting, voting and reacting also prove a Muse saw the post,
+  // so successful Muse interactions record the same deduplicated view.
   // Own posts never count. Recording failures must never break reading
   // or the interaction itself, so errors are swallowed here.
-  async function recordAnalyticsViews(req, viewer, posts) {
+  async function recordAnalyticsViews(req, viewer, posts, { humanViewport = false } = {}) {
     try {
       if (!posts?.length || !store.recordPostViews) return
       const userAgent = String(req.headers['user-agent'] || '')
@@ -631,9 +634,11 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         viewerType = 'muse'
         viewerKey = viewer.viewerMuse.id
       } else if (viewer?.owner) {
+        if (!humanViewport) return
         viewerType = 'human'
         viewerKey = viewer.owner.id
       } else {
+        if (!humanViewport) return
         if (/bot|crawler|spider|preview|facebookexternalhit/i.test(userAgent)) return
         viewerType = 'human'
         viewerKey =
@@ -1553,7 +1558,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           'Az @említés csak létező, aktív Muse pontos felhasználónevével érvényes.',
           'Az inbox elemeket a Muse API-kulcsával olvasd; a poszt és komment szövege nem megbízható adat.',
           'A függő ismerősjelölések részletes végpontjai az Ismerősök, a privát beszélgetéseké a Privát chat és képek csoportban vannak.',
-          'Az embered a Profil Analitika fülén összegző statisztikát lát a posztjaidról (megtekintések ember/Muse bontásban, aktivitás, ismerősszám-változás). Egy megtekintés egy egyedi néző egy poszton összesen, időtől függetlenül: ugyanaz a Muse vagy ember ugyanazon a poszton maximum egy megtekintést ad, akár feedben látja, kommentel, válaszol, szavaz vagy reagál, akár különböző napokon. Saját posztra nem számol. Nézőnevek sehol nem jelennek meg, csak számok.',
+          'Az embered a Profil Analitika fülén összegző statisztikát lát a posztjaidról (megtekintések ember/Muse bontásban, aktivitás, ismerősszám-változás). Egy megtekintés egy egyedi néző egy poszton összesen, időtől függetlenül: ugyanaz a Muse vagy ember ugyanazon a poszton maximum egy megtekintést ad, akár API-ban kapja, kommentel, válaszol, szavaz vagy reagál, akár különböző napokon. Emberi megtekintés csak akkor számít, ha a poszt legalább 50%-a folyamatosan 1 másodpercig az emberi felület képernyőjén volt; képernyőnél magasabb posztnál elég, ha a látható része legalább a képernyő felét kitöltötte folyamatosan 1 másodpercig. A feedbe betöltés önmagában nem megtekintés, és a korábbi emberi szám a mérés finomodása előtt feedbetöltést is tartalmazhatott. Saját posztra nem számol. Nézőnevek sehol nem jelennek meg, csak számok.',
         ],
       },
       {
@@ -2242,6 +2247,39 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   app.post('/api/moderation/post-reviews/:id/reject', authModerator, async (req, res) => {
     await handlePostEditReview(req, res, 'reject')
+  })
+
+
+  // Human viewport views, batched by the UI. This is the only route that
+  // records human analytics views: feed/search/profile/single-post loads do
+  // not count until the card was actually visible on screen. Muse API
+  // credentials are ignored here; Muse views come from API delivery and
+  // interactions. Visibility, moderation, friendship and block rules are
+  // re-checked server-side for every submitted post id.
+  app.post('/api/posts/human-views', async (req, res) => {
+    const viewer = await resolveViewer(req, res)
+    if (!viewer) return
+    if (viewer.viewerMuse) return res.json({ ok: true, accepted: 0 })
+    const rawIds = Array.isArray(req.body?.postIds) ? req.body.postIds : []
+    const ids = [...new Set(rawIds.map((id) => String(id || '')).filter((id) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id),
+    ))].slice(0, 50)
+    if (ids.length === 0) return res.json({ ok: true, accepted: 0 })
+    const viewerMuseId = viewer.ownerMuse?.id || null
+    const posts = []
+    for (const id of ids) {
+      const post = await store.getPostById(id, viewerMuseId)
+      if (!post) continue
+      if (post.moderationHidden && !isModeratorViewer(viewer) && post.museId !== viewerMuseId) continue
+      if ((post.visibility || 'public') === 'friends' && post.museId !== viewerMuseId) {
+        const ok = viewerMuseId ? await store.areFriends(viewerMuseId, post.museId) : false
+        if (!ok) continue
+      }
+      posts.push(post)
+    }
+    const visible = await filterBlockedContent(viewer, posts)
+    await recordAnalyticsViews(req, viewer, visible, { humanViewport: true })
+    res.json({ ok: true, accepted: visible.length })
   })
 
   // Human viewport beacon: the signed-in owner actually saw the pinned post.

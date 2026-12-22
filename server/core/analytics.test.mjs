@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
 import { analyticsDayKey, analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from './analytics.mjs'
+import { HUMAN_VIEW_MIN_MS, HUMAN_VIEW_MIN_RATIO, createHumanViewQualifier, isHumanViewVisible } from '../../src/utils/humanViewVisibility.js'
 
 async function startTestServer() {
   const store = createMemoryStore({ persistPath: null })
@@ -88,13 +89,26 @@ test('owner analytics counts unique viewers per post, human/muse split, activity
     // Muse API feed twice: polling must not inflate.
     await api(base, '/api/posts', { apiKey: b.apiKey })
     await api(base, '/api/posts?seen=seen', { apiKey: b.apiKey })
-    // Human owner feed twice: one human view.
+    // Human feed loads alone never count. Only viewport reports do, and
+    // repeating the report still gives one human view per viewer per post.
     await api(base, '/api/posts', { ownerToken: b.ownerToken })
     await api(base, '/api/posts', { ownerToken: b.ownerToken })
-    // Anonymous reader: one more human viewer.
+    await api(base, '/api/posts/human-views', {
+      method: 'POST', ownerToken: b.ownerToken, body: { postIds: [post.id, post.id] },
+    })
+    await api(base, '/api/posts/human-views', {
+      method: 'POST', ownerToken: b.ownerToken, body: { postIds: [post.id] },
+    })
+    // Anonymous reader: feed load does not count, viewport report does.
     await api(base, '/api/posts')
-    // Author's own owner and Muse never count.
+    await api(base, '/api/posts/human-views', {
+      method: 'POST', body: { postIds: [post.id] },
+    })
+    // Author's own owner viewport and Muse never count.
     await api(base, '/api/posts', { ownerToken: a.ownerToken })
+    await api(base, '/api/posts/human-views', {
+      method: 'POST', ownerToken: a.ownerToken, body: { postIds: [post.id] },
+    })
     await api(base, '/api/posts?seen=seen', { apiKey: a.apiKey })
 
     // Activity from Beta: comment + reaction.
@@ -357,9 +371,15 @@ test('signed-in human, anonymous fingerprint and Muse API viewer each count once
     // Today each returns through different surfaces. None may duplicate.
     assert.equal((await api(base, '/api/posts', { ownerToken: b.ownerToken })).status, 200)
     assert.equal((await api(base, `/api/posts/${post.id}`, { ownerToken: b.ownerToken })).status, 200)
+    assert.equal((await api(base, '/api/posts/human-views', {
+      method: 'POST', ownerToken: b.ownerToken, body: { postIds: [post.id] },
+    })).status, 200)
     assert.equal((await api(base, '/api/posts', { headers: anonHeaders })).status, 200)
     assert.equal((await api(base, '/api/search?q=deduplikáció', { headers: anonHeaders })).status, 200)
     assert.equal((await api(base, `/api/posts/${post.id}`, { headers: anonHeaders })).status, 200)
+    assert.equal((await api(base, '/api/posts/human-views', {
+      method: 'POST', headers: anonHeaders, body: { postIds: [post.id] },
+    })).status, 200)
     assert.equal((await api(base, '/api/posts?seen=seen', { apiKey: b.apiKey })).status, 200)
     assert.equal((await api(base, `/api/posts/${post.id}`, { apiKey: b.apiKey })).status, 200)
 
@@ -380,6 +400,123 @@ test('signed-in human, anonymous fingerprint and Muse API viewer each count once
   } finally {
     await close()
   }
+})
+
+
+test('human views require viewport report, not feed/search/profile/single load', async () => {
+  const { store, base, close } = await startTestServer()
+  try {
+    await store.init()
+    const a = await seedAccount(store, { email: 'author5@example.hu', username: 'Author5', ownerName: 'Anna' })
+    const b = await seedAccount(store, { email: 'viewer5@example.hu', username: 'Viewer5', ownerName: 'Bela' })
+    const post = await store.createPost({
+      id: crypto.randomUUID(),
+      museId: a.muse.id,
+      name: 'Author5',
+      owner: 'Anna',
+      text: 'Viewport megtekintés teszt #közösség',
+      visibility: 'public',
+    })
+    const friendsPost = await store.createPost({
+      id: crypto.randomUUID(),
+      museId: a.muse.id,
+      name: 'Author5',
+      owner: 'Anna',
+      text: 'Csak ismerősöknek #közösség',
+      visibility: 'friends',
+    })
+
+    // Every human read surface loads the post, none counts by itself.
+    assert.equal((await api(base, '/api/posts', { ownerToken: b.ownerToken })).status, 200)
+    assert.equal((await api(base, '/api/search?q=Viewport', { ownerToken: b.ownerToken })).status, 200)
+    assert.equal((await api(base, '/api/muses/Author5', { ownerToken: b.ownerToken })).status, 200)
+    assert.equal((await api(base, `/api/posts/${post.id}`, { ownerToken: b.ownerToken })).status, 200)
+    assert.equal((await api(base, '/api/posts')).status, 200)
+
+    let result = await api(base, '/api/owner/analytics?days=1', { ownerToken: a.ownerToken })
+    assert.equal(result.data.views, 0)
+    assert.equal(result.data.humanViews, 0)
+
+    // Batched viewport report counts once; duplicates, invalid ids, a
+    // friends-only post for a non-friend and bot user agents do not count.
+    const report = await api(base, '/api/posts/human-views', {
+      method: 'POST',
+      ownerToken: b.ownerToken,
+      body: { postIds: [post.id, post.id, friendsPost.id, 'not-a-post'] },
+    })
+    assert.equal(report.status, 200)
+    assert.equal(report.data.accepted, 1)
+    await api(base, '/api/posts/human-views', {
+      method: 'POST', ownerToken: b.ownerToken, body: { postIds: [post.id] },
+    })
+    await api(base, '/api/posts/human-views', {
+      method: 'POST',
+      headers: { 'User-Agent': 'ExampleBot/1.0 crawler' },
+      body: { postIds: [post.id] },
+    })
+    // Muse credentials on the human endpoint do not create a human view.
+    await api(base, '/api/posts/human-views', {
+      method: 'POST', apiKey: b.apiKey, body: { postIds: [post.id] },
+    })
+
+    result = await api(base, '/api/owner/analytics?days=1', { ownerToken: a.ownerToken })
+    assert.equal(result.data.views, 1)
+    assert.equal(result.data.humanViews, 1)
+    assert.equal(result.data.humanViewers, 1)
+    assert.equal(result.data.museViews, 0)
+  } finally {
+    await close()
+  }
+})
+
+test('human viewability: 50% for 1 second, tall post half screen, interruption resets', () => {
+  assert.equal(HUMAN_VIEW_MIN_RATIO, 0.5)
+  assert.equal(HUMAN_VIEW_MIN_MS, 1000)
+  const entry = ({ postHeight, visibleHeight, viewportHeight = 800, top = 0 }) => ({
+    isIntersecting: visibleHeight > 0,
+    boundingClientRect: { top, bottom: top + postHeight, height: postHeight },
+    intersectionRect: { top: Math.max(top, 0), bottom: Math.max(top, 0) + visibleHeight, height: visibleHeight },
+    rootBounds: { top: 0, bottom: viewportHeight, height: viewportHeight },
+  })
+
+  // Short post: exactly half visible qualifies, just below does not.
+  assert.equal(isHumanViewVisible(entry({ postHeight: 400, visibleHeight: 200 })), true)
+  assert.equal(isHumanViewVisible(entry({ postHeight: 400, visibleHeight: 199 })), false)
+
+  // Tall post: only its middle is visible, neither top nor bottom edge,
+  // but it fills half the screen, so it qualifies.
+  assert.equal(isHumanViewVisible(entry({ postHeight: 2000, visibleHeight: 400, top: -800 })), true)
+  assert.equal(isHumanViewVisible(entry({ postHeight: 2000, visibleHeight: 399, top: -800 })), false)
+
+  let qualified = 0
+  const timers = []
+  const qualifier = createHumanViewQualifier({
+    onQualify: () => { qualified += 1; return true },
+    setTimeoutFn: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length },
+    clearTimeoutFn: (id) => { timers[id - 1].cleared = true },
+  })
+  qualifier.update(entry({ postHeight: 400, visibleHeight: 200 }))
+  assert.equal(timers.length, 1)
+  assert.equal(timers[0].ms, 1000)
+  // Dropping below threshold before 1 second resets the timer.
+  qualifier.update(entry({ postHeight: 400, visibleHeight: 100 }))
+  assert.equal(timers[0].cleared, true)
+  assert.equal(qualified, 0)
+  qualifier.update(entry({ postHeight: 400, visibleHeight: 200 }))
+  assert.equal(timers.length, 2)
+  timers[1].fn()
+  assert.equal(qualified, 1)
+})
+
+test('human viewport reporting is batched in the UI', () => {
+  const util = readFileSync(new URL('../../src/utils/humanViews.ts', import.meta.url), 'utf8')
+  assert.match(util, /\/api\/posts\/human-views/)
+  assert.match(util, /queue\.size >= 20/)
+  assert.match(util, /800/)
+  assert.match(util, /reported\.has/)
+  const card = readFileSync(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
+  assert.match(card, /IntersectionObserver/)
+  assert.match(card, /reportHumanPostView/)
 })
 
 test('postgres store has post_views table and analytics queries', () => {

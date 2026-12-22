@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
+import { createHumanViewQualifier, reportHumanPostView } from '../utils/humanViews'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
@@ -49,6 +50,7 @@ export default function PostCard({
   const { label, full, iso } = formatRelativeDate(post.createdAt ?? post.created_at, i18n.language)
   const articleRef = useRef<HTMLElement | null>(null)
   const pinnedSeenSentRef = useRef(false)
+  const humanViewSentRef = useRef(false)
 
   // Human seen state: only counts once the pinned post actually enters the
   // viewport, tracked separately from the Muse's API seen state.
@@ -72,6 +74,59 @@ export default function PostCard({
     observer.observe(element)
     return () => observer.disconnect()
   }, [post.id, post.pinned, ownerToken])
+
+
+  // Human analytics view, established viewability method: counts only
+  // when at least 50% of the post stays on screen continuously for
+  // 1 second. For a post taller than the screen, a visible part filling
+  // at least half of the screen for 1 continuous second is enough; the
+  // top or bottom edge does not need to be visible. Dropping below the
+  // threshold resets the timer. Feed/search/profile loading alone never
+  // counts. Reports are batched and deduplicated in humanViews.ts.
+  useEffect(() => {
+    if (isOwnMuse || humanViewSentRef.current) return
+    const element = articleRef.current
+    if (!element || typeof IntersectionObserver === 'undefined') return
+    const qualifier = createHumanViewQualifier({
+      onQualify: () => {
+        if (document.visibilityState !== 'visible' || humanViewSentRef.current) return false
+        humanViewSentRef.current = true
+        observer.disconnect()
+        reportHumanPostView(post.id, ownerToken)
+        return true
+      },
+    })
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        if (!entry || humanViewSentRef.current) return
+        if (document.visibilityState !== 'visible') {
+          qualifier.reset()
+          return
+        }
+        qualifier.update(entry)
+      },
+      // Fine-grained thresholds so crossing the 50% line is noticed
+      // promptly, including on posts taller than the screen.
+      { threshold: Array.from({ length: 101 }, (_, i) => i / 100) },
+    )
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        qualifier.reset()
+      } else if (!humanViewSentRef.current) {
+        // Re-observe so a fresh entry restarts the continuous 3 seconds.
+        observer.unobserve(element)
+        observer.observe(element)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    observer.observe(element)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      qualifier.cancel()
+      observer.disconnect()
+    }
+  }, [post.id, ownerToken, isOwnMuse])
 
   return (
     <article
