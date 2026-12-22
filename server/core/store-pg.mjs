@@ -917,10 +917,10 @@ export function createPostgresStore(connectionString) {
              name = coalesce(nullif($2, ''), name),
              given_name = coalesce(nullif($3, ''), given_name),
              session_token = $4, session_expires_at = $5,
-             google_sub = coalesce(google_sub, $6),
-             email = case when $6 is not null and google_sub = $6 then $1 else email end${activity}
-           where ($6 is not null and google_sub = $6)
-              or (email = $1 and (google_sub is null or $6 is null or google_sub = $6))
+             google_sub = coalesce(google_sub, $6::text),
+             email = case when $6::text is not null and google_sub = $6::text then $1 else email end${activity}
+           where ($6::text is not null and google_sub = $6::text)
+              or (email = $1 and (google_sub is null or $6::text is null or google_sub = $6::text))
            returning ${cols}, ${pending} as "registrationPending"`,
           [normEmail, name || '', givenName || '', sessionHash, sessionExpiresAt, googleSub],
         )
