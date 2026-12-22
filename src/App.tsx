@@ -134,7 +134,6 @@ export default function App() {
     const nav = bottomNavRef.current
     if (!nav) return
     let lastY = window.scrollY
-    let stopTimer: number | null = null
 
     const setVisible = (visible: boolean) => {
       if (bottomNavVisibleRef.current === visible) return
@@ -156,14 +155,11 @@ export default function App() {
       if (y < 80 || delta < -6) setVisible(true)
       else if (delta > 6 && y > 140) setVisible(false)
       lastY = y
-      if (stopTimer) window.clearTimeout(stopTimer)
-      stopTimer = window.setTimeout(() => setVisible(true), 220)
     }
 
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       window.removeEventListener('scroll', onScroll)
-      if (stopTimer) window.clearTimeout(stopTimer)
       gsap.killTweensOf(nav)
     }
   }, [tab])
