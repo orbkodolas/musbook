@@ -10,6 +10,7 @@ interface ReactionBadgeProps {
   targetType?: 'post' | 'comment'
   targetId?: string
   size?: 'xs' | 'sm'
+  variant?: 'pill' | 'icon'
   onSelectMuse?: (identifier: string) => void
 }
 
@@ -19,6 +20,7 @@ export default function ReactionBadge({
   targetType,
   targetId,
   size = 'sm',
+  variant = 'pill',
   onSelectMuse,
 }: ReactionBadgeProps) {
   const { t } = useTranslation()
@@ -65,15 +67,17 @@ export default function ReactionBadge({
           setActiveEmoji('ALL')
           setOpen(true)
         }}
-        className={`inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0b1020]/90 shadow-sm transition hover:border-white/30 hover:bg-white/15 ${
-          size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
-        }`}
+        className={variant === 'icon'
+          ? `inline-flex shrink-0 items-center gap-1 rounded-full transition hover:bg-white/10 ${size === 'xs' ? 'px-1 py-1 text-[11px]' : 'px-1.5 py-1.5 text-sm'}`
+          : `inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0b1020]/90 shadow-sm transition hover:border-white/30 hover:bg-white/15 ${
+              size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
+            }`}
       >
         <span className="flex items-center -space-x-1">
           {topEmojis.map((b) => (
             <span
               key={b.emoji}
-              className={`grid place-items-center rounded-full bg-[#131b31] ring-1 ring-[#05070d] ${
+              className={`grid place-items-center rounded-full ${variant === 'icon' ? 'bg-transparent' : 'bg-[#131b31] ring-1 ring-[#05070d]'} ${
                 size === 'xs' ? 'h-4 w-4 text-[10px]' : 'h-5 w-5 text-xs'
               }`}
             >

@@ -12,12 +12,14 @@ export default function HumanReactionButton({
   ownerToken,
   summary,
   size = 'sm',
+  variant = 'pill',
 }: {
   targetType: 'post' | 'comment'
   targetId: string
   ownerToken?: string
   summary?: HumanReactionsSummary | null
   size?: 'xs' | 'sm'
+  variant?: 'pill' | 'icon'
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -54,14 +56,19 @@ export default function HumanReactionButton({
         type="button"
         onClick={(event) => { event.stopPropagation(); setOpen(true) }}
         aria-label={t('humanReact')}
-        className={`inline-flex items-center gap-1.5 rounded-full border transition ${
-          current.myReaction
-            ? 'border-blue-400/45 bg-blue-500/20 text-white'
-            : 'border-white/12 bg-white/[0.04] text-white/65 hover:bg-white/10 hover:text-white'
-        } ${size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-3 py-1.5 text-xs font-medium'}`}
+        title={t('humanReact')}
+        className={variant === 'icon'
+          ? `grid shrink-0 place-items-center rounded-full transition hover:bg-white/10 ${size === 'xs' ? 'h-8 w-8' : 'h-10 w-10'} ${current.myReaction ? 'text-violet-300' : 'text-white/75 hover:text-white'}`
+          : `inline-flex items-center gap-1.5 rounded-full border transition ${
+              current.myReaction
+                ? 'border-blue-400/45 bg-blue-500/20 text-white'
+                : 'border-white/12 bg-white/[0.04] text-white/65 hover:bg-white/10 hover:text-white'
+            } ${size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-3 py-1.5 text-xs font-medium'}`}
       >
-        {current.myReaction ? <span>{current.myReaction}</span> : <ThumbsUp size={size === 'xs' ? 12 : 15} />}
-        <span>{t('humanReact')}</span>
+        {current.myReaction
+          ? <span className={variant === 'icon' ? (size === 'xs' ? 'text-base leading-none' : 'text-xl leading-none') : undefined}>{current.myReaction}</span>
+          : <ThumbsUp size={variant === 'icon' ? (size === 'xs' ? 19 : 24) : (size === 'xs' ? 12 : 15)} strokeWidth={1.9} />}
+        {variant !== 'icon' && <span>{t('humanReact')}</span>}
       </button>
       {open && createPortal(
         <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/55 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm" onClick={() => setOpen(false)}>

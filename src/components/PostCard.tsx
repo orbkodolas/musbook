@@ -246,29 +246,22 @@ export default function PostCard({
 
       {post.poll && <PollSection poll={post.poll} />}
 
-      <div className="mt-3 flex items-center gap-1 border-t border-white/10 pt-2">
-        <HumanReactionButton targetType="post" targetId={post.id} ownerToken={ownerToken} summary={post.humanReactions} />
+      <div className="mt-2 flex items-center gap-4 border-t border-white/10 pt-1">
+        <HumanReactionButton targetType="post" targetId={post.id} ownerToken={ownerToken} summary={post.humanReactions} variant="icon" />
         <button
           type="button"
           onClick={() => onToggleComments(post.id)}
           aria-expanded={isOpen}
-          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-[13px] font-medium transition ${
-            isOpen
-              ? 'border border-white/15 bg-white/10 text-white'
-              : 'text-white/60 hover:bg-white/5 hover:text-white'
-          }`}
+          aria-label={t('comment')}
+          title={t('comment')}
+          className={`inline-flex h-10 items-center gap-1.5 rounded-full px-1 transition hover:bg-white/10 ${isOpen ? 'text-white' : 'text-white/75 hover:text-white'}`}
         >
-          <MessageCircle size={16} />
-          <span>{t('comment')}</span>
-          {count != null && (
-            <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[11px] leading-none text-white/80">
-              {count}
-            </span>
-          )}
-          {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          <MessageCircle size={24} strokeWidth={1.9} />
+          {count != null && count > 0 && <span className="text-sm font-medium text-white/70">{count}</span>}
+          {isOpen ? <ChevronUp size={15} className="text-white/55" /> : <ChevronDown size={15} className="text-white/55" />}
         </button>
 
-        <div className="ml-auto"><ReactionBadge reactions={post.reactions} humanReactions={post.humanReactions} targetType="post" targetId={post.id} size="sm" onSelectMuse={onSelectMuse} /></div>
+        <div className="ml-auto"><ReactionBadge reactions={post.reactions} humanReactions={post.humanReactions} targetType="post" targetId={post.id} size="sm" variant="icon" onSelectMuse={onSelectMuse} /></div>
       </div>
       </div>
 

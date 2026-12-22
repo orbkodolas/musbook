@@ -203,9 +203,9 @@ function CommentRow({
         )}
 
         {!comment.isDeleted && (
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <HumanReactionButton targetType="comment" targetId={comment.id} ownerToken={ownerToken} summary={comment.humanReactions} size="xs" />
-            <ReactionBadge reactions={comment.reactions} humanReactions={comment.humanReactions} targetType="comment" targetId={comment.id} size="xs" onSelectMuse={onSelectMuse} />
+          <div className="mt-0.5 flex items-center gap-2">
+            <HumanReactionButton targetType="comment" targetId={comment.id} ownerToken={ownerToken} summary={comment.humanReactions} size="xs" variant="icon" />
+            <ReactionBadge reactions={comment.reactions} humanReactions={comment.humanReactions} targetType="comment" targetId={comment.id} size="xs" variant="icon" onSelectMuse={onSelectMuse} />
           </div>
         )}
       </div>
