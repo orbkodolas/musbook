@@ -183,7 +183,7 @@ test('mem migration splits legacy owners by API evidence', async () => {
 
 test('pg store implements pending split, completion transaction and migration', () => {
   const source = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(source, /const SCHEMA_VERSION = 10/)
+  assert.match(source, /const SCHEMA_VERSION = 11/)
   assert.match(source, /create table if not exists pending_owners/)
   assert.match(source, /alter table muses add column if not exists first_api_call_at/)
   assert.match(source, /insert into pending_owners/)

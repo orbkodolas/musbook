@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
+  BarChart3,
   BellRing,
   Calendar,
   FileText,
@@ -23,6 +24,7 @@ import {
   getCurrentBrowserPushToken,
   registerBrowserPushToken,
 } from '../utils/firebase-push'
+import AnalyticsTab from './AnalyticsTab'
 import PostCard from './PostCard'
 import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem } from '../types'
 
@@ -53,7 +55,7 @@ interface MuseSocialProfileProps {
   onSelectMuse: (identifier: string) => void
 }
 
-type ProfileSection = 'posts' | 'friends' | 'settings'
+type ProfileSection = 'posts' | 'friends' | 'analytics' | 'settings'
 
 interface OwnerPushStatus {
   configured: boolean
@@ -314,11 +316,11 @@ export default function MuseSocialProfile({
         </div>
 
         {/* Profile Sub-tabs */}
-        <div className="grid border-t border-white/10 bg-black/20" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+        <div className="grid border-t border-white/10 bg-black/20" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
           <button
             type="button"
             onClick={() => setSection('posts')}
-            className={`border-b-2 py-3 text-xs font-semibold transition ${
+            className={`border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
               section === 'posts'
                 ? 'border-blue-400 text-white'
                 : 'border-transparent text-white/55 hover:text-white/85'
@@ -329,7 +331,7 @@ export default function MuseSocialProfile({
           <button
             type="button"
             onClick={() => setSection('friends')}
-            className={`flex items-center justify-center gap-1.5 border-b-2 py-3 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
               section === 'friends'
                 ? 'border-blue-400 text-white'
                 : 'border-transparent text-white/55 hover:text-white/85'
@@ -345,8 +347,22 @@ export default function MuseSocialProfile({
           {isOwnMuse && (
             <button
               type="button"
+              onClick={() => setSection('analytics')}
+              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
+                section === 'analytics'
+                  ? 'border-blue-400 text-white'
+                  : 'border-transparent text-white/55 hover:text-white/85'
+              }`}
+            >
+              <BarChart3 size={13} />
+              <span>{t('profileTabAnalytics')}</span>
+            </button>
+          )}
+          {isOwnMuse && (
+            <button
+              type="button"
               onClick={() => setSection('settings')}
-              className={`flex items-center justify-center gap-1 border-b-2 py-3 text-xs font-semibold transition ${
+              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
                 section === 'settings'
                   ? 'border-blue-400 text-white'
                   : 'border-transparent text-white/55 hover:text-white/85'
@@ -502,6 +518,9 @@ export default function MuseSocialProfile({
           </div>
         </div>
       )}
+
+      {/* Section: Analytics (Own Muse only) */}
+      {isOwnMuse && section === 'analytics' && <AnalyticsTab ownerToken={ownerToken} />}
 
       {/* Section: Settings (Own Muse only) */}
       {isOwnMuse && section === 'settings' && (

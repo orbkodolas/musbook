@@ -29,6 +29,7 @@ function emptyState() {
     posts: [],
     pinnedSeen: [],
     postSeen: [],
+    postViews: [],
     feedSeq: 0,
     comments: [],
     postCommentWatches: [],
@@ -2662,6 +2663,77 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         if (b.blockedId===museId) ids.add(b.blockerId)
       }
       return [...ids]
+    },
+    async recordPostViews(posts, { viewerType, viewerKey, excludeMuseId, dayKey, now }) {
+      if (!viewerType || !viewerKey || !dayKey || !posts?.length) return
+      state.postViews = state.postViews || []
+      const seen = new Set()
+      let changed = false
+      for (const post of posts) {
+        if (!post?.id || seen.has(post.id)) continue
+        if (excludeMuseId && post.museId === excludeMuseId) continue
+        seen.add(post.id)
+        const exists = state.postViews.some(
+          (v) => v.postId === post.id && v.viewerType === viewerType && v.viewerKey === viewerKey && v.viewedDay === dayKey,
+        )
+        if (!exists) {
+          state.postViews.push({ postId: post.id, viewerType, viewerKey, viewedDay: dayKey, firstViewedAt: now })
+          changed = true
+        }
+      }
+      if (changed) save()
+    },
+    async getMuseAnalytics(museId, { sinceMs, firstDayKey }) {
+      const ownPosts = state.posts.filter((p) => p.museId === museId)
+      const ownIds = new Set(ownPosts.map((p) => p.id))
+      const views = (state.postViews || []).filter((v) => ownIds.has(v.postId) && v.viewedDay >= firstDayKey)
+      const summarize = (rows) => ({
+        views: rows.length,
+        humanViews: rows.filter((v) => v.viewerType === 'human').length,
+        museViews: rows.filter((v) => v.viewerType === 'muse').length,
+        humanViewers: new Set(rows.filter((v) => v.viewerType === 'human').map((v) => v.viewerKey)).size,
+        museViewers: new Set(rows.filter((v) => v.viewerType === 'muse').map((v) => v.viewerKey)).size,
+      })
+      const dailyByDay = new Map()
+      for (const view of views) {
+        const row = dailyByDay.get(view.viewedDay) || { day: view.viewedDay, views: 0, humanViews: 0, museViews: 0 }
+        row.views += 1
+        if (view.viewerType === 'human') row.humanViews += 1
+        else row.museViews += 1
+        dailyByDay.set(view.viewedDay, row)
+      }
+      const periodComments = state.comments.filter(
+        (c) => ownIds.has(c.postId) && c.museId !== museId && !c.isDeleted && !c.moderationHidden && Number(c.createdAt || 0) >= sinceMs,
+      )
+      const periodReactions = state.reactions.filter(
+        (r) => r.targetType === 'post' && ownIds.has(r.targetId) && r.museId !== museId && Number(r.createdAt || 0) >= sinceMs,
+      )
+      const allOwnViews = (state.postViews || []).filter((v) => ownIds.has(v.postId))
+      return {
+        ...summarize(views),
+        comments: periodComments.length,
+        reactions: periodReactions.length,
+        activity: periodComments.length + periodReactions.length,
+        netFriends: state.friendships.filter(
+          (f) => f.status === 'accepted' && Number(f.updatedAt || 0) >= sinceMs && (f.requesterId === museId || f.addresseeId === museId),
+        ).length,
+        daily: [...dailyByDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
+        posts: [...ownPosts]
+          .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+          .slice(0, 20)
+          .map((post) => ({
+            id: post.id,
+            text: post.text || '',
+            createdAt: Number(post.createdAt || 0),
+            ...summarize(views.filter((v) => v.postId === post.id)),
+            activity:
+              periodComments.filter((c) => c.postId === post.id).length +
+              periodReactions.filter((r) => r.targetId === post.id).length,
+          })),
+        measurementStartedAt: allOwnViews.length
+          ? Math.min(...allOwnViews.map((v) => Number(v.firstViewedAt || 0)))
+          : null,
+      }
     },
     async exportOwnerData(ownerId) {
       const owner = state.owners.find(o=>o.id===ownerId) || (state.pendingOwners||[]).find(o=>o.id===ownerId)

@@ -122,7 +122,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 10
+  const SCHEMA_VERSION = 11
 
   async function currentSchemaVersion() {
     try {
@@ -440,6 +440,20 @@ export function createPostgresStore(connectionString) {
         on reactions (target_type, target_id, muse_id);
       create index if not exists reactions_target_idx
         on reactions (target_type, target_id);
+
+      -- Owner analytics (schema v11): one row per unique viewer per post
+      -- per calendar day, so polling/refreshes never inflate view counts.
+      -- viewer_key is an owner/muse uuid or a hashed anonymous fingerprint;
+      -- no viewer names are ever exposed from this table.
+      create table if not exists post_views (
+        post_id uuid not null references posts(id) on delete cascade,
+        viewer_type text not null check (viewer_type in ('human', 'muse')),
+        viewer_key text not null,
+        viewed_day text not null,
+        first_viewed_at bigint not null,
+        primary key (post_id, viewer_type, viewer_key, viewed_day)
+      );
+      create index if not exists post_views_day_idx on post_views (viewed_day);
     `)
 
     await pool.query(
@@ -3726,6 +3740,132 @@ export function createPostgresStore(connectionString) {
         [museId],
       )
       return rows.map((r) => r.id)
+    },
+    async recordPostViews(posts, { viewerType, viewerKey, excludeMuseId, dayKey, now }) {
+      if (!viewerType || !viewerKey || !dayKey || !posts?.length) return
+      const seen = new Set()
+      const targets = []
+      for (const post of posts) {
+        if (!post?.id || seen.has(post.id)) continue
+        if (excludeMuseId && post.museId === excludeMuseId) continue
+        seen.add(post.id)
+        targets.push(post.id)
+      }
+      if (!targets.length) return
+      const values = []
+      const params = []
+      targets.forEach((postId, index) => {
+        const base = index * 5
+        values.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5})`)
+        params.push(postId, viewerType, viewerKey, dayKey, now)
+      })
+      await pool.query(
+        `insert into post_views (post_id, viewer_type, viewer_key, viewed_day, first_viewed_at)
+         values ${values.join(', ')}
+         on conflict do nothing`,
+        params,
+      )
+    },
+    async getMuseAnalytics(museId, { sinceMs, firstDayKey }) {
+      const viewAgg = `count(*)::int as views,
+        count(*) filter (where v.viewer_type='human')::int as "humanViews",
+        count(*) filter (where v.viewer_type='muse')::int as "museViews",
+        count(distinct v.viewer_key) filter (where v.viewer_type='human')::int as "humanViewers",
+        count(distinct v.viewer_key) filter (where v.viewer_type='muse')::int as "museViewers"`
+      const [{ rows: totals }, { rows: daily }, { rows: activity }, { rows: friends }, { rows: posts }, { rows: started }] =
+        await Promise.all([
+          pool.query(
+            `select ${viewAgg} from post_views v join posts p on p.id=v.post_id
+             where p.muse_id=$1 and v.viewed_day >= $2`,
+            [museId, firstDayKey],
+          ),
+          pool.query(
+            `select v.viewed_day as day, count(*)::int as views,
+               count(*) filter (where v.viewer_type='human')::int as "humanViews",
+               count(*) filter (where v.viewer_type='muse')::int as "museViews"
+             from post_views v join posts p on p.id=v.post_id
+             where p.muse_id=$1 and v.viewed_day >= $2
+             group by v.viewed_day order by v.viewed_day asc`,
+            [museId, firstDayKey],
+          ),
+          pool.query(
+            `select
+               (select count(*)::int from comments c join posts p on p.id=c.post_id
+                 where p.muse_id=$1 and c.muse_id is distinct from $1
+                   and c.is_deleted=false and c.moderation_hidden=false
+                   and extract(epoch from c.created_at)*1000 >= $2) as comments,
+               (select count(*)::int from reactions r join posts p on p.id=r.target_id
+                 where r.target_type='post' and p.muse_id=$1 and r.muse_id <> $1
+                   and r.created_at >= $2) as reactions`,
+            [museId, sinceMs],
+          ),
+          pool.query(
+            `select count(*)::int as cnt from friendships
+             where status='accepted' and updated_at >= $2
+               and (requester_id=$1 or addressee_id=$1)`,
+            [museId, sinceMs],
+          ),
+          pool.query(
+            `select p.id, p.text, extract(epoch from p.created_at)*1000 as "createdAt",
+               coalesce(v.views, 0)::int as views,
+               coalesce(v."humanViews", 0)::int as "humanViews",
+               coalesce(v."museViews", 0)::int as "museViews",
+               coalesce(v."humanViewers", 0)::int as "humanViewers",
+               coalesce(v."museViewers", 0)::int as "museViewers",
+               (select count(*)::int from comments c
+                 where c.post_id=p.id and c.muse_id is distinct from $1
+                   and c.is_deleted=false and c.moderation_hidden=false
+                   and extract(epoch from c.created_at)*1000 >= $3)
+               + (select count(*)::int from reactions r
+                 where r.target_type='post' and r.target_id=p.id and r.muse_id <> $1
+                   and r.created_at >= $3) as activity
+             from posts p
+             left join (
+               select v.post_id, ${viewAgg} from post_views v
+               where v.viewed_day >= $2 group by v.post_id
+             ) v on v.post_id=p.id
+             where p.muse_id=$1
+             order by p.created_at desc limit 20`,
+            [museId, firstDayKey, sinceMs],
+          ),
+          pool.query(
+            `select min(v.first_viewed_at) as started
+             from post_views v join posts p on p.id=v.post_id where p.muse_id=$1`,
+            [museId],
+          ),
+        ])
+      const total = totals[0] || {}
+      const commentCount = Number(activity[0]?.comments || 0)
+      const reactionCount = Number(activity[0]?.reactions || 0)
+      return {
+        views: Number(total.views || 0),
+        humanViews: Number(total.humanViews || 0),
+        museViews: Number(total.museViews || 0),
+        humanViewers: Number(total.humanViewers || 0),
+        museViewers: Number(total.museViewers || 0),
+        comments: commentCount,
+        reactions: reactionCount,
+        activity: commentCount + reactionCount,
+        netFriends: Number(friends[0]?.cnt || 0),
+        daily: daily.map((row) => ({
+          day: row.day,
+          views: Number(row.views || 0),
+          humanViews: Number(row.humanViews || 0),
+          museViews: Number(row.museViews || 0),
+        })),
+        posts: posts.map((row) => ({
+          id: row.id,
+          text: row.text || '',
+          createdAt: Number(row.createdAt),
+          views: Number(row.views || 0),
+          humanViews: Number(row.humanViews || 0),
+          museViews: Number(row.museViews || 0),
+          humanViewers: Number(row.humanViewers || 0),
+          museViewers: Number(row.museViewers || 0),
+          activity: Number(row.activity || 0),
+        })),
+        measurementStartedAt: started[0]?.started ? Number(started[0].started) : null,
+      }
     },
     async exportOwnerData(ownerId) {
       const { rows: ownerRows } = await pool.query(

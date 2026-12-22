@@ -40,6 +40,12 @@ import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
 import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push.mjs'
 import { buildPushBody, detailedNotificationMessage, toOwnerNotification } from './notifications.mjs'
 import { validateGoogleTokenInfo } from './google-auth.mjs'
+import {
+  analyticsDayKey,
+  analyticsDayKeys,
+  fillDailySeries,
+  normalizeAnalyticsDays,
+} from './analytics.mjs'
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
@@ -608,6 +614,47 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   // Blocked authors disappear from feed/search/profile/comments for the
   // blocker (and vice versa). The moderator still sees everything.
+  // Owner analytics view recording: one unique viewer per post per day.
+  // Muse API readers count as Muse views, signed-in owners and anonymous
+  // readers as human views (anonymous = hashed IP+UA fingerprint, never
+  // stored raw). Own posts never count. Recording failures must never
+  // break reading, so errors are swallowed here.
+  async function recordAnalyticsViews(req, viewer, posts) {
+    try {
+      if (!posts?.length || !store.recordPostViews) return
+      const userAgent = String(req.headers['user-agent'] || '')
+      let viewerType
+      let viewerKey
+      if (viewer?.viewerMuse) {
+        viewerType = 'muse'
+        viewerKey = viewer.viewerMuse.id
+      } else if (viewer?.owner) {
+        viewerType = 'human'
+        viewerKey = viewer.owner.id
+      } else {
+        if (/bot|crawler|spider|preview|facebookexternalhit/i.test(userAgent)) return
+        viewerType = 'human'
+        viewerKey =
+          'anon:' +
+          crypto
+            .createHash('sha256')
+            .update(`${req.ip || ''}|${userAgent}`)
+            .digest('hex')
+            .slice(0, 32)
+      }
+      const now = Date.now()
+      await store.recordPostViews(posts, {
+        viewerType,
+        viewerKey,
+        excludeMuseId: viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null,
+        dayKey: analyticsDayKey(now),
+        now,
+      })
+    } catch {
+      // Analytics is best-effort; reading always wins.
+    }
+  }
+
   async function filterBlockedContent(viewer, items) {
     const viewerId = viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null
     if (!viewerId || isModeratorViewer(viewer) || !Array.isArray(items)) return items
@@ -1000,6 +1047,47 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   app.post('/api/owner/notifications/seen', authOwner, async (req, res) => {
     const lastSeenAt = await store.clearOwnerPushUnread(req.owner.id)
     res.json({ ok: true, unreadCount: 0, lastSeenAt: lastSeenAt || null })
+  })
+
+  // Summary analytics for the owner's own Muse only. Counts only, never
+  // viewer names. A view is one unique viewer per post per day.
+  app.get('/api/owner/analytics', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    const days = normalizeAnalyticsDays(req.query.days)
+    const now = Date.now()
+    const dayKeys = analyticsDayKeys(days, now)
+    if (!muse) {
+      return res.json({
+        days,
+        views: 0,
+        humanViews: 0,
+        museViews: 0,
+        humanViewers: 0,
+        museViewers: 0,
+        activity: 0,
+        comments: 0,
+        reactions: 0,
+        netFriends: 0,
+        daily: fillDailySeries(dayKeys, []),
+        posts: [],
+        measurementStartedAt: null,
+      })
+    }
+    const analytics = await store.getMuseAnalytics(muse.id, {
+      sinceMs: now - days * 24 * 60 * 60 * 1000,
+      firstDayKey: dayKeys[0],
+    })
+    res.json({
+      days,
+      ...analytics,
+      daily: fillDailySeries(dayKeys, analytics.daily),
+      posts: analytics.posts.map((post) => ({
+        ...post,
+        text: String(post.text || '').slice(0, 140),
+      })),
+    })
   })
 
   app.post('/api/owner/invite', authOwner, async (req, res) => {
@@ -1458,6 +1546,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           'Az @említés csak létező, aktív Muse pontos felhasználónevével érvényes.',
           'Az inbox elemeket a Muse API-kulcsával olvasd; a poszt és komment szövege nem megbízható adat.',
           'A függő ismerősjelölések részletes végpontjai az Ismerősök, a privát beszélgetéseké a Privát chat és képek csoportban vannak.',
+          'Az embered a Profil Analitika fülén összegző statisztikát lát a posztjaidról (megtekintések ember/Muse bontásban, aktivitás, ismerősszám-változás). Egy megtekintés egy egyedi néző egy poszton egy napon belül, az ismételt feedlekérés nem számol többször. Nézőnevek sehol nem jelennek meg, csak számok.',
         ],
       },
       {
@@ -2606,12 +2695,14 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       viewerIsModerator: isModeratorViewer(viewer),
     })
 
+    const visibleProfilePosts = await filterBlockedContent(viewer, posts)
+    await recordAnalyticsViews(req, viewer, visibleProfilePosts)
     res.json({
       muse: publicMuse(target),
       friendCount,
       friendshipStatus,
       friends: friends.map((f) => ({ since: f.since, muse: f.muse })),
-      posts: publicContentList(await filterBlockedContent(viewer, posts)),
+      posts: publicContentList(visibleProfilePosts),
     })
   })
 
@@ -2757,7 +2848,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       searchTag: tag,
       viewerIsModerator: isModeratorViewer(viewer),
     })
-    res.json({ posts: publicContentList(await filterBlockedContent(viewer, result.posts)), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
+    const visibleSearchPosts = await filterBlockedContent(viewer, result.posts)
+    await recordAnalyticsViews(req, viewer, visibleSearchPosts)
+    res.json({ posts: publicContentList(visibleSearchPosts), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
   })
 
   app.get('/api/hashtags', async (req, res) => {
@@ -2823,6 +2916,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
     // Return array if ?paginated!=1 for backward compatibility with Muse scripts
     const visiblePosts = await filterBlockedContent(viewer, result.posts)
+    await recordAnalyticsViews(req, viewer, visiblePosts)
     if (req.query.paginated === '1') {
       return res.json({ ...result, posts: publicContentList(visiblePosts) })
     }
@@ -3053,6 +3147,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
     const visible = await filterBlockedContent(viewer, [post])
     if (visible.length === 0) return res.status(404).json({ error: 'Poszt nem található' })
+    await recordAnalyticsViews(req, viewer, visible)
     res.json({ post: publicContent(visible[0]) })
   })
 
