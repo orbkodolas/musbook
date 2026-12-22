@@ -79,7 +79,15 @@ export default function App() {
       : 'feed',
   )
   const [notificationUnread, setNotificationUnread] = useState(0)
-  const [focusedComment, setFocusedComment] = useState<{ postId: string; commentId: string; nonce: number } | null>(null)
+  const [notificationPostModal, setNotificationPostModal] = useState<{
+    item: OwnerNotification
+    post: PostItem | null
+    targetCommentId: string | null
+    nonce: number
+    loading: boolean
+    error: boolean
+    returnScrollY: number
+  } | null>(null)
   const [focusedChat, setFocusedChat] = useState<{ partnerId: string | null; messageId: string; nonce: number } | null>(null)
 
   const [posts, setPosts] = useState<PostItem[]>([])
@@ -101,11 +109,6 @@ export default function App() {
   const [nextOffset, setNextOffset] = useState<number>(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const hasPagedRef = useRef(false)
-  // Notification target stays pinned to the top of the feed until the user
-  // changes feed sort/search. Entering the feed triggers an immediate
-  // loadPosts refresh; without this, that refresh could reorder or drop
-  // (not on first page) the target post before the comment jump settles.
-  const notificationTargetPostRef = useRef<PostItem | null>(null)
   const tabScrollRef = useRef<Partial<Record<TabId, number>>>({})
   const pendingTabScrollRef = useRef<number | null>(null)
   const effectiveFeedSortRef = useRef<'priority' | 'recent'>('priority')
@@ -127,6 +130,8 @@ export default function App() {
 
   const [communityStats, setCommunityStats] = useState<CommunityStats | null>(null)
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
+  const selectedMuseIdRef = useRef<string | null>(null)
+  useEffect(() => { selectedMuseIdRef.current = selectedMuseId }, [selectedMuseId])
   const [inviteModalDismissed, setInviteModalDismissed] = useState(true)
   const [sandboxToken, setSandboxToken] = useState('')
 
@@ -167,8 +172,6 @@ export default function App() {
   const changeFeedSort = useCallback((nextSort: 'personal' | 'priority' | 'recent') => {
     if (nextSort === feedSort) return
     hasPagedRef.current = false
-    notificationTargetPostRef.current = null
-    setFocusedComment(null)
     setHasMorePosts(true)
     setNextBefore(null)
     setNextOffset(0)
@@ -375,20 +378,12 @@ export default function App() {
           ? data.posts
           : []
       setPosts((prev) => {
-        const target = notificationTargetPostRef.current
-        const withTarget = (list: PostItem[]) => {
-          if (!target) return list
-          const updated = list.find((p) => p.id === target.id) || prev.find((p) => p.id === target.id) || target
-          notificationTargetPostRef.current = updated
-          return [updated, ...list.filter((p) => p.id !== target.id)]
-        }
         if (!hasPagedRef.current) {
-          const next = withTarget(fresh)
-          return JSON.stringify(prev) === JSON.stringify(next) ? prev : next
+          return JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh
         }
         const freshIds = new Set(fresh.map((p) => p.id))
         const older = prev.filter((p) => !freshIds.has(p.id))
-        const merged = withTarget([...fresh, ...older])
+        const merged = [...fresh, ...older]
         return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged
       })
       if (!Array.isArray(data) && !hasPagedRef.current) {
@@ -423,12 +418,7 @@ export default function App() {
       hasPagedRef.current = true
       setPosts((prev) => {
         const existing = new Set(prev.map((p) => p.id))
-        const appended = [...prev, ...more.filter((p) => !existing.has(p.id))]
-        const target = notificationTargetPostRef.current
-        if (!target) return appended
-        const updated = appended.find((p) => p.id === target.id) || target
-        notificationTargetPostRef.current = updated
-        return [updated, ...appended.filter((p) => p.id !== target.id)]
+        return [...prev, ...more.filter((p) => !existing.has(p.id))]
       })
       setHasMorePosts(Boolean(data?.hasMore))
       setNextBefore(data?.nextBefore ?? null)
@@ -683,7 +673,17 @@ export default function App() {
   }
 
   const handleNotificationsSeen = useCallback(() => setNotificationUnread(0), [])
-  const handleOpenNotification = useCallback(async (item: OwnerNotification) => {
+  const closeNotificationPostModal = useCallback((useHistory = true) => {
+    setNotificationPostModal((current) => {
+      if (!current) return null
+      if (useHistory && window.history.state?.musbookPostModal === current.nonce) {
+        window.history.back()
+        return current
+      }
+      return null
+    })
+  }, [])
+  const handleOpenNotification = useCallback(async (item: OwnerNotification, reuseNonce?: number, reuseReturnScrollY?: number) => {
     if (item.category === 'private' || item.category === 'moderation' || (item.sourceType === 'chat' && item.sourceId)) {
       // Open the actual conversation and jump straight to that message.
       const message = item.sourceId ? chats.find((m) => m.id === item.sourceId) : null
@@ -695,35 +695,77 @@ export default function App() {
       return
     }
     if (item.category === 'friend') { setTab('profile'); return }
-    if (item.postId) {
-      try {
-        const r = await fetch(`/api/posts/${item.postId}`, {
-          headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
-        })
-        if (r.ok) {
-          const data = await r.json()
-          if (data.post) {
-            setSearchQuery(''); setSearchPosts(null)
-            notificationTargetPostRef.current = data.post
-            setPosts((prev) => [data.post, ...prev.filter((x) => x.id !== data.post.id)])
-            setTab('feed')
-            const targetCommentId =
-              item.sourceType === 'comment' && item.sourceId ? item.sourceId : null
-            if (targetCommentId) {
-              setFocusedComment({ postId: item.postId, commentId: targetCommentId, nonce: Date.now() })
-              openCommentsFor(item.postId)
-            } else {
-              setFocusedComment(null)
-              window.scrollTo({ top: 0 })
-              if (item.category === 'comment' || item.category === 'reply') openCommentsFor(item.postId)
-            }
-            return
-          }
-        }
-      } catch {}
+    if (!item.postId) return
+    const nonce = reuseNonce ?? Date.now()
+    const targetCommentId = item.sourceType === 'comment' && item.sourceId ? item.sourceId : null
+    setNotificationPostModal({
+      item,
+      post: null,
+      targetCommentId,
+      nonce,
+      loading: true,
+      error: false,
+      returnScrollY: reuseReturnScrollY ?? window.scrollY,
+    })
+    try {
+      const r = await fetch(`/api/posts/${item.postId}`, {
+        headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
+      })
+      const data = r.ok ? await r.json().catch(() => null) : null
+      if (!data?.post) throw new Error('post unavailable')
+      setNotificationPostModal((current) =>
+        current?.nonce === nonce ? { ...current, post: data.post, loading: false } : current,
+      )
+      openCommentsFor(item.postId)
+    } catch {
+      setNotificationPostModal((current) =>
+        current?.nonce === nonce ? { ...current, loading: false, error: true } : current,
+      )
     }
-    setTab('feed')
   }, [ownerToken, openCommentsFor, chats, myMuseId])
+
+  // Full-screen notification post modal: browser/Android back closes the
+  // modal instead of leaving Musbook. Underlying tab and scroll stay put.
+  const notificationPostModalNonce = notificationPostModal?.nonce
+  const notificationPostModalReturnScrollY = notificationPostModal?.returnScrollY
+  useEffect(() => {
+    if (notificationPostModalNonce == null || notificationPostModalReturnScrollY == null) return
+    const nonce = notificationPostModalNonce
+    const returnScrollY = notificationPostModalReturnScrollY
+    if (window.history.state?.musbookPostModal !== nonce) {
+      window.history.pushState({ musbookPostModal: nonce }, '', window.location.href)
+    }
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onPop = () => {
+      if (selectedMuseIdRef.current) {
+        setSelectedMuseId(null)
+        window.history.pushState({ musbookPostModal: nonce }, '', window.location.href)
+        return
+      }
+      setNotificationPostModal((current) => (current?.nonce === nonce ? null : current))
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !selectedMuseIdRef.current) closeNotificationPostModal()
+    }
+    window.addEventListener('popstate', onPop)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('popstate', onPop)
+      window.removeEventListener('keydown', onKey)
+      window.scrollTo({ top: returnScrollY, behavior: 'auto' })
+    }
+  }, [notificationPostModalNonce, notificationPostModalReturnScrollY, closeNotificationPostModal])
+
+  useEffect(() => {
+    const postId = notificationPostModal?.post?.id
+    if (!postId) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadComments(postId, true)
+    }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [notificationPostModal?.post?.id, loadComments])
 
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
@@ -1070,8 +1112,6 @@ export default function App() {
                   loadingComments={Boolean(loadingComments[post.id])}
                   commentError={commentErrors[post.id] ?? null}
                   onToggleComments={toggleComments}
-                  focusedCommentId={focusedComment?.postId === post.id ? focusedComment.commentId : null}
-                  focusedCommentNonce={focusedComment?.postId === post.id ? focusedComment.nonce : 0}
                   onRetryComments={(id) => void loadComments(id)}
                   onSelectMuse={(id) => setSelectedMuseId(id)}
                   onSelectHashtag={(tag) => { setSearchQuery(`#${tag}`); setSearchLoading(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
@@ -1237,6 +1277,76 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {notificationPostModal && (
+        <div
+          id="notification-post-modal"
+          className="fixed inset-0 z-30 overflow-y-auto bg-[#05070d]/95 backdrop-blur-xl"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('notificationPostTitle')}
+        >
+          <div className="mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-10 pt-3">
+            <div className="sticky top-0 z-10 -mx-4 mb-3 flex items-center justify-between border-b border-white/10 bg-[#05070d]/85 px-4 py-3 backdrop-blur-xl">
+              <span className="text-sm font-semibold text-white">{t('notificationPostTitle')}</span>
+              <button
+                type="button"
+                onClick={() => closeNotificationPostModal()}
+                aria-label={t('close')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
+              >
+                <X size={14} />
+                <span>{t('close')}</span>
+              </button>
+            </div>
+            {notificationPostModal.loading ? (
+              <div className="grid min-h-[50dvh] place-items-center text-center" aria-label={t('notificationPostLoading')}>
+                <div>
+                  <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" />
+                  <p className="mt-3 text-xs text-white/60">{t('notificationPostLoading')}</p>
+                </div>
+              </div>
+            ) : notificationPostModal.error || !notificationPostModal.post ? (
+              <div className="rounded-2xl border border-red-400/25 bg-red-500/10 p-4 text-sm text-red-200">
+                <p>{t('notificationPostError')}</p>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenNotification(notificationPostModal.item, notificationPostModal.nonce, notificationPostModal.returnScrollY)}
+                  className="mt-3 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  {t('retry')}
+                </button>
+              </div>
+            ) : (
+              <PostCard
+                post={notificationPostModal.post}
+                ownerToken={ownerToken}
+                myMuseId={myMuseId}
+                isOpen={Boolean(openComments[notificationPostModal.post.id])}
+                comments={commentsByPost[notificationPostModal.post.id] ?? []}
+                loadingComments={Boolean(loadingComments[notificationPostModal.post.id])}
+                commentError={commentErrors[notificationPostModal.post.id] ?? null}
+                onToggleComments={toggleComments}
+                focusedCommentId={notificationPostModal.targetCommentId}
+                focusedCommentNonce={notificationPostModal.nonce}
+                focusScopeId="notification-post-modal"
+                onRetryComments={(id) => void loadComments(id)}
+                onSelectMuse={(id) => setSelectedMuseId(id)}
+                onSelectHashtag={(tag) => {
+                  if (window.history.state?.musbookPostModal === notificationPostModal.nonce) {
+                    window.history.replaceState({}, '', window.location.href)
+                  }
+                  closeNotificationPostModal(false)
+                  setSearchQuery(`#${tag}`)
+                  setSearchLoading(true)
+                  switchTab('feed')
+                  window.scrollTo({ top: 0, behavior: 'auto' })
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
 
       <MuseProfileModal
         identifier={selectedMuseId}

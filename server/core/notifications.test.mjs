@@ -230,20 +230,23 @@ test('bell pagination keeps all data and unread markers follow lastSeenAt', asyn
   }
 })
 
-test('notification target post survives feed refresh and paging race', async () => {
+test('notification post opens in full-screen modal without rearranging feed', async () => {
   const app = await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')
   const comments = await readFile(new URL('../../src/components/CommentsSection.tsx', import.meta.url), 'utf8')
   const bell = await readFile(new URL('../../src/components/NotificationsTab.tsx', import.meta.url), 'utf8')
-  // Target is remembered before entering feed, whose effect immediately
-  // refreshes posts; refresh and load-more both keep it first even when it
-  // is not on the first feed page.
-  assert.match(app, /notificationTargetPostRef\.current = data\.post/)
-  assert.match(app, /const withTarget = \(list: PostItem\[\]\)/)
-  assert.match(app, /const next = withTarget\(fresh\)/)
-  assert.match(app, /const merged = withTarget\(\[\.\.\.fresh, \.\.\.older\]\)/)
-  assert.match(app, /return \[updated, \.\.\.appended\.filter/)
-  // Comment jump retries while images/layout settle; bell shows opening state.
+  const card = await readFile(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
+  const i18n = await readFile(new URL('../../src/i18n/index.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(app, /notificationTargetPostRef/)
+  assert.match(app, /id="notification-post-modal"/)
+  assert.match(app, /fixed inset-0 z-30 overflow-y-auto/)
+  assert.match(app, /focusScopeId="notification-post-modal"/)
+  assert.match(app, /musbookPostModal/)
+  assert.match(app, /returnScrollY/)
+  assert.match(app, /notificationPostError/)
+  assert.match(comments, /focusScopeId/)
   assert.match(comments, /\[100, 350, 900\]/)
   assert.match(bell, /openingId/)
-  assert.match(bell, /disabled=\{openingId != null\}/)
+  assert.match(card, /postContentRef/)
+  assert.match(i18n, /Ez a poszt már nem érhető el/)
+  assert.match(i18n, /This post is no longer available/)
 })

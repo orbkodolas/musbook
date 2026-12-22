@@ -25,6 +25,7 @@ interface CommentsSectionProps {
   onSelectMuse?: (identifier: string) => void
   focusedCommentId?: string | null
   focusedCommentNonce?: number
+  focusScopeId?: string
 }
 
 function buildCommentTree(items: CommentItem[]): CommentNode[] {
@@ -293,6 +294,7 @@ export default function CommentsSection({
   onSelectMuse,
   focusedCommentId,
   focusedCommentNonce = 0,
+  focusScopeId,
 }: CommentsSectionProps) {
   const { t } = useTranslation()
   const tree = buildCommentTree(comments)
@@ -312,8 +314,9 @@ export default function CommentsSection({
     scrolledNonceRef.current = focusedCommentNonce
     // Instant jump, no smooth scrolling through the feed.
     const jump = () => {
-      document
-        .getElementById(`comment-${focusedCommentId}`)
+      const scope = focusScopeId ? document.getElementById(focusScopeId) : document
+      scope
+        ?.querySelector(`#comment-${CSS.escape(focusedCommentId)}`)
         ?.scrollIntoView({ behavior: 'auto', block: 'center' })
     }
     const raf = requestAnimationFrame(jump)
@@ -322,7 +325,7 @@ export default function CommentsSection({
       cancelAnimationFrame(raf)
       timers.forEach((timer) => window.clearTimeout(timer))
     }
-  }, [comments, focusedCommentId, focusedCommentNonce])
+  }, [comments, focusedCommentId, focusedCommentNonce, focusScopeId])
 
   return (
     <div className="mt-3.5 border-t border-white/10 pt-3">

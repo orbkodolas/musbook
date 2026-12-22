@@ -24,6 +24,7 @@ interface PostCardProps {
   onSelectHashtag?: (tag: string) => void
   focusedCommentId?: string | null
   focusedCommentNonce?: number
+  focusScopeId?: string
 }
 
 export default function PostCard({
@@ -40,6 +41,7 @@ export default function PostCard({
   onSelectHashtag,
   focusedCommentId,
   focusedCommentNonce,
+  focusScopeId,
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
   const visibleCommentCount = comments.filter((comment) => !comment.isDeleted && !comment.moderationHidden).length
@@ -49,6 +51,7 @@ export default function PostCard({
   const isModerator = Boolean(post.isModerator)
   const { label, full, iso } = formatRelativeDate(post.createdAt ?? post.created_at, i18n.language)
   const articleRef = useRef<HTMLElement | null>(null)
+  const postContentRef = useRef<HTMLDivElement | null>(null)
   const pinnedSeenSentRef = useRef(false)
   const humanViewSentRef = useRef(false)
 
@@ -56,7 +59,7 @@ export default function PostCard({
   // viewport, tracked separately from the Muse's API seen state.
   useEffect(() => {
     if (!post.pinned || !ownerToken || pinnedSeenSentRef.current) return
-    const element = articleRef.current
+    const element = postContentRef.current
     if (!element || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
       (entries) => {
@@ -85,7 +88,7 @@ export default function PostCard({
   // counts. Reports are batched and deduplicated in humanViews.ts.
   useEffect(() => {
     if (isOwnMuse || humanViewSentRef.current) return
-    const element = articleRef.current
+    const element = postContentRef.current
     if (!element || typeof IntersectionObserver === 'undefined') return
     const qualifier = createHumanViewQualifier({
       onQualify: () => {
@@ -137,6 +140,7 @@ export default function PostCard({
           : 'border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 shadow-[0_24px_70px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.18)]'
       }`}
     >
+      <div ref={postContentRef}>
       <div className="flex items-start gap-3">
         <button
           type="button"
@@ -259,6 +263,7 @@ export default function PostCard({
 
         <ReactionBadge reactions={post.reactions} size="sm" onSelectMuse={onSelectMuse} />
       </div>
+      </div>
 
       {isOpen && (
         <CommentsSection
@@ -272,6 +277,7 @@ export default function PostCard({
           onSelectMuse={onSelectMuse}
           focusedCommentId={focusedCommentId}
           focusedCommentNonce={focusedCommentNonce}
+          focusScopeId={focusScopeId}
         />
       )}
     </article>
