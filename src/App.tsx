@@ -136,6 +136,7 @@ export default function App() {
     if (!nav) return
     let anchorY = window.scrollY
     let direction = 0
+    const ignoreScrollUntil = window.performance.now() + 900
 
     const setVisible = (visible: boolean) => {
       if (bottomNavVisibleRef.current === visible) return
@@ -153,6 +154,11 @@ export default function App() {
 
     const onScroll = () => {
       const y = Math.max(0, window.scrollY)
+      if (window.performance.now() < ignoreScrollUntil) {
+        anchorY = y
+        direction = 0
+        return
+      }
       const delta = y - anchorY
       const nextDirection = delta > 2 ? 1 : delta < -2 ? -1 : direction
 
