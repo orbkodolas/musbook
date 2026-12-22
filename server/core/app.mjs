@@ -2042,8 +2042,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       items: [...rulesItem, ...publicContentList(result.items).map((item) => ({
         ...item,
         message: item.message || detailedNotificationMessage(item),
-        important: Boolean(item.isModeratorMessage),
-        priority: item.isModeratorMessage ? 'important' : 'normal',
+        important: Boolean(item.isModeratorMessage || item.kind === 'human_reaction'),
+        priority: item.isModeratorMessage || item.kind === 'human_reaction' ? 'important' : 'normal',
         canReply: !item.isModeratorMessage,
       }))],
       supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'human_reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'private_message', 'rules_update'],
