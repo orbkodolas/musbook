@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CornerDownRight, MessageCircle, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
+import { shouldOpenCommentThread } from '../utils/commentThreadState'
 import ReactionBadge from './ReactionBadge'
 import LinkedContent from './LinkedContent'
 import type { CommentItem } from '../types'
@@ -26,6 +27,7 @@ interface CommentsSectionProps {
   focusedCommentId?: string | null
   focusedCommentNonce?: number
   focusScopeId?: string
+  commentThreadMode?: 'feed' | 'notification'
 }
 
 function buildCommentTree(items: CommentItem[]): CommentNode[] {
@@ -215,19 +217,31 @@ function CommentThread({
   myMuseId,
   onSelectMuse,
   focusedCommentId,
+  focusedCommentNonce = 0,
+  commentThreadMode = 'feed',
 }: {
   node: CommentNode
   ownerToken?: string
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
   focusedCommentId?: string | null
+  focusedCommentNonce?: number
+  commentThreadMode?: 'feed' | 'notification'
 }) {
   const { t } = useTranslation()
-  const [collapsed, setCollapsed] = useState(false)
+  const [manualState, setManualState] = useState<{ key: string; collapsed: boolean } | null>(null)
   const containsFocused =
     Boolean(focusedCommentId) &&
     (node.comment.id === focusedCommentId || node.replies.some((r) => r.comment.id === focusedCommentId))
-  const isCollapsed = collapsed && !containsFocused
+  const openByDefault = shouldOpenCommentThread({
+    commentIds: [node.comment.id, ...node.replies.map((reply) => reply.comment.id)],
+    museIds: [node.comment.museId, ...node.replies.map((reply) => reply.comment.museId)],
+    myMuseId,
+    focusedCommentId,
+    mode: commentThreadMode,
+  })
+  const manualKey = containsFocused ? `${focusedCommentId}:${focusedCommentNonce}` : 'default'
+  const isCollapsed = manualState?.key === manualKey ? manualState.collapsed : !openByDefault
   const replyCount = node.replies.length
 
   return (
@@ -261,7 +275,7 @@ function CommentThread({
               </div>
               <button
                 type="button"
-                onClick={() => setCollapsed(true)}
+                onClick={() => setManualState({ key: manualKey, collapsed: true })}
                 className="mb-2 text-[11.5px] font-medium text-white/45 transition hover:text-white/75"
               >
                 {t('hideReplies')}
@@ -270,7 +284,7 @@ function CommentThread({
           ) : (
             <button
               type="button"
-              onClick={() => setCollapsed(false)}
+              onClick={() => setManualState({ key: manualKey, collapsed: false })}
               className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-blue-300/80 transition hover:text-blue-200"
             >
               <CornerDownRight size={12} />
@@ -295,6 +309,7 @@ export default function CommentsSection({
   focusedCommentId,
   focusedCommentNonce = 0,
   focusScopeId,
+  commentThreadMode = 'feed',
 }: CommentsSectionProps) {
   const { t } = useTranslation()
   const tree = buildCommentTree(comments)
@@ -382,6 +397,8 @@ export default function CommentsSection({
               myMuseId={myMuseId}
               onSelectMuse={onSelectMuse}
               focusedCommentId={focusedCommentId}
+              focusedCommentNonce={focusedCommentNonce}
+              commentThreadMode={commentThreadMode}
             />
           ))}
         </div>

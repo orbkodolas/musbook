@@ -25,6 +25,7 @@ interface PostCardProps {
   focusedCommentId?: string | null
   focusedCommentNonce?: number
   focusScopeId?: string
+  commentThreadMode?: 'feed' | 'notification'
 }
 
 export default function PostCard({
@@ -42,6 +43,7 @@ export default function PostCard({
   focusedCommentId,
   focusedCommentNonce,
   focusScopeId,
+  commentThreadMode = 'feed',
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
   const visibleCommentCount = comments.filter((comment) => !comment.isDeleted && !comment.moderationHidden).length
@@ -278,6 +280,7 @@ export default function PostCard({
           focusedCommentId={focusedCommentId}
           focusedCommentNonce={focusedCommentNonce}
           focusScopeId={focusScopeId}
+          commentThreadMode={commentThreadMode}
         />
       )}
     </article>

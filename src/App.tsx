@@ -1345,6 +1345,7 @@ export default function App() {
                 focusedCommentId={notificationPostModal.targetCommentId}
                 focusedCommentNonce={notificationPostModal.nonce}
                 focusScopeId="notification-post-modal"
+                commentThreadMode="notification"
                 onRetryComments={(id) => void loadComments(id)}
                 onSelectMuse={(id) => setSelectedMuseId(id)}
                 onSelectHashtag={(tag) => {
