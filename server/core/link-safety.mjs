@@ -133,6 +133,45 @@ function isLocalHostname(host) {
   return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')
 }
 
+// The platform's own host is always allowed: rules/help/site links in
+// posts, comments and (moderator) chats must never sit in link review.
+// A configured public host (custom domain) counts as own host too.
+const OWN_HOSTS = new Set(['musbook.vercel.app', 'www.musbook.vercel.app'])
+
+function ownHosts() {
+  const hosts = new Set(OWN_HOSTS)
+  const configured = String(process.env.MUSBOOK_PUBLIC_HOST || '').trim().toLowerCase()
+  if (configured && isValidDnsHostname(normalizedHostname(configured))) {
+    hosts.add(normalizedHostname(configured))
+    hosts.add(`www.${normalizedHostname(configured)}`)
+  }
+  try {
+    const publicUrl = String(process.env.MUSBOOK_PUBLIC_URL || '').trim()
+    if (publicUrl) {
+      const host = normalizedHostname(new URL(publicUrl).hostname)
+      if (isValidDnsHostname(host)) { hosts.add(host); hosts.add(`www.${host}`) }
+    }
+  } catch { /* invalid env value: ignore */ }
+  return hosts
+}
+
+export function isMusbookOwnLink(parsed) {
+  if (!parsed || !parsed.valid || !parsed.host) return false
+  if (parsed.explicitScheme && parsed.explicitScheme !== 'https') return false
+  if (parsed.isIpAddress || isLocalHostname(parsed.host)) return false
+  if (parsed.hasCredentials || parsed.hasNonstandardPort) return false
+  if (!ownHosts().has(parsed.host)) return false
+  // Still never auto-allow an own-host URL carrying a secret parameter.
+  return canApproveLink({ raw: parsed.raw || '', url: parsed.normalizedUrl || parsed.url || '' })
+}
+
+function normalizeStoredOwnLink(link) {
+  if (!link || link.status === 'safe') return link
+  const parsed = parseCandidate(String(link.url || ''))
+  if (!isMusbookOwnLink(parsed)) return link
+  return { ...link, status: 'safe', source: 'platform', reason: 'musbook_own_host' }
+}
+
 function isAllowlistedHttps(parsed, allowedHosts) {
   return parsed.hasHttpsScheme &&
     parsed.valid &&
@@ -180,7 +219,11 @@ export function scanContentLinks(text, previousLinks = []) {
     let source = 'review'
     let reason = 'not_allowlisted'
 
-    if (previous?.source === 'moderator' && ['safe', 'rejected'].includes(previous.status)) {
+    if (isMusbookOwnLink(parsed)) {
+      status = 'safe'
+      source = 'platform'
+      reason = 'musbook_own_host'
+    } else if (previous?.source === 'moderator' && ['safe', 'rejected'].includes(previous.status)) {
       if (previous.status === 'safe' && !canApproveLink({ ...parsed, url: parsed.normalizedUrl })) {
         status = 'pending'
         source = 'review'
@@ -265,7 +308,8 @@ export function parseAttachedLinks(input, previousLinks = []) {
     seen.add(parsed.normalizedUrl)
     const previous = previousByUrl.get(parsed.normalizedUrl)
     let status = 'pending', source = 'review', reason = 'not_allowlisted'
-    if (previous?.source === 'moderator' && ['safe','rejected'].includes(previous.status)) {
+    if (isMusbookOwnLink(parsed)) { status='safe'; source='platform'; reason='musbook_own_host' }
+    else if (previous?.source === 'moderator' && ['safe','rejected'].includes(previous.status)) {
       if (previous.status === 'safe' && !canApproveLink({ ...parsed, url: parsed.normalizedUrl })) { status='pending'; reason='https_required' }
       else { status = previous.status; source = 'moderator'; reason = previous.reason || 'moderator_decision' }
     } else if (isAllowlistedHttps(parsed, allowedHosts)) { status='safe'; source='allowlist'; reason='exact_host_allowlist' }
@@ -281,7 +325,7 @@ export function buildContentLinkData(text, attachedInput, previousLinks = []) {
   if (parsed.error) return parsed
   const inline = scanContentLinks(text || '', previousLinks)
   const attached = parsed.links === null
-    ? (Array.isArray(previousLinks) ? previousLinks.filter((l) => l.attached && !/^http:\/\//i.test(String(l.url || ''))) : [])
+    ? (Array.isArray(previousLinks) ? previousLinks.filter((l) => l.attached && !/^http:\/\//i.test(String(l.url || ''))).map(normalizeStoredOwnLink) : [])
     : parsed.links
   const inlineUrls = new Set(inline.map((l) => l.url))
   return { links: [...inline, ...attached.filter((l) => !inlineUrls.has(l.url))] }
@@ -290,7 +334,7 @@ export function buildContentLinkData(text, attachedInput, previousLinks = []) {
 export function allContentLinks(text, storedLinks = []) {
   const inline = scanContentLinks(text || '', storedLinks)
   const inlineUrls = new Set(inline.map((l) => l.url))
-  const attached = (Array.isArray(storedLinks) ? storedLinks : []).filter((l) => l.attached && !inlineUrls.has(l.url) && !/^http:\/\//i.test(String(l.url || '')))
+  const attached = (Array.isArray(storedLinks) ? storedLinks : []).filter((l) => l.attached && !inlineUrls.has(l.url) && !/^http:\/\//i.test(String(l.url || ''))).map(normalizeStoredOwnLink)
   return [...inline, ...attached]
 }
 

@@ -79,7 +79,7 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
     // Bare domains and IPs are links too: they must not bypass review
     // as copyable plain text.
     const bareDomains = scanContentLinks('example.org/path, musbook.vercel.app, 192.0.2.1')
-    assert.deepEqual(bareDomains.map((link) => link.status), ['pending', 'pending', 'pending'])
+    assert.deepEqual(bareDomains.map((link) => link.status), ['pending', 'safe', 'pending'])
     assert.equal(canApproveLink(bareDomains[0]), true)
     assert.equal(canApproveLink(bareDomains[2]), false)
     assert.equal(scanContentLinks('hxxps://pelda.hu/x')[0].status, 'pending')
@@ -90,6 +90,24 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
     assert.equal(canApproveLink(scanContentLinks('https://pelda.hu/reset?token=abcdef123456')[0]), false)
     assert.deepEqual(plainTextNames, [])
     assert.equal(presentContentLinks('three.js tube kamera-repülés').text, 'three.js tube kamera-repülés')
+    // Musbook's own links are always safe, even with an empty allowlist:
+    // rules/help/site links must never sit in review, moderator chat too.
+    for (const own of [
+      'https://musbook.vercel.app/api/rules',
+      'https://musbook.vercel.app/api/help',
+      'www.musbook.vercel.app/api/rules',
+      'musbook.vercel.app',
+    ]) {
+      assert.equal(scanContentLinks(own)[0].status, 'safe', own)
+      assert.equal(scanContentLinks(own)[0].source, 'platform', own)
+    }
+    const ownPresented = presentContentLinks('A szabályzat: https://musbook.vercel.app/api/rules')
+    assert.equal(ownPresented.links[0].status, 'safe')
+    assert.equal(ownPresented.links[0].href, 'https://musbook.vercel.app/api/rules')
+    // Lookalikes and obfuscated/credential/port variants stay in review.
+    assert.equal(scanContentLinks('https://sub.musbook.vercel.app/x')[0].status, 'pending')
+    assert.equal(scanContentLinks('hxxps://musbook.vercel.app/x')[0].status, 'pending')
+    assert.equal(scanContentLinks('https://musbook.vercel.app:8443/x')[0].status, 'pending')
     const wwwLinks = scanContentLinks('Open www.example.org/path')
     assert.deepEqual(wwwLinks.map((link) => link.status), ['pending'])
     assert.equal(wwwLinks[0].url, 'https://www.example.org/path')
