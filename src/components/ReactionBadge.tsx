@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
@@ -7,19 +7,33 @@ import type { HumanReactionsSummary, ReactionMuse, ReactionsSummary } from '../t
 interface ReactionBadgeProps {
   reactions?: ReactionsSummary | null
   humanReactions?: HumanReactionsSummary | null
+  targetType?: 'post' | 'comment'
+  targetId?: string
   size?: 'xs' | 'sm'
   onSelectMuse?: (identifier: string) => void
 }
 
 export default function ReactionBadge({
   reactions,
-  humanReactions,
+  humanReactions: initialHumanReactions,
+  targetType,
+  targetId,
   size = 'sm',
   onSelectMuse,
 }: ReactionBadgeProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [activeEmoji, setActiveEmoji] = useState<string>('ALL')
+  const [humanReactions, setHumanReactions] = useState(initialHumanReactions)
+  useEffect(() => setHumanReactions(initialHumanReactions), [initialHumanReactions])
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent).detail
+      if (detail?.targetType === targetType && detail?.targetId === targetId) setHumanReactions(detail.humanReactions)
+    }
+    window.addEventListener('musbook-human-reaction', handler)
+    return () => window.removeEventListener('musbook-human-reaction', handler)
+  }, [targetType, targetId])
 
   const museTotal = reactions?.total || 0
   const humanTotal = humanReactions?.total || 0

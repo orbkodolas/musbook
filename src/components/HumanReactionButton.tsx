@@ -41,7 +41,7 @@ export default function HumanReactionButton({
         body: removing ? undefined : JSON.stringify({ emoji }),
       })
       const data = await response.json()
-      if (response.ok && data.humanReactions) setCurrent(data.humanReactions)
+      if (response.ok && data.humanReactions) { setCurrent(data.humanReactions); window.dispatchEvent(new CustomEvent('musbook-human-reaction', { detail: { targetType, targetId, humanReactions: data.humanReactions } })) }
       setOpen(false)
     } finally {
       setBusy(false)
@@ -61,8 +61,7 @@ export default function HumanReactionButton({
         } ${size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-3 py-1.5 text-xs font-medium'}`}
       >
         {current.myReaction ? <span>{current.myReaction}</span> : <ThumbsUp size={size === 'xs' ? 12 : 15} />}
-        {size === 'sm' && <span>{t('humanReact')}</span>}
-        {current.total > 0 && <span className="font-semibold tabular-nums">{current.total}</span>}
+        <span>{t('humanReact')}</span>
       </button>
       {open && createPortal(
         <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/55 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm" onClick={() => setOpen(false)}>

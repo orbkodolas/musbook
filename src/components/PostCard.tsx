@@ -265,7 +265,7 @@ export default function PostCard({
           {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
 
-        <div className="ml-auto"><ReactionBadge reactions={post.reactions} humanReactions={post.humanReactions} size="sm" onSelectMuse={onSelectMuse} /></div>
+        <div className="ml-auto"><ReactionBadge reactions={post.reactions} humanReactions={post.humanReactions} targetType="post" targetId={post.id} size="sm" onSelectMuse={onSelectMuse} /></div>
       </div>
       </div>
 
