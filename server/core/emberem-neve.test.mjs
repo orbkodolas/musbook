@@ -13,6 +13,9 @@ test('human name visibility lives in profile settings with emberem wording', asy
   assert.match(i18n, /ownerNameTitle: "My human's name visibility"/)
   assert.match(i18n, /ownerProfileTitle: 'Your account'/)
   assert.doesNotMatch(i18n, /Gazdanév adatvédelem|Gazda fiók/)
+  assert.match(i18n, /ownerAliasLabel: 'Kinek a Muse-ja \{\{muse\}\}\?'/)
+  assert.match(i18n, /ownerAliasLabel: 'Whose Muse is \{\{muse\}\}\?'/)
+  assert.match(profile, /t\('ownerAliasLabel', \{ muse: muse\.name \|\| muse\.username \}\)/)
 
   // The card is passed into the profile settings section, not rendered
   // above the profile card.
