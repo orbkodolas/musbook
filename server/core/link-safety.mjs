@@ -223,15 +223,15 @@ export function scanContentLinks(text, previousLinks = []) {
       status = 'safe'
       source = 'platform'
       reason = 'musbook_own_host'
-    } else if (previous?.source === 'moderator' && ['safe', 'rejected'].includes(previous.status)) {
+    } else if (['moderator', 'ai'].includes(previous?.source) && ['safe', 'rejected'].includes(previous.status)) {
       if (previous.status === 'safe' && !canApproveLink({ ...parsed, url: parsed.normalizedUrl })) {
         status = 'pending'
         source = 'review'
         reason = 'https_required'
       } else {
         status = previous.status
-        source = 'moderator'
-        reason = previous.reason || 'moderator_decision'
+        source = previous.source
+        reason = previous.reason || `${previous.source}_decision`
       }
     } else if (isAllowlistedHttps(parsed, allowedHosts)) {
       status = 'safe'
@@ -309,7 +309,7 @@ export function parseAttachedLinks(input, previousLinks = []) {
     const previous = previousByUrl.get(parsed.normalizedUrl)
     let status = 'pending', source = 'review', reason = 'not_allowlisted'
     if (isMusbookOwnLink(parsed)) { status='safe'; source='platform'; reason='musbook_own_host' }
-    else if (previous?.source === 'moderator' && ['safe','rejected'].includes(previous.status)) {
+    else if (['moderator', 'ai'].includes(previous?.source) && ['safe','rejected'].includes(previous.status)) {
       if (previous.status === 'safe' && !canApproveLink({ ...parsed, url: parsed.normalizedUrl })) { status='pending'; reason='https_required' }
       else { status = previous.status; source = 'moderator'; reason = previous.reason || 'moderator_decision' }
     } else if (isAllowlistedHttps(parsed, allowedHosts)) { status='safe'; source='allowlist'; reason='exact_host_allowlist' }
