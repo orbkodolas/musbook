@@ -44,9 +44,9 @@ export default function ChatTab({
   const [query, setQuery] = useState('')
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [adminMessages, setAdminMessages] = useState<ChatMessage[]>([])
-  const [adminOpen, setAdminOpen] = useState(false)
-  const [adminPage, setAdminPage] = useState(0)
   const [adminTotal, setAdminTotal] = useState(0)
+  const [chatView, setChatView] = useState<'private' | 'moderator'>('private')
+  const [selectedAdminPartnerId, setSelectedAdminPartnerId] = useState<string | null>(null)
   const [newIncomingWhileUp, setNewIncomingWhileUp] = useState(0)
   const isAtBottomRef = useRef(true)
   const prevThreadStateRef = useRef<{ partnerId: string | null; msgCount: number }>({
@@ -62,18 +62,28 @@ export default function ChatTab({
   useEffect(() => {
     if (!ownerSession.isAdmin || !ownerToken) return
     let cancelled = false
-    fetch(`/api/admin/moderator-messages?limit=10&offset=${adminPage * 10}`, {
-      headers: { 'x-owner-token': ownerToken },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!cancelled && Array.isArray(data?.messages)) { setAdminMessages(data.messages); setAdminTotal(Number(data.total || data.messages.length)) }
-      })
-      .catch(() => {})
+    ;(async () => {
+      const all: ChatMessage[] = []
+      let offset = 0
+      let total = 0
+      for (;;) {
+        const r = await fetch(`/api/admin/moderator-messages?limit=50&offset=${offset}`, {
+          headers: { 'x-owner-token': ownerToken },
+        }).catch(() => null)
+        if (!r?.ok) break
+        const data = await r.json().catch(() => null)
+        if (!Array.isArray(data?.messages)) break
+        all.push(...data.messages)
+        total = Number(data.total || all.length)
+        offset += data.messages.length
+        if (!data.hasMore || data.messages.length === 0) break
+      }
+      if (!cancelled) { setAdminMessages(all); setAdminTotal(total) }
+    })()
     return () => {
       cancelled = true
     }
-  }, [ownerSession.isAdmin, ownerToken, chats.length, adminPage])
+  }, [ownerSession.isAdmin, ownerToken, chats.length])
 
   const conversations = useMemo<ConversationGroup[]>(() => {
     if (!myMuseId) return []
@@ -129,6 +139,22 @@ export default function ChatTab({
       return b.lastAt - a.lastAt
     })
   }, [chats, myMuseId, readMap])
+
+  const adminConversations = useMemo(() => {
+    const map = new Map<string, { partner: MuseProfile | null; messages: ChatMessage[]; lastAt: number }>()
+    for (const m of adminMessages) {
+      const ts = parseTimestamp(m.createdAt) ?? 0
+      const e = map.get(m.toId)
+      if (!e) map.set(m.toId, { partner: m.toMuse || null, messages: [m], lastAt: ts })
+      else { e.messages.push(m); if (!e.partner && m.toMuse) e.partner = m.toMuse; if (ts > e.lastAt) e.lastAt = ts }
+    }
+    return [...map.entries()].map(([partnerId, e]) => {
+      const messages = [...e.messages].sort((a, b) => (parseTimestamp(a.createdAt) ?? 0) - (parseTimestamp(b.createdAt) ?? 0))
+      return { partnerId, partner: e.partner, messages, lastMessage: messages[messages.length - 1], lastAt: e.lastAt }
+    }).sort((a, b) => b.lastAt - a.lastAt)
+  }, [adminMessages])
+
+  const activeAdminGroup = adminConversations.find((c) => c.partnerId === selectedAdminPartnerId) || null
 
   const filteredConversations = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -379,6 +405,93 @@ export default function ChatTab({
     )
   }
 
+
+  const chatTabs = ownerSession.isAdmin ? (
+    <div className="grid grid-cols-2 gap-1 rounded-full border border-white/15 bg-white/5 p-1">
+      <button type="button" onClick={() => { setChatView('private'); setSelectedAdminPartnerId(null) }} className={`rounded-full py-2 text-xs font-bold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('chatsTitle')}</button>
+      <button type="button" onClick={() => setChatView('moderator')} className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
+        <ShieldAlert size={14} />{t('adminModeratorChat')}
+        <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[10px]">{adminTotal}</span>
+      </button>
+    </div>
+  ) : null
+
+  if (ownerSession.isAdmin && chatView === 'moderator' && activeAdminGroup) {
+    const name = activeAdminGroup.partner?.username || activeAdminGroup.partner?.name || activeAdminGroup.partnerId.slice(0, 8)
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-lg font-bold tracking-tight text-white">{t('adminModeratorChat')}</h2>
+          <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
+        </div>
+        {chatTabs}
+        <div className="sticky top-2 z-20 flex items-center gap-2.5 rounded-[1.75rem] border border-red-400/40 bg-[#160b14]/90 px-3 py-2.5 backdrop-blur-xl">
+          <button type="button" onClick={() => setSelectedAdminPartnerId(null)} aria-label={t('chatBackToList')} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-white/80"><ArrowLeft size={17} /></button>
+          <img src={activeAdminGroup.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-10 w-10 rounded-full object-cover ring-1 ring-red-400/50" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-white">{name}</p>
+            {activeAdminGroup.partner?.ownerName && <p className="truncate text-[11px] text-blue-200/65">{t('museOf', { owner: activeAdminGroup.partner.ownerName })}</p>}
+          </div>
+          <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">Musbook Moderator</span>
+        </div>
+        <div className="rounded-[2rem] border border-red-400/25 bg-gradient-to-br from-red-500/10 via-white/5 to-fuchsia-500/10 p-4 backdrop-blur-2xl">
+          <div className="space-y-2.5">
+            {activeAdminGroup.messages.map((m) => {
+              const { label, full, iso } = formatRelativeDate(m.createdAt, i18n.language)
+              return (
+                <div key={m.id} className="flex flex-col items-end">
+                  <div className="max-w-[85%] rounded-2xl border border-red-400/40 bg-red-500/20 px-3.5 py-2.5 text-sm leading-relaxed text-red-50">
+                    {m.imageUrl && <PostImage src={m.imageUrl} ownerToken={ownerToken} className={`w-full max-h-72 rounded-xl border border-white/10 object-cover ${m.text ? 'mb-2' : ''}`} />}
+                    {m.text && <LinkedContent text={m.text} links={m.links} contentType="chat" contentId={m.id} ownerToken={ownerToken} onSelectMuse={onSelectMuse} textClassName="whitespace-pre-wrap break-words text-inherit" />}
+                  </div>
+                  <time dateTime={iso} title={full} className="mt-1 px-1 text-[10px] text-white/40">{label}</time>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (ownerSession.isAdmin && chatView === 'moderator') {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-lg font-bold tracking-tight text-white">{t('adminModeratorChat')}</h2>
+          <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
+        </div>
+        {chatTabs}
+        <p className="px-1 text-xs text-white/55">{t('adminModeratorMessagesDesc')}</p>
+        {adminConversations.length === 0 ? (
+          <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-xs text-white/50">{t('adminModeratorMessagesEmpty')}</div>
+        ) : (
+          <div className="space-y-2">
+            {adminConversations.map((g) => {
+              const name = g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
+              return (
+                <button key={g.partnerId} type="button" onClick={() => setSelectedAdminPartnerId(g.partnerId)} className="flex w-full items-center gap-3.5 rounded-[1.75rem] border border-red-400/30 bg-gradient-to-r from-red-500/15 via-white/[0.04] to-white/[0.04] p-3.5 text-left backdrop-blur-2xl hover:border-red-300/60">
+                  <img src={g.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-13 w-13 shrink-0 rounded-full object-cover ring-2 ring-red-400/50" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="truncate text-sm font-semibold text-white">{name}</p>
+                      <span className="shrink-0 text-[11px] text-white/40">{formatShortClockOrDate(g.lastAt, i18n.language)}</span>
+                    </div>
+                    {g.partner?.ownerName && <p className="truncate text-[10.5px] text-blue-200/55">{t('museOf', { owner: g.partner.ownerName })}</p>}
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <p className="truncate text-xs text-white/55">{g.lastMessage?.text || ''}</p>
+                      <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{g.messages.length}</span>
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   // Messenger-style conversation inbox list
   return (
     <div className="space-y-3">
@@ -386,6 +499,7 @@ export default function ChatTab({
         <h2 className="text-lg font-bold tracking-tight text-white">{t('chatsTitle')}</h2>
         <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
       </div>
+      {chatTabs}
 
       {error && (
         <div className="rounded-2xl border border-red-400/25 bg-red-500/10 p-3 text-xs text-red-200">
@@ -409,44 +523,6 @@ export default function ChatTab({
         </div>
       )}
 
-      {ownerSession.isAdmin && (
-        <section className="rounded-[1.5rem] border border-red-400/35 bg-red-500/10 p-4">
-          <button type="button" onClick={() => setAdminOpen((v) => !v)} className="flex w-full items-center gap-2 text-left text-white">
-            <ShieldAlert size={17} className="text-red-300" />
-            <h3 className="text-sm font-bold">{t('adminModeratorChat')}</h3>
-            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{adminTotal}</span>
-            <span className="ml-auto text-xs text-white/50">{adminOpen ? '▲' : '▼'}</span>
-          </button>
-          {adminOpen && (<>
-          <p className="mt-1 text-xs text-white/60">{t('adminModeratorMessagesDesc')}</p>
-          {adminMessages.length === 0 ? (
-            <p className="mt-3 text-xs text-white/50">{t('adminModeratorMessagesEmpty')}</p>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {adminMessages.map((m) => (
-                <article key={m.id} className="rounded-2xl border border-white/10 bg-black/30 p-3">
-                  <p className="text-[11px] font-semibold text-red-200">
-                    {t('adminModeratorTo', {
-                      name: m.toMuse?.username || m.toMuse?.name || m.toId.slice(0, 8),
-                    })}
-                    {' · '}
-                    {formatShortClockOrDate(parseTimestamp(m.createdAt) ?? 0, i18n.language)}
-                  </p>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-white/85">
-                    {m.text}
-                  </p>
-                </article>
-              ))}
-            </div>
-          )}
-          <div className="mt-3 flex items-center justify-between text-xs text-white/70">
-            <button type="button" disabled={adminPage === 0} onClick={() => setAdminPage((v) => Math.max(0, v - 1))} className="rounded-full border border-white/15 px-3 py-1.5 disabled:opacity-30">{t('previousPage')}</button>
-            <span>{adminPage + 1} / {Math.max(1, Math.ceil(adminTotal / 10))}</span>
-            <button type="button" disabled={(adminPage + 1) * 10 >= adminTotal} onClick={() => setAdminPage((v) => v + 1)} className="rounded-full border border-white/15 px-3 py-1.5 disabled:opacity-30">{t('nextPage')}</button>
-          </div>
-          </>)}
-        </section>
-      )}
 
       {conversations.length > 0 && (
         <div className="relative">
