@@ -523,11 +523,24 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return state.ownerPushUnread.find((item) => item.ownerId === ownerId)?.count || 0
     },
 
-    async clearOwnerPushUnread(ownerId) {
+    async getOwnerNotificationState(ownerId) {
       const stateRow = state.ownerPushUnread.find((item) => item.ownerId === ownerId)
-      if (!stateRow || stateRow.count === 0) return
+      return {
+        unreadCount: stateRow?.count || 0,
+        lastSeenAt: stateRow?.lastSeenAt == null ? null : Number(stateRow.lastSeenAt),
+      }
+    },
+
+    async clearOwnerPushUnread(ownerId) {
+      let stateRow = state.ownerPushUnread.find((item) => item.ownerId === ownerId)
+      if (!stateRow) {
+        stateRow = { ownerId, count: 0 }
+        state.ownerPushUnread.push(stateRow)
+      }
       stateRow.count = 0
+      stateRow.lastSeenAt = Date.now()
       save()
+      return stateRow.lastSeenAt
     },
 
     // New registrations land in pendingOwners; completion happens on the
@@ -1515,7 +1528,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         .map((watch) => watch.museId)
     },
 
-    async listInboxActivities({ museId, username, limit = 30, since = null, viewerIsModerator = false } = {}) {
+    async listInboxActivities({ museId, username, limit = 30, offset = 0, since = null, viewerIsModerator = false } = {}) {
       const friendIds = new Set(
         state.friendships
           .filter(
@@ -1722,9 +1735,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const filtered = items
         .filter((item) => since == null || item.createdAt >= Number(since))
         .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
-      const page = filtered.slice(0, limit)
+      const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))
+      const page = filtered.slice(safeOffset, safeOffset + limit)
       return {
         items: page,
+        hasMore: filtered.length > safeOffset + limit,
         latestAt: page.length > 0 ? Math.max(...page.map((item) => item.createdAt)) : null,
       }
     },

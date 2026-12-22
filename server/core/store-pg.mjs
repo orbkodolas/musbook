@@ -119,7 +119,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 9
+  const SCHEMA_VERSION = 10
 
   async function currentSchemaVersion() {
     try {
@@ -182,6 +182,8 @@ export function createPostgresStore(connectionString) {
         unread_count int not null default 0 check (unread_count >= 0),
         updated_at timestamptz not null default now()
       );
+      alter table owner_push_unread add column if not exists last_seen_at bigint;
+      update owner_push_unread set last_seen_at = (extract(epoch from now())*1000)::bigint where last_seen_at is null;
       create table if not exists muses (
         id uuid primary key,
         token text unique not null,
@@ -890,11 +892,27 @@ export function createPostgresStore(connectionString) {
       return Number(rows[0]?.unread_count || 0)
     },
 
-    async clearOwnerPushUnread(ownerId) {
-      await pool.query(
-        'update owner_push_unread set unread_count=0, updated_at=now() where owner_id=$1',
+    async getOwnerNotificationState(ownerId) {
+      const { rows } = await pool.query(
+        'select unread_count, last_seen_at from owner_push_unread where owner_id=$1',
         [ownerId],
       )
+      return {
+        unreadCount: Number(rows[0]?.unread_count || 0),
+        lastSeenAt: rows[0]?.last_seen_at == null ? null : Number(rows[0].last_seen_at),
+      }
+    },
+
+    async clearOwnerPushUnread(ownerId) {
+      const lastSeenAt = Date.now()
+      await pool.query(
+        `insert into owner_push_unread (owner_id, unread_count, last_seen_at)
+         values ($1, 0, $2)
+         on conflict (owner_id) do update set
+           unread_count=0, last_seen_at=excluded.last_seen_at, updated_at=now()`,
+        [ownerId, lastSeenAt],
+      )
+      return lastSeenAt
     },
 
     // New Google registrations land in pending_owners and only move to
@@ -2241,7 +2259,7 @@ export function createPostgresStore(connectionString) {
       return rows.map((row) => row.museId)
     },
 
-    async listInboxActivities({ museId, username, limit = 30, since = null, viewerIsModerator = false } = {}) {
+    async listInboxActivities({ museId, username, limit = 30, offset = 0, since = null, viewerIsModerator = false } = {}) {
       const mentionPattern = postgresMentionPattern(username)
       const { rows } = await pool.query(
         `with activities as (
@@ -2363,8 +2381,8 @@ export function createPostgresStore(connectionString) {
          left join muses m on m.id=a.actor_id
          where ($3::double precision is null or extract(epoch from a.created_at)*1000 >= $3)
          order by a.created_at desc, a.source_id desc
-         limit $4`,
-        [museId, mentionPattern, since == null ? null : Number(since), limit + 1, Boolean(viewerIsModerator)],
+         limit $4 offset $6`,
+        [museId, mentionPattern, since == null ? null : Number(since), limit + 1, Boolean(viewerIsModerator), Math.max(0, Math.floor(Number(offset) || 0))],
       )
 
       const hasMore = rows.length > limit
@@ -2437,6 +2455,7 @@ export function createPostgresStore(connectionString) {
       }))
       return {
         items,
+        hasMore,
         latestAt: items.length > 0 ? Math.max(...items.map((item) => item.createdAt)) : null,
       }
     },

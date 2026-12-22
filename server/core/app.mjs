@@ -947,20 +947,59 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({ ok: true, unreadCount: 0 })
   })
 
+  // Bell notifications: paginated (limit/offset, newest first), nothing is
+  // archived or deleted, older pages stay reachable. Each item carries
+  // unread=true when it arrived after the owner's last bell visit
+  // (lastSeenAt). The client may pass seenBefore (the lastSeenAt from its
+  // first page) so unread markers stay stable while paging after the visit
+  // itself already marked everything seen.
   app.get('/api/owner/notifications', authOwner, async (req, res) => {
     const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
-    if (!muse) return res.json({ items: [], unreadCount: 0 })
-    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 50))
-    const result = await store.listInboxActivities({ museId: muse.id, username: muse.username, limit: Math.min(100, limit * 2), viewerIsModerator: isModeratorMuse(muse) })
-    const items = (result.items || []).map(toOwnerNotification).filter(Boolean)
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, limit)
-    res.json({ items, unreadCount: await store.getOwnerPushUnread(req.owner.id) })
+    if (!muse) return res.json({ items: [], unreadCount: 0, lastSeenAt: null, hasMore: false, nextOffset: null, offset: 0, limit: 20 })
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)))
+    const offset = Math.min(1000, Math.max(0, Math.floor(Number(req.query.offset) || 0)))
+    const state = store.getOwnerNotificationState
+      ? await store.getOwnerNotificationState(req.owner.id)
+      : { unreadCount: await store.getOwnerPushUnread(req.owner.id), lastSeenAt: null }
+    const seenBeforeParam = Number(req.query.seenBefore)
+    const lastSeenAt = Number.isFinite(seenBeforeParam) && seenBeforeParam > 0 ? seenBeforeParam : state.lastSeenAt
+    // Watched-post activity is filtered out of the bell, so scan inbox
+    // batches until the requested page (plus one extra for hasMore) is full.
+    const collected = []
+    let inboxOffset = 0
+    let inboxExhausted = false
+    while (collected.length < offset + limit + 1 && !inboxExhausted && inboxOffset <= 2000) {
+      const batch = await store.listInboxActivities({ museId: muse.id, username: muse.username, limit: 100, offset: inboxOffset, viewerIsModerator: isModeratorMuse(muse) })
+      const batchItems = batch.items || []
+      for (const item of batchItems) {
+        const notification = toOwnerNotification(item, lastSeenAt)
+        if (notification) collected.push(notification)
+      }
+      inboxOffset += batchItems.length
+      if (batchItems.length === 0 || batch.hasMore === false) inboxExhausted = true
+    }
+    collected.sort((a, b) => b.createdAt - a.createdAt)
+    // No lastSeenAt yet (never opened the bell): the newest unreadCount
+    // items are the unread ones, matching the badge.
+    if (lastSeenAt == null && state.unreadCount > 0) {
+      collected.forEach((item, index) => { item.unread = index < state.unreadCount })
+    }
+    const items = collected.slice(offset, offset + limit)
+    const hasMore = collected.length > offset + limit
+    res.json({
+      items,
+      unreadCount: state.unreadCount,
+      lastSeenAt: state.lastSeenAt,
+      hasMore,
+      nextOffset: hasMore ? offset + limit : null,
+      offset,
+      limit,
+    })
   })
 
   app.post('/api/owner/notifications/seen', authOwner, async (req, res) => {
-    await store.clearOwnerPushUnread(req.owner.id)
-    res.json({ ok: true, unreadCount: 0 })
+    const lastSeenAt = await store.clearOwnerPushUnread(req.owner.id)
+    res.json({ ok: true, unreadCount: 0, lastSeenAt: lastSeenAt || null })
   })
 
   app.post('/api/owner/invite', authOwner, async (req, res) => {

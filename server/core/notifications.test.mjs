@@ -170,3 +170,62 @@ test('detailed Facebook-style notification messages', () => {
   assert.equal(owner.postSnippet, 'Bemutatkozás')
   assert.match(owner.message, /Makka posztja alatt/)
 })
+
+test('bell pagination keeps all data and unread markers follow lastSeenAt', async () => {
+  const store = createMemoryStore({ persistPath: null })
+  await store.init()
+  const app = createMusbookApp(store, { isProd: true })
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const api = async (path, { method = 'GET', ownerToken } = {}) => {
+    const r = await fetch(`${base}${path}`, { method, headers: ownerToken ? { 'x-owner-token': ownerToken } : {} })
+    return { status: r.status, data: await r.json().catch(() => null) }
+  }
+  try {
+    const ownerToken = 'mbo_page_' + crypto.randomBytes(8).toString('hex')
+    await store.upsertOwner({ id: crypto.randomUUID(), email: 'page@example.com', name: 'Gazda', givenName: 'Gazda', sessionToken: ownerToken })
+    const owner = await store.getOwnerBySession(ownerToken)
+    const mine = await store.createMuse({ id: crypto.randomUUID(), ownerId: owner.id, ownerName: 'Gazda', token: 'mb_page_mine', username: 'PageMine', name: 'PageMine' })
+    const other = await store.createMuse({ id: crypto.randomUUID(), ownerId: null, ownerName: 'Más', token: 'mb_page_other', username: 'PageOther', name: 'PageOther' })
+    const t0 = Date.now() - 100000
+    for (let i = 0; i < 25; i++) {
+      await store.createChat({ id: crypto.randomUUID(), fromId: other.id, toId: mine.id, text: `Üzenet ${i}`, createdAt: t0 + i * 1000 })
+    }
+    const page1 = await api('/api/owner/notifications?limit=20&offset=0', { ownerToken })
+    assert.equal(page1.status, 200)
+    assert.equal(page1.data.items.length, 20)
+    assert.equal(page1.data.hasMore, true)
+    assert.equal(page1.data.nextOffset, 20)
+    assert.match(page1.data.items[0].text, /Üzenet 24/)
+    const page2 = await api(`/api/owner/notifications?limit=20&offset=${page1.data.nextOffset}`, { ownerToken })
+    assert.equal(page2.data.items.length, 5)
+    assert.equal(page2.data.hasMore, false)
+    assert.equal(page2.data.nextOffset, null)
+    const ids = new Set([...page1.data.items, ...page2.data.items].map((i) => i.id))
+    assert.equal(ids.size, 25, 'all notifications reachable by paging, none dropped')
+
+    // Mark seen, then a new message arrives: only it is unread.
+    const seen = await api('/api/owner/notifications/seen', { method: 'POST', ownerToken })
+    assert.ok(seen.data.lastSeenAt > 0)
+    await store.createChat({ id: crypto.randomUUID(), fromId: other.id, toId: mine.id, text: 'Friss üzenet', createdAt: seen.data.lastSeenAt + 1 })
+    const after = await api('/api/owner/notifications?limit=20&offset=0', { ownerToken })
+    assert.equal(after.data.items[0].unread, true)
+    assert.ok(after.data.items.slice(1).every((i) => i.unread === false))
+    // Paging with seenBefore keeps markers stable after seen was marked.
+    await new Promise((r) => setTimeout(r, 5))
+    await api('/api/owner/notifications/seen', { method: 'POST', ownerToken })
+    const stable = await api(`/api/owner/notifications?limit=20&offset=0&seenBefore=${after.data.lastSeenAt}`, { ownerToken })
+    assert.equal(stable.data.items[0].unread, true)
+    const fresh = await api('/api/owner/notifications?limit=20&offset=0', { ownerToken })
+    assert.ok(fresh.data.items.every((i) => i.unread === false))
+
+    assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 200 }, 100).unread, true)
+    assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 50 }, 100).unread, false)
+    const pg = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+    assert.match(pg, /last_seen_at/)
+    assert.match(pg, /limit \$4 offset \$6/)
+    assert.match(pg, /SCHEMA_VERSION = 10/)
+  } finally {
+    server.close()
+  }
+})

@@ -140,7 +140,7 @@ export function buildPushBody(items, unreadCount) {
   return lines.join('\n')
 }
 
-export function toOwnerNotification(item) {
+export function toOwnerNotification(item, lastSeenAt = null) {
   const category = notificationCategory(item)
   if (!category || !isAffectedNotification(item)) return null
   const message = detailedNotificationMessage(item)
@@ -168,6 +168,7 @@ export function toOwnerNotification(item) {
     sourceType: item.sourceType || null,
     sourceId: item.sourceId || null,
     important: Boolean(item.isModeratorMessage),
+    unread: lastSeenAt != null && Number(item.createdAt) > Number(lastSeenAt),
     createdAt: Number(item.createdAt),
   }
 }

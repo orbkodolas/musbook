@@ -23,6 +23,7 @@ export interface OwnerNotification {
   sourceType: string | null
   sourceId: string | null
   important: boolean
+  unread?: boolean
   createdAt: number
 }
 
@@ -49,10 +50,15 @@ export default function NotificationsTab({
   const { t } = useTranslation()
   const [items, setItems] = useState<OwnerNotification[] | null>(null)
   const [error, setError] = useState(false)
+  const [nextOffset, setNextOffset] = useState<number | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  // lastSeenAt from the first page: keeps unread markers stable while
+  // paging, even though opening the bell already marked everything seen.
+  const [seenBefore, setSeenBefore] = useState<number | null>(null)
 
   useEffect(() => {
     let active = true
-    fetch('/api/owner/notifications?limit=50', { headers: { 'x-owner-token': ownerToken } })
+    fetch('/api/owner/notifications?limit=20&offset=0', { headers: { 'x-owner-token': ownerToken } })
       .then(async (r) => {
         if (!r.ok) throw new Error('load')
         return r.json()
@@ -60,6 +66,8 @@ export default function NotificationsTab({
       .then((data) => {
         if (!active) return
         setItems(Array.isArray(data.items) ? data.items : [])
+        setNextOffset(typeof data.nextOffset === 'number' ? data.nextOffset : null)
+        setSeenBefore(typeof data.lastSeenAt === 'number' ? data.lastSeenAt : null)
         void fetch('/api/owner/notifications/seen', {
           method: 'POST',
           headers: { 'x-owner-token': ownerToken },
@@ -68,6 +76,27 @@ export default function NotificationsTab({
       .catch(() => active && setError(true))
     return () => { active = false }
   }, [ownerToken, onSeen])
+
+  const loadMore = () => {
+    if (nextOffset == null || loadingMore) return
+    setLoadingMore(true)
+    const seenParam = seenBefore ? `&seenBefore=${seenBefore}` : ''
+    fetch(`/api/owner/notifications?limit=20&offset=${nextOffset}${seenParam}`, { headers: { 'x-owner-token': ownerToken } })
+      .then(async (r) => {
+        if (!r.ok) throw new Error('load')
+        return r.json()
+      })
+      .then((data) => {
+        const page: OwnerNotification[] = Array.isArray(data.items) ? data.items : []
+        setItems((prev) => {
+          const known = new Set((prev || []).map((item) => item.id))
+          return [...(prev || []), ...page.filter((item) => !known.has(item.id))]
+        })
+        setNextOffset(typeof data.nextOffset === 'number' ? data.nextOffset : null)
+      })
+      .catch(() => setError(true))
+      .finally(() => setLoadingMore(false))
+  }
 
   if (error) return <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsLoadError')}</div>
   if (!items) return <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">…</div>
@@ -115,7 +144,7 @@ export default function NotificationsTab({
             key={item.id}
             type="button"
             onClick={() => onOpen(item)}
-            className={`flex w-full items-start gap-3 rounded-3xl border p-3.5 text-left backdrop-blur-xl transition hover:bg-white/10 ${item.important ? 'border-red-400/40 bg-red-500/10' : 'border-white/15 bg-white/5'}`}
+            className={`flex w-full items-start gap-3 rounded-3xl border p-3.5 text-left backdrop-blur-xl transition hover:bg-white/10 ${item.important ? 'border-red-400/40 bg-red-500/10' : item.unread ? 'border-blue-400/40 bg-blue-500/10' : 'border-white/15 bg-white/5'}`}
           >
             {item.actor?.avatarUrl ? (
               <img src={item.actor.avatarUrl} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
@@ -132,10 +161,23 @@ export default function NotificationsTab({
                 {new Date(item.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
               </span>
             </span>
-            <Icon size={16} className="mt-1 shrink-0 text-white/40" />
+            <span className="mt-1 flex shrink-0 flex-col items-center gap-1.5">
+              <Icon size={16} className="text-white/40" />
+              {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="h-2.5 w-2.5 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.9)]" />}
+            </span>
           </button>
         )
       })}
+      {nextOffset != null && (
+        <button
+          type="button"
+          onClick={loadMore}
+          disabled={loadingMore}
+          className="w-full rounded-3xl border border-white/15 bg-white/5 p-3.5 text-center text-sm text-white/70 backdrop-blur-xl transition hover:bg-white/10 disabled:opacity-50"
+        >
+          {loadingMore ? '…' : t('notificationsLoadMore')}
+        </button>
+      )}
     </div>
   )
 }
