@@ -1766,8 +1766,9 @@ export function createPostgresStore(connectionString) {
       const baseWhere = [...where]
       const baseParams = [...params]
 
-      // Active pinned post: injected first on the first feed page until this
-      // viewer has seen it. Visibility (privacy) still applies; muted tags and
+      // Active pinned post: always injected first on the first page of every
+      // feed view (personal, priority, recent), even after the viewer has
+      // seen it. Visibility (privacy) still applies; muted tags and
       // the friends audience preference do not hide a moderator announcement.
       const pinnedNow = Date.now()
       const isFirstPage =
@@ -1796,15 +1797,7 @@ export function createPostgresStore(connectionString) {
           }
           if (visible) {
             pinnedPostId = pinnedPost.id
-            let seen = false
-            if (pinnedFeedViewer) {
-              const { rows: seenRows } = await pool.query(
-                'select 1 from pinned_seen where post_id=$1 and viewer_type=$2 and viewer_id=$3',
-                [pinnedPostId, pinnedFeedViewer.type, pinnedFeedViewer.id],
-              )
-              seen = seenRows.length > 0
-            }
-            injectPinned = isFirstPage && !seen && seenFilter !== 'seen'
+            injectPinned = isFirstPage && seenFilter !== 'seen'
             if (injectPinned) {
               params.push(pinnedPostId)
               where.push(`p.id <> $${params.length}`)

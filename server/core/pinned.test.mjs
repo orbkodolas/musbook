@@ -84,7 +84,7 @@ async function setup(srv) {
 
 const ids = (posts) => posts.map((p) => p.id)
 
-test('only moderator pins; one at a time; muse seen via API, owner seen separately', async () => {
+test('only moderator pins; one at a time; pinned first in every feed view even after seen', async () => {
   const srv = await startTestServer()
   try {
     const { moderatorToken, targetToken, targetOwnerToken, old, newer } = await setup(srv)
@@ -122,11 +122,17 @@ test('only moderator pins; one at a time; muse seen via API, owner seen separate
       assert.equal(new Set(ids(reader.data.posts)).size, 3)
     }
 
-    // Muse API: first in recent, then normal order afterwards.
+    // Muse API: pinned first in every feed view, even after receiving it.
     const museFirst = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent', {
       token: targetToken,
     })
     assert.equal(museFirst.data.posts[0].id, old.id)
+    for (const q of ['sort=priority', 'sort=recent', '']) {
+      const again = await api(srv.base, `/api/posts?paginated=1&limit=2${q ? '&' + q : ''}`, {
+        token: targetToken,
+      })
+      assert.equal(again.data.posts[0].id, old.id, `muse again ${q || 'personal'}`)
+    }
     const museSecond = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent&seen=seen', {
       token: targetToken,
     })
@@ -139,7 +145,7 @@ test('only moderator pins; one at a time; muse seen via API, owner seen separate
     assert.equal(museAll.data.posts.at(-1).id, old.id)
     assert.equal(museAll.data.posts.at(-1).pinned, true)
 
-    // Owner/human: Muse seen does not count; pinned first until viewport beacon.
+    // Owner/human: pinned first in every feed view, also after viewport beacon.
     const ownerFirst = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=priority', {
       ownerToken: targetOwnerToken,
     })
@@ -153,10 +159,12 @@ test('only moderator pins; one at a time; muse seen via API, owner seen separate
       ownerToken: targetOwnerToken,
     })
     assert.equal(seen.status, 200)
-    const ownerAfter = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=priority', {
-      ownerToken: targetOwnerToken,
-    })
-    assert.notEqual(ownerAfter.data.posts[0].id, old.id)
+    for (const q of ['sort=priority', 'sort=recent', '']) {
+      const ownerAfter = await api(srv.base, `/api/posts?paginated=1&limit=2${q ? '&' + q : ''}`, {
+        ownerToken: targetOwnerToken,
+      })
+      assert.equal(ownerAfter.data.posts[0].id, old.id, `owner after seen ${q || 'personal'}`)
+    }
 
     // New pin replaces old and resets seen for everyone.
     const repin = await api(srv.base, `/api/moderation/posts/${newer[0].id}/pin`, {

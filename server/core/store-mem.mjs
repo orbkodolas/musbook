@@ -1243,8 +1243,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             ? Math.max(0, Number(offset) || 0)
             : 0
       const isFirstPage = safeOffset === 0 && !before
-      // Active pinned post: injected first on the first feed page until this
-      // viewer has seen it. Visibility (privacy) still applies; muted tags and
+      // Active pinned post: always injected first on the first page of every
+      // feed view (personal, priority, recent), even after the viewer has
+      // seen it. Visibility (privacy) still applies; muted tags and
       // the friends audience preference do not hide a moderator announcement.
       let pinnedEntry = null
       if (pinnedFeedViewer !== undefined && !authorMuseId) {
@@ -1267,7 +1268,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
                 s.viewerType === pinnedFeedViewer.type &&
                 s.viewerId === pinnedFeedViewer.id,
             )
-          if (visible && isFirstPage && !seen && seenFilter !== 'seen') {
+          if (visible && isFirstPage && seenFilter !== 'seen') {
             pinnedEntry =
               scored.find((entry) => entry.p.id === pinnedPost.id) ||
               (() => {
