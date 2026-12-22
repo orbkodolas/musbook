@@ -317,7 +317,7 @@ export default function CommentsSection({
         ?.scrollIntoView({ behavior: 'auto', block: 'center' })
     }
     const raf = requestAnimationFrame(jump)
-    const timers = [window.setTimeout(jump, 350)]
+    const timers = [100, 350, 900].map((ms) => window.setTimeout(jump, ms))
     return () => {
       cancelAnimationFrame(raf)
       timers.forEach((timer) => window.clearTimeout(timer))

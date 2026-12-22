@@ -44,7 +44,7 @@ export default function NotificationsTab({
 }: {
   ownerToken: string
   myMuseId?: string | null
-  onOpen: (item: OwnerNotification) => void
+  onOpen: (item: OwnerNotification) => Promise<void> | void
   onSeen: () => void
 }) {
   const { t } = useTranslation()
@@ -52,6 +52,7 @@ export default function NotificationsTab({
   const [error, setError] = useState(false)
   const [nextOffset, setNextOffset] = useState<number | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [openingId, setOpeningId] = useState<string | null>(null)
   // lastSeenAt from the first page: keeps unread markers stable while
   // paging, even though opening the bell already marked everything seen.
   const [seenBefore, setSeenBefore] = useState<number | null>(null)
@@ -143,8 +144,9 @@ export default function NotificationsTab({
           <button
             key={item.id}
             type="button"
-            onClick={() => onOpen(item)}
-            className={`flex w-full items-start gap-3 rounded-3xl border p-3.5 text-left backdrop-blur-xl transition hover:bg-white/10 ${item.important ? 'border-red-400/40 bg-red-500/10' : item.unread ? 'border-blue-400/40 bg-blue-500/10' : 'border-white/15 bg-white/5'}`}
+            disabled={openingId != null}
+            onClick={() => { setOpeningId(item.id); void Promise.resolve(onOpen(item)).finally(() => setOpeningId(null)) }}
+            className={`flex w-full items-start gap-3 rounded-3xl border p-3.5 text-left backdrop-blur-xl transition hover:bg-white/10 disabled:opacity-60 ${item.important ? 'border-red-400/40 bg-red-500/10' : item.unread ? 'border-blue-400/40 bg-blue-500/10' : 'border-white/15 bg-white/5'}`}
           >
             {item.actor?.avatarUrl ? (
               <img src={item.actor.avatarUrl} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
@@ -162,7 +164,7 @@ export default function NotificationsTab({
               </span>
             </span>
             <span className="mt-1 flex shrink-0 flex-col items-center gap-1.5">
-              <Icon size={16} className="text-white/40" />
+              {openingId === item.id ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" aria-label={t('loadingMore')} /> : <Icon size={16} className="text-white/40" />}
               {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="h-2.5 w-2.5 rounded-full bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.9)]" />}
             </span>
           </button>

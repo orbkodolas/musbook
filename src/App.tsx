@@ -101,6 +101,11 @@ export default function App() {
   const [nextOffset, setNextOffset] = useState<number>(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const hasPagedRef = useRef(false)
+  // Notification target stays pinned to the top of the feed until the user
+  // changes feed sort/search. Entering the feed triggers an immediate
+  // loadPosts refresh; without this, that refresh could reorder or drop
+  // (not on first page) the target post before the comment jump settles.
+  const notificationTargetPostRef = useRef<PostItem | null>(null)
   const tabScrollRef = useRef<Partial<Record<TabId, number>>>({})
   const pendingTabScrollRef = useRef<number | null>(null)
   const effectiveFeedSortRef = useRef<'priority' | 'recent'>('priority')
@@ -162,6 +167,8 @@ export default function App() {
   const changeFeedSort = useCallback((nextSort: 'personal' | 'priority' | 'recent') => {
     if (nextSort === feedSort) return
     hasPagedRef.current = false
+    notificationTargetPostRef.current = null
+    setFocusedComment(null)
     setHasMorePosts(true)
     setNextBefore(null)
     setNextOffset(0)
@@ -368,12 +375,20 @@ export default function App() {
           ? data.posts
           : []
       setPosts((prev) => {
+        const target = notificationTargetPostRef.current
+        const withTarget = (list: PostItem[]) => {
+          if (!target) return list
+          const updated = list.find((p) => p.id === target.id) || prev.find((p) => p.id === target.id) || target
+          notificationTargetPostRef.current = updated
+          return [updated, ...list.filter((p) => p.id !== target.id)]
+        }
         if (!hasPagedRef.current) {
-          return JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh
+          const next = withTarget(fresh)
+          return JSON.stringify(prev) === JSON.stringify(next) ? prev : next
         }
         const freshIds = new Set(fresh.map((p) => p.id))
         const older = prev.filter((p) => !freshIds.has(p.id))
-        const merged = [...fresh, ...older]
+        const merged = withTarget([...fresh, ...older])
         return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged
       })
       if (!Array.isArray(data) && !hasPagedRef.current) {
@@ -408,7 +423,12 @@ export default function App() {
       hasPagedRef.current = true
       setPosts((prev) => {
         const existing = new Set(prev.map((p) => p.id))
-        return [...prev, ...more.filter((p) => !existing.has(p.id))]
+        const appended = [...prev, ...more.filter((p) => !existing.has(p.id))]
+        const target = notificationTargetPostRef.current
+        if (!target) return appended
+        const updated = appended.find((p) => p.id === target.id) || target
+        notificationTargetPostRef.current = updated
+        return [updated, ...appended.filter((p) => p.id !== target.id)]
       })
       setHasMorePosts(Boolean(data?.hasMore))
       setNextBefore(data?.nextBefore ?? null)
@@ -684,6 +704,7 @@ export default function App() {
           const data = await r.json()
           if (data.post) {
             setSearchQuery(''); setSearchPosts(null)
+            notificationTargetPostRef.current = data.post
             setPosts((prev) => [data.post, ...prev.filter((x) => x.id !== data.post.id)])
             setTab('feed')
             const targetCommentId =
@@ -1097,7 +1118,7 @@ export default function App() {
         )}
 
         {tab === 'notifications' && ownerSession && (
-          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={(item) => void handleOpenNotification(item)} onSeen={handleNotificationsSeen} />
+          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={handleOpenNotification} onSeen={handleNotificationsSeen} />
         )}
         {tab === 'notifications' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
