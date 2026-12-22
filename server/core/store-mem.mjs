@@ -1600,6 +1600,50 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return (state.deletedMuses || []).some((d) => d.id === id)
     },
 
+    // Delete owners who never finished registration: no Muse (by owner_id
+    // or legacy email), last registration activity older than ttlMs, and no
+    // active invite/challenge/ticket. No tombstone, no data retained.
+    async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000) {
+      const cutoff = now - ttlMs
+      const inviteCreatedAt = (invite) =>
+        Number(invite.createdAt || (invite.expiresAt ? invite.expiresAt - 15 * 60_000 : 0))
+      const doomed = state.owners.filter((owner) => {
+        if (state.muses.some((m) => m.ownerId === owner.id)) return false
+        if (
+          owner.email &&
+          state.muses.some((m) => m.email && m.email.toLowerCase() === owner.email.toLowerCase())
+        )
+          return false
+        const invites = state.invites.filter((i) => i.ownerId === owner.id)
+        const lastActivity = Math.max(
+          Number(owner.createdAt || 0),
+          ...invites.map(inviteCreatedAt),
+          0,
+        )
+        if (lastActivity >= cutoff) return false
+        const codes = new Set(invites.map((i) => i.code))
+        if (invites.some((i) => !i.usedAt && Number(i.expiresAt) > now)) return false
+        if (state.challenges.some((c) => codes.has(c.inviteCode) && !c.usedAt && Number(c.expiresAt) > now))
+          return false
+        if ((state.regTickets || []).some((t) => codes.has(t.inviteCode) && !t.usedAt && Number(t.expiresAt) > now))
+          return false
+        return true
+      })
+      if (!doomed.length) return 0
+      const ownerIds = new Set(doomed.map((o) => o.id))
+      const codes = new Set(
+        state.invites.filter((i) => ownerIds.has(i.ownerId)).map((i) => i.code),
+      )
+      state.challenges = state.challenges.filter((c) => !codes.has(c.inviteCode))
+      state.regTickets = (state.regTickets || []).filter((t) => !codes.has(t.inviteCode))
+      state.invites = state.invites.filter((i) => !ownerIds.has(i.ownerId))
+      state.ownerPushTokens = (state.ownerPushTokens || []).filter((i) => !ownerIds.has(i.ownerId))
+      state.ownerPushUnread = (state.ownerPushUnread || []).filter((i) => !ownerIds.has(i.ownerId))
+      state.owners = state.owners.filter((o) => !ownerIds.has(o.id))
+      save()
+      return doomed.length
+    },
+
     // Permanent, full account deletion (owner + Muse + all content).
     // Only a content-free tombstone (id + deletedAt) remains so the other
     // party's private chat can render closed with a default avatar.

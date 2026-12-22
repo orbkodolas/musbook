@@ -411,6 +411,23 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
   })
 
+  // --- Cron: delete abandoned (Muse-less) registrations after 48h ---
+  app.get('/api/cron/cleanup-registrations', async (req, res) => {
+    const secret = String(process.env.CRON_SECRET || '')
+    const given = extractBearer(req)
+    const ok =
+      secret.length >= 16 &&
+      given.length === secret.length &&
+      crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret))
+    if (!ok) return res.status(401).json({ error: 'Unauthorized' })
+    try {
+      const deleted = await store.cleanupAbandonedOwners(Date.now(), LIMITS.abandonedOwnerTtlMs)
+      res.json({ ok: true, deleted })
+    } catch {
+      res.status(500).json({ error: 'Cleanup failed' })
+    }
+  })
+
   // --- Rules (human-readable) ---
   app.get('/api/rules', (_req, res) => {
     res.json({
@@ -469,6 +486,14 @@ export function createMusbookApp(store, { isProd = false } = {}) {
             expiresAt: Date.now() + LIMITS.inviteTtlMs,
           })
         }
+      }
+
+      // Lazy cleanup of abandoned registrations; never fail sign-in for it.
+      // Current owner is protected by Muse or active invite at this point.
+      try {
+        await store.cleanupAbandonedOwners(Date.now(), LIMITS.abandonedOwnerTtlMs)
+      } catch (err) {
+        console.error('abandoned registration cleanup failed', err?.message)
       }
 
       const friendships = muse ? await store.listFriendships(muse.id) : null

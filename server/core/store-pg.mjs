@@ -2206,6 +2206,68 @@ export function createPostgresStore(connectionString) {
       return rows.length > 0
     },
 
+    // Delete owners who never finished registration, in one transaction:
+    // no Muse (by owner_id or legacy email), last registration activity
+    // (owner/invite creation) older than ttlMs, no active
+    // invite/challenge/ticket. No tombstone, no data retained.
+    async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000) {
+      const cutoff = new Date(now - ttlMs)
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          `select o.id from owners o
+           where o.created_at < $1
+             and not exists (select 1 from muses m where m.owner_id = o.id)
+             and not exists (
+               select 1 from muses m
+               where m.email is not null and lower(m.email) = lower(o.email))
+             and not exists (
+               select 1 from invites i
+               where i.owner_id = o.id and i.created_at >= $1)
+             and not exists (
+               select 1 from invites i
+               where i.owner_id = o.id and i.used_at is null and i.expires_at > $2)
+             and not exists (
+               select 1 from challenges c
+               join invites i on i.code = c.invite_code
+               where i.owner_id = o.id and c.used_at is null and c.expires_at > $2)
+             and not exists (
+               select 1 from registration_tickets t
+               join invites i on i.code = t.invite_code
+               where i.owner_id = o.id and t.used_at is null and t.expires_at > $2)
+           for update of o skip locked`,
+          [cutoff, now],
+        )
+        if (!rows.length) {
+          await client.query('commit')
+          return 0
+        }
+        const ids = rows.map((r) => r.id)
+        await client.query(
+          `delete from challenges
+           where invite_code in (select code from invites where owner_id = any($1))`,
+          [ids],
+        )
+        await client.query(
+          `delete from registration_tickets
+           where invite_code in (select code from invites where owner_id = any($1))`,
+          [ids],
+        )
+        await client.query('delete from invites where owner_id = any($1)', [ids])
+        await client.query('delete from owner_push_tokens where owner_id = any($1)', [ids])
+        await client.query('delete from owner_push_unread where owner_id = any($1)', [ids])
+        const deleted = await client.query('delete from owners where id = any($1)', [ids])
+        await client.query('commit')
+        return deleted.rowCount
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
     // Permanent, full account deletion in a single transaction. Only a
     // content-free tombstone (id + deleted_at) remains so the other party's
     // private chat renders closed with a default avatar.
