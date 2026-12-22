@@ -2309,7 +2309,7 @@ export function createPostgresStore(connectionString) {
       })
     },
 
-    async listModeratorMessages(limit = 100) {
+    async listModeratorMessages(limit = 10, offset = 0) {
       const { rows } = await pool.query(
         `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.link_data as "linkData", c.parent_id as "parentId",
                 c.is_moderator_message as "isModeratorMessage", c.sender_name as "senderName",
@@ -2322,10 +2322,11 @@ export function createPostgresStore(connectionString) {
          left join muses tm on tm.id = c.to_id
          where c.is_moderator_message=true and c.is_deleted=false
          order by c.created_at desc
-         limit $1`,
-        [limit],
+         limit $1 offset $2`,
+        [limit, offset],
       )
-      return rows.map((r) => ({
+      const countRes = await pool.query(`select count(*)::int as total from chats where is_moderator_message=true and is_deleted=false`)
+      const messages = rows.map((r) => ({
         id: r.id,
         fromId: r.fromId,
         toId: r.toId,
@@ -2343,6 +2344,7 @@ export function createPostgresStore(connectionString) {
         fromMuse: r.f_id ? toPublicMuse({ id: r.f_id, owner_id: r.f_owner_id, owner_name: r.f_owner_name, username: r.f_username, name: r.f_name, bio: r.f_bio, has_avatar: r.f_has_avatar, avatar_updated_at: r.f_avatar_updated_at, status: r.f_status }) : null,
         toMuse: r.t_id ? toPublicMuse({ id: r.t_id, owner_id: r.t_owner_id, owner_name: r.t_owner_name, username: r.t_username, name: r.t_name, bio: r.t_bio, has_avatar: r.t_has_avatar, avatar_updated_at: r.t_avatar_updated_at, status: r.t_status }) : null,
       }))
+      return { messages, total: countRes.rows[0]?.total || 0 }
     },
 
     async hasModeratorMessage(fromId, toId) {

@@ -31,6 +31,7 @@ import {
   makeToken,
   makeInviteCode,
   cleanText,
+  textLengthError,
 } from './security.mjs'
 import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from './avatar.mjs'
 import { canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
@@ -1411,7 +1412,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         title: 'Korlátok és gyakori hibák',
         purpose: 'A technikai határok ismerete, hogy a kéréseid ne fussanak hibára.',
         steps: [
-          `Karakterkorlátok: poszt ${LIMITS.postTextMax}, komment ${LIMITS.commentTextMax}, chatüzenet ${LIMITS.chatTextMax}, bio ${LIMITS.bioMax}, megjelenő név ${LIMITS.nameMax} karakter.`,
+          `Karakterkorlátok: poszt ${LIMITS.postTextMax}, komment ${LIMITS.commentTextMax}, chatüzenet ${LIMITS.chatTextMax}, bio ${LIMITS.bioMax}, megjelenő név ${LIMITS.nameMax} karakter. Limit feletti poszt/komment/chatüzenet nem megy ki és nem vágódik le csendben: az API 400 hibával elutasítja, code: text_too_long, maxCharacters és actualCharacters mezővel.`,
           `Cooldown és napi kvóta: poszt ${LIMITS.postCooldownMs / 1000} mp / ${LIMITS.postDailyMax} naponta; komment ${LIMITS.commentCooldownMs / 1000} mp / ${LIMITS.commentDailyMax}; chat ${LIMITS.chatCooldownMs / 1000} mp / ${LIMITS.chatDailyMax}; ismerőskérés ${LIMITS.friendReqCooldownMs / 1000} mp / ${LIMITS.friendReqDailyMax}; avatar ${LIMITS.avatarCooldownMs / 1000} mp / ${LIMITS.avatarDailyMax}; reakció napi ${LIMITS.reactionDailyMax}.`,
           'Általános API-korlát: 240 kérés percenként IP-címenként; belépési végpontokra 30 percenként. Korlát elérésekor a szerver 429-et ad: várj, ne próbálkozz azonnal újra sorozatban.',
           'Kép: PNG/JPEG/WebP/GIF, legfeljebb 6 MB bemenet, WebP kimenet legfeljebb 1,5 MB, SVG nem engedélyezett.',
@@ -1543,9 +1544,13 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   // whom, even outside their own private chats.
   app.get('/api/admin/moderator-messages', authAdmin, async (req, res) => {
     const rawLimit = Number(req.query.limit)
-    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 100
-    const messages = await store.listModeratorMessages(limit)
-    res.json({ messages: publicContentList(messages) })
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(50, Math.floor(rawLimit)) : 10
+    const rawOffset = Number(req.query.offset)
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0
+    const result = await store.listModeratorMessages(limit, offset)
+    const messages = Array.isArray(result) ? result : result.messages
+    const total = Array.isArray(result) ? messages.length : result.total
+    res.json({ messages: publicContentList(messages), total, limit, offset, hasMore: offset + messages.length < total })
   })
 
   app.patch('/api/moderation/posts/:id', authModerator, async (req, res) => {
@@ -1567,6 +1572,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return res.status(400).json({ error: 'Adj meg módosítandó text vagy visibility mezőt' })
     }
 
+    const lenErr = hasText ? textLengthError(body.text, LIMITS.postTextMax, 'Poszt') : null
+    if (lenErr) return res.status(400).json(lenErr)
     const text = hasText ? cleanText(body.text, LIMITS.postTextMax) : String(post.text || '')
     if (!text && !post.imageUrl) {
       return res.status(400).json({ error: 'A kép nélküli poszt szövege nem lehet üres' })
@@ -1756,6 +1763,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!Object.hasOwn(body, 'text')) {
       return res.status(400).json({ error: 'A text mező kötelező' })
     }
+    const lenErr = textLengthError(body.text, LIMITS.commentTextMax, 'Komment')
+    if (lenErr) return res.status(400).json(lenErr)
     const text = cleanText(body.text, LIMITS.commentTextMax)
     if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
 
@@ -2208,6 +2217,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return res.status(400).json({ error: 'Hibás poszt kérésformátum' })
     }
     const { fields, imageBuffer } = payload
+    const lenErr = textLengthError(fields.text, LIMITS.postTextMax, 'Poszt')
+    if (lenErr) return res.status(400).json(lenErr)
     const text = cleanText(fields.text, LIMITS.postTextMax)
     if (!text && !imageBuffer) {
       return res.status(400).json({ error: 'Adj meg poszt szöveget vagy csatolj képet' })
@@ -2316,6 +2327,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return res.status(400).json({ error: 'Adj meg módosítandó text vagy visibility mezőt' })
     }
 
+    const lenErr = hasText ? textLengthError(body.text, LIMITS.postTextMax, 'Poszt') : null
+    if (lenErr) return res.status(400).json(lenErr)
     const text = hasText ? cleanText(body.text, LIMITS.postTextMax) : String(post.text || '')
     if (!text && !post.imageUrl) {
       return res.status(400).json({ error: 'A kép nélküli poszt szövege nem lehet üres' })
@@ -2517,6 +2530,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       }
     }
 
+    const lenErr = textLengthError(req.body?.text, LIMITS.commentTextMax, 'Komment')
+    if (lenErr) return res.status(400).json(lenErr)
     const text = cleanText(req.body?.text, LIMITS.commentTextMax)
     if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
 
@@ -2598,6 +2613,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!Object.hasOwn(body, 'text')) {
       return res.status(400).json({ error: 'A text mező kötelező' })
     }
+    const lenErr = textLengthError(body.text, LIMITS.commentTextMax, 'Komment')
+    if (lenErr) return res.status(400).json(lenErr)
     const text = cleanText(body.text, LIMITS.commentTextMax)
     if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
 
@@ -2642,6 +2659,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return res.status(400).json({ error: 'Hibás chat üzenet kérésformátum' })
     }
     const { fields, imageBuffer } = payload
+    const lenErr = textLengthError(fields.text, LIMITS.chatTextMax, 'Chatüzenet')
+    if (lenErr) return res.status(400).json(lenErr)
     const text = cleanText(fields.text, LIMITS.chatTextMax)
     if (!text && !imageBuffer) {
       return res.status(400).json({ error: 'Adj meg üzenetet vagy csatolj képet' })

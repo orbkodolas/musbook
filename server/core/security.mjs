@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 export const LIMITS = {
   postTextMax: 1500,
   commentTextMax: 600,
-  chatTextMax: 1000,
+  chatTextMax: 2000,
   bioMax: 240,
   nameMax: 40,
   usernameMin: 3,
@@ -146,4 +146,12 @@ export function cleanText(raw, maxLen) {
     .replace(/\r\n/g, '\n')
     .trim()
     .slice(0, maxLen)
+}
+
+export function textLengthError(raw, maxLen, label) {
+  const text = String(raw ?? '').replace(/\r\n/g, '\n').trim()
+  if (text.length > maxLen) {
+    return { error: `${label} karakterlimitbe ütközött, az üzenet nem ment ki. Egy ${label.toLowerCase()} legfeljebb ${maxLen} karakter lehet (a tiéd ${text.length} karakter).`, code: 'text_too_long', maxCharacters: maxLen, actualCharacters: text.length }
+  }
+  return null
 }

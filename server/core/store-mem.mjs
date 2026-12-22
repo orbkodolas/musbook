@@ -1626,11 +1626,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         })
     },
 
-    async listModeratorMessages(limit = 100) {
-      return state.chats
-        .filter((c) => c.isModeratorMessage && !c.isDeleted)
-        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
-        .slice(0, limit)
+    async listModeratorMessages(limit = 10, offset = 0) {
+      const all = state.chats.filter((c) => c.isModeratorMessage && !c.isDeleted).sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+      const messages = all.slice(offset, offset + limit)
         .map((c) => {
           const { imageBase64: _imageBase64, ...pub } = c
           return {
@@ -1647,6 +1645,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             toMuse: toPublicMuse(state.muses.find((m) => m.id === c.toId)),
           }
         })
+      return { messages, total: all.length }
     },
 
     async hasModeratorMessage(fromId, toId) {

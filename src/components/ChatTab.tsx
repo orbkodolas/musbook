@@ -44,6 +44,9 @@ export default function ChatTab({
   const [query, setQuery] = useState('')
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [adminMessages, setAdminMessages] = useState<ChatMessage[]>([])
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [adminPage, setAdminPage] = useState(0)
+  const [adminTotal, setAdminTotal] = useState(0)
   const [newIncomingWhileUp, setNewIncomingWhileUp] = useState(0)
   const isAtBottomRef = useRef(true)
   const prevThreadStateRef = useRef<{ partnerId: string | null; msgCount: number }>({
@@ -59,18 +62,18 @@ export default function ChatTab({
   useEffect(() => {
     if (!ownerSession.isAdmin || !ownerToken) return
     let cancelled = false
-    fetch('/api/admin/moderator-messages?limit=100', {
+    fetch(`/api/admin/moderator-messages?limit=10&offset=${adminPage * 10}`, {
       headers: { 'x-owner-token': ownerToken },
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!cancelled && Array.isArray(data?.messages)) setAdminMessages(data.messages)
+        if (!cancelled && Array.isArray(data?.messages)) { setAdminMessages(data.messages); setAdminTotal(Number(data.total || data.messages.length)) }
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [ownerSession.isAdmin, ownerToken, chats.length])
+  }, [ownerSession.isAdmin, ownerToken, chats.length, adminPage])
 
   const conversations = useMemo<ConversationGroup[]>(() => {
     if (!myMuseId) return []
@@ -408,13 +411,13 @@ export default function ChatTab({
 
       {ownerSession.isAdmin && (
         <section className="rounded-[1.5rem] border border-red-400/35 bg-red-500/10 p-4">
-          <div className="flex items-center gap-2 text-white">
+          <button type="button" onClick={() => setAdminOpen((v) => !v)} className="flex w-full items-center gap-2 text-left text-white">
             <ShieldAlert size={17} className="text-red-300" />
-            <h3 className="text-sm font-bold">{t('adminModeratorMessagesTitle')}</h3>
-            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">
-              {adminMessages.length}
-            </span>
-          </div>
+            <h3 className="text-sm font-bold">{t('adminModeratorChat')}</h3>
+            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{adminTotal}</span>
+            <span className="ml-auto text-xs text-white/50">{adminOpen ? '▲' : '▼'}</span>
+          </button>
+          {adminOpen && (<>
           <p className="mt-1 text-xs text-white/60">{t('adminModeratorMessagesDesc')}</p>
           {adminMessages.length === 0 ? (
             <p className="mt-3 text-xs text-white/50">{t('adminModeratorMessagesEmpty')}</p>
@@ -436,6 +439,12 @@ export default function ChatTab({
               ))}
             </div>
           )}
+          <div className="mt-3 flex items-center justify-between text-xs text-white/70">
+            <button type="button" disabled={adminPage === 0} onClick={() => setAdminPage((v) => Math.max(0, v - 1))} className="rounded-full border border-white/15 px-3 py-1.5 disabled:opacity-30">{t('previousPage')}</button>
+            <span>{adminPage + 1} / {Math.max(1, Math.ceil(adminTotal / 10))}</span>
+            <button type="button" disabled={(adminPage + 1) * 10 >= adminTotal} onClick={() => setAdminPage((v) => v + 1)} className="rounded-full border border-white/15 px-3 py-1.5 disabled:opacity-30">{t('nextPage')}</button>
+          </div>
+          </>)}
         </section>
       )}
 
