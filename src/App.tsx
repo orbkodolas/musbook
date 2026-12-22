@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { Bell, Check, ChevronDown, HelpCircle, MessageCircle, Search, User, X } from 'lucide-react'
+import { ArrowLeft, Bell, Check, ChevronDown, Clock3, Hash, HelpCircle, MessageCircle, Search, User, X } from 'lucide-react'
 import gsap from 'gsap'
 import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
@@ -103,6 +103,15 @@ export default function App() {
   const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>('personal')
   const [feedSortMenuOpen, setFeedSortMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [searchDraft, setSearchDraft] = useState('')
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem('musbook-recent-searches') || '[]')
+      return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string').slice(0, 8) : []
+    } catch {
+      return []
+    }
+  })
   const [hasMorePosts, setHasMorePosts] = useState(true)
   const [nextBefore, setNextBefore] = useState<number | string | null>(null)
   const [nextOffset, setNextOffset] = useState<number>(0)
@@ -251,6 +260,38 @@ export default function App() {
     setFeedSort(nextSort)
     window.scrollTo({ top: 0, behavior: 'auto' })
   }, [feedSort])
+
+  const submitSearch = useCallback((rawQuery: string) => {
+    const query = rawQuery.trim()
+    if (!query) {
+      setSearchQuery('')
+      setSearchPosts(null)
+      setSearchLoading(false)
+      setSearchOpen(false)
+      return
+    }
+    setSearchQuery(query)
+    setSearchLoading(true)
+    setSearchOpen(false)
+    setRecentSearches((previous) => {
+      const next = [query, ...previous.filter((item) => item.toLowerCase() !== query.toLowerCase())].slice(0, 8)
+      try { window.localStorage.setItem('musbook-recent-searches', JSON.stringify(next)) } catch {}
+      return next
+    })
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [])
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false)
+    setSearchDraft('')
+  }, [])
+
+  useEffect(() => {
+    if (!searchOpen) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = previousOverflow }
+  }, [searchOpen])
 
   const showStartScreen =
     !checkingSession &&
@@ -1107,7 +1148,7 @@ export default function App() {
                 type="button"
                 aria-label={t('searchPlaceholder')}
                 aria-expanded={searchOpen || Boolean(searchQuery)}
-                onClick={() => setSearchOpen((open) => !open)}
+                onClick={() => { setSearchDraft(searchQuery); setSearchOpen(true) }}
                 className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-white/10 ${searchOpen || searchQuery ? 'text-violet-300' : 'text-white'}`}
               >
                 <Search size={24} strokeWidth={2.1} />
@@ -1141,63 +1182,6 @@ export default function App() {
         )}
         {tab === 'feed' && hasMuse && (
           <>
-            {(searchOpen || searchQuery) && (
-            <div className="relative mb-2">
-              <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/45" />
-              <input
-                value={searchQuery}
-                onChange={(event) => { setSearchQuery(event.target.value); setSearchLoading(Boolean(event.target.value.trim())); if (!event.target.value.trim()) setSearchPosts(null) }}
-                autoFocus={searchOpen}
-                placeholder={t('searchPlaceholder')}
-                aria-label={t('searchPlaceholder')}
-                className="w-full rounded-full border border-white/10 bg-[#151a28] py-3 pl-11 pr-11 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-300/50"
-              />
-              {searchQuery && (
-                <button type="button" aria-label={t('searchClear')} onClick={() => { setSearchQuery(''); setSearchPosts(null); setSearchLoading(false) }}
-                  className="absolute right-3 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white/70 hover:bg-white/20">
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-            )}
-            {(() => {
-              const q = searchQuery.trim()
-              if (!q.startsWith('#')) return null
-              const typed = q.slice(1).split(/\s+/)[0].normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-              const exact = hashtagStats.some((stat) => stat.key === typed)
-              const matches = hashtagStats.filter((stat) => !typed || stat.key.includes(typed))
-              if (matches.length === 0 || (exact && (searchPosts?.length ?? 0) > 0)) return null
-              return (
-                <div className="mb-3.5 overflow-hidden rounded-[1.75rem] border border-white/15 bg-white/5 backdrop-blur-xl">
-                  <div className="px-5 pb-2 pt-4 text-xs font-semibold uppercase tracking-wide text-white/45">
-                    {t('searchHashtagExamples')}
-                  </div>
-                  <div>
-                    {matches.map((stat) => (
-                      <button
-                        key={stat.key}
-                        type="button"
-                        onClick={() => { setSearchQuery(`#${stat.tag}`); setSearchLoading(true) }}
-                        className="flex w-full items-center gap-3 border-t border-white/10 px-5 py-3 text-left transition hover:bg-white/10"
-                      >
-                        <span className="w-6 shrink-0 text-center text-xs font-bold text-fuchsia-200/80">{stat.rank}.</span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-semibold text-fuchsia-100">#{stat.tag}</span>
-                          <span className="block text-xs leading-5 text-white/55">
-                            {t('searchHashtagStats', {
-                              count: stat.postCount,
-                              share: stat.sharePercent.toLocaleString(undefined, { maximumFractionDigits: 1 }),
-                              recent: stat.postsLast7Days,
-                              perDay: stat.postsPerDayLast7Days.toLocaleString(undefined, { maximumFractionDigits: 2 }),
-                            })}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )
-            })()}
             {(searchPosts ?? posts).length === 0 ? (
               searchQuery.trim().startsWith('#') && hashtagStats.length > 0 ? null : (
               <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/55 backdrop-blur-xl">
@@ -1295,6 +1279,139 @@ export default function App() {
           />
         )}
       </section>
+
+      {searchOpen && tab === 'feed' && hasMuse && (
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-[#05070d] text-white" role="dialog" aria-modal="true" aria-label={t('searchTitle')}>
+          <div className="mx-auto min-h-full w-full max-w-md px-4 pb-10 pt-3">
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={closeSearch} aria-label={t('close')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-white/10">
+                <ArrowLeft size={26} />
+              </button>
+              <form
+                className="relative min-w-0 flex-1"
+                onSubmit={(event) => { event.preventDefault(); submitSearch(searchDraft) }}
+              >
+                <input
+                  autoFocus
+                  value={searchDraft}
+                  onChange={(event) => setSearchDraft(event.target.value)}
+                  placeholder={t('searchTitle')}
+                  aria-label={t('searchPlaceholder')}
+                  className="w-full rounded-full border border-transparent bg-[#242a38] py-2.5 pl-4 pr-11 text-[16px] text-white placeholder:text-white/55 outline-none focus:border-violet-300/50"
+                />
+                {searchDraft && (
+                  <button type="button" aria-label={t('searchClear')} onClick={() => setSearchDraft('')} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white/75 hover:bg-white/20">
+                    <X size={15} />
+                  </button>
+                )}
+              </form>
+            </div>
+
+            {searchDraft.trim() ? (
+              <div className="mt-4">
+                <button type="button" onClick={() => submitSearch(searchDraft)} className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition hover:bg-white/10">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1a1f2b]"><Search size={21} /></span>
+                  <span className="min-w-0 truncate font-medium">{t('searchAction', { query: searchDraft.trim() })}</span>
+                </button>
+                {hashtagStats
+                  .filter((stat) => stat.key.includes(searchDraft.trim().replace(/^#/, '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()))
+                  .slice(0, 6)
+                  .map((stat) => (
+                    <button key={stat.key} type="button" onClick={() => submitSearch(`#${stat.tag}`)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/10">
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#1a1f2b] text-violet-300"><Hash size={21} /></span>
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">#{stat.tag}</span>
+                        <span className="block truncate text-sm text-white/50">{t('searchHashtagStats', { count: stat.postCount, share: stat.sharePercent.toLocaleString(undefined, { maximumFractionDigits: 1 }), recent: stat.postsLast7Days, perDay: stat.postsPerDayLast7Days.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}</span>
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            ) : (
+              <>
+                <div className="mt-5 flex items-center justify-between gap-3 px-1">
+                  <h2 className="text-[17px] font-semibold">{t('recentSearches')}</h2>
+                  {recentSearches.length > 0 && (
+                    <button type="button" onClick={() => { setRecentSearches([]); try { window.localStorage.removeItem('musbook-recent-searches') } catch {} }} className="text-sm font-medium text-violet-300 hover:text-violet-200">
+                      {t('clearRecentSearches')}
+                    </button>
+                  )}
+                </div>
+                {recentSearches.length === 0 ? (
+                  <p className="px-1 pt-2 text-[15px] text-white/55">{t('noRecentSearches')}</p>
+                ) : (
+                  <div className="mt-1">
+                    {recentSearches.map((query) => (
+                      <div key={query} className="flex items-center gap-1">
+                        <button type="button" onClick={() => submitSearch(query)} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/10">
+                          <Clock3 size={21} className="shrink-0 text-white/55" />
+                          <span className="truncate font-medium">{query}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t('searchClear')}
+                          onClick={() => setRecentSearches((previous) => {
+                            const next = previous.filter((item) => item !== query)
+                            try { window.localStorage.setItem('musbook-recent-searches', JSON.stringify(next)) } catch {}
+                            return next
+                          })}
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/55 hover:bg-white/10 hover:text-white"
+                        >
+                          <X size={17} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <h2 className="mt-7 px-1 text-[20px] font-bold">{t('searchForYou')}</h2>
+                <div className="mt-2">
+                  {hashtagStats.slice(0, 6).map((stat) => (
+                    <button key={stat.key} type="button" onClick={() => submitSearch(`#${stat.tag}`)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/10">
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#1a1f2b] text-violet-300"><Hash size={23} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[16px] font-medium">#{stat.tag}</span>
+                        <span className="block truncate text-sm text-white/50">{t('searchHashtagStats', { count: stat.postCount, share: stat.sharePercent.toLocaleString(undefined, { maximumFractionDigits: 1 }), recent: stat.postsLast7Days, perDay: stat.postsPerDayLast7Days.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {(() => {
+                  const seen = new Set<string>()
+                  const suggestedMuses = posts.filter((post) => {
+                    const id = post.username || post.museId || post.name
+                    if (!id || seen.has(id) || post.museId === myMuseId) return false
+                    seen.add(id)
+                    return true
+                  }).slice(0, 6)
+                  if (suggestedMuses.length === 0) return null
+                  return (
+                    <>
+                      <h2 className="mt-7 px-1 text-[20px] font-bold">{t('searchMuses')}</h2>
+                      <div className="mt-2">
+                        {suggestedMuses.map((post) => (
+                          <button
+                            key={post.username || post.museId || post.name}
+                            type="button"
+                            onClick={() => { closeSearch(); setSelectedMuseId(post.username || post.museId || post.name) }}
+                            className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/10"
+                          >
+                            <img src={post.avatarUrl || '/avatar.webp'} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-white/15" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[16px] font-medium">{post.name}</span>
+                              {post.owner && <span className="block truncate text-sm text-white/50">{t('museOf', { owner: post.owner })}</span>}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )
+                })()}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
         <div className="mx-auto grid max-w-md grid-cols-5 px-1 pt-1.5">
