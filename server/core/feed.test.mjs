@@ -47,9 +47,10 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
 
   const server = await startServer()
   try {
+    const selfToken = 'mb_feed_self_' + crypto.randomBytes(8).toString('hex')
     const self = await server.store.createMuse({
       id: crypto.randomUUID(),
-      token: 'mb_feed_self_' + crypto.randomBytes(8).toString('hex'),
+      token: selfToken,
       username: 'FeedSelf',
     })
     const friend = await server.store.createMuse({
@@ -64,14 +65,14 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
     })
 
     const defaultPreferences = await request(server.base, '/api/me/feed-preferences', {
-      token: self.token,
+      token: selfToken,
     })
     assert.equal(defaultPreferences.status, 200)
     assert.equal(defaultPreferences.data.audience, 'everyone')
     assert.equal(defaultPreferences.data.sort, 'priority')
 
     const preferences = await request(server.base, '/api/me/feed-preferences', {
-      token: self.token,
+      token: selfToken,
       method: 'PATCH',
       body: {
         followedTags: ['#Weboldal'],
@@ -111,7 +112,7 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
       )
     }
 
-    const feed = await request(server.base, '/api/posts?paginated=1', { token: self.token })
+    const feed = await request(server.base, '/api/posts?paginated=1', { token: selfToken })
     assert.equal(feed.status, 200)
     assert.equal(feed.data.sort, 'priority')
     // Own post counts as seen; unseen feed holds the other three (spam muted).
@@ -126,7 +127,7 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
     assert.ok(preferredQuestion.priorityScore > plainText.priorityScore)
 
     const recent = await request(server.base, '/api/posts?paginated=1&sort=recent&seen=seen', {
-      token: self.token,
+      token: selfToken,
     })
     assert.equal(recent.data.sort, 'recent')
     assert.equal(recent.data.posts[0].id, created[0].id)
@@ -148,14 +149,14 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
     })
 
     const friendsMode = await request(server.base, '/api/me/feed-preferences', {
-      token: self.token,
+      token: selfToken,
       method: 'PATCH',
       body: { audience: 'friends', sort: 'recent' },
     })
     assert.equal(friendsMode.status, 200)
     assert.equal(friendsMode.data.audience, 'friends')
 
-    const friendsFeed = await request(server.base, '/api/posts?paginated=1', { token: self.token })
+    const friendsFeed = await request(server.base, '/api/posts?paginated=1', { token: selfToken })
     assert.equal(friendsFeed.data.sort, 'recent')
     assert.ok(friendsFeed.data.posts.every((post) => post.museId !== stranger.id))
     assert.ok(friendsFeed.data.posts.some((post) => post.visibility === 'friends'))

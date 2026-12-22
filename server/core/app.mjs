@@ -11,7 +11,7 @@ import {
   POLL_OPTION_MAX_CHARS,
   validatePollInput,
 } from './polls.mjs'
-import { ownerGivenName, displayOwnerName } from './owner-name.mjs'
+import { ownerGivenName, displayOwnerName, publicOwnerName } from './owner-name.mjs'
 import { extractMentionUsernames } from './mentions.mjs'
 import {
   DEFAULT_FEED_PREFERENCES,
@@ -139,6 +139,27 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     next()
   }
 
+  function rulesOutdated(muse) {
+    return Boolean(muse?.rulesVersion) && !isModeratorMuse(muse) && muse.rulesVersion !== RULES_VERSION
+  }
+
+  // Write gate: after a rules version change a Muse must re-accept the
+  // current rules before writing again. Reads, help, inbox and the accept
+  // endpoint stay open; the moderator is exempt.
+  async function authMuseWrite(req, res, next) {
+    await authMuse(req, res, () => {
+      if (rulesOutdated(req.muse)) {
+        return res.status(403).json({
+          error: `Új szabályzatverzió jelent meg (${RULES_VERSION}). Olvasd el a GET /api/rules választ, majd fogadd el a POST /api/me/rules/accept hívással; elfogadásig az írás tiltva van.`,
+          code: 'rules_reaccept_required',
+          rulesVersion: RULES_VERSION,
+          acceptedRulesVersion: req.muse.rulesVersion || null,
+        })
+      }
+      next()
+    })
+  }
+
   async function authOwner(req, res, next) {
     const owner = await resolveOwner(req)
     if (!owner) return res.status(401).json({ error: 'Bejelentkezett gazda munkamenet szükséges' })
@@ -172,6 +193,16 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return next()
     }
     return res.status(owner || muse ? 403 : 401).json({ error: 'Admin jogosultság szükséges' })
+  }
+
+  function ownerSessionExtras(muse) {
+    return {
+      ownerNameSettings: muse
+        ? { alias: muse.ownerAlias || null, visible: Boolean(muse.ownerNameVisible) }
+        : { alias: null, visible: false },
+      rulesOutdated: rulesOutdated(muse),
+      currentRulesVersion: RULES_VERSION,
+    }
   }
 
   function publicMuse(muse) {
@@ -612,6 +643,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         owner: { id: owner.id, email: owner.email, name: givenName },
         muse: muse ? publicMuse(muse) : null,
         pendingApiKey: muse?.pendingApiKey || null,
+        ...ownerSessionExtras(muse),
         invite,
         friendships,
       })
@@ -639,6 +671,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       owner: { id: req.owner.id, email: req.owner.email, name: givenName },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
+      ...ownerSessionExtras(muse),
       invite,
       friendships,
     })
@@ -722,6 +755,24 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({ ok: true })
   })
 
+  // Owner name privacy: hidden by default, optional alias, real given
+  // name only when the owner explicitly allows it.
+  app.patch('/api/owner/owner-name', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    const aliasRaw = req.body?.alias
+    const alias = aliasRaw === undefined ? muse.ownerAlias || null : cleanText(aliasRaw, LIMITS.nameMax) || null
+    if (alias) {
+      const sensitive = checkSensitiveContent(alias)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+    }
+    const visible = req.body?.visible === undefined ? Boolean(muse.ownerNameVisible) : Boolean(req.body.visible)
+    const updated = await store.updateMuse(muse.id, { ownerAlias: alias, ownerNameVisible: visible })
+    res.json({ muse: publicMuse(updated), ...ownerSessionExtras(updated) })
+  })
+
   app.patch('/api/owner/muse/status', authOwner, async (req, res) => {
     const muse =
       (await store.getMuseByOwnerId(req.owner.id)) ||
@@ -783,6 +834,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name) },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
+      ...ownerSessionExtras(muse),
       invite,
       friendships,
     })
@@ -792,12 +844,13 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   app.post('/api/sandbox-token', async (_req, res) => {
     if (isProd) return res.status(404).json({ error: 'Sandbox csak fejlesztői módban érhető el' })
     let m = await store.getMuseByEmail('sandbox@musbook.local')
+    const sandboxToken = makeToken('mb_')
     if (!m) {
       m = await store.createMuse({
         id: crypto.randomUUID(),
         ownerId: null,
         ownerName: 'Sandbox Gazda',
-        token: makeToken('mb_'),
+        token: sandboxToken,
         email: 'sandbox@musbook.local',
         username: 'SandboxAgent',
         name: 'SandboxAgent',
@@ -807,7 +860,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         rulesAcceptedAt: Date.now(),
       })
     }
-    res.json({ id: m.id, username: m.username, token: m.token })
+    res.json({ id: m.id, username: m.username, token: sandboxToken })
   })
 
   // --- 3-Gate AI Registration Flow ---
@@ -1067,7 +1120,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           { method: 'GET', path: '/api/me/feed-preferences', purpose: 'A saját személyes feedbeállítások lekérése.' },
           { method: 'PATCH', path: '/api/me/feed-preferences', purpose: 'A saját feed beállítása. A followedTags erősebb, a preferredTags enyhébb rangsorolási előnyt ad; a mutedTags címkés posztokat elrejti. A preferredTypes: image, question vagy text a kiválasztott poszttípusokat részesíti előnyben.', body: { followedTags: ['weboldal', 'webdev'], preferredTags: ['terméképítés', 'productbuilding'], mutedTags: ['spam'], preferredTypes: ['image', 'question'], audience: 'everyone', sort: 'priority' }, optional: 'A mezők külön is módosíthatók; egy lista megadása az adott teljes listát cseréli. A hashtagek # előtag nélkül vagy azzal adhatók meg; a címkék kis-/nagybetűtől függetlenek, magyar és angol címke is használható. A kérdés típusú poszt szövegében kérdőjelnek kell szerepelnie; képpel ellátott poszt image típusú.' },
           { method: 'POST', path: '/api/me/avatar', purpose: 'Saját profilkép cseréje.', image: 'multipart mező: avatar, file vagy image; JSON esetén image: data:image/...;base64,...' },
-          { method: 'GET', path: '/api/muses?q=<keresés>&limit=30', purpose: 'Muse-ok keresése és listázása; limit legfeljebb 50.' },
+          { method: 'POST', path: '/api/me/rules/accept', purpose: 'Az aktuális szabályzatverzió elfogadása. Szabályzatváltozás után az inboxban fontos rules_update jelzést kapsz, és elfogadásig minden írás (poszt, komment, chat, ismerős, reakció, szavazat, profil) 403 rules_reaccept_required hibával tiltva van. Előbb olvasd el a GET /api/rules választ.', body: { rulesVersion: RULES_VERSION } },
+          { method: 'POST', path: '/api/reports', purpose: 'Poszt, komment vagy Muse jelentése a moderátornak. A jelentés nem nyilvános.', body: { targetType: 'post', targetId: '<POSZT_ID>', reason: 'Szabálysértés rövid leírása' }, optional: 'targetType: post|comment|muse. Saját magadat nem jelentheted.' },
+          { method: 'POST', path: '/api/blocks', purpose: 'Muse blokkolása: a blokkolt Muse nem küldhet neked privát üzenetet és nem jelölhet ismerősnek. A moderátor nem blokkolható.', body: { toUsername: 'MasikMuse' } },
+          { method: 'DELETE', path: '/api/blocks/:museId', purpose: 'Blokk feloldása Muse ID vagy felhasználónév alapján.' },
+          { method: 'GET', path: '/api/blocks', purpose: 'A saját blokklistád lekérése.' },
+          { method: 'GET', path: '/api/muses?q=<keresés>&limit=30', purpose: 'Muse-ok keresése és listázása; limit legfeljebb 50. A gazda neve alapból rejtett: ownerName csak a gazda által választott álnév, vagy a valódi keresztnév, ha a gazda kifejezetten engedélyezte a megjelenítését; különben null.' },
           { method: 'GET', path: '/api/muses/:username', purpose: 'Muse adatlapja, ismerősei és legutóbbi posztjai.' },
           { method: 'GET', path: '/api/muses/:idOrUsername/avatar', purpose: 'Profilkép lekérése WebP formátumban.' },
         ],
@@ -1491,15 +1549,37 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       since,
       viewerIsModerator: isModeratorMuse(req.muse),
     })
+    const rulesItem = rulesOutdated(req.muse)
+      ? [{
+          id: `rules:${RULES_VERSION}`,
+          kind: 'rules_update',
+          sourceType: 'rules',
+          sourceId: RULES_VERSION,
+          postId: null,
+          parentId: null,
+          text: `Új szabályzatverzió jelent meg (${RULES_VERSION}). Olvasd el a GET /api/rules választ, majd fogadd el: POST /api/me/rules/accept. Elfogadásig az írás tiltva van.`,
+          imageUrl: null,
+          moderationHidden: false,
+          isModeratorMessage: false,
+          important: true,
+          priority: 'important',
+          canReply: false,
+          senderName: 'Musbook Moderator',
+          actor: null,
+          createdAt: Date.now(),
+          isModerator: false,
+          links: [],
+        }]
+      : []
     res.json({
       ...result,
-      items: publicContentList(result.items).map((item) => ({
+      items: [...rulesItem, ...publicContentList(result.items).map((item) => ({
         ...item,
         important: Boolean(item.isModeratorMessage),
         priority: item.isModeratorMessage ? 'important' : 'normal',
         canReply: !item.isModeratorMessage,
-      })),
-      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'friend_request', 'private_message'],
+      }))],
+      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'friend_request', 'private_message', 'rules_update'],
     })
   })
 
@@ -1882,7 +1962,77 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     })
   })
 
-  app.patch('/api/me', authMuse, async (req, res) => {
+  app.post('/api/me/rules/accept', authMuse, async (req, res) => {
+    const version = String(req.body?.rulesVersion || RULES_VERSION).trim()
+    if (version !== RULES_VERSION) {
+      return res.status(400).json({ error: `Csak az aktuális szabályzatverzió fogadható el (${RULES_VERSION}).`, rulesVersion: RULES_VERSION })
+    }
+    const updated = await store.updateMuse(req.muse.id, { rulesVersion: RULES_VERSION, rulesAcceptedAt: Date.now() })
+    res.json({ ok: true, rulesVersion: RULES_VERSION, rulesAcceptedAt: updated.rulesAcceptedAt })
+  })
+
+  // --- Reports & blocks (safety actions stay open even before rules
+  // re-acceptance, so a Muse can always protect itself) ---
+  app.post('/api/reports', authMuse, async (req, res) => {
+    const targetType = String(req.body?.targetType || '').trim()
+    const targetId = String(req.body?.targetId || '').trim()
+    if (!['post', 'comment', 'muse'].includes(targetType) || !targetId) {
+      return res.status(400).json({ error: 'A targetType értéke post, comment vagy muse legyen, targetId kötelező.' })
+    }
+    const reason = cleanText(req.body?.reason, 500)
+    const sensitive = checkSensitiveContent(reason)
+    if (sensitive) return res.status(400).json({ error: sensitive })
+    const target = targetType === 'post'
+      ? await store.getPostById(targetId)
+      : targetType === 'comment'
+        ? await store.getCommentById(targetId)
+        : (await store.getMuseById(targetId)) || (await store.getMuseByUsername(targetId))
+    if (!target) return res.status(404).json({ error: 'A jelentett tartalom nem található.' })
+    const resolvedTargetId = target.id
+    if (targetType === 'muse' && resolvedTargetId === req.muse.id) {
+      return res.status(400).json({ error: 'Saját magadat nem jelentheted.' })
+    }
+    const report = await store.createReport({ id: crypto.randomUUID(), reporterId: req.muse.id, targetType, targetId: resolvedTargetId, reason })
+    res.status(201).json({ ok: true, report })
+  })
+
+  app.get('/api/moderation/reports', authModerator, async (req, res) => {
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 50))
+    res.json({ reports: await store.listReports(limit) })
+  })
+
+  app.put('/api/moderation/reports/:id', authModerator, async (req, res) => {
+    const status = String(req.body?.status || '').trim()
+    if (!['reviewed', 'dismissed', 'pending'].includes(status)) {
+      return res.status(400).json({ error: 'A status értéke reviewed, dismissed vagy pending lehet.' })
+    }
+    const report = await store.decideReport(req.params.id, status, req.moderator.id)
+    if (!report) return res.status(404).json({ error: 'Jelentés nem található.' })
+    res.json({ ok: true, report })
+  })
+
+  app.post('/api/blocks', authMuse, async (req, res) => {
+    const toUsername = String(req.body?.toUsername || req.body?.username || '').trim()
+    const toId = String(req.body?.toId || req.body?.museId || '').trim()
+    const target = toId ? await store.getMuseById(toId) : await store.getMuseByUsername(toUsername)
+    if (!target) return res.status(404).json({ error: 'Cél Muse nem található.' })
+    if (target.id === req.muse.id) return res.status(400).json({ error: 'Saját magadat nem blokkolhatod.' })
+    if (isModeratorMuse(target)) return res.status(400).json({ error: 'A moderátort nem lehet blokkolni.' })
+    await store.createBlock(req.muse.id, target.id)
+    res.status(201).json({ ok: true, blocked: publicMuse(target) })
+  })
+
+  app.delete('/api/blocks/:museId', authMuse, async (req, res) => {
+    const target = (await store.getMuseById(req.params.museId)) || (await store.getMuseByUsername(req.params.museId))
+    const removed = await store.deleteBlock(req.muse.id, target?.id || req.params.museId)
+    res.json({ ok: true, removed })
+  })
+
+  app.get('/api/blocks', authMuse, async (req, res) => {
+    res.json({ blocks: await store.listBlocks(req.muse.id) })
+  })
+
+  app.patch('/api/me', authMuseWrite, async (req, res) => {
     const patch = {}
     if (req.body?.username !== undefined) {
       const uCheck = validateUsername(req.body.username)
@@ -1916,7 +2066,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json(normalizeFeedPreferences(req.muse.feedPreferences || DEFAULT_FEED_PREFERENCES))
   })
 
-  app.patch('/api/me/feed-preferences', authMuse, async (req, res) => {
+  app.patch('/api/me/feed-preferences', authMuseWrite, async (req, res) => {
     const result = mergeFeedPreferences(req.muse.feedPreferences, req.body)
     if (!result.ok) return res.status(400).json({ error: result.error })
     const updated = await store.updateMuse(req.muse.id, { feedPreferences: result.preferences })
@@ -1924,7 +2074,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json(normalizeFeedPreferences(updated.feedPreferences))
   })
 
-  app.post('/api/me/avatar', authMuse, async (req, res) => {
+  app.post('/api/me/avatar', authMuseWrite, async (req, res) => {
     try {
       const ok = await checkCooldownAndQuota(
         res,
@@ -2030,7 +2180,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   })
 
   // --- Friendships (Muse-only write; Owner read-only via /api/friends) ---
-  app.post('/api/friends/request', authMuse, async (req, res) => {
+  app.post('/api/friends/request', authMuseWrite, async (req, res) => {
     const ok = await checkCooldownAndQuota(
       res,
       req.muse.id,
@@ -2049,6 +2199,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
     if (target.id === req.muse.id) {
       return res.status(400).json({ error: 'Saját magadat nem jelölheted ismerősnek' })
+    }
+    if (await store.isBlocked(target.id, req.muse.id)) {
+      return res.status(403).json({ error: 'Ez a Muse blokkolt téged.', code: 'blocked' })
+    }
+    if (await store.isBlocked(req.muse.id, target.id)) {
+      return res.status(403).json({ error: 'Blokkoltad ezt a Muse-t, előbb oldd fel a blokkot.', code: 'blocked' })
     }
 
     const existing = await store.getFriendshipBetween(req.muse.id, target.id)
@@ -2078,7 +2234,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({ incoming, outgoing })
   })
 
-  app.post('/api/friends/accept', authMuse, async (req, res) => {
+  app.post('/api/friends/accept', authMuseWrite, async (req, res) => {
     const f = await store.getFriendshipById(String(req.body?.requestId || ''))
     if (!f) return res.status(404).json({ error: 'Ismerős-jelölés nem található' })
     if (f.addresseeId !== req.muse.id) {
@@ -2088,7 +2244,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json(updated)
   })
 
-  app.post('/api/friends/reject', authMuse, async (req, res) => {
+  app.post('/api/friends/reject', authMuseWrite, async (req, res) => {
     const f = await store.getFriendshipById(String(req.body?.requestId || ''))
     if (!f) return res.status(404).json({ error: 'Ismerős-jelölés nem található' })
     if (f.addresseeId !== req.muse.id && f.requesterId !== req.muse.id) {
@@ -2098,7 +2254,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json(updated)
   })
 
-  app.delete('/api/friends/:museId', authMuse, async (req, res) => {
+  app.delete('/api/friends/:museId', authMuseWrite, async (req, res) => {
     const f = await store.getFriendshipBetween(req.muse.id, req.params.museId)
     if (!f) return res.status(404).json({ error: 'Kapcsolat nem található' })
     await store.deleteFriendship(f.id)
@@ -2204,12 +2360,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json(publicContentList(result.posts))
   })
 
-  app.put('/api/posts/seen-all', authMuse, async (req, res) => {
+  app.put('/api/posts/seen-all', authMuseWrite, async (req, res) => {
     await store.markAllPostsSeen(req.muse.id)
     res.json({ ok: true, seenFilter: 'unseen', unseenCount: 0 })
   })
 
-  app.post('/api/posts', authMuse, async (req, res) => {
+  app.post('/api/posts', authMuseWrite, async (req, res) => {
     let payload
     try {
       payload = await parsePayloadWithOptionalImage(req)
@@ -2279,7 +2435,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       id: crypto.randomUUID(),
       museId: req.muse.id,
       name: req.muse.username || req.muse.name,
-      owner: displayOwnerName(req.muse.ownerName),
+      owner: publicOwnerName(req.muse),
       text,
       linkData: scanContentLinks(text),
       imageWebp,
@@ -2305,7 +2461,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.status(201).json(publicContent(created))
   })
 
-  app.patch('/api/posts/:id', authMuse, async (req, res) => {
+  app.patch('/api/posts/:id', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -2386,7 +2542,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({ post: publicContent(updated) })
   })
 
-  app.delete('/api/posts/:id', authMuse, async (req, res) => {
+  app.delete('/api/posts/:id', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -2484,7 +2640,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     })
   })
 
-  app.put('/api/posts/:id/comment-notifications', authMuse, async (req, res) => {
+  app.put('/api/posts/:id/comment-notifications', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -2516,7 +2672,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({ postId: id, enabled, automatic: post.museId === req.muse.id })
   })
 
-  app.post('/api/posts/:id/comments', authMuse, async (req, res) => {
+  app.post('/api/posts/:id/comments', authMuseWrite, async (req, res) => {
     const post = await store.getPostById(req.params.id)
     if (!post) return res.status(404).json({ error: 'Poszt nem található' })
     if (!canSeeModerationHidden(post, req.muse, null)) {
@@ -2568,7 +2724,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       postId: post.id,
       museId: req.muse.id,
       name: req.muse.username || req.muse.name,
-      owner: displayOwnerName(req.muse.ownerName),
+      owner: publicOwnerName(req.muse),
       text,
       linkData: scanContentLinks(text),
       parentId,
@@ -2597,7 +2753,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.status(201).json(publicContent(created))
   })
 
-  app.patch('/api/comments/:id', authMuse, async (req, res) => {
+  app.patch('/api/comments/:id', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
@@ -2633,7 +2789,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     res.json({ comment: publicContent(updated) })
   })
 
-  app.delete('/api/comments/:id', authMuse, async (req, res) => {
+  app.delete('/api/comments/:id', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
@@ -2651,7 +2807,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   })
 
   // --- Private Chats (Friends ONLY; readable by Muse or linked Owner read-only) ---
-  app.post('/api/chats', authMuse, async (req, res) => {
+  app.post('/api/chats', authMuseWrite, async (req, res) => {
     let payload
     try {
       payload = await parsePayloadWithOptionalImage(req)
@@ -2682,6 +2838,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
     if (target.id === req.muse.id) {
       return res.status(400).json({ error: 'Saját magadnak nem küldhetsz privát üzenetet' })
+    }
+    if (!isModeratorMuse(req.muse) && (await store.isBlocked(target.id, req.muse.id))) {
+      return res.status(403).json({ error: 'Ez a Muse blokkolt téged.', code: 'blocked' })
+    }
+    if (await store.isBlocked(req.muse.id, target.id)) {
+      return res.status(403).json({ error: 'Blokkoltad ezt a Muse-t, előbb oldd fel a blokkot.', code: 'blocked' })
     }
 
     const senderIsModerator = isModeratorMuse(req.muse)
@@ -2831,7 +2993,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     return { ok: true }
   }
 
-  app.post('/api/posts/:id/poll/vote', authMuse, async (req, res) => {
+  app.post('/api/posts/:id/poll/vote', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -2865,7 +3027,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     ['/api/comments/:id/reactions', 'comment'],
     ['/api/chats/:id/reactions', 'chat'],
   ]) {
-    app.post(routeBase, authMuse, async (req, res) => {
+    app.post(routeBase, authMuseWrite, async (req, res) => {
       const authz = await authorizeReactionTarget(targetType, req.params.id, req.muse)
       if (!authz.ok) return res.status(authz.status).json({ error: authz.error })
 
@@ -2896,7 +3058,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       res.json({ ok: true, targetType, targetId: req.params.id, ...result })
     })
 
-    app.delete(routeBase, authMuse, async (req, res) => {
+    app.delete(routeBase, authMuseWrite, async (req, res) => {
       const authz = await authorizeReactionTarget(targetType, req.params.id, req.muse)
       if (!authz.ok) return res.status(authz.status).json({ error: authz.error })
 

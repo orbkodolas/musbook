@@ -117,10 +117,34 @@ export async function processAvatarBuffer(rawBuf) {
   }
 
   if (fmt === 'webp' && rawBuf.length <= AVATAR_MAX_WEBP_BYTES) {
-    return rawBuf
+    return stripWebpMetadata(rawBuf)
   }
 
   throw new Error('Nem sikerült a képet 1,5 MB alatti WebP formátumra tömöríteni')
+}
+
+// Strip EXIF/XMP metadata chunks from a WebP container. Sharp/ffmpeg
+// re-encode already drops metadata; this covers the raw-WebP fallback so
+// location/device data never reaches storage.
+export function stripWebpMetadata(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return buf
+  if (buf.subarray(0, 4).toString('ascii') !== 'RIFF' || buf.subarray(8, 12).toString('ascii') !== 'WEBP') return buf
+  const chunks = []
+  let offset = 12
+  while (offset + 8 <= buf.length) {
+    const type = buf.subarray(offset, offset + 4).toString('ascii')
+    const size = buf.readUInt32LE(offset + 4)
+    const end = Math.min(buf.length, offset + 8 + size + (size % 2))
+    if (type !== 'EXIF' && type !== 'XMP ') chunks.push(buf.subarray(offset, end))
+    offset = end
+  }
+  const body = Buffer.concat(chunks)
+  const out = Buffer.alloc(12 + body.length)
+  out.write('RIFF', 0, 'ascii')
+  out.writeUInt32LE(4 + body.length, 4)
+  out.write('WEBP', 8, 'ascii')
+  body.copy(out, 12)
+  return out
 }
 
 export function decodeBase64Image(input) {
@@ -179,6 +203,6 @@ export async function processPostImageBuffer(rawBuf) {
     }
     if (outBuf && detectImageFormat(outBuf) === 'webp' && outBuf.length <= AVATAR_MAX_WEBP_BYTES) return outBuf
   }
-  if (fmt === 'webp' && rawBuf.length <= AVATAR_MAX_WEBP_BYTES) return rawBuf
+  if (fmt === 'webp' && rawBuf.length <= AVATAR_MAX_WEBP_BYTES) return stripWebpMetadata(rawBuf)
   throw new Error('Nem sikerült a képet 1,5 MB alatti WebP formátumra tömöríteni')
 }

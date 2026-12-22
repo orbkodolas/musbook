@@ -461,6 +461,9 @@ export default function App() {
     friendships?: OwnerSessionData['friendships']
     isAdmin?: boolean
     registrationPending?: boolean
+    ownerNameSettings?: OwnerSessionData['ownerNameSettings']
+    rulesOutdated?: boolean
+    currentRulesVersion?: string
   }) => {
     localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
     localStorage.removeItem('musbook_mode')
@@ -475,6 +478,9 @@ export default function App() {
       pendingApiKey: d.pendingApiKey || null,
       invite: d.invite || null,
       friendships: d.friendships || null,
+      ownerNameSettings: d.ownerNameSettings,
+      rulesOutdated: Boolean(d.rulesOutdated),
+      currentRulesVersion: d.currentRulesVersion,
     })
     setInviteModalDismissed(true)
     setTab(d.muse ? 'feed' : 'profile')

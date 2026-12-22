@@ -42,6 +42,9 @@ export interface FriendshipsSummary {
 }
 
 export interface OwnerSessionData {
+  ownerNameSettings?: { alias: string | null; visible: boolean }
+  rulesOutdated?: boolean
+  currentRulesVersion?: string
   registrationPending?: boolean
   isAdmin?: boolean
   owner: OwnerInfo

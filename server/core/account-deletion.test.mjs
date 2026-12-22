@@ -54,7 +54,7 @@ async function seedAccount(store, { email, username, ownerName }) {
   })
   // Completed registration: first authenticated API call already happened.
   await store.recordMuseApiCall(muse)
-  return { owner, muse, ownerToken: owner.sessionToken, apiKey: muse.token }
+  return { owner, muse, ownerToken: owner.sessionToken, apiKey: `mb_${username.toLowerCase()}` }
 }
 
 test('owner deletes account permanently with email confirmation; chat closes for partner', async () => {
@@ -282,5 +282,5 @@ test('postgres account deletion is transactional with tombstone table', () => {
   assert.match(source, /update chats\s+set is_deleted=true/)
   assert.match(source, /delete from owners where id=\$1/)
   assert.match(source, /await client\.query\('rollback'\)/)
-  assert.match(source, /const SCHEMA_VERSION = 6/)
+  assert.match(source, /const SCHEMA_VERSION = 7/)
 })

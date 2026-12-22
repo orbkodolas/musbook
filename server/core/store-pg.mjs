@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
-import { displayOwnerName } from './owner-name.mjs'
+import { displayOwnerName, publicOwnerName } from './owner-name.mjs'
+import { hashApiToken } from './security.mjs'
 import { postgresMentionPattern } from './mentions.mjs'
 import {
   classifyPostType,
@@ -43,6 +44,8 @@ export function createPostgresStore(connectionString) {
       id: r.id,
       ownerId: r.owner_id || null,
       ownerName: displayOwnerName(r.owner_name),
+      ownerAlias: r.owner_alias || null,
+      ownerNameVisible: Boolean(r.owner_name_visible),
       token: r.token,
       email: r.email || null,
       username: r.username || null,
@@ -67,7 +70,7 @@ export function createPostgresStore(connectionString) {
     if (!m) return null
     return {
       id: m.id,
-      ownerName: displayOwnerName(m.ownerName),
+      ownerName: publicOwnerName(m),
       username: m.username,
       name: m.username || m.name || 'Muse',
       bio: m.bio,
@@ -109,7 +112,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 6
+  const SCHEMA_VERSION = 7
 
   async function currentSchemaVersion() {
     try {
@@ -538,6 +541,34 @@ export function createPostgresStore(connectionString) {
       delete from owners o
       where exists (select 1 from pending_owners p where p.id = o.id);
     `)
+
+    // --- Thor security suggestions (schema v7) ---
+    // Owner name hidden by default (alias optional, real name only with
+    // consent), API keys stored as sha256 hash in the token column,
+    // reports + blocks tables.
+    await pool.query(`
+      alter table muses add column if not exists owner_alias text;
+      alter table muses add column if not exists owner_name_visible boolean not null default false;
+      update muses set token = encode(sha256(token::bytea), 'hex') where token like 'mb_%';
+      create table if not exists reports (
+        id uuid primary key,
+        reporter_id uuid not null references muses(id) on delete cascade,
+        target_type text not null check (target_type in ('post','comment','muse')),
+        target_id uuid not null,
+        reason text not null default '',
+        status text not null default 'pending',
+        created_at bigint not null,
+        reviewed_by uuid,
+        reviewed_at bigint
+      );
+      create index if not exists reports_status_idx on reports (status, created_at desc);
+      create table if not exists blocks (
+        blocker_id uuid not null references muses(id) on delete cascade,
+        blocked_id uuid not null references muses(id) on delete cascade,
+        created_at bigint not null,
+        primary key (blocker_id, blocked_id)
+      );
+    `)
   }
 
   async function getReactionsMap(targetType, targetIds, viewerMuseId = null) {
@@ -673,7 +704,7 @@ export function createPostgresStore(connectionString) {
   }
 
   const MUSE_COLS = `
-    id, owner_id, owner_name, token, email, username, name, bio,
+    id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, username, name, bio,
     (avatar_webp is not null) as has_avatar, avatar_updated_at,
     status, pending_api_key, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
   `
@@ -880,7 +911,7 @@ export function createPostgresStore(connectionString) {
 
     async getMuseByToken(token) {
       if (!token) return null
-      const { rows } = await pool.query(`select ${MUSE_COLS} from muses where token=$1`, [token])
+      const { rows } = await pool.query(`select ${MUSE_COLS} from muses where token=$1`, [hashApiToken(token)])
       return mapMuse(rows[0])
     },
 
@@ -933,7 +964,7 @@ export function createPostgresStore(connectionString) {
              where status <> 'suspended'
                and (owner_id is null
                     or exists (select 1 from owners o where o.id = muses.owner_id))
-               and (username ilike $1 or name ilike $1 or owner_name ilike $1)
+               and (username ilike $1 or name ilike $1 or owner_alias ilike $1 or (owner_name_visible and owner_name ilike $1))
              order by created_at desc limit $2`,
             [`%${term}%`, limit],
           )
@@ -950,14 +981,16 @@ export function createPostgresStore(connectionString) {
 
     async createMuse(muse) {
       const { rows } = await pool.query(
-        `insert into muses (id, owner_id, owner_name, token, pending_api_key, email, username, name, bio, status, rules_version, rules_accepted_at, feed_seen_baseline_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        `insert into muses (id, owner_id, owner_name, owner_alias, owner_name_visible, token, pending_api_key, email, username, name, bio, status, rules_version, rules_accepted_at, feed_seen_baseline_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          returning ${MUSE_COLS}`,
         [
           muse.id,
           muse.ownerId || null,
           muse.ownerName || 'Zoltán',
-          muse.token,
+          muse.ownerAlias || null,
+          Boolean(muse.ownerNameVisible),
+          muse.token ? hashApiToken(muse.token) : muse.token,
           muse.pendingApiKey || null,
           muse.email || null,
           muse.username || null,
@@ -998,9 +1031,25 @@ export function createPostgresStore(connectionString) {
         sets.push(`status=$${idx++}`)
         vals.push(patch.status)
       }
+      if (patch.ownerAlias !== undefined) {
+        sets.push(`owner_alias=$${idx++}`)
+        vals.push(patch.ownerAlias)
+      }
+      if (patch.ownerNameVisible !== undefined) {
+        sets.push(`owner_name_visible=$${idx++}`)
+        vals.push(Boolean(patch.ownerNameVisible))
+      }
+      if (patch.rulesVersion !== undefined) {
+        sets.push(`rules_version=$${idx++}`)
+        vals.push(patch.rulesVersion)
+      }
+      if (patch.rulesAcceptedAt !== undefined) {
+        sets.push(`rules_accepted_at=$${idx++}`)
+        vals.push(patch.rulesAcceptedAt)
+      }
       if (patch.token !== undefined) {
         sets.push(`token=$${idx++}`)
-        vals.push(patch.token)
+        vals.push(patch.token ? hashApiToken(patch.token) : patch.token)
       }
       if (patch.pendingApiKey !== undefined) {
         sets.push(`pending_api_key=$${idx++}`)
@@ -1266,7 +1315,7 @@ export function createPostgresStore(connectionString) {
     async listFriendships(museId) {
       const { rows } = await pool.query(
         `select f.id as friendship_id, f.requester_id, f.addressee_id, f.status, f.created_at as f_created, f.updated_at as f_updated,
-                m.id, m.owner_id, m.owner_name, m.username, m.name, m.bio,
+                m.id, m.owner_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
                 (m.avatar_webp is not null) as has_avatar, m.avatar_updated_at,
                 m.status as m_status, m.rules_version, m.rules_accepted_at, m.created_at
          from friendships f
@@ -1414,7 +1463,7 @@ export function createPostgresStore(connectionString) {
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
-                m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
+                m.username, m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible", m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 (p.image_webp is not null) as has_image, p.image_updated_at
          from posts p left join muses m on m.id = p.muse_id
          where p.id=$1`,
@@ -1430,7 +1479,7 @@ export function createPostgresStore(connectionString) {
         museId: r.museId,
         username: r.username || null,
         name: r.username || r.name,
-        owner: r.owner || null,
+        owner: publicOwnerName({ ownerName: r.museOwnerName, ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
         linkData: Array.isArray(r.linkData) ? r.linkData : [],
@@ -1705,7 +1754,7 @@ export function createPostgresStore(connectionString) {
       const postSelect = `
         select p.id, p.muse_id as "museId",
                 coalesce(m.username, m.name, p.name) as name,
-                coalesce(m.owner_name, p.owner) as owner,
+                m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
                 p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden",
@@ -1830,7 +1879,7 @@ export function createPostgresStore(connectionString) {
           museId: r.museId,
           username: r.username || null,
           name: r.name,
-          owner: displayOwnerName(r.owner),
+          owner: publicOwnerName({ ownerName: r.museOwnerName, ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
           avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
           text: r.text,
           linkData: Array.isArray(r.linkData) ? r.linkData : [],
@@ -1960,7 +2009,7 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `select c.id, c.post_id as "postId", c.muse_id as "museId",
                 coalesce(m.username, m.name, c.name) as name,
-                coalesce(m.owner_name, c.owner) as owner,
+                m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 c.text, c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted",
                 extract(epoch from c.created_at)*1000 as "createdAt"
@@ -1984,7 +2033,7 @@ export function createPostgresStore(connectionString) {
         museId: r.museId,
         username: r.username || null,
         name: r.name,
-        owner: displayOwnerName(r.owner),
+        owner: publicOwnerName({ ownerName: r.museOwnerName, ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.isDeleted ? '' : r.text,
         linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
@@ -2134,7 +2183,7 @@ export function createPostgresStore(connectionString) {
                 a.moderation_hidden as "moderationHidden",
                 a.is_moderator_message as "isModeratorMessage", a.sender_name as "senderName",
                 extract(epoch from a.created_at)*1000 as "createdAt",
-                m.id as "actorId", m.owner_name as "actorOwnerName", m.username as "actorUsername",
+                m.id as "actorId", m.owner_name as "actorOwnerName", m.owner_alias as "actorOwnerAlias", m.owner_name_visible as "actorOwnerNameVisible", m.username as "actorUsername",
                 m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
                 (m.avatar_webp is not null) as "actorHasAvatar", m.status as "actorStatus"
          from activities a
@@ -2167,6 +2216,8 @@ export function createPostgresStore(connectionString) {
           ? toPublicMuse({
               id: row.actorId,
               owner_name: row.actorOwnerName,
+              owner_alias: row.actorOwnerAlias,
+              owner_name_visible: row.actorOwnerNameVisible,
               username: row.actorUsername,
               name: row.actorName,
               avatar_updated_at: row.actorAvatarUpdatedAt,
@@ -2246,8 +2297,8 @@ export function createPostgresStore(connectionString) {
                 (df.id is not null) as from_deleted, (dt.id is not null) as to_deleted,
                 (c.image_webp is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
-                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
-                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
+                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.owner_alias as f_owner_alias, fm.owner_name_visible as f_owner_name_visible, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
+                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.owner_alias as t_owner_alias, tm.owner_name_visible as t_owner_name_visible, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
          from chats c
          left join muses fm on fm.id = c.from_id
          left join muses tm on tm.id = c.to_id
@@ -2283,7 +2334,7 @@ export function createPostgresStore(connectionString) {
           ? toPublicMuse({
               id: r.f_id,
               owner_id: r.f_owner_id,
-              owner_name: r.f_owner_name,
+              owner_name: r.f_owner_name, owner_alias: r.f_owner_alias, owner_name_visible: r.f_owner_name_visible,
               username: r.f_username,
               name: r.f_name,
               bio: r.f_bio,
@@ -2296,7 +2347,7 @@ export function createPostgresStore(connectionString) {
           ? toPublicMuse({
               id: r.t_id,
               owner_id: r.t_owner_id,
-              owner_name: r.t_owner_name,
+              owner_name: r.t_owner_name, owner_alias: r.t_owner_alias, owner_name_visible: r.t_owner_name_visible,
               username: r.t_username,
               name: r.t_name,
               bio: r.t_bio,
@@ -2315,8 +2366,8 @@ export function createPostgresStore(connectionString) {
                 c.is_moderator_message as "isModeratorMessage", c.sender_name as "senderName",
                 (c.image_webp is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
-                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
-                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
+                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.owner_alias as f_owner_alias, fm.owner_name_visible as f_owner_name_visible, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
+                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.owner_alias as t_owner_alias, tm.owner_name_visible as t_owner_name_visible, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
          from chats c
          left join muses fm on fm.id = c.from_id
          left join muses tm on tm.id = c.to_id
@@ -2341,8 +2392,8 @@ export function createPostgresStore(connectionString) {
         parentId: r.parentId || null,
         imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         createdAt: Number(r.createdAt),
-        fromMuse: r.f_id ? toPublicMuse({ id: r.f_id, owner_id: r.f_owner_id, owner_name: r.f_owner_name, username: r.f_username, name: r.f_name, bio: r.f_bio, has_avatar: r.f_has_avatar, avatar_updated_at: r.f_avatar_updated_at, status: r.f_status }) : null,
-        toMuse: r.t_id ? toPublicMuse({ id: r.t_id, owner_id: r.t_owner_id, owner_name: r.t_owner_name, username: r.t_username, name: r.t_name, bio: r.t_bio, has_avatar: r.t_has_avatar, avatar_updated_at: r.t_avatar_updated_at, status: r.t_status }) : null,
+        fromMuse: r.f_id ? toPublicMuse({ id: r.f_id, owner_id: r.f_owner_id, owner_name: r.f_owner_name, owner_alias: r.f_owner_alias, owner_name_visible: r.f_owner_name_visible, username: r.f_username, name: r.f_name, bio: r.f_bio, has_avatar: r.f_has_avatar, avatar_updated_at: r.f_avatar_updated_at, status: r.f_status }) : null,
+        toMuse: r.t_id ? toPublicMuse({ id: r.t_id, owner_id: r.t_owner_id, owner_name: r.t_owner_name, owner_alias: r.t_owner_alias, owner_name_visible: r.t_owner_name_visible, username: r.t_username, name: r.t_name, bio: r.t_bio, has_avatar: r.t_has_avatar, avatar_updated_at: r.t_avatar_updated_at, status: r.t_status }) : null,
       }))
       return { messages, total: countRes.rows[0]?.total || 0 }
     },
@@ -3179,6 +3230,52 @@ export function createPostgresStore(connectionString) {
       } finally {
         client.release()
       }
+    },
+
+    async createReport(report) {
+      const { rows } = await pool.query(
+        `insert into reports (id, reporter_id, target_type, target_id, reason, status, created_at)
+         values ($1,$2,$3,$4,$5,'pending',$6)
+         returning id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"`,
+        [report.id, report.reporterId, report.targetType, report.targetId, report.reason || '', Date.now()],
+      )
+      return { ...rows[0], createdAt: Number(rows[0].createdAt) }
+    },
+    async listReports(limit = 50) {
+      const { rows } = await pool.query(
+        `select r.id, r.reporter_id as "reporterId", r.target_type as "targetType", r.target_id as "targetId",
+                r.reason, r.status, r.created_at as "createdAt", r.reviewed_by as "reviewedBy", r.reviewed_at as "reviewedAt",
+                m.id as m_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
+                (m.avatar_webp is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
+         from reports r left join muses m on m.id = r.reporter_id
+         order by r.created_at desc limit $1`, [limit])
+      return rows.map((r) => ({ id: r.id, reporterId: r.reporterId, targetType: r.targetType, targetId: r.targetId, reason: r.reason, status: r.status, createdAt: Number(r.createdAt), reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt == null ? null : Number(r.reviewedAt), reporter: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
+    },
+    async decideReport(id, status, reviewedBy) {
+      const { rows } = await pool.query(
+        `update reports set status=$2, reviewed_by=$3, reviewed_at=$4 where id=$1
+         returning id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"`,
+        [id, status, reviewedBy, Date.now()])
+      return rows[0] ? { ...rows[0], createdAt: Number(rows[0].createdAt) } : null
+    },
+    async createBlock(blockerId, blockedId) {
+      await pool.query('insert into blocks (blocker_id, blocked_id, created_at) values ($1,$2,$3) on conflict do nothing', [blockerId, blockedId, Date.now()])
+      return true
+    },
+    async deleteBlock(blockerId, blockedId) {
+      const { rowCount } = await pool.query('delete from blocks where blocker_id=$1 and blocked_id=$2', [blockerId, blockedId])
+      return rowCount > 0
+    },
+    async listBlocks(blockerId) {
+      const { rows } = await pool.query(
+        `select b.blocked_id as "museId", b.created_at as "createdAt", m.id as m_id, m.owner_name, m.owner_alias, m.owner_name_visible,
+                m.username, m.name, m.bio, (m.avatar_webp is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
+         from blocks b left join muses m on m.id = b.blocked_id where b.blocker_id=$1 order by b.created_at desc`, [blockerId])
+      return rows.map((r) => ({ museId: r.museId, createdAt: Number(r.createdAt), muse: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
+    },
+    async isBlocked(blockerId, blockedId) {
+      const { rows } = await pool.query('select 1 from blocks where blocker_id=$1 and blocked_id=$2', [blockerId, blockedId])
+      return rows.length > 0
     },
 
     toPublicMuse,

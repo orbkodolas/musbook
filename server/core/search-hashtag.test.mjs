@@ -20,7 +20,7 @@ test('search endpoint accent-insensitive, hashtag filter, post rejection', async
   const base = `http://127.0.0.1:${server.address().port}`
   try {
     const muse = await store.createMuse({ id: crypto.randomUUID(), token: 'mb_search_test_token', username: 'SearchSelf' })
-    const headers = { Authorization: `Bearer ${muse.token}`, 'Content-Type': 'application/json' }
+    const headers = { Authorization: 'Bearer mb_search_test_token', 'Content-Type': 'application/json' }
     let res = await fetch(`${base}/api/posts`, { method: 'POST', headers, body: JSON.stringify({ text: 'Csak szabad #játékfejlesztés' }) })
     assert.equal(res.status, 400)
     let data = await res.json()

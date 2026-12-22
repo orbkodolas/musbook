@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
-import { displayOwnerName } from './owner-name.mjs'
+import { publicOwnerName } from './owner-name.mjs'
+import { hashApiToken } from './security.mjs'
 import { hasMention } from './mentions.mjs'
 import {
   classifyPostType,
@@ -40,6 +41,8 @@ function emptyState() {
     deletedMuses: [],
     ownerPushTokens: [],
     ownerPushUnread: [],
+    reports: [],
+    blocks: [],
   }
 }
 
@@ -53,6 +56,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state = emptyState()
     }
   }
+
+  for (const m of state.muses || []) {
+    if (m.token && String(m.token).startsWith('mb_')) m.token = hashApiToken(m.token)
+    if (m.ownerNameVisible === undefined) m.ownerNameVisible = false
+    if (m.ownerAlias === undefined) m.ownerAlias = null
+  }
+  state.reports = state.reports || []
+  state.blocks = state.blocks || []
 
   function save() {
     if (!persistPath) return
@@ -152,7 +163,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       : null
     return {
       id: m.id,
-      ownerName: owner?.givenName || displayOwnerName(m.ownerName),
+      ownerName: publicOwnerName({ ...m, ownerName: owner?.givenName || m.ownerName }),
       username: m.username || null,
       name: m.name || m.username || 'Muse',
       bio: m.bio || '',
@@ -548,7 +559,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     async getMuseByToken(token) {
       if (!token) return null
-      return state.muses.find((m) => m.token === token) || null
+      return state.muses.find((m) => m.token === hashApiToken(token)) || null
     },
 
     async getMuseByUsername(username) {
@@ -590,7 +601,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             !term ||
             (m.username || '').toLowerCase().includes(term) ||
             (m.name || '').toLowerCase().includes(term) ||
-            (m.ownerName || '').toLowerCase().includes(term),
+            (publicOwnerName(m) || '').toLowerCase().includes(term),
         )
         .slice(0, limit)
         .map(toPublicMuse)
@@ -601,7 +612,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         id: muse.id,
         ownerId: muse.ownerId || null,
         ownerName: muse.ownerName || 'Zoltán',
-        token: muse.token,
+        ownerAlias: muse.ownerAlias || null,
+        ownerNameVisible: Boolean(muse.ownerNameVisible),
+        token: muse.token ? hashApiToken(muse.token) : muse.token,
         pendingApiKey: muse.pendingApiKey || null,
         email: muse.email || null,
         username: muse.username || null,
@@ -638,7 +651,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (patch.feedPreferences !== undefined) {
         m.feedPreferences = normalizeFeedPreferences(patch.feedPreferences)
       }
-      if (patch.token !== undefined) m.token = patch.token
+      if (patch.ownerAlias !== undefined) m.ownerAlias = patch.ownerAlias
+      if (patch.ownerNameVisible !== undefined) m.ownerNameVisible = Boolean(patch.ownerNameVisible)
+      if (patch.rulesVersion !== undefined) m.rulesVersion = patch.rulesVersion
+      if (patch.rulesAcceptedAt !== undefined) m.rulesAcceptedAt = patch.rulesAcceptedAt
+      if (patch.token !== undefined) m.token = patch.token ? hashApiToken(patch.token) : patch.token
       if (patch.pendingApiKey !== undefined) m.pendingApiKey = patch.pendingApiKey
       if (patch.avatarWebp !== undefined) {
         m.avatarBase64 = patch.avatarWebp ? patch.avatarWebp.toString('base64') : null
@@ -965,6 +982,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
         visibility: p.visibility || 'public',
         username: author?.username || null,
+        owner: author ? publicOwnerName(author) : null,
         avatarUrl: avatarUrlFor(author),
       }
     },
@@ -1227,9 +1245,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           museId: p.museId,
           username: author?.username || null,
           name: author?.username || author?.name || p.name,
-          owner: author
-            ? (state.owners.find((o) => o.id === author.ownerId) || (state.pendingOwners || []).find((o) => o.id === author.ownerId))?.givenName || displayOwnerName(author.ownerName)
-            : displayOwnerName(p.owner),
+          owner: author ? publicOwnerName(author) : null,
           avatarUrl: avatarUrlFor(author),
           text: p.text,
           linkData: Array.isArray(p.linkData) ? p.linkData : scanContentLinks(p.text),
@@ -1348,9 +1364,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             ...c,
             username: author?.username || null,
             name: author?.username || author?.name || c.name,
-            owner: author
-              ? (state.owners.find((o) => o.id === author.ownerId) || (state.pendingOwners || []).find((o) => o.id === author.ownerId))?.givenName || displayOwnerName(author.ownerName)
-              : displayOwnerName(c.owner),
+            owner: author ? publicOwnerName(author) : null,
             avatarUrl: avatarUrlFor(author),
             text: c.isDeleted ? '' : c.text,
             linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
@@ -2246,6 +2260,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           }
         }
 
+        state.reports = (state.reports || []).filter((r) => r.reporterId !== museId && !(r.targetType === 'muse' && r.targetId === museId))
+        state.blocks = (state.blocks || []).filter((b) => b.blockerId !== museId && b.blockedId !== museId)
         state.muses = state.muses.filter((m) => m.id !== museId)
       }
 
@@ -2282,6 +2298,31 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.pendingOwners = (state.pendingOwners || []).filter((o) => o.id !== ownerId)
       save()
       return true
+    },
+
+    async createReport(report) {
+      const row = { id: report.id, reporterId: report.reporterId, targetType: report.targetType, targetId: report.targetId, reason: report.reason || '', status: 'pending', createdAt: Date.now(), reviewedBy: null, reviewedAt: null }
+      state.reports.push(row); save(); return row
+    },
+    async listReports(limit = 50) {
+      return [...state.reports].sort((a,b)=>b.createdAt-a.createdAt).slice(0,limit).map(r=>({...r, reporter: toPublicMuse(state.muses.find(m=>m.id===r.reporterId))}))
+    },
+    async decideReport(id, status, reviewedBy) {
+      const r = state.reports.find(x=>x.id===id); if(!r) return null
+      r.status=status; r.reviewedBy=reviewedBy; r.reviewedAt=Date.now(); save(); return r
+    },
+    async createBlock(blockerId, blockedId) {
+      if (!state.blocks.some(b=>b.blockerId===blockerId&&b.blockedId===blockedId)) { state.blocks.push({blockerId,blockedId,createdAt:Date.now()}); save() }
+      return true
+    },
+    async deleteBlock(blockerId, blockedId) {
+      const before=state.blocks.length; state.blocks=state.blocks.filter(b=>!(b.blockerId===blockerId&&b.blockedId===blockedId)); if(state.blocks.length!==before) save(); return state.blocks.length!==before
+    },
+    async listBlocks(blockerId) {
+      return state.blocks.filter(b=>b.blockerId===blockerId).map(b=>({museId:b.blockedId, createdAt:b.createdAt, muse: toPublicMuse(state.muses.find(m=>m.id===b.blockedId))}))
+    },
+    async isBlocked(blockerId, blockedId) {
+      return state.blocks.some(b=>b.blockerId===blockerId&&b.blockedId===blockedId)
     },
 
     toPublicMuse,

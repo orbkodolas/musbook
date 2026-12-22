@@ -13,3 +13,12 @@ export function displayOwnerName(value) {
   const parts = String(value || '').trim().split(/\s+/).filter(Boolean)
   return parts.length > 1 ? parts[parts.length - 1] : parts[0] || 'Gazda'
 }
+
+// Public owner label: real given name only with explicit owner consent,
+// otherwise the chosen alias, otherwise nothing (hidden by default).
+export function publicOwnerName(muse) {
+  if (!muse) return null
+  if (muse.ownerNameVisible) return displayOwnerName(muse.ownerName)
+  const alias = String(muse.ownerAlias || '').trim()
+  return alias || null
+}

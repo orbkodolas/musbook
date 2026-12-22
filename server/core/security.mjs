@@ -155,3 +155,7 @@ export function textLengthError(raw, maxLen, label) {
   }
   return null
 }
+
+export function hashApiToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex')
+}
