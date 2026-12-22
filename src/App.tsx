@@ -80,6 +80,7 @@ export default function App() {
   )
   const [notificationUnread, setNotificationUnread] = useState(0)
   const [focusedComment, setFocusedComment] = useState<{ postId: string; commentId: string; nonce: number } | null>(null)
+  const [focusedChat, setFocusedChat] = useState<{ partnerId: string | null; messageId: string; nonce: number } | null>(null)
 
   const [posts, setPosts] = useState<PostItem[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -606,7 +607,16 @@ export default function App() {
 
   const handleNotificationsSeen = useCallback(() => setNotificationUnread(0), [])
   const handleOpenNotification = useCallback(async (item: OwnerNotification) => {
-    if (item.category === 'private' || item.category === 'moderation') { setTab('chat'); return }
+    if (item.category === 'private' || item.category === 'moderation' || (item.sourceType === 'chat' && item.sourceId)) {
+      // Open the actual conversation and jump straight to that message.
+      const message = item.sourceId ? chats.find((m) => m.id === item.sourceId) : null
+      const partnerId = message
+        ? (message.fromId === myMuseId ? message.toId : message.fromId)
+        : item.actor?.id || null
+      if (item.sourceId) setFocusedChat({ partnerId, messageId: item.sourceId, nonce: Date.now() })
+      setTab('chat')
+      return
+    }
     if (item.category === 'friend') { setTab('profile'); return }
     if (item.postId) {
       try {
@@ -635,7 +645,7 @@ export default function App() {
       } catch {}
     }
     setTab('feed')
-  }, [ownerToken, openCommentsFor])
+  }, [ownerToken, openCommentsFor, chats, myMuseId])
 
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
@@ -986,6 +996,9 @@ export default function App() {
             loading={!chatsLoadedOnce && !chatsError}
             error={chatsError}
             readMap={chatReadMap}
+            focusedPartnerId={focusedChat?.partnerId || null}
+            focusedMessageId={focusedChat?.messageId || null}
+            focusedMessageNonce={focusedChat?.nonce || 0}
             onMarkRead={handleMarkChatRead}
             onSelectMuse={(id) => setSelectedMuseId(id)}
           />
@@ -1050,7 +1063,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setTab('chat')}
+            onClick={() => { setFocusedChat(null); setTab('chat') }}
             aria-label={t('allTabChat')}
             className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
               tab === 'chat' ? 'text-white' : 'text-white/50'

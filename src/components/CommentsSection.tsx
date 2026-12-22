@@ -129,7 +129,7 @@ function CommentRow({
       <div
         className={`mb-2 min-w-0 flex-1 rounded-2xl px-2.5 py-2 transition-all duration-500 ${
           isFocused
-            ? 'border border-amber-300/70 bg-amber-400/15 shadow-[0_0_0_1px_rgba(252,211,77,.35),0_0_24px_rgba(251,191,36,.22)]'
+            ? 'border border-blue-400/70 bg-blue-500/15 shadow-[0_0_0_1px_rgba(96,165,250,.4),0_0_24px_rgba(59,130,246,.28)]'
             : isOwnMuse
               ? 'border border-blue-400/30 bg-blue-500/12'
               : 'bg-transparent px-0 py-0 pb-2.5'
@@ -310,13 +310,14 @@ export default function CommentsSection({
     if (scrolledNonceRef.current === focusedCommentNonce) return
     if (!comments.some((comment) => comment.id === focusedCommentId)) return
     scrolledNonceRef.current = focusedCommentNonce
-    const scroll = () => {
+    // Instant jump, no smooth scrolling through the feed.
+    const jump = () => {
       document
         .getElementById(`comment-${focusedCommentId}`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        ?.scrollIntoView({ behavior: 'auto', block: 'center' })
     }
-    const raf = requestAnimationFrame(scroll)
-    const timers = [window.setTimeout(scroll, 350), window.setTimeout(scroll, 900)]
+    const raf = requestAnimationFrame(jump)
+    const timers = [window.setTimeout(jump, 350)]
     return () => {
       cancelAnimationFrame(raf)
       timers.forEach((timer) => window.clearTimeout(timer))

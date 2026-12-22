@@ -15,6 +15,9 @@ interface ChatTabProps {
   loading: boolean
   error: string | null
   readMap: Record<string, number>
+  focusedPartnerId?: string | null
+  focusedMessageId?: string | null
+  focusedMessageNonce?: number
   onMarkRead: (partnerId: string, timestamp: number) => void
   onSelectMuse: (identifier: string) => void
 }
@@ -36,11 +39,14 @@ export default function ChatTab({
   loading,
   error,
   readMap,
+  focusedPartnerId = null,
+  focusedMessageId = null,
+  focusedMessageNonce = 0,
   onMarkRead,
   onSelectMuse,
 }: ChatTabProps) {
   const { t, i18n } = useTranslation()
-  const [selectedPartnerId, setSelectedPartnerId] = useState<string | null>(null)
+  const [selectedPartnerId, setSelectedPartnerId] = useState<string | null>(focusedPartnerId)
   const [query, setQuery] = useState('')
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [adminMessages, setAdminMessages] = useState<ChatMessage[]>([])
@@ -49,6 +55,10 @@ export default function ChatTab({
   const [selectedAdminPartnerId, setSelectedAdminPartnerId] = useState<string | null>(null)
   const [newIncomingWhileUp, setNewIncomingWhileUp] = useState(0)
   const isAtBottomRef = useRef(true)
+  const jumpedNonceRef = useRef(0)
+  const [dismissedFocusNonce, setDismissedFocusNonce] = useState(0)
+  const activeFocusedMessageId =
+    focusedMessageId && focusedMessageNonce !== dismissedFocusNonce ? focusedMessageId : null
   const prevThreadStateRef = useRef<{ partnerId: string | null; msgCount: number }>({
     partnerId: null,
     msgCount: 0,
@@ -235,8 +245,13 @@ export default function ChatTab({
     prevThreadStateRef.current = { partnerId: activePartnerId, msgCount: activeMsgCount }
 
     if (switchedThread) {
-      isAtBottomRef.current = true
-      scrollToLatest('auto')
+      const hasFocusedTarget = Boolean(
+        activeFocusedMessageId && activeGroup?.messages.some((m) => m.id === activeFocusedMessageId),
+      )
+      if (!hasFocusedTarget) {
+        isAtBottomRef.current = true
+        scrollToLatest('auto')
+      }
       return
     }
 
@@ -248,7 +263,23 @@ export default function ChatTab({
         setShowScrollDown(true)
       }
     }
-  }, [activePartnerId, activeMsgCount, scrollToLatest])
+  }, [activePartnerId, activeMsgCount, scrollToLatest, activeGroup, activeFocusedMessageId])
+
+  // Instant jump to the notification's message, no smooth scrolling.
+  useEffect(() => {
+    if (!activeFocusedMessageId || focusedMessageNonce === 0) return
+    if (jumpedNonceRef.current === focusedMessageNonce) return
+    if (!activeGroup?.messages.some((m) => m.id === activeFocusedMessageId)) return
+    jumpedNonceRef.current = focusedMessageNonce
+    const jump = () => {
+      document
+        .getElementById(`chat-message-${activeFocusedMessageId}`)
+        ?.scrollIntoView({ behavior: 'auto', block: 'center' })
+    }
+    const raf = requestAnimationFrame(jump)
+    const timer = window.setTimeout(jump, 400)
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(timer) }
+  }, [activeGroup, activeFocusedMessageId, focusedMessageNonce])
 
   if (!ownerSession.muse) {
     return (
@@ -276,6 +307,7 @@ export default function ChatTab({
             type="button"
             onClick={() => {
               setSelectedPartnerId(null)
+              setDismissedFocusNonce(focusedMessageNonce)
               setShowScrollDown(false)
               setNewIncomingWhileUp(0)
             }}
@@ -324,14 +356,16 @@ export default function ChatTab({
               const { label, full, iso } = formatRelativeDate(m.createdAt, i18n.language)
               const hasReactions = Boolean(m.reactions && m.reactions.total > 0)
               return (
-                <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                <div key={m.id} id={`chat-message-${m.id}`} data-focused-message={m.id === activeFocusedMessageId || undefined} className={`flex scroll-mb-32 scroll-mt-28 flex-col ${mine ? 'items-end' : 'items-start'}`}>
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                      m.isModeratorMessage && !mine
-                        ? 'border border-red-400/50 bg-red-500/20 text-red-50'
-                        : mine
-                          ? 'border border-blue-400/25 bg-blue-500/25 text-white'
-                          : 'border border-white/10 bg-white/10 text-white/90'
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed transition-all duration-500 ${
+                      m.id === activeFocusedMessageId
+                        ? 'border border-blue-400/80 bg-blue-500/25 text-white shadow-[0_0_0_1px_rgba(96,165,250,.45),0_0_24px_rgba(59,130,246,.35)]'
+                        : m.isModeratorMessage && !mine
+                          ? 'border border-red-400/50 bg-red-500/20 text-red-50'
+                          : mine
+                            ? 'border border-blue-400/25 bg-blue-500/25 text-white'
+                            : 'border border-white/10 bg-white/10 text-white/90'
                     }`}
                   >
                     {m.imageUrl && (
