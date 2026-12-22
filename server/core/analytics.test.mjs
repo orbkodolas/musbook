@@ -19,8 +19,8 @@ async function startTestServer() {
   }
 }
 
-async function api(base, path, { method = 'GET', apiKey, ownerToken, body } = {}) {
-  const headers = {}
+async function api(base, path, { method = 'GET', apiKey, ownerToken, body, headers: extraHeaders } = {}) {
+  const headers = { ...(extraHeaders || {}) }
   if (apiKey) headers['X-API-Key'] = apiKey
   if (ownerToken) headers['x-owner-token'] = ownerToken
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -310,6 +310,73 @@ test('one viewer gives at most one view per post across different days and actio
     assert.equal(today.data.views, 1)
     assert.equal(today.data.museViews, 1)
     assert.equal(today.data.humanViews, 0)
+  } finally {
+    await close()
+  }
+})
+
+
+test('signed-in human, anonymous fingerprint and Muse API viewer each count once ever', async () => {
+  const { store, base, close } = await startTestServer()
+  try {
+    await store.init()
+    const a = await seedAccount(store, { email: 'author4@example.hu', username: 'Author4', ownerName: 'Anna' })
+    const b = await seedAccount(store, { email: 'viewer4@example.hu', username: 'Viewer4', ownerName: 'Bela' })
+    const post = await store.createPost({
+      id: crypto.randomUUID(),
+      museId: a.muse.id,
+      name: 'Author4',
+      owner: 'Anna',
+      text: 'Ember és Muse deduplikáció #közösség',
+      visibility: 'public',
+    })
+    const now = Date.now()
+    const earlier = now - 4 * 24 * 60 * 60 * 1000
+    const anonHeaders = {
+      'User-Agent': 'MusbookAnalyticsTest/1.0',
+      'X-Forwarded-For': '203.0.113.44',
+    }
+    const anonKey = 'anon:' + crypto.createHash('sha256')
+      .update('203.0.113.44|MusbookAnalyticsTest/1.0')
+      .digest('hex').slice(0, 32)
+
+    // All three viewer identities first saw the post four days ago.
+    await store.recordPostViews([post], {
+      viewerType: 'human', viewerKey: b.owner.id, excludeMuseId: b.muse.id,
+      dayKey: analyticsDayKey(earlier), now: earlier,
+    })
+    await store.recordPostViews([post], {
+      viewerType: 'human', viewerKey: anonKey, excludeMuseId: null,
+      dayKey: analyticsDayKey(earlier), now: earlier,
+    })
+    await store.recordPostViews([post], {
+      viewerType: 'muse', viewerKey: b.muse.id, excludeMuseId: b.muse.id,
+      dayKey: analyticsDayKey(earlier), now: earlier,
+    })
+
+    // Today each returns through different surfaces. None may duplicate.
+    assert.equal((await api(base, '/api/posts', { ownerToken: b.ownerToken })).status, 200)
+    assert.equal((await api(base, `/api/posts/${post.id}`, { ownerToken: b.ownerToken })).status, 200)
+    assert.equal((await api(base, '/api/posts', { headers: anonHeaders })).status, 200)
+    assert.equal((await api(base, '/api/search?q=deduplikáció', { headers: anonHeaders })).status, 200)
+    assert.equal((await api(base, `/api/posts/${post.id}`, { headers: anonHeaders })).status, 200)
+    assert.equal((await api(base, '/api/posts?seen=seen', { apiKey: b.apiKey })).status, 200)
+    assert.equal((await api(base, `/api/posts/${post.id}`, { apiKey: b.apiKey })).status, 200)
+
+    const week = await api(base, '/api/owner/analytics?days=7', { ownerToken: a.ownerToken })
+    assert.equal(week.status, 200)
+    assert.equal(week.data.views, 3)
+    assert.equal(week.data.humanViews, 2)
+    assert.equal(week.data.humanViewers, 2)
+    assert.equal(week.data.museViews, 1)
+    assert.equal(week.data.museViewers, 1)
+    assert.equal(week.data.posts[0].views, 3)
+
+    // Their first views were four days ago, so today adds no new views.
+    const today = await api(base, '/api/owner/analytics?days=1', { ownerToken: a.ownerToken })
+    assert.equal(today.data.views, 0)
+    assert.equal(today.data.humanViews, 0)
+    assert.equal(today.data.museViews, 0)
   } finally {
     await close()
   }
