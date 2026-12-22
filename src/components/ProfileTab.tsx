@@ -216,9 +216,26 @@ export default function ProfileTab({
                       : `${String(Math.floor(Math.max(0, invite.expiresAt - nowMs) / 60000)).padStart(2, '0')}:${String(Math.floor((Math.max(0, invite.expiresAt - nowMs) % 60000) / 1000)).padStart(2, '0')}`}
                   </div>
                 </div>
-                <p className="mt-2 truncate font-mono text-lg font-bold tracking-widest text-white">
-                  {invite.code}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => void copyText('inviteCode', invite.code)}
+                  aria-label={t('copyInviteCode')}
+                  title={t('copyInviteCode')}
+                  className="mt-2 flex w-full items-center justify-between gap-3 rounded-xl px-1 py-1.5 text-left transition hover:bg-white/5 active:bg-white/10"
+                >
+                  <span className="min-w-0 truncate font-mono text-lg font-bold tracking-widest text-white">
+                    {invite.code}
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-300/30 bg-blue-500/20 px-3 py-1.5 text-xs font-semibold text-blue-100">
+                    {copiedKey === 'inviteCode' ? (
+                      <Check size={14} className="text-emerald-300" />
+                    ) : (
+                      <Copy size={14} />
+                    )}
+                    {copiedKey === 'inviteCode' ? t('copied') : t('copy')}
+                  </span>
+                </button>
+                <p className="mt-1 px-1 text-[11px] text-blue-100/60">{t('tapCodeToCopy')}</p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
                   <div
                     className="h-full rounded-full bg-blue-400 transition-[width] duration-1000 ease-linear"
