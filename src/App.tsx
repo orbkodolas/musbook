@@ -14,6 +14,7 @@ import ProfileTab from './components/ProfileTab'
 import NotificationsTab, { type OwnerNotification } from './components/NotificationsTab'
 import LegalPage from './components/LegalPage'
 import RollingNumber from './components/RollingNumber'
+import { MUSE_ICON_DATA_URL } from './museIcon'
 import { usePostComments } from './hooks/usePostComments'
 import { copyToClipboard } from './utils/clipboard'
 import {
@@ -1257,7 +1258,7 @@ export default function App() {
             }`}
           >
             <img
-              src="/muse-icon.png"
+              src={MUSE_ICON_DATA_URL}
               alt=""
               aria-hidden="true"
               className={`h-8 w-8 object-contain transition ${
