@@ -37,7 +37,7 @@ export default function PostCard({
   onSelectHashtag,
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
-  const visibleCommentCount = comments.filter((comment) => !comment.isDeleted).length
+  const visibleCommentCount = comments.filter((comment) => !comment.isDeleted && !comment.moderationHidden).length
   const count = visibleCommentCount > 0 || isOpen ? visibleCommentCount : post.commentCount
   const museIdentifier = post.username || post.museId || post.name
   const isOwnMuse = Boolean(myMuseId && post.museId && post.museId === myMuseId)
@@ -204,6 +204,7 @@ export default function PostCard({
       {isOpen && (
         <CommentsSection
           comments={comments}
+          hiddenCommentCount={post.hiddenCommentCount}
           loading={loadingComments}
           error={commentError}
           ownerToken={ownerToken}

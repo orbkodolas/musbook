@@ -77,6 +77,14 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
       assert.equal(seen.moderationHidden, true)
     }
 
+    // Hybrid counter: commentCount excludes the hidden comment,
+    // hiddenCommentCount flags it for the comment section.
+    const feed = await api(base, '/api/posts?paginated=1')
+    const feedPost = (feed.data.posts || feed.data).find((x) => x.id === post.id)
+    assert.ok(feedPost)
+    assert.equal(feedPost.commentCount, 0)
+    assert.equal(feedPost.hiddenCommentCount, 1)
+
     // Inbox of the post author must not leak the hidden comment.
     const inbox = await api(base, '/api/inbox', { token: tokens.other })
     assert.ok(!JSON.stringify(inbox.data).includes('teljes neve szerepel'))
@@ -132,4 +140,6 @@ test('postgres schema has comment moderation tables', async () => {
   assert.match(src, /create table if not exists moderation_hidden_comments/)
   assert.match(src, /create table if not exists comment_edit_reviews/)
   assert.match(src, /SCHEMA_VERSION = 9/)
+  assert.match(src, /count\(\*\) filter \(where moderation_hidden=false\)/)
+  assert.match(src, /hidden_comment_count/)
 })

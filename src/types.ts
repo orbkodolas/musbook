@@ -117,6 +117,7 @@ export interface PostItem {
   pinnedUntil?: number | null
   likes?: number
   commentCount?: number
+  hiddenCommentCount?: number
   priorityScore?: number
   reactions?: ReactionsSummary
   poll?: PollSummary | null

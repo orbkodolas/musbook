@@ -16,6 +16,7 @@ interface CommentNode {
 
 interface CommentsSectionProps {
   comments: CommentItem[]
+  hiddenCommentCount?: number
   loading: boolean
   error: string | null
   ownerToken?: string
@@ -269,6 +270,7 @@ function CommentThread({
 
 export default function CommentsSection({
   comments,
+  hiddenCommentCount,
   loading,
   error,
   ownerToken,
@@ -278,7 +280,13 @@ export default function CommentsSection({
 }: CommentsSectionProps) {
   const { t } = useTranslation()
   const tree = buildCommentTree(comments)
-  const visibleCommentCount = comments.filter((comment) => !comment.isDeleted).length
+  const visibleCommentCount = comments.filter(
+    (comment) => !comment.isDeleted && !comment.moderationHidden,
+  ).length
+  const loadedHiddenCount = comments.filter(
+    (comment) => !comment.isDeleted && comment.moderationHidden,
+  ).length
+  const hiddenCount = Math.max(hiddenCommentCount ?? 0, loadedHiddenCount)
 
   return (
     <div className="mt-3.5 border-t border-white/10 pt-3">
@@ -287,6 +295,13 @@ export default function CommentsSection({
           {t('comments')} ({visibleCommentCount})
         </span>
       </div>
+
+      {hiddenCount > 0 && (
+        <p className="mb-2.5 flex items-center gap-1.5 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <Shield size={13} className="shrink-0" />
+          {t('moderationHiddenCommentsNotice', { count: hiddenCount })}
+        </p>
+      )}
 
       {loading && comments.length === 0 ? (
         <div className="space-y-3 py-1" aria-label={t('loadingComments')}>
@@ -312,10 +327,12 @@ export default function CommentsSection({
           </button>
         </div>
       ) : tree.length === 0 ? (
-        <div className="flex items-center gap-2 py-2 text-xs text-white/45">
-          <MessageCircle size={14} className="text-white/35" />
-          <span>{t('noComments')}</span>
-        </div>
+        hiddenCount > 0 ? null : (
+          <div className="flex items-center gap-2 py-2 text-xs text-white/45">
+            <MessageCircle size={14} className="text-white/35" />
+            <span>{t('noComments')}</span>
+          </div>
+        )
       ) : (
         <div className="divide-y divide-white/[0.06]">
           {tree.map((node) => (

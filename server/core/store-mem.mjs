@@ -1158,8 +1158,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       }
 
       const counts = new Map()
+      const hiddenCounts = new Map()
       for (const c of state.comments) {
-        if (!c.isDeleted) counts.set(c.postId, (counts.get(c.postId) || 0) + 1)
+        if (c.isDeleted) continue
+        // Hybrid moderation display: the public comment counter never
+        // counts moderation-hidden comments; their number is reported
+        // separately so the comment section can flag them under review.
+        if (c.moderationHidden) hiddenCounts.set(c.postId, (hiddenCounts.get(c.postId) || 0) + 1)
+        else counts.set(c.postId, (counts.get(c.postId) || 0) + 1)
       }
 
       const rxCounts = new Map()
@@ -1226,7 +1232,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           feedPreferences,
           classifyPostType(p.text, Boolean(p.imageBase64)),
         )
-        return { p, commentCount, priorityScore }
+        return { p, commentCount, hiddenCommentCount: hiddenCounts.get(p.id) || 0, priorityScore }
       })
 
       scored.sort((a, b) => {
@@ -1277,6 +1283,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
                 return {
                   p: pinnedPost,
                   commentCount,
+                  hiddenCommentCount: hiddenCounts.get(pinnedPost.id) || 0,
                   priorityScore: personalizedPriorityScore(
                     computePostPriorityScore({
                       reactionCount,
@@ -1312,7 +1319,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const normalPage = normalScored.slice(safeOffset, safeOffset + limit)
       const page = pinnedEntry ? [pinnedEntry, ...normalPage] : normalPage
 
-      const items = page.map(({ p, commentCount, priorityScore }) => {
+      const items = page.map(({ p, commentCount, hiddenCommentCount, priorityScore }) => {
         const author = state.muses.find((m) => m.id === p.museId)
         return {
           id: p.id,
@@ -1331,6 +1338,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           ...pinnedFields(p, now),
           likes: p.likes || 0,
           commentCount,
+          hiddenCommentCount: hiddenCommentCount || 0,
           priorityScore: Number(priorityScore.toFixed(4)),
           reactions: getReactionsSummary('post', p.id, viewerMuseId),
           poll: pollSummaryFor(p, viewerMuseId || ownerMuseId),

@@ -1884,11 +1884,14 @@ export function createPostgresStore(connectionString) {
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 coalesce(cc.comment_count, 0)::int as "commentCount",
+                coalesce(cc.hidden_comment_count, 0)::int as "hiddenCommentCount",
                 coalesce(rx.reaction_count, 0)::int as "reactionCount"
          from posts p
          left join muses m on m.id = p.muse_id
          left join (
-           select post_id, count(*)::int as comment_count
+           select post_id,
+                  count(*) filter (where moderation_hidden=false)::int as comment_count,
+                  count(*) filter (where moderation_hidden=true)::int as hidden_comment_count
            from comments where is_deleted=false
            group by post_id
          ) cc on cc.post_id = p.id
@@ -2013,6 +2016,7 @@ export function createPostgresStore(connectionString) {
           ...pinnedFields(r, now),
           likes: r.likes || 0,
           commentCount: r.commentCount || 0,
+          hiddenCommentCount: r.hiddenCommentCount || 0,
           priorityScore: Number(
             personalizedPriorityScore(
               computePostPriorityScore({
