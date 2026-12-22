@@ -38,6 +38,7 @@ import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_
 import { allContentLinks, buildContentLinkData, canApproveLink, findHttpLinkError, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
 import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push.mjs'
+import { validateGoogleTokenInfo } from './google-auth.mjs'
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
@@ -781,21 +782,25 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       }
       // Audience check: the access token must have been issued for this
       // app's Google client, not replayed from another application.
-      const googleClientId = String(
-        process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
-      ).trim()
-      if (googleClientId) {
+      // Accept either configured id (server env or the frontend one) and
+      // both tokeninfo response shapes (modern exp, legacy expires_in).
+      const googleClientIds = [
+        process.env.GOOGLE_CLIENT_ID,
+        process.env.VITE_GOOGLE_CLIENT_ID,
+      ].map((v) => String(v || '').trim()).filter(Boolean)
+      if (googleClientIds.length > 0) {
         const ti = await fetch(
           `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(googleToken)}`,
         )
-        if (!ti.ok) return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
-        const info = await ti.json()
-        const audience = info?.aud || info?.azp || info?.issued_to
-        if (audience !== googleClientId || Number(info?.expires_in || 0) <= 0) {
-          return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
+        if (!ti.ok) {
+          console.error('google tokeninfo failed', ti.status)
+          return res.status(401).json({ error: 'Google hitelesítés sikertelen', code: 'google_tokeninfo_failed' })
         }
-        if (info?.sub && info.sub !== u.sub) {
-          return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
+        const info = await ti.json()
+        const verdict = validateGoogleTokenInfo(info, googleClientIds, u)
+        if (!verdict.ok) {
+          console.error('google tokeninfo rejected', verdict.reason)
+          return res.status(401).json({ error: 'Google hitelesítés sikertelen', code: `google_${verdict.reason}` })
         }
       }
 
@@ -865,8 +870,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         invite,
         friendships,
       })
-    } catch {
-      res.status(401).json({ error: 'Google hitelesítés kell' })
+    } catch (err) {
+      console.error('google owner login failed', err?.message || err)
+      res.status(500).json({ error: 'Google bejelentkezési hiba, próbáld újra egy perc múlva.', code: 'google_login_error' })
     }
   })
 
