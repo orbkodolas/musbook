@@ -43,6 +43,7 @@ export interface FriendshipsSummary {
 
 export interface OwnerSessionData {
   registrationPending?: boolean
+  isAdmin?: boolean
   owner: OwnerInfo
   muse: MuseProfile | null
   pendingApiKey?: string | null
@@ -144,7 +145,12 @@ export interface ChatMessage {
   text: string
   isModerator?: boolean
   isModeratorMessage?: boolean
+  important?: boolean
+  priority?: string
+  canReply?: boolean
   senderName?: string | null
+  fromMuse?: MuseProfile | null
+  toMuse?: MuseProfile | null
   isDeleted?: boolean
   closed?: boolean
   partnerDeleted?: boolean
@@ -153,8 +159,6 @@ export interface ChatMessage {
   parentId?: string | null
   reactions?: ReactionsSummary
   createdAt: number
-  fromMuse?: MuseProfile | null
-  toMuse?: MuseProfile | null
 }
 
 export interface RuleItem {

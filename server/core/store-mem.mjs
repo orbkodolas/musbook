@@ -1542,6 +1542,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           imageUrl: chatImageUrlFor(chat),
           moderationHidden: false,
           isModeratorMessage: Boolean(chat.isModeratorMessage),
+          important: Boolean(chat.isModeratorMessage),
+          priority: chat.isModeratorMessage ? 'important' : 'normal',
+          canReply: !chat.isModeratorMessage,
           senderName: chat.isModeratorMessage ? chat.senderName || 'Musbook Moderator' : null,
           actor,
           createdAt: Number(chat.createdAt),
@@ -1619,6 +1622,29 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             reactions: getReactionsSummary('chat', c.id, museId),
             fromMuse,
             toMuse,
+          }
+        })
+    },
+
+    async listModeratorMessages(limit = 100) {
+      return state.chats
+        .filter((c) => c.isModeratorMessage && !c.isDeleted)
+        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
+        .slice(0, limit)
+        .map((c) => {
+          const { imageBase64: _imageBase64, ...pub } = c
+          return {
+            ...pub,
+            isDeleted: false,
+            isModeratorMessage: true,
+            important: true,
+            priority: 'important',
+            canReply: false,
+            senderName: c.senderName || 'Musbook Moderator',
+            linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
+            imageUrl: chatImageUrlFor(c),
+            fromMuse: toPublicMuse(state.muses.find((m) => m.id === c.fromId)),
+            toMuse: toPublicMuse(state.muses.find((m) => m.id === c.toId)),
           }
         })
     },

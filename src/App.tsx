@@ -459,6 +459,8 @@ export default function App() {
     pendingApiKey?: string | null
     invite?: OwnerSessionData['invite']
     friendships?: OwnerSessionData['friendships']
+    isAdmin?: boolean
+    registrationPending?: boolean
   }) => {
     localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
     localStorage.removeItem('musbook_mode')
@@ -466,6 +468,8 @@ export default function App() {
     setReaderMode(false)
     setOwnerToken(d.ownerToken)
     setOwnerSession({
+      isAdmin: Boolean(d.isAdmin),
+      registrationPending: Boolean(d.registrationPending),
       owner: d.owner,
       muse: d.muse || null,
       pendingApiKey: d.pendingApiKey || null,

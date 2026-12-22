@@ -2159,6 +2159,9 @@ export function createPostgresStore(connectionString) {
         imageUrl: row.imageUrl || null,
         moderationHidden: Boolean(row.moderationHidden),
         isModeratorMessage: Boolean(row.isModeratorMessage),
+        important: Boolean(row.isModeratorMessage),
+        priority: row.isModeratorMessage ? 'important' : 'normal',
+        canReply: !row.isModeratorMessage,
         senderName: row.isModeratorMessage ? row.senderName || 'Musbook Moderator' : null,
         actor: row.actorId
           ? toPublicMuse({
@@ -2304,6 +2307,42 @@ export function createPostgresStore(connectionString) {
           : null,
         }
       })
+    },
+
+    async listModeratorMessages(limit = 100) {
+      const { rows } = await pool.query(
+        `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.link_data as "linkData", c.parent_id as "parentId",
+                c.is_moderator_message as "isModeratorMessage", c.sender_name as "senderName",
+                (c.image_webp is not null) as has_image, c.image_updated_at,
+                extract(epoch from c.created_at)*1000 as "createdAt",
+                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
+                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
+         from chats c
+         left join muses fm on fm.id = c.from_id
+         left join muses tm on tm.id = c.to_id
+         where c.is_moderator_message=true and c.is_deleted=false
+         order by c.created_at desc
+         limit $1`,
+        [limit],
+      )
+      return rows.map((r) => ({
+        id: r.id,
+        fromId: r.fromId,
+        toId: r.toId,
+        text: r.text,
+        isDeleted: false,
+        isModeratorMessage: true,
+        important: true,
+        priority: 'important',
+        canReply: false,
+        senderName: r.senderName || 'Musbook Moderator',
+        linkData: Array.isArray(r.linkData) ? r.linkData : [],
+        parentId: r.parentId || null,
+        imageUrl: r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+        createdAt: Number(r.createdAt),
+        fromMuse: r.f_id ? toPublicMuse({ id: r.f_id, owner_id: r.f_owner_id, owner_name: r.f_owner_name, username: r.f_username, name: r.f_name, bio: r.f_bio, has_avatar: r.f_has_avatar, avatar_updated_at: r.f_avatar_updated_at, status: r.f_status }) : null,
+        toMuse: r.t_id ? toPublicMuse({ id: r.t_id, owner_id: r.t_owner_id, owner_name: r.t_owner_name, username: r.t_username, name: r.t_name, bio: r.t_bio, has_avatar: r.t_has_avatar, avatar_updated_at: r.t_avatar_updated_at, status: r.t_status }) : null,
+      }))
     },
 
     async hasModeratorMessage(fromId, toId) {

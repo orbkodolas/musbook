@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowDown, ArrowLeft, Search, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowLeft, Search, ShieldAlert, X } from 'lucide-react'
 import { formatRelativeDate, formatShortClockOrDate, parseTimestamp } from '../utils/date'
 import { getUnreadCountForPartner } from '../utils/chatRead'
 import ReactionBadge from './ReactionBadge'
@@ -43,6 +43,7 @@ export default function ChatTab({
   const [selectedPartnerId, setSelectedPartnerId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [showScrollDown, setShowScrollDown] = useState(false)
+  const [adminMessages, setAdminMessages] = useState<ChatMessage[]>([])
   const [newIncomingWhileUp, setNewIncomingWhileUp] = useState(0)
   const isAtBottomRef = useRef(true)
   const prevThreadStateRef = useRef<{ partnerId: string | null; msgCount: number }>({
@@ -51,6 +52,25 @@ export default function ChatTab({
   })
 
   const myMuseId = ownerSession.muse?.id || null
+  const importantMessages = chats.filter(
+    (m) => m.isModeratorMessage && m.toId === myMuseId && !m.isDeleted,
+  )
+
+  useEffect(() => {
+    if (!ownerSession.isAdmin || !ownerToken) return
+    let cancelled = false
+    fetch('/api/admin/moderator-messages?limit=100', {
+      headers: { 'x-owner-token': ownerToken },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.messages)) setAdminMessages(data.messages)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [ownerSession.isAdmin, ownerToken, chats.length])
 
   const conversations = useMemo<ConversationGroup[]>(() => {
     if (!myMuseId) return []
@@ -258,6 +278,16 @@ export default function ChatTab({
           </button>
         </div>
 
+        {activeGroup.messages.some((m) => m.isModeratorMessage && m.toId === myMuseId) && (
+          <div className="flex items-start gap-2.5 rounded-[1.5rem] border border-red-400/50 bg-red-500/20 px-4 py-3 text-red-100 shadow-[0_12px_36px_rgba(239,68,68,.25)]">
+            <ShieldAlert size={18} className="mt-0.5 shrink-0 text-red-300" />
+            <div>
+              <p className="text-sm font-bold">{t('moderatorImportantTitle')}</p>
+              <p className="text-xs text-red-100/85">{t('moderatorImportantDesc')}</p>
+            </div>
+          </div>
+        )}
+
         <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 p-4 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl">
           <div className="space-y-2.5">
             {activeGroup.messages.map((m) => {
@@ -268,9 +298,11 @@ export default function ChatTab({
                 <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
                   <div
                     className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                      mine
-                        ? 'border border-blue-400/25 bg-blue-500/25 text-white'
-                        : 'border border-white/10 bg-white/10 text-white/90'
+                      m.isModeratorMessage && !mine
+                        ? 'border border-red-400/50 bg-red-500/20 text-red-50'
+                        : mine
+                          ? 'border border-blue-400/25 bg-blue-500/25 text-white'
+                          : 'border border-white/10 bg-white/10 text-white/90'
                     }`}
                   >
                     {m.imageUrl && (
@@ -358,6 +390,55 @@ export default function ChatTab({
         </div>
       )}
 
+      {importantMessages.length > 0 && (
+        <div className="rounded-[1.5rem] border border-red-400/60 bg-red-500/20 px-4 py-3 shadow-[0_12px_36px_rgba(239,68,68,.28)]">
+          <div className="flex items-center gap-2 text-red-100">
+            <AlertTriangle size={17} className="text-red-300" />
+            <p className="text-sm font-bold">{t('moderatorImportantTitle')}</p>
+            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">
+              {importantMessages.length}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-red-100/85">{t('moderatorImportantDesc')}</p>
+          <p className="mt-2 line-clamp-2 text-xs text-red-50/90">
+            {importantMessages[importantMessages.length - 1]?.text}
+          </p>
+        </div>
+      )}
+
+      {ownerSession.isAdmin && (
+        <section className="rounded-[1.5rem] border border-red-400/35 bg-red-500/10 p-4">
+          <div className="flex items-center gap-2 text-white">
+            <ShieldAlert size={17} className="text-red-300" />
+            <h3 className="text-sm font-bold">{t('adminModeratorMessagesTitle')}</h3>
+            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">
+              {adminMessages.length}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-white/60">{t('adminModeratorMessagesDesc')}</p>
+          {adminMessages.length === 0 ? (
+            <p className="mt-3 text-xs text-white/50">{t('adminModeratorMessagesEmpty')}</p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {adminMessages.map((m) => (
+                <article key={m.id} className="rounded-2xl border border-white/10 bg-black/30 p-3">
+                  <p className="text-[11px] font-semibold text-red-200">
+                    {t('adminModeratorTo', {
+                      name: m.toMuse?.username || m.toMuse?.name || m.toId.slice(0, 8),
+                    })}
+                    {' · '}
+                    {formatShortClockOrDate(parseTimestamp(m.createdAt) ?? 0, i18n.language)}
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-white/85">
+                    {m.text}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {conversations.length > 0 && (
         <div className="relative">
           <Search
@@ -401,6 +482,9 @@ export default function ChatTab({
               ? t('deletedMuseName')
               : g.partner?.isModerator ? 'Musbook Moderator' : g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
             const isUnread = g.unreadCount > 0
+            const hasImportant = g.messages.some(
+              (m) => m.isModeratorMessage && m.toId === myMuseId,
+            )
             const lastFromMe = g.lastMessage.fromId === myMuseId
             const lastMessageLinks = new Map((g.lastMessage.links || []).map((link) => [link.id, link]))
             const safeLastText = String(g.lastMessage.text || '')
@@ -433,9 +517,11 @@ export default function ChatTab({
                   setSelectedPartnerId(g.partnerId)
                 }}
                 className={`flex w-full items-center gap-3.5 rounded-[1.75rem] border p-3.5 text-left transition backdrop-blur-2xl ${
-                  isUnread
-                    ? 'border-blue-400/35 bg-gradient-to-r from-blue-500/18 via-white/10 to-fuchsia-500/10 shadow-[0_12px_36px_rgba(59,130,246,.14)] hover:border-blue-400/50'
-                    : 'border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.08]'
+                  hasImportant
+                    ? 'border-red-400/60 bg-gradient-to-r from-red-500/25 via-red-500/10 to-white/5 shadow-[0_12px_36px_rgba(239,68,68,.25)] hover:border-red-300/70'
+                    : isUnread
+                      ? 'border-blue-400/35 bg-gradient-to-r from-blue-500/18 via-white/10 to-fuchsia-500/10 shadow-[0_12px_36px_rgba(59,130,246,.14)] hover:border-blue-400/50'
+                      : 'border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.08]'
                 }`}
               >
                 <div className="relative shrink-0">
@@ -456,6 +542,11 @@ export default function ChatTab({
                       }`}
                     >
                       {partnerName}
+                      {hasImportant && (
+                        <span className="ml-2 rounded-full bg-red-500 px-2 py-0.5 align-middle text-[10px] font-bold text-white">
+                          {t('moderatorImportantTitle')}
+                        </span>
+                      )}
                     </p>
                     <span
                       className={`shrink-0 text-[11px] ${

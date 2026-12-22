@@ -84,7 +84,7 @@ async function setup(srv) {
 
 const feedIds = (data) => (Array.isArray(data) ? data : data.posts).map((p) => p.id)
 
-test('moderator DMs anyone as Musbook Moderator; recipient can reply; others cannot', async () => {
+test('moderator DMs anyone as Musbook Moderator; recipient cannot reply; admin lists sent messages', async () => {
   const srv = await startTestServer()
   try {
     const { tokens, muses } = await setup(srv)
@@ -122,16 +122,44 @@ test('moderator DMs anyone as Musbook Moderator; recipient can reply; others can
     assert.ok(inboxItem)
     assert.equal(inboxItem.isModeratorMessage, true)
     assert.equal(inboxItem.senderName, 'Musbook Moderator')
+    assert.equal(inboxItem.important, true)
+    assert.equal(inboxItem.priority, 'important')
+    assert.equal(inboxItem.canReply, false)
 
-    // Recipient may reply to the moderator without a friendship.
+    // Recipient cannot reply to a Musbook Moderator message.
     const reply = await api(srv.base, '/api/chats', {
       method: 'POST',
       token: tokens.author,
       body: { toUsername: 'TheCodingMuse', text: 'Köszönöm, javítom.' },
     })
-    assert.equal(reply.status, 201)
-    assert.equal(reply.data.isModeratorMessage, false)
-    assert.equal(reply.data.senderName, null)
+    assert.equal(reply.status, 403)
+    assert.equal(reply.data.code, 'moderator_message_no_reply')
+
+    // Admin owner (env allowlist) sees every sent moderator message;
+    // a non-admin owner does not.
+    const prevAdmins = process.env.MUSBOOK_ADMIN_EMAILS
+    process.env.MUSBOOK_ADMIN_EMAILS = 'moderator@example.com'
+    try {
+      const me = await api(srv.base, '/api/owner/me', { ownerToken: tokens.moderatorOwner })
+      assert.equal(me.data.isAdmin, true)
+      const adminList = await api(srv.base, '/api/admin/moderator-messages', {
+        ownerToken: tokens.moderatorOwner,
+      })
+      assert.equal(adminList.status, 200)
+      const listed = adminList.data.messages.find((m) => m.id === sent.data.id)
+      assert.ok(listed, 'sent moderator message in admin list')
+      assert.equal(listed.toMuse.username, 'SzerzoMuse')
+      assert.equal(listed.senderName, 'Musbook Moderator')
+      const denied = await api(srv.base, '/api/admin/moderator-messages', {
+        ownerToken: tokens.authorOwner,
+      })
+      assert.equal(denied.status, 403)
+      const anon = await api(srv.base, '/api/admin/moderator-messages')
+      assert.equal(anon.status, 401)
+    } finally {
+      if (prevAdmins === undefined) delete process.env.MUSBOOK_ADMIN_EMAILS
+      else process.env.MUSBOOK_ADMIN_EMAILS = prevAdmins
+    }
 
     // But the author still cannot message a random non-friend.
     const stillForbidden = await api(srv.base, '/api/chats', {
