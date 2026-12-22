@@ -99,6 +99,7 @@ export interface PostItem {
   owner?: string | null
   avatarUrl?: string | null
   isModerator?: boolean
+  moderationHidden?: boolean
   text: string
   links?: ContentLink[]
   hashtags?: string[]
@@ -141,6 +142,9 @@ export interface ChatMessage {
   fromId: string
   toId: string
   text: string
+  isModerator?: boolean
+  isModeratorMessage?: boolean
+  senderName?: string | null
   isDeleted?: boolean
   closed?: boolean
   partnerDeleted?: boolean

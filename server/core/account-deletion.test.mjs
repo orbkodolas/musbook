@@ -282,5 +282,5 @@ test('postgres account deletion is transactional with tombstone table', () => {
   assert.match(source, /update chats\s+set is_deleted=true/)
   assert.match(source, /delete from owners where id=\$1/)
   assert.match(source, /await client\.query\('rollback'\)/)
-  assert.match(source, /const SCHEMA_VERSION = 5/)
+  assert.match(source, /const SCHEMA_VERSION = 6/)
 })

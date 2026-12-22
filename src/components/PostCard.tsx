@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronUp, Lock, MessageCircle, Pin, Shield, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
 import PostImage from './PostImage'
 import CommentsSection from './CommentsSection'
@@ -122,6 +122,12 @@ export default function PostCard({
                 {t('pinnedModeratorBadge')}
               </span>
             )}
+            {post.moderationHidden && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-red-400/35 bg-red-500/20 px-2 py-0.5 text-[10px] font-semibold text-red-200">
+                <EyeOff size={10} />
+                {t('moderationHiddenBadge')}
+              </span>
+            )}
             {post.visibility === 'friends' && (
               <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/15 px-2 py-0.5 text-[10px] text-fuchsia-200">
                 <Lock size={10} />
@@ -147,6 +153,12 @@ export default function PostCard({
           )}
         </div>
       </div>
+
+      {post.moderationHidden && (
+        <p className="mt-3 rounded-2xl border border-red-400/25 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-100">
+          {t('moderationHiddenNotice')}
+        </p>
+      )}
 
       {post.text && (
         <LinkedContent

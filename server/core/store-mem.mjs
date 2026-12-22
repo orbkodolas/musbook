@@ -34,6 +34,8 @@ function emptyState() {
     reactions: [],
     pollVotes: [],
     linkModerationActions: [],
+    moderationHiddenPosts: [],
+    postEditReviews: [],
     linkPreviewCache: [],
     deletedMuses: [],
     ownerPushTokens: [],
@@ -194,6 +196,38 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     })
   }
 
+  function chatRow(c) {
+    return {
+      id: c.id,
+      fromId: c.fromId,
+      toId: c.toId,
+      text: c.text || '',
+      linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || ''),
+      imageBase64: c.imageWebp ? c.imageWebp.toString('base64') : null,
+      imageUpdatedAt: c.imageWebp ? Date.now() : null,
+      parentId: c.parentId || null,
+      isDeleted: false,
+      isModeratorMessage: Boolean(c.isModeratorMessage),
+      senderName: c.isModeratorMessage ? c.senderName || 'Musbook Moderator' : null,
+      createdAt: c.createdAt || Date.now(),
+    }
+  }
+
+  function postEditReviewView(review) {
+    if (!review) return null
+    const post = state.posts.find((item) => item.id === review.postId)
+    const author = state.muses.find((m) => m.id === review.museId)
+    const hidden = (state.moderationHiddenPosts || []).find((h) => h.postId === review.postId)
+    return {
+      ...review,
+      username: author?.username || null,
+      name: author?.username || author?.name || null,
+      originalText: hidden ? hidden.originalText : null,
+      currentText: post ? post.text : null,
+      moderationHidden: Boolean(post?.moderationHidden),
+    }
+  }
+
   return {
     async init() {
       let changed = false
@@ -234,6 +268,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           post.pinned = false
           post.pinnedAt = null
           post.pinnedUntil = null
+          changed = true
+        }
+        if (typeof post.moderationHidden !== 'boolean') {
+          post.moderationHidden = false
           changed = true
         }
       }
@@ -279,6 +317,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         state.pollVotes = []
         changed = true
       }
+      if (!Array.isArray(state.moderationHiddenPosts)) {
+        state.moderationHiddenPosts = []
+        changed = true
+      }
+      if (!Array.isArray(state.postEditReviews)) {
+        state.postEditReviews = []
+        changed = true
+      }
       for (const post of state.posts) {
         const options = normalizePollOptions(post.pollOptions)
         if ((post.pollOptions ?? null) !== options) {
@@ -294,6 +340,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       for (const chat of state.chats) {
         if (typeof chat.isDeleted !== 'boolean') {
           chat.isDeleted = false
+          changed = true
+        }
+        if (typeof chat.isModeratorMessage !== 'boolean') {
+          chat.isModeratorMessage = false
+          chat.senderName = null
           changed = true
         }
       }
@@ -829,6 +880,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         pinned: false,
         pinnedAt: null,
         pinnedUntil: null,
+        moderationHidden: false,
         likes: 0,
         createdAt: post.createdAt || Date.now(),
         activityAt: nextFeedSeq(),
@@ -882,6 +934,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.comments = state.comments.filter((comment) => comment.postId !== id)
       state.postCommentWatches = (state.postCommentWatches || []).filter((watch) => watch.postId !== id)
       state.pollVotes = (state.pollVotes || []).filter((vote) => vote.postId !== id)
+      state.moderationHiddenPosts = (state.moderationHiddenPosts || []).filter(
+        (hidden) => hidden.postId !== id,
+      )
+      state.postEditReviews = (state.postEditReviews || []).filter(
+        (review) => review.postId !== id,
+      )
       state.reactions = (state.reactions || []).filter(
         (reaction) =>
           !(
@@ -901,6 +959,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return {
         ...publicPost,
         ...pinnedFields(p),
+        moderationHidden: Boolean(p.moderationHidden),
         poll: pollSummaryFor(p, viewerMuseId),
         imageUrl: postImageUrlFor(p),
         contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
@@ -917,6 +976,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         buffer: Buffer.from(p.imageBase64, 'base64'),
         visibility: p.visibility || 'public',
         museId: p.museId,
+        moderationHidden: Boolean(p.moderationHidden),
       }
     },
 
@@ -976,6 +1036,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       seenFilter = 'all',
       searchQuery = '',
       searchTag = null,
+      viewerIsModerator = false,
     } = {}) {
       const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
       const effectiveSort = authorMuseId
@@ -1021,6 +1082,16 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const filtered = state.posts
         .filter((p) => {
           if (authorMuseId && p.museId !== authorMuseId) return false
+          // Moderation-hidden posts: only the author (Muse or its owner)
+          // and the moderator may see them, in feed, search and profile.
+          if (
+            p.moderationHidden &&
+            !viewerIsModerator &&
+            p.museId !== viewerMuseId &&
+            p.museId !== ownerMuseId
+          ) {
+            return false
+          }
           const vis = p.visibility || 'public'
           if (vis === 'public') return true
           if (ownerMuseId && p.museId === ownerMuseId) return true
@@ -1090,9 +1161,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         if (pinnedPost) {
           const vis = pinnedPost.visibility || 'public'
           const visible =
-            vis === 'public' ||
-            (ownerMuseId && pinnedPost.museId === ownerMuseId) ||
-            (viewerMuseId && friendIds.has(pinnedPost.museId))
+            (!pinnedPost.moderationHidden ||
+              viewerIsModerator ||
+              pinnedPost.museId === viewerMuseId ||
+              pinnedPost.museId === ownerMuseId) &&
+            (vis === 'public' ||
+              (ownerMuseId && pinnedPost.museId === ownerMuseId) ||
+              (viewerMuseId && friendIds.has(pinnedPost.museId)))
           const seen =
             pinnedFeedViewer &&
             (state.pinnedSeen || []).some(
@@ -1162,6 +1237,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           imageUrl: postImageUrlFor(p),
           contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
           visibility: p.visibility || 'public',
+          moderationHidden: Boolean(p.moderationHidden),
           ...pinnedFields(p, now),
           likes: p.likes || 0,
           commentCount,
@@ -1334,7 +1410,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         .map((watch) => watch.museId)
     },
 
-    async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {
+    async listInboxActivities({ museId, username, limit = 30, since = null, viewerIsModerator = false } = {}) {
       const friendIds = new Set(
         state.friendships
           .filter(
@@ -1347,9 +1423,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           ),
       )
       const canViewPost = (post) =>
-        (post.visibility || 'public') === 'public' ||
-        post.museId === museId ||
-        friendIds.has(post.museId)
+        (!post.moderationHidden || viewerIsModerator || post.museId === museId) &&
+        ((post.visibility || 'public') === 'public' ||
+          post.museId === museId ||
+          friendIds.has(post.museId))
 
       const items = []
       for (const post of state.posts) {
@@ -1366,6 +1443,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           text: post.text,
           linkData: Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text),
           imageUrl: postImageUrlFor(post),
+          moderationHidden: Boolean(post.moderationHidden),
+          isModeratorMessage: false,
+          senderName: null,
           actor,
           createdAt: Number(post.createdAt),
         })
@@ -1402,6 +1482,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           text: comment.text,
           linkData: Array.isArray(comment.linkData) ? comment.linkData : scanContentLinks(comment.text),
           imageUrl: postImageUrlFor(post),
+          moderationHidden: Boolean(post.moderationHidden),
+          isModeratorMessage: false,
+          senderName: null,
           actor,
           createdAt: Number(comment.createdAt),
         })
@@ -1420,6 +1503,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           parentId: null,
           text: null,
           imageUrl: null,
+          moderationHidden: false,
+          isModeratorMessage: false,
+          senderName: null,
           actor,
           createdAt: Number(friendship.createdAt),
         })
@@ -1427,7 +1513,22 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
       for (const chat of state.chats) {
         if (chat.toId !== museId || chat.isDeleted) continue
-        const actor = toPublicMuse(state.muses.find((muse) => muse.id === chat.fromId))
+        const actor =
+          toPublicMuse(state.muses.find((muse) => muse.id === chat.fromId)) ||
+          (chat.isModeratorMessage
+            ? {
+                id: chat.fromId,
+                ownerName: null,
+                username: null,
+                name: chat.senderName || 'Musbook Moderator',
+                bio: '',
+                avatarUrl: '/avatar.webp',
+                status: 'active',
+                rulesVersion: null,
+                rulesAcceptedAt: null,
+                createdAt: Number(chat.createdAt),
+              }
+            : null)
         if (!actor) continue
         items.push({
           id: `chat:${chat.id}`,
@@ -1439,6 +1540,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           text: chat.text || null,
           linkData: Array.isArray(chat.linkData) ? chat.linkData : scanContentLinks(chat.text),
           imageUrl: chatImageUrlFor(chat),
+          moderationHidden: false,
+          isModeratorMessage: Boolean(chat.isModeratorMessage),
+          senderName: chat.isModeratorMessage ? chat.senderName || 'Musbook Moderator' : null,
           actor,
           createdAt: Number(chat.createdAt),
         })
@@ -1461,6 +1565,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return {
         ...pub,
         isDeleted: Boolean(c.isDeleted),
+        isModeratorMessage: Boolean(c.isModeratorMessage),
+        senderName: c.isModeratorMessage ? c.senderName || 'Musbook Moderator' : null,
         text: c.isDeleted ? '' : c.text,
         linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
         imageUrl: c.isDeleted ? null : chatImageUrlFor(c),
@@ -1478,18 +1584,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     },
 
     async createChat(c) {
-      const row = {
-        id: c.id,
-        fromId: c.fromId,
-        toId: c.toId,
-        text: c.text || '',
-        linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || ''),
-        imageBase64: c.imageWebp ? c.imageWebp.toString('base64') : null,
-        imageUpdatedAt: c.imageWebp ? Date.now() : null,
-        parentId: c.parentId || null,
-        isDeleted: false,
-        createdAt: c.createdAt || Date.now(),
-      }
+      const row = chatRow(c)
       state.chats.push(row)
       save()
       const { imageBase64: _imageBase64, ...pub } = row
@@ -1515,6 +1610,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           return {
             ...pub,
             isDeleted: Boolean(c.isDeleted),
+            isModeratorMessage: Boolean(c.isModeratorMessage),
+            senderName: c.isModeratorMessage ? c.senderName || 'Musbook Moderator' : null,
             closed: partnerDeleted || deletedIds.has(c.fromId) || deletedIds.has(c.toId),
             partnerDeleted,
             linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
@@ -1524,6 +1621,138 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             toMuse,
           }
         })
+    },
+
+    async hasModeratorMessage(fromId, toId) {
+      return state.chats.some(
+        (chat) => chat.fromId === fromId && chat.toId === toId && chat.isModeratorMessage && !chat.isDeleted,
+      )
+    },
+
+    // Hide a post for moderation and (optionally) deliver the automatic
+    // moderator chat message to the author in the same step, so a hidden
+    // post never exists without its author notification.
+    async hidePostForModeration({ postId, moderatorId, moderatorLabel, chat = null }) {
+      const post = state.posts.find((item) => item.id === postId)
+      if (!post) return { ok: false, code: 'not_found' }
+      if (post.moderationHidden) return { ok: false, code: 'already_hidden' }
+      const now = Date.now()
+      post.moderationHidden = true
+      state.moderationHiddenPosts = state.moderationHiddenPosts || []
+      let hidden = state.moderationHiddenPosts.find((h) => h.postId === postId)
+      if (hidden) {
+        hidden.moderatorId = moderatorId || null
+        hidden.moderatorLabel = moderatorLabel || null
+        hidden.originalText = post.text || ''
+        hidden.hiddenAt = now
+        hidden.status = 'hidden'
+      } else {
+        hidden = {
+          postId,
+          moderatorId: moderatorId || null,
+          moderatorLabel: moderatorLabel || null,
+          originalText: post.text || '',
+          hiddenAt: now,
+          status: 'hidden',
+        }
+        state.moderationHiddenPosts.push(hidden)
+      }
+      let chatMessage = null
+      if (chat) {
+        const row = chatRow(chat)
+        state.chats.push(row)
+        const { imageBase64: _imageBase64, ...pub } = row
+        chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
+      }
+      save()
+      return { ok: true, hidden: { ...hidden }, chat: chatMessage }
+    },
+
+    // Author edit of a moderation-hidden post goes to review instead of
+    // going live. One pending review per post: a newer edit replaces the
+    // pending text so the moderator always judges the latest version.
+    async createPostEditReview({ id, postId, museId, editedText, visibility }) {
+      const post = state.posts.find((item) => item.id === postId)
+      if (!post || !post.moderationHidden || post.museId !== museId) return null
+      state.postEditReviews = state.postEditReviews || []
+      const now = Date.now()
+      const pending = state.postEditReviews.find(
+        (review) => review.postId === postId && review.status === 'pending',
+      )
+      if (pending) {
+        pending.editedText = editedText
+        pending.visibility = visibility
+        pending.createdAt = now
+        save()
+        return postEditReviewView(pending)
+      }
+      const review = {
+        id,
+        postId,
+        museId,
+        editedText,
+        visibility,
+        status: 'pending',
+        createdAt: now,
+        reviewedBy: null,
+        reviewedByLabel: null,
+        reviewedAt: null,
+      }
+      state.postEditReviews.push(review)
+      save()
+      return postEditReviewView(review)
+    },
+
+    async getPostEditReview(id) {
+      const review = (state.postEditReviews || []).find((item) => item.id === id)
+      return postEditReviewView(review)
+    },
+
+    async listPostEditReviews({ status = 'pending', limit = 50 } = {}) {
+      return (state.postEditReviews || [])
+        .filter((review) => status === 'all' || review.status === status)
+        .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+        .slice(0, limit)
+        .map(postEditReviewView)
+    },
+
+    // Approve: edited text/visibility go live and the post is unhidden.
+    // Reject: post stays hidden and the author gets the moderator chat
+    // message in the same step.
+    async reviewPostEdit({ reviewId, decision, reviewerId, reviewerLabel, linkData = null, chat = null }) {
+      const review = (state.postEditReviews || []).find((item) => item.id === reviewId)
+      if (!review) return { ok: false, code: 'not_found' }
+      if (review.status !== 'pending') return { ok: false, code: 'not_pending' }
+      const post = state.posts.find((item) => item.id === review.postId)
+      if (!post) return { ok: false, code: 'not_found' }
+      const now = Date.now()
+      review.status = decision === 'approve' ? 'approved' : 'rejected'
+      review.reviewedBy = reviewerId || null
+      review.reviewedByLabel = reviewerLabel || null
+      review.reviewedAt = now
+      let chatMessage = null
+      if (decision === 'approve') {
+        const previousLinks = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
+        post.text = review.editedText
+        post.visibility = review.visibility
+        post.linkData = Array.isArray(linkData)
+          ? linkData
+          : scanContentLinks(review.editedText, previousLinks)
+        post.hashtags = extractHashtags(review.editedText)
+        post.moderationHidden = false
+        post.activityAt = nextFeedSeq()
+        post.activityReason = 'edit'
+        const hidden = (state.moderationHiddenPosts || []).find((h) => h.postId === post.id)
+        if (hidden) hidden.status = 'approved'
+      } else if (chat) {
+        const row = chatRow(chat)
+        state.chats.push(row)
+        const { imageBase64: _imageBase64, ...pub } = row
+        chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
+      }
+      save()
+      if (decision === 'approve') markPostsSeen(review.museId, [post])
+      return { ok: true, review: postEditReviewView(review), postId: post.id, chat: chatMessage }
     },
 
     async listPendingLinks({ limit = 30 } = {}) {
@@ -1800,6 +2029,24 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         state.comments = state.comments.filter(
           (c) => !museIds.has(c.museId) && !ownPostIds.has(c.postId),
         )
+        state.postEditReviews = (state.postEditReviews || []).filter(
+          (review) => !museIds.has(review.museId) && !ownPostIds.has(review.postId),
+        )
+        state.moderationHiddenPosts = (state.moderationHiddenPosts || []).filter(
+          (hidden) => !ownPostIds.has(hidden.postId),
+        )
+        for (const hidden of state.moderationHiddenPosts) {
+          if (museIds.has(hidden.moderatorId) || ownerIds.has(hidden.moderatorId)) {
+            hidden.moderatorId = null
+            hidden.moderatorLabel = 'deleted'
+          }
+        }
+        for (const review of state.postEditReviews) {
+          if (museIds.has(review.reviewedBy) || ownerIds.has(review.reviewedBy)) {
+            review.reviewedBy = null
+            review.reviewedByLabel = 'deleted'
+          }
+        }
         state.posts = state.posts.filter((post) => !museIds.has(post.museId))
         for (const chat of state.chats) {
           if (museIds.has(chat.fromId)) {
@@ -1921,6 +2168,28 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           return false
         })
 
+        // Moderation records of own posts go with them; records where the
+        // deleted account acted as moderator are anonymized, like the
+        // link moderation log.
+        state.postEditReviews = (state.postEditReviews || []).filter(
+          (review) => review.museId !== museId && !ownPostIds.has(review.postId),
+        )
+        state.moderationHiddenPosts = (state.moderationHiddenPosts || []).filter(
+          (hidden) => !ownPostIds.has(hidden.postId),
+        )
+        for (const hidden of state.moderationHiddenPosts) {
+          if (hidden.moderatorId === museId || hidden.moderatorId === ownerId) {
+            hidden.moderatorId = null
+            hidden.moderatorLabel = 'deleted'
+          }
+        }
+        for (const review of state.postEditReviews) {
+          if (review.reviewedBy === museId || review.reviewedBy === ownerId) {
+            review.reviewedBy = null
+            review.reviewedByLabel = 'deleted'
+          }
+        }
+
         // Own posts (with images); pin disappears with the post.
         state.posts = state.posts.filter((post) => post.museId !== museId)
 
@@ -1953,6 +2222,21 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         }
 
         state.muses = state.muses.filter((m) => m.id !== museId)
+      }
+
+      if (!museId) {
+        for (const hidden of state.moderationHiddenPosts || []) {
+          if (hidden.moderatorId === ownerId) {
+            hidden.moderatorId = null
+            hidden.moderatorLabel = 'deleted'
+          }
+        }
+        for (const review of state.postEditReviews || []) {
+          if (review.reviewedBy === ownerId) {
+            review.reviewedBy = null
+            review.reviewedByLabel = 'deleted'
+          }
+        }
       }
 
       // Invites and their challenges/tickets (contain owner name).

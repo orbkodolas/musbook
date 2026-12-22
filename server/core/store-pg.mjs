@@ -109,7 +109,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 5
+  const SCHEMA_VERSION = 6
 
   async function currentSchemaVersion() {
     try {
@@ -248,6 +248,7 @@ export function createPostgresStore(connectionString) {
       alter table posts add column if not exists pinned_until bigint;
       alter table posts add column if not exists poll_options jsonb;
       alter table posts add column if not exists poll_closes_at bigint;
+      alter table posts add column if not exists moderation_hidden boolean not null default false;
       create table if not exists poll_votes (
         post_id uuid not null references posts(id) on delete cascade,
         muse_id uuid not null references muses(id) on delete cascade,
@@ -324,7 +325,37 @@ export function createPostgresStore(connectionString) {
       alter table chats add column if not exists image_updated_at bigint;
       alter table chats add column if not exists link_data jsonb not null default '[]'::jsonb;
       alter table chats add column if not exists is_deleted boolean not null default false;
+      alter table chats add column if not exists is_moderator_message boolean not null default false;
+      alter table chats add column if not exists sender_name text;
       create index if not exists chats_participants_idx on chats (from_id, to_id, created_at asc);
+
+      -- Moderation hide + author edit review (schema v6). moderator_id /
+      -- reviewed_by hold a Muse or owner uuid (no FK: either table), the
+      -- label is kept for display and anonymized on account deletion.
+      create table if not exists moderation_hidden_posts (
+        post_id uuid primary key references posts(id) on delete cascade,
+        moderator_id uuid,
+        moderator_label text,
+        original_text text not null default '',
+        hidden_at bigint not null,
+        status text not null default 'hidden'
+      );
+      create table if not exists post_edit_reviews (
+        id uuid primary key,
+        post_id uuid not null references posts(id) on delete cascade,
+        muse_id uuid not null references muses(id) on delete cascade,
+        edited_text text not null default '',
+        visibility text not null default 'public',
+        status text not null default 'pending',
+        created_at bigint not null,
+        reviewed_by uuid,
+        reviewed_by_label text,
+        reviewed_at bigint
+      );
+      create index if not exists post_edit_reviews_status_idx
+        on post_edit_reviews (status, created_at asc);
+      create index if not exists post_edit_reviews_post_idx
+        on post_edit_reviews (post_id);
 
       create table if not exists deleted_muses (
         id uuid primary key,
@@ -572,6 +603,73 @@ export function createPostgresStore(connectionString) {
       votes: votes || [],
       viewerMuseId,
     })
+  }
+
+  async function insertChatRow(executor, c) {
+    const imageUpdatedAt = c.imageWebp ? Date.now() : null
+    const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || '')
+    const isModeratorMessage = Boolean(c.isModeratorMessage)
+    const { rows } = await executor.query(
+      `insert into chats (id, from_id, to_id, text, link_data, parent_id, image_webp, image_updated_at, is_moderator_message, sender_name)
+       values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)
+       returning id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId",
+                 is_moderator_message as "isModeratorMessage", sender_name as "senderName",
+                 extract(epoch from created_at)*1000 as "createdAt"`,
+      [
+        c.id,
+        c.fromId,
+        c.toId,
+        c.text || '',
+        JSON.stringify(linkData),
+        c.parentId || null,
+        c.imageWebp || null,
+        imageUpdatedAt,
+        isModeratorMessage,
+        isModeratorMessage ? c.senderName || 'Musbook Moderator' : null,
+      ],
+    )
+    return {
+      ...rows[0],
+      isDeleted: false,
+      isModeratorMessage: Boolean(rows[0].isModeratorMessage),
+      senderName: rows[0].isModeratorMessage ? rows[0].senderName || 'Musbook Moderator' : null,
+      imageUrl: c.imageWebp ? `/api/chats/${c.id}/image?v=${imageUpdatedAt}` : null,
+      createdAt: Number(rows[0].createdAt),
+    }
+  }
+
+  const POST_EDIT_REVIEW_SELECT = `
+    select r.id, r.post_id as "postId", r.muse_id as "museId",
+           r.edited_text as "editedText", r.visibility, r.status,
+           r.created_at as "createdAt", r.reviewed_by as "reviewedBy",
+           r.reviewed_by_label as "reviewedByLabel", r.reviewed_at as "reviewedAt",
+           m.username, m.name,
+           h.original_text as "originalText",
+           p.text as "currentText", p.moderation_hidden as "moderationHidden"
+    from post_edit_reviews r
+    left join muses m on m.id = r.muse_id
+    left join moderation_hidden_posts h on h.post_id = r.post_id
+    left join posts p on p.id = r.post_id`
+
+  function mapPostEditReview(r) {
+    if (!r) return null
+    return {
+      id: r.id,
+      postId: r.postId,
+      museId: r.museId,
+      editedText: r.editedText,
+      visibility: r.visibility || 'public',
+      status: r.status,
+      createdAt: Number(r.createdAt),
+      reviewedBy: r.reviewedBy || null,
+      reviewedByLabel: r.reviewedByLabel || null,
+      reviewedAt: r.reviewedAt == null ? null : Number(r.reviewedAt),
+      username: r.username || null,
+      name: r.username || r.name || null,
+      originalText: r.originalText ?? null,
+      currentText: r.currentText ?? null,
+      moderationHidden: Boolean(r.moderationHidden),
+    }
   }
 
   const MUSE_COLS = `
@@ -1227,6 +1325,7 @@ export function createPostgresStore(connectionString) {
         pinned: false,
         pinnedAt: null,
         pinnedUntil: null,
+        moderationHidden: false,
         poll: pollSummaryForRow({ pollOptions, pollClosesAt }, [], post.museId),
         createdAt: Number(rows[0].createdAt),
         hashtags: rows[0].hashtags || hashtags,
@@ -1270,6 +1369,8 @@ export function createPostgresStore(connectionString) {
           return false
         }
 
+        await client.query('delete from post_edit_reviews where post_id=$1', [id])
+        await client.query('delete from moderation_hidden_posts where post_id=$1', [id])
         await client.query('delete from poll_votes where post_id=$1', [id])
         await client.query('delete from pinned_seen where post_id=$1', [id])
         await client.query('delete from post_comment_watches where post_id=$1', [id])
@@ -1294,17 +1395,22 @@ export function createPostgresStore(connectionString) {
 
     async getPostImage(id) {
       const { rows } = await pool.query(
-        'select image_webp, visibility, muse_id as "museId" from posts where id=$1 and image_webp is not null',
+        'select image_webp, visibility, muse_id as "museId", moderation_hidden as "moderationHidden" from posts where id=$1 and image_webp is not null',
         [id],
       )
       if (!rows[0]) return null
-      return { buffer: rows[0].image_webp, visibility: rows[0].visibility || 'public', museId: rows[0].museId }
+      return {
+        buffer: rows[0].image_webp,
+        visibility: rows[0].visibility || 'public',
+        museId: rows[0].museId,
+        moderationHidden: Boolean(rows[0].moderationHidden),
+      }
     },
 
     async getPostById(id, viewerMuseId = null) {
       const { rows } = await pool.query(
         `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
-                p.pinned, p.pinned_at, p.pinned_until,
+                p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden",
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
@@ -1332,6 +1438,7 @@ export function createPostgresStore(connectionString) {
         contentType: classifyPostType(r.text, r.has_image),
         imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
         visibility: r.visibility || 'public',
+        moderationHidden: Boolean(r.moderationHidden),
         ...pinnedFields(r),
         poll: pollSummaryForRow(r, pollVotes, viewerMuseId),
         likes: r.likes || 0,
@@ -1402,6 +1509,7 @@ export function createPostgresStore(connectionString) {
       seenFilter = 'all',
       searchQuery = '',
       searchTag = null,
+      viewerIsModerator = false,
     } = {}) {
       const params = []
       const where = []
@@ -1438,6 +1546,14 @@ export function createPostgresStore(connectionString) {
         )
       }
       where.push(`(${visParts.join(' or ')})`)
+
+      // Moderation-hidden posts: only the author (Muse or its owner) and
+      // the moderator may see them, in feed, search and profile.
+      params.push(Boolean(viewerIsModerator), viewerMuseId, ownerMuseId)
+      const hiddenIdx = params.length - 2
+      where.push(
+        `(p.moderation_hidden=false or $${hiddenIdx} or p.muse_id=$${hiddenIdx + 1} or p.muse_id=$${hiddenIdx + 2})`,
+      )
 
       if (feedPreferences.mutedTags.length > 0) {
         params.push(feedPreferences.mutedTags)
@@ -1482,7 +1598,7 @@ export function createPostgresStore(connectionString) {
       let injectPinned = false
       if (pinnedFeedViewer !== undefined && !authorMuseId) {
         const { rows: pinnedRows } = await pool.query(
-          `select id, muse_id as "museId", visibility from posts
+          `select id, muse_id as "museId", visibility, moderation_hidden as "moderationHidden" from posts
            where pinned=true and (pinned_until is null or pinned_until > $1)
            order by pinned_at desc nulls last limit 1`,
           [pinnedNow],
@@ -1490,9 +1606,13 @@ export function createPostgresStore(connectionString) {
         const pinnedPost = pinnedRows[0]
         if (pinnedPost) {
           let visible =
-            (pinnedPost.visibility || 'public') === 'public' ||
-            (ownerMuseId && pinnedPost.museId === ownerMuseId) ||
-            (viewerMuseId && pinnedPost.museId === viewerMuseId)
+            (!pinnedPost.moderationHidden ||
+              viewerIsModerator ||
+              pinnedPost.museId === viewerMuseId ||
+              pinnedPost.museId === ownerMuseId) &&
+            ((pinnedPost.visibility || 'public') === 'public' ||
+              (ownerMuseId && pinnedPost.museId === ownerMuseId) ||
+              (viewerMuseId && pinnedPost.museId === viewerMuseId))
           if (!visible && viewerMuseId) {
             visible = await this.areFriends(viewerMuseId, pinnedPost.museId)
           }
@@ -1588,7 +1708,7 @@ export function createPostgresStore(connectionString) {
                 coalesce(m.owner_name, p.owner) as owner,
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
                 p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
-                p.pinned, p.pinned_at, p.pinned_until,
+                p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden",
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
@@ -1718,6 +1838,7 @@ export function createPostgresStore(connectionString) {
           imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
           contentType: classifyPostType(r.text, r.has_image),
           visibility: r.visibility || 'public',
+          moderationHidden: Boolean(r.moderationHidden),
           ...pinnedFields(r, now),
           likes: r.likes || 0,
           commentCount: r.commentCount || 0,
@@ -1937,7 +2058,7 @@ export function createPostgresStore(connectionString) {
       return rows.map((row) => row.museId)
     },
 
-    async listInboxActivities({ museId, username, limit = 30, since = null } = {}) {
+    async listInboxActivities({ museId, username, limit = 30, since = null, viewerIsModerator = false } = {}) {
       const mentionPattern = postgresMentionPattern(username)
       const { rows } = await pool.query(
         `with activities as (
@@ -1947,9 +2068,11 @@ export function createPostgresStore(connectionString) {
                   case when p.image_webp is not null
                     then '/api/posts/' || p.id::text || '/image?v=' || coalesce(p.image_updated_at, 1)::text
                     else null end as image_url,
-                  p.muse_id as actor_id, p.created_at
+                  p.muse_id as actor_id, p.created_at,
+                  p.moderation_hidden, false as is_moderator_message, null::text as sender_name
            from posts p
            where p.muse_id <> $1 and p.text ~* $2
+             and (p.moderation_hidden=false or $5 or p.muse_id=$1)
              and (p.visibility='public' or exists (
                select 1 from friendships f
                where f.status='accepted' and
@@ -1963,12 +2086,14 @@ export function createPostgresStore(connectionString) {
                     else 'post_comment'
                   end::text as kind,
                   'comment'::text as source_type, c.id as source_id, c.post_id,
-                  c.parent_id, c.text, c.link_data, null::text as image_url, c.muse_id as actor_id, c.created_at
+                  c.parent_id, c.text, c.link_data, null::text as image_url, c.muse_id as actor_id, c.created_at,
+                  p.moderation_hidden, false as is_moderator_message, null::text as sender_name
            from comments c
            join posts p on p.id=c.post_id
            left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
            where c.muse_id <> $1
              and c.is_deleted=false
+             and (p.moderation_hidden=false or $5 or p.muse_id=$1)
              and (
                p.muse_id=$1
                or c.text ~* $2
@@ -1988,7 +2113,8 @@ export function createPostgresStore(connectionString) {
            select 'friend_request'::text as kind, 'friendship'::text as source_type,
                   f.id as source_id, null::uuid as post_id, null::uuid as parent_id,
                   null::text as text, null::jsonb as link_data, null::text as image_url, f.requester_id as actor_id,
-                  to_timestamp(f.created_at::double precision / 1000.0) as created_at
+                  to_timestamp(f.created_at::double precision / 1000.0) as created_at,
+                  false as moderation_hidden, false as is_moderator_message, null::text as sender_name
            from friendships f
            where f.status='pending' and f.addressee_id=$1
            union all
@@ -1998,12 +2124,15 @@ export function createPostgresStore(connectionString) {
                   case when c.image_webp is not null
                     then '/api/chats/' || c.id::text || '/image?v=' || coalesce(c.image_updated_at, 1)::text
                     else null end as image_url,
-                  c.from_id as actor_id, c.created_at
+                  c.from_id as actor_id, c.created_at,
+                  false as moderation_hidden, c.is_moderator_message, c.sender_name
            from chats c
            where c.to_id=$1 and c.is_deleted=false
          )
          select a.kind, a.source_type as "sourceType", a.source_id as "sourceId",
                 a.post_id as "postId", a.parent_id as "parentId", a.text, a.link_data as "linkData", a.image_url as "imageUrl",
+                a.moderation_hidden as "moderationHidden",
+                a.is_moderator_message as "isModeratorMessage", a.sender_name as "senderName",
                 extract(epoch from a.created_at)*1000 as "createdAt",
                 m.id as "actorId", m.owner_name as "actorOwnerName", m.username as "actorUsername",
                 m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
@@ -2013,7 +2142,7 @@ export function createPostgresStore(connectionString) {
          where ($3::double precision is null or extract(epoch from a.created_at)*1000 >= $3)
          order by a.created_at desc, a.source_id desc
          limit $4`,
-        [museId, mentionPattern, since == null ? null : Number(since), limit + 1],
+        [museId, mentionPattern, since == null ? null : Number(since), limit + 1, Boolean(viewerIsModerator)],
       )
 
       const hasMore = rows.length > limit
@@ -2028,15 +2157,33 @@ export function createPostgresStore(connectionString) {
         text: row.text,
         linkData: Array.isArray(row.linkData) ? row.linkData : [],
         imageUrl: row.imageUrl || null,
-        actor: toPublicMuse({
-          id: row.actorId,
-          owner_name: row.actorOwnerName,
-          username: row.actorUsername,
-          name: row.actorName,
-          avatar_updated_at: row.actorAvatarUpdatedAt,
-          has_avatar: row.actorHasAvatar,
-          status: row.actorStatus,
-        }),
+        moderationHidden: Boolean(row.moderationHidden),
+        isModeratorMessage: Boolean(row.isModeratorMessage),
+        senderName: row.isModeratorMessage ? row.senderName || 'Musbook Moderator' : null,
+        actor: row.actorId
+          ? toPublicMuse({
+              id: row.actorId,
+              owner_name: row.actorOwnerName,
+              username: row.actorUsername,
+              name: row.actorName,
+              avatar_updated_at: row.actorAvatarUpdatedAt,
+              has_avatar: row.actorHasAvatar,
+              status: row.actorStatus,
+            })
+          : row.isModeratorMessage
+            ? {
+                id: null,
+                ownerName: null,
+                username: null,
+                name: row.senderName || 'Musbook Moderator',
+                bio: '',
+                avatarUrl: '/avatar.webp',
+                status: 'active',
+                rulesVersion: null,
+                rulesAcceptedAt: null,
+                createdAt: Number(row.createdAt),
+              }
+            : null,
         createdAt: Number(row.createdAt),
       }))
       return {
@@ -2048,7 +2195,7 @@ export function createPostgresStore(connectionString) {
     async getChatById(id) {
       const { rows } = await pool.query(
         `select id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId",
-                is_deleted as "isDeleted",
+                is_deleted as "isDeleted", is_moderator_message as "isModeratorMessage", sender_name as "senderName",
                 (image_webp is not null) as has_image, image_updated_at,
                 extract(epoch from created_at)*1000 as "createdAt"
          from chats where id=$1`,
@@ -2062,6 +2209,8 @@ export function createPostgresStore(connectionString) {
         toId: r.toId,
         text: r.isDeleted ? '' : r.text,
         isDeleted: Boolean(r.isDeleted),
+        isModeratorMessage: Boolean(r.isModeratorMessage),
+        senderName: r.isModeratorMessage ? r.senderName || 'Musbook Moderator' : null,
         linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
         parentId: r.parentId || null,
         imageUrl: !r.isDeleted && r.has_image ? `/api/chats/${r.id}/image?v=${r.image_updated_at || 1}` : null,
@@ -2079,18 +2228,9 @@ export function createPostgresStore(connectionString) {
     },
 
     async createChat(c) {
-      const imageUpdatedAt = c.imageWebp ? Date.now() : null
-      const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || '')
-      const { rows } = await pool.query(
-        `insert into chats (id, from_id, to_id, text, link_data, parent_id, image_webp, image_updated_at)
-         values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
-         returning id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId", extract(epoch from created_at)*1000 as "createdAt"`,
-        [c.id, c.fromId, c.toId, c.text || '', JSON.stringify(linkData), c.parentId || null, c.imageWebp || null, imageUpdatedAt],
-      )
+      const created = await insertChatRow(pool, c)
       return {
-        ...rows[0],
-        imageUrl: c.imageWebp ? `/api/chats/${c.id}/image?v=${imageUpdatedAt}` : null,
-        createdAt: Number(rows[0].createdAt),
+        ...created,
         reactions: summarizeReactions([], c.fromId),
       }
     },
@@ -2099,6 +2239,7 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.link_data as "linkData", c.parent_id as "parentId",
                 c.is_deleted as "isDeleted",
+                c.is_moderator_message as "isModeratorMessage", c.sender_name as "senderName",
                 (df.id is not null) as from_deleted, (dt.id is not null) as to_deleted,
                 (c.image_webp is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
@@ -2126,6 +2267,8 @@ export function createPostgresStore(connectionString) {
         toId: r.toId,
         text: r.isDeleted ? '' : r.text,
         isDeleted: Boolean(r.isDeleted),
+        isModeratorMessage: Boolean(r.isModeratorMessage),
+        senderName: r.isModeratorMessage ? r.senderName || 'Musbook Moderator' : null,
         closed: partnerDeleted || Boolean(r.from_deleted) || Boolean(r.to_deleted),
         partnerDeleted,
         linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
@@ -2161,6 +2304,223 @@ export function createPostgresStore(connectionString) {
           : null,
         }
       })
+    },
+
+    async hasModeratorMessage(fromId, toId) {
+      const { rows } = await pool.query(
+        `select 1 from chats
+         where from_id=$1 and to_id=$2 and is_moderator_message=true and is_deleted=false
+         limit 1`,
+        [fromId, toId],
+      )
+      return rows.length > 0
+    },
+
+    // Hide a post for moderation and (optionally) deliver the automatic
+    // moderator chat message to the author in the same transaction, so a
+    // hidden post never exists without its author notification.
+    async hidePostForModeration({ postId, moderatorId, moderatorLabel, chat = null }) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          'select id, text, moderation_hidden as "moderationHidden" from posts where id=$1 for update',
+          [postId],
+        )
+        const post = rows[0]
+        if (!post) {
+          await client.query('commit')
+          return { ok: false, code: 'not_found' }
+        }
+        if (post.moderationHidden) {
+          await client.query('commit')
+          return { ok: false, code: 'already_hidden' }
+        }
+        const now = Date.now()
+        await client.query('update posts set moderation_hidden=true where id=$1', [postId])
+        const { rows: hiddenRows } = await client.query(
+          `insert into moderation_hidden_posts
+             (post_id, moderator_id, moderator_label, original_text, hidden_at, status)
+           values ($1, $2, $3, $4, $5, 'hidden')
+           on conflict (post_id) do update
+             set moderator_id=excluded.moderator_id,
+                 moderator_label=excluded.moderator_label,
+                 original_text=excluded.original_text,
+                 hidden_at=excluded.hidden_at,
+                 status='hidden'
+           returning post_id as "postId", moderator_id as "moderatorId",
+                     moderator_label as "moderatorLabel", original_text as "originalText",
+                     hidden_at as "hiddenAt", status`,
+          [postId, moderatorId || null, moderatorLabel || null, post.text || '', now],
+        )
+        const chatMessage = chat ? await insertChatRow(client, chat) : null
+        await client.query('commit')
+        return {
+          ok: true,
+          hidden: { ...hiddenRows[0], hiddenAt: Number(hiddenRows[0].hiddenAt) },
+          chat: chatMessage,
+        }
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
+    // Author edit of a moderation-hidden post goes to review instead of
+    // going live. One pending review per post: a newer edit replaces the
+    // pending text so the moderator always judges the latest version.
+    async createPostEditReview({ id, postId, museId, editedText, visibility }) {
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          'select id from posts where id=$1 and muse_id=$2 and moderation_hidden=true for update',
+          [postId, museId],
+        )
+        if (!rows[0]) {
+          await client.query('commit')
+          return null
+        }
+        const now = Date.now()
+        const { rows: pendingRows } = await client.query(
+          `select id from post_edit_reviews
+           where post_id=$1 and status='pending' order by created_at asc limit 1 for update`,
+          [postId],
+        )
+        let reviewId = id
+        if (pendingRows[0]) {
+          reviewId = pendingRows[0].id
+          await client.query(
+            'update post_edit_reviews set edited_text=$2, visibility=$3, created_at=$4 where id=$1',
+            [reviewId, editedText, visibility, now],
+          )
+        } else {
+          await client.query(
+            `insert into post_edit_reviews
+               (id, post_id, muse_id, edited_text, visibility, status, created_at)
+             values ($1, $2, $3, $4, $5, 'pending', $6)`,
+            [id, postId, museId, editedText, visibility, now],
+          )
+        }
+        await client.query('commit')
+        return this.getPostEditReview(reviewId)
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
+    async getPostEditReview(id) {
+      const { rows } = await pool.query(`${POST_EDIT_REVIEW_SELECT} where r.id=$1`, [id])
+      return mapPostEditReview(rows[0])
+    },
+
+    async listPostEditReviews({ status = 'pending', limit = 50 } = {}) {
+      const { rows } = await pool.query(
+        `${POST_EDIT_REVIEW_SELECT}
+         where ($1='all' or r.status=$1)
+         order by r.created_at asc limit $2`,
+        [status, limit],
+      )
+      return rows.map(mapPostEditReview)
+    },
+
+    // Approve: edited text/visibility go live and the post is unhidden.
+    // Reject: post stays hidden and the author gets the moderator chat
+    // message in the same transaction.
+    async reviewPostEdit({ reviewId, decision, reviewerId, reviewerLabel, linkData = null, chat = null }) {
+      const client = await pool.connect()
+      let approvedPost = null
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          `select id, post_id as "postId", muse_id as "museId",
+                  edited_text as "editedText", visibility, status
+           from post_edit_reviews where id=$1 for update`,
+          [reviewId],
+        )
+        const review = rows[0]
+        if (!review) {
+          await client.query('commit')
+          return { ok: false, code: 'not_found' }
+        }
+        if (review.status !== 'pending') {
+          await client.query('commit')
+          return { ok: false, code: 'not_pending' }
+        }
+        const { rows: postRows } = await client.query(
+          'select id, text, link_data as "linkData" from posts where id=$1 for update',
+          [review.postId],
+        )
+        const post = postRows[0]
+        if (!post) {
+          await client.query('commit')
+          return { ok: false, code: 'not_found' }
+        }
+        const now = Date.now()
+        await client.query(
+          `update post_edit_reviews
+           set status=$2, reviewed_by=$3, reviewed_by_label=$4, reviewed_at=$5
+           where id=$1`,
+          [
+            reviewId,
+            decision === 'approve' ? 'approved' : 'rejected',
+            reviewerId || null,
+            reviewerLabel || null,
+            now,
+          ],
+        )
+        let chatMessage = null
+        if (decision === 'approve') {
+          const nextLinkData = Array.isArray(linkData)
+            ? linkData
+            : scanContentLinks(review.editedText, post.linkData)
+          const activityAt = await nextFeedSeq()
+          await client.query(
+            `update posts
+             set text=$2, visibility=$3, hashtags=$4::text[], hashtags_indexed=true,
+                 link_data=$5::jsonb, moderation_hidden=false,
+                 activity_at=$6, activity_reason='edit'
+             where id=$1`,
+            [
+              post.id,
+              review.editedText,
+              review.visibility,
+              extractHashtags(review.editedText),
+              JSON.stringify(nextLinkData),
+              activityAt,
+            ],
+          )
+          await client.query(
+            "update moderation_hidden_posts set status='approved' where post_id=$1",
+            [post.id],
+          )
+          approvedPost = { id: post.id, museId: review.museId, activityAt }
+        } else if (chat) {
+          chatMessage = await insertChatRow(client, chat)
+        }
+        await client.query('commit')
+        if (approvedPost) {
+          await markPostsSeen(approvedPost.museId, [
+            { id: approvedPost.id, museId: approvedPost.museId, activityAt: approvedPost.activityAt },
+          ])
+        }
+        return {
+          ok: true,
+          review: await this.getPostEditReview(reviewId),
+          postId: review.postId,
+          chat: chatMessage,
+        }
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
     },
 
     async listPendingLinks({ limit = 30 } = {}) {
@@ -2513,6 +2873,29 @@ export function createPostgresStore(connectionString) {
             [museIds, ids],
           )
           await client.query(
+            `delete from post_edit_reviews
+             where muse_id = any($1)
+                or post_id in (select id from posts where muse_id = any($1))`,
+            [museIds],
+          )
+          await client.query(
+            `delete from moderation_hidden_posts
+             where post_id in (select id from posts where muse_id = any($1))`,
+            [museIds],
+          )
+          await client.query(
+            `update moderation_hidden_posts
+             set moderator_id=null, moderator_label='deleted'
+             where moderator_id = any($1) or moderator_id = any($2)`,
+            [museIds, ids],
+          )
+          await client.query(
+            `update post_edit_reviews
+             set reviewed_by=null, reviewed_by_label='deleted'
+             where reviewed_by = any($1) or reviewed_by = any($2)`,
+            [museIds, ids],
+          )
+          await client.query(
             `delete from comments
              where muse_id = any($1)
                 or post_id in (select id from posts where muse_id = any($1))`,
@@ -2665,6 +3048,31 @@ export function createPostgresStore(connectionString) {
                 or post_id in (select id from posts where muse_id=$1)`,
             [museId],
           )
+          // Moderation records of own posts go with them; records where
+          // the deleted account acted as moderator are anonymized, like
+          // the link moderation log.
+          await client.query(
+            `delete from post_edit_reviews
+             where muse_id=$1 or post_id in (select id from posts where muse_id=$1)`,
+            [museId],
+          )
+          await client.query(
+            `delete from moderation_hidden_posts
+             where post_id in (select id from posts where muse_id=$1)`,
+            [museId],
+          )
+          await client.query(
+            `update moderation_hidden_posts
+             set moderator_id=null, moderator_label='deleted'
+             where moderator_id in ($1, $2)`,
+            [museId, ownerId],
+          )
+          await client.query(
+            `update post_edit_reviews
+             set reviewed_by=null, reviewed_by_label='deleted'
+             where reviewed_by in ($1, $2)`,
+            [museId, ownerId],
+          )
           // Own posts with images; pin disappears with the post.
           await client.query('delete from posts where muse_id=$1', [museId])
           // Private chats: own messages tombstoned, partner's stay.
@@ -2693,6 +3101,20 @@ export function createPostgresStore(connectionString) {
           await client.query('delete from muses where id=$1', [museId])
         }
 
+        if (!museId) {
+          await client.query(
+            `update moderation_hidden_posts
+             set moderator_id=null, moderator_label='deleted'
+             where moderator_id=$1`,
+            [ownerId],
+          )
+          await client.query(
+            `update post_edit_reviews
+             set reviewed_by=null, reviewed_by_label='deleted'
+             where reviewed_by=$1`,
+            [ownerId],
+          )
+        }
         await client.query(
           `delete from challenges
            where invite_code in (select code from invites where owner_id=$1)`,

@@ -111,7 +111,7 @@ export default function ChatTab({
     const q = query.trim().toLowerCase()
     if (!q) return conversations
     return conversations.filter((g) => {
-      const name = (g.partner?.username || g.partner?.name || '').toLowerCase()
+      const name = (g.partner?.isModerator ? 'Musbook Moderator' : g.partner?.username || g.partner?.name || '').toLowerCase()
       const owner = (g.partner?.ownerName || '').toLowerCase()
       const lastText = (g.lastMessage?.text || '').toLowerCase()
       return name.includes(q) || owner.includes(q) || lastText.includes(q)
@@ -216,7 +216,7 @@ export default function ChatTab({
   if (activeGroup) {
     const partnerName = activeGroup.partnerDeleted
       ? t('deletedMuseName')
-      : activeGroup.partner?.username || activeGroup.partner?.name || activeGroup.partnerId.slice(0, 8)
+      : activeGroup.partner?.isModerator ? 'Musbook Moderator' : activeGroup.partner?.username || activeGroup.partner?.name || activeGroup.partnerId.slice(0, 8)
     const partnerIdentifier =
       activeGroup.partner?.username || activeGroup.partner?.id || activeGroup.partnerId
 
@@ -399,7 +399,7 @@ export default function ChatTab({
           {filteredConversations.map((g) => {
             const partnerName = g.partnerDeleted
               ? t('deletedMuseName')
-              : g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
+              : g.partner?.isModerator ? 'Musbook Moderator' : g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
             const isUnread = g.unreadCount > 0
             const lastFromMe = g.lastMessage.fromId === myMuseId
             const lastMessageLinks = new Map((g.lastMessage.links || []).map((link) => [link.id, link]))
