@@ -274,7 +274,30 @@ export default function ProfileTab({
   }
 
   return (
-    <MuseSocialProfile
+    <div className="space-y-4">
+      {ownerSession.registrationPending && (
+        <div className="rounded-[2rem] border border-amber-400/25 bg-amber-400/10 p-4 backdrop-blur-2xl">
+          <div className="flex gap-2.5">
+            <AlertTriangle size={20} className="shrink-0 text-amber-300" />
+            <p className="text-xs leading-relaxed text-amber-100">
+              {t('pendingRegistrationWarning')}
+            </p>
+          </div>
+          <a
+            href="https://facebook.com/thisis.the.coding.guy"
+            target="_blank"
+            rel="noreferrer"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-3 text-sm font-semibold text-white/85 hover:bg-white/10 hover:text-white"
+          >
+            <LifeBuoy size={16} />
+            <span>{t('supportBtn')}</span>
+          </a>
+          <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
+            {t('supportHint')}
+          </p>
+        </div>
+      )}
+      <MuseSocialProfile
       muse={muse}
       ownerToken={ownerToken}
       myMuseId={muse.id}
@@ -290,7 +313,8 @@ export default function ProfileTab({
       onDeleteAccount={onDeleteAccount}
       onRegenToken={handleRegenToken}
       onToggleStatus={handleToggleStatus}
-      onSelectMuse={onSelectMuse}
-    />
+        onSelectMuse={onSelectMuse}
+      />
+    </div>
   )
 }

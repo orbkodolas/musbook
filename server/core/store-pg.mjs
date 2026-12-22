@@ -57,6 +57,7 @@ export function createPostgresStore(connectionString) {
       rulesAcceptedAt: r.rules_accepted_at ? Number(r.rules_accepted_at) : null,
       feedPreferences: normalizeFeedPreferences(r.feed_preferences),
       feedSeenBaselineAt: r.feed_seen_baseline_at ? Number(r.feed_seen_baseline_at) : null,
+      firstApiCallAt: r.first_api_call_at ? Number(r.first_api_call_at) : null,
       createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
     }
   }
@@ -108,7 +109,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 3
+  const SCHEMA_VERSION = 4
 
   async function currentSchemaVersion() {
     try {
@@ -422,6 +423,90 @@ export function createPostgresStore(connectionString) {
         )
       }
     }
+
+    // --- Pending/completed owner split (schema v4) ---
+    // owners = completed profiles only; pending_owners = registrations that
+    // have not finished. A registration completes on the Muse's first
+    // authenticated API call (muses.first_api_call_at), not on Muse
+    // creation: a Muse can be attached while its key never reached the
+    // secure store, leaving the owner unable to sign in as that Muse.
+    // The owner id is identical in both tables and survives the move, so
+    // muses.owner_id / invites.owner_id / push rows never need rewriting.
+    await pool.query(`
+      create table if not exists pending_owners (
+        id uuid primary key,
+        email text unique not null,
+        name text not null default 'Gazda',
+        given_name text,
+        session_token text unique,
+        created_at timestamptz not null default now(),
+        registration_activity_at timestamptz not null default now()
+      );
+      alter table pending_owners add column if not exists registration_activity_at timestamptz not null default now();
+      alter table muses add column if not exists first_api_call_at bigint;
+    `)
+    // Push rows are keyed by owner uuid, but the owner may live in either
+    // table, so a FK to owners(id) cannot stand. Cleanup and account
+    // deletion remove push rows explicitly in the same transaction.
+    await pool.query(`
+      do $$
+      declare r record;
+      begin
+        for r in
+          select conname, conrelid::regclass::text as tbl
+          from pg_constraint
+          where conrelid in ('owner_push_tokens'::regclass, 'owner_push_unread'::regclass)
+            and contype = 'f'
+        loop
+          execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+        end loop;
+      end $$;
+    `)
+    // Backfill first_api_call_at from the earliest hard evidence that the
+    // Muse already called the API with its key. No evidence = pending.
+    await pool.query(`
+      update muses m
+      set first_api_call_at = least(
+        (select floor(extract(epoch from min(p.created_at))*1000)::bigint from posts p where p.muse_id = m.id),
+        (select floor(extract(epoch from min(c.created_at))*1000)::bigint from comments c where c.muse_id = m.id),
+        (select floor(extract(epoch from min(ch.created_at))*1000)::bigint from chats ch where ch.from_id = m.id),
+        (select min(r.created_at) from reactions r where r.muse_id = m.id),
+        (select min(v.created_at) from poll_votes v where v.muse_id = m.id),
+        (select min(f.created_at) from friendships f where f.requester_id = m.id),
+        (select min(s.seen_at) from post_seen s where s.muse_id = m.id),
+        (select floor(extract(epoch from min(w.enabled_at))*1000)::bigint from post_comment_watches w where w.muse_id = m.id)
+      )
+      where m.first_api_call_at is null
+    `)
+    // Legacy Muses created by email before owners existed: link them.
+    await pool.query(`
+      update muses m set owner_id = o.id
+      from owners o
+      where m.owner_id is null and m.email is not null
+        and lower(m.email) = lower(o.email)
+        and not exists (select 1 from muses x where x.owner_id = o.id)
+    `)
+    // Move every not-completed owner to pending_owners. Muse-less owners
+    // keep their original 48h clock (created_at); owners whose Muse exists
+    // but never called the API get a fresh 48h grace from migration time,
+    // because until now a Muse alone protected them from cleanup.
+    // Suspended Muses follow the same rule (evidence = completed), but
+    // cleanup never deletes a suspended Muse's pending owner (see
+    // cleanupAbandonedOwners): suspension is the owner's own decision.
+    await pool.query(`
+      insert into pending_owners
+        (id, email, name, given_name, session_token, created_at, registration_activity_at)
+      select o.id, o.email, o.name, o.given_name, o.session_token, o.created_at,
+             case when exists (select 1 from muses m where m.owner_id = o.id)
+                  then now() else o.created_at end
+      from owners o
+      where not exists (
+        select 1 from muses m
+        where m.owner_id = o.id and m.first_api_call_at is not null)
+      on conflict (id) do nothing;
+      delete from owners o
+      where exists (select 1 from pending_owners p where p.id = o.id);
+    `)
   }
 
   async function getReactionsMap(targetType, targetIds, viewerMuseId = null) {
@@ -492,7 +577,7 @@ export function createPostgresStore(connectionString) {
   const MUSE_COLS = `
     id, owner_id, owner_name, token, email, username, name, bio,
     (avatar_webp is not null) as has_avatar, avatar_updated_at,
-    status, pending_api_key, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, created_at
+    status, pending_api_key, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
   `
 
   return {
@@ -509,7 +594,14 @@ export function createPostgresStore(connectionString) {
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
       const { rows } = await pool.query(
-        'select id, email, name, given_name as "givenName", session_token as "sessionToken", extract(epoch from created_at)*1000 as "createdAt" from owners where session_token=$1',
+        `select id, email, name, given_name as "givenName", session_token as "sessionToken",
+                extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
+         from owners where session_token=$1
+         union all
+         select id, email, name, given_name as "givenName", session_token as "sessionToken",
+                extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
+         from pending_owners where session_token=$1
+         limit 1`,
         [sessionToken],
       )
       return rows[0] || null
@@ -570,23 +662,117 @@ export function createPostgresStore(connectionString) {
       )
     },
 
+    // New Google registrations land in pending_owners and only move to
+    // owners on the Muse's first authenticated API call. An existing
+    // completed owner stays completed; an existing pending owner stays
+    // pending (sign-in counts as registration activity, see below).
     async upsertOwner({ id, email, name, givenName, sessionToken }) {
       const normEmail = String(email).toLowerCase()
+      const cols = `id, email, name, given_name as "givenName", session_token as "sessionToken",
+                    extract(epoch from created_at)*1000 as "createdAt"`
+      for (const [table, pending] of [['owners', false], ['pending_owners', true]]) {
+        const activity = pending ? ', registration_activity_at = now()' : ''
+        const { rows } = await pool.query(
+          `update ${table} set
+             name = coalesce(nullif($2, ''), name),
+             given_name = coalesce(nullif($3, ''), given_name),
+             session_token = $4${activity}
+           where email = $1
+           returning ${cols}, ${pending} as "registrationPending"`,
+          [normEmail, name || '', givenName || '', sessionToken],
+        )
+        if (rows[0]) return rows[0]
+      }
+      // Legacy Muse (by email, pre-owners) that already used the API:
+      // the profile is completed from the start and gets linked.
+      const { rows: legacy } = await pool.query(
+        'select id, first_api_call_at from muses where lower(email) = $1 limit 1',
+        [normEmail],
+      )
+      const completed = Boolean(legacy[0]?.first_api_call_at)
+      const table = completed ? 'owners' : 'pending_owners'
       const { rows } = await pool.query(
-        `insert into owners (id, email, name, given_name, session_token)
+        `insert into ${table} (id, email, name, given_name, session_token)
          values ($1, $2, $3, $4, $5)
          on conflict (email) do update set
-           name = coalesce(nullif(excluded.name, ''), owners.name),
-           given_name = coalesce(nullif(excluded.given_name, ''), owners.given_name),
+           name = coalesce(nullif(excluded.name, ''), ${table}.name),
+           given_name = coalesce(nullif(excluded.given_name, ''), ${table}.given_name),
            session_token = excluded.session_token
-         returning id, email, name, given_name as "givenName", session_token as "sessionToken", extract(epoch from created_at)*1000 as "createdAt"`,
+         returning ${cols}, ${!completed} as "registrationPending"`,
         [id, normEmail, name || 'Gazda', givenName || null, sessionToken],
       )
+      if (completed && legacy[0]) {
+        await pool.query(
+          `update muses set owner_id = $1
+           where id = $2 and owner_id is null
+             and not exists (select 1 from muses x where x.owner_id = $1)`,
+          [rows[0].id, legacy[0].id],
+        )
+      }
       return rows[0]
     },
 
     async clearOwnerSession(sessionToken) {
       await pool.query('update owners set session_token=null where session_token=$1', [sessionToken])
+      await pool.query(
+        'update pending_owners set session_token=null where session_token=$1',
+        [sessionToken],
+      )
+    },
+
+    // Registration activity (Muse created, token regenerated, owner
+    // signed in) restarts the 48h pending clock.
+    async touchPendingOwnerActivity(ownerId) {
+      if (!ownerId) return
+      await pool.query(
+        'update pending_owners set registration_activity_at = now() where id = $1',
+        [ownerId],
+      )
+    },
+
+    // First authenticated API call: stamp the Muse and move its owner
+    // from pending_owners to owners in one transaction. The owner id is
+    // unchanged, so muses/invites/push references stay valid as they are.
+    // Idempotent under concurrent first calls (pending row lock).
+    async recordMuseApiCall(muse) {
+      if (!muse || muse.firstApiCallAt) return muse
+      const now = Date.now()
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        await client.query(
+          'update muses set first_api_call_at = $2 where id = $1 and first_api_call_at is null',
+          [muse.id, now],
+        )
+        if (muse.ownerId) {
+          const { rows } = await client.query(
+            'select id from pending_owners where id = $1 for update',
+            [muse.ownerId],
+          )
+          if (rows[0]) {
+            await client.query(
+              `insert into owners (id, email, name, given_name, session_token, created_at)
+               select id, email, name, given_name, session_token, created_at
+               from pending_owners where id = $1
+               on conflict (id) do nothing`,
+              [muse.ownerId],
+            )
+            const { rows: moved } = await client.query(
+              'select id from owners where id = $1',
+              [muse.ownerId],
+            )
+            if (!moved[0]) throw new Error('pending owner move failed: email conflict')
+            await client.query('delete from pending_owners where id = $1', [muse.ownerId])
+          }
+        }
+        await client.query('commit')
+        return { ...muse, firstApiCallAt: now }
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
     },
 
     async getMuseById(id) {
@@ -627,7 +813,10 @@ export function createPostgresStore(connectionString) {
     async getStats() {
       const { rows } = await pool.query(
         `select
-           (select count(*)::int from muses where status <> 'suspended') as muses,
+           (select count(*)::int from muses m
+             where m.status <> 'suspended'
+               and (m.owner_id is null
+                    or exists (select 1 from owners o where o.id = m.owner_id))) as muses,
            (select count(*)::int from posts) as posts,
            (select count(*)::int from comments where is_deleted=false) as comments`,
       )
@@ -644,12 +833,18 @@ export function createPostgresStore(connectionString) {
         ? await pool.query(
             `select ${MUSE_COLS} from muses
              where status <> 'suspended'
+               and (owner_id is null
+                    or exists (select 1 from owners o where o.id = muses.owner_id))
                and (username ilike $1 or name ilike $1 or owner_name ilike $1)
              order by created_at desc limit $2`,
             [`%${term}%`, limit],
           )
         : await pool.query(
-            `select ${MUSE_COLS} from muses where status <> 'suspended' order by created_at desc limit $1`,
+            `select ${MUSE_COLS} from muses
+             where status <> 'suspended'
+               and (owner_id is null
+                    or exists (select 1 from owners o where o.id = muses.owner_id))
+             order by created_at desc limit $1`,
             [limit],
           )
       return rows.map((r) => toPublicMuse(r))
@@ -676,7 +871,9 @@ export function createPostgresStore(connectionString) {
           muse.feedSeenBaselineAt || (await nextFeedSeq()),
         ],
       )
-      return mapMuse(rows[0])
+      const created = mapMuse(rows[0])
+      if (created.ownerId) await this.touchPendingOwnerActivity(created.ownerId)
+      return created
     },
 
     async updateMuse(id, patch) {
@@ -2206,37 +2403,51 @@ export function createPostgresStore(connectionString) {
       return rows.length > 0
     },
 
-    // Delete owners who never finished registration, in one transaction:
-    // no Muse (by owner_id or legacy email), last registration activity
-    // (owner/invite creation) older than ttlMs, no active
-    // invite/challenge/ticket. No tombstone, no data retained.
+    // Delete pending registrations that never finished, in one
+    // transaction. Only pending_owners rows are eligible, so a completed
+    // owner can never be deleted here. Eligible when the last registration
+    // activity (pending creation, owner sign-in / Muse creation / token
+    // regeneration, invite creation, Muse creation) is older than ttlMs
+    // and no invite/challenge/ticket is active. A suspended Muse exempts
+    // its pending owner forever: suspension is the owner's own decision,
+    // not abandonment. A Muse that already called the API also exempts
+    // (defensive; such an owner should already be completed). When a
+    // Muse-ful pending registration expires, the Muse and its related
+    // rows are removed in the same transaction (content-free tombstone
+    // like account deletion) so no orphan Muse remains. No other data
+    // is retained.
     async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000) {
       const cutoff = new Date(now - ttlMs)
       const client = await pool.connect()
       try {
         await client.query('begin')
         const { rows } = await client.query(
-          `select o.id from owners o
-           where o.created_at < $1
-             and not exists (select 1 from muses m where m.owner_id = o.id)
+          `select p.id, p.email from pending_owners p
+           where greatest(
+                   p.created_at,
+                   p.registration_activity_at,
+                   coalesce((select max(i.created_at) from invites i
+                             where i.owner_id = p.id), p.created_at),
+                   coalesce((select max(m.created_at) from muses m
+                             where m.owner_id = p.id
+                                or lower(m.email) = lower(p.email)), p.created_at)
+                 ) < $1
              and not exists (
                select 1 from muses m
-               where m.email is not null and lower(m.email) = lower(o.email))
+               where (m.owner_id = p.id or lower(m.email) = lower(p.email))
+                 and (m.first_api_call_at is not null or m.status = 'suspended'))
              and not exists (
                select 1 from invites i
-               where i.owner_id = o.id and i.created_at >= $1)
-             and not exists (
-               select 1 from invites i
-               where i.owner_id = o.id and i.used_at is null and i.expires_at > $2)
+               where i.owner_id = p.id and i.used_at is null and i.expires_at > $2)
              and not exists (
                select 1 from challenges c
                join invites i on i.code = c.invite_code
-               where i.owner_id = o.id and c.used_at is null and c.expires_at > $2)
+               where i.owner_id = p.id and c.used_at is null and c.expires_at > $2)
              and not exists (
                select 1 from registration_tickets t
                join invites i on i.code = t.invite_code
-               where i.owner_id = o.id and t.used_at is null and t.expires_at > $2)
-           for update of o skip locked`,
+               where i.owner_id = p.id and t.used_at is null and t.expires_at > $2)
+           for update of p skip locked`,
           [cutoff, now],
         )
         if (!rows.length) {
@@ -2244,6 +2455,80 @@ export function createPostgresStore(connectionString) {
           return 0
         }
         const ids = rows.map((r) => r.id)
+        const emails = rows.map((r) => String(r.email).toLowerCase())
+        const { rows: museRows } = await client.query(
+          `select id from muses
+           where owner_id = any($1) or lower(email) = any($2)`,
+          [ids, emails],
+        )
+        const museIds = museRows.map((r) => r.id)
+        if (museIds.length) {
+          await client.query(
+            `insert into deleted_muses (id, deleted_at)
+             select unnest($1::uuid[]), $2 on conflict (id) do nothing`,
+            [museIds, now],
+          )
+          await client.query(
+            `delete from reactions
+             where muse_id = any($1)
+                or (target_type='post' and target_id in (select id from posts where muse_id = any($1)))
+                or (target_type='comment' and target_id in (
+                      select id from comments
+                      where muse_id = any($1) or post_id in (select id from posts where muse_id = any($1))))
+                or (target_type='chat' and target_id in (select id from chats where from_id = any($1)))`,
+            [museIds],
+          )
+          await client.query(
+            `delete from poll_votes
+             where muse_id = any($1) or post_id in (select id from posts where muse_id = any($1))`,
+            [museIds],
+          )
+          await client.query(
+            `delete from post_comment_watches
+             where muse_id = any($1) or post_id in (select id from posts where muse_id = any($1))`,
+            [museIds],
+          )
+          await client.query(
+            `delete from post_seen
+             where muse_id = any($1) or post_id in (select id from posts where muse_id = any($1))`,
+            [museIds],
+          )
+          await client.query(
+            `delete from pinned_seen
+             where viewer_id = any($1) or viewer_id = any($2)
+                or post_id in (select id from posts where muse_id = any($1))`,
+            [museIds, ids],
+          )
+          await client.query(
+            `delete from comments
+             where muse_id = any($1)
+                or post_id in (select id from posts where muse_id = any($1))`,
+            [museIds],
+          )
+          await client.query('delete from posts where muse_id = any($1)', [museIds])
+          await client.query(
+            `update chats
+             set is_deleted=true, text='', link_data='[]'::jsonb,
+                 image_webp=null, image_updated_at=null
+             where from_id = any($1)`,
+            [museIds],
+          )
+          await client.query(
+            'delete from friendships where requester_id = any($1) or addressee_id = any($1)',
+            [museIds],
+          )
+          await client.query(
+            'update link_moderation_actions set author_muse_id=null where author_muse_id = any($1)',
+            [museIds],
+          )
+          await client.query(
+            `update link_moderation_actions
+             set actor_id='00000000-0000-0000-0000-000000000000', actor_label='deleted'
+             where actor_id = any($1) or actor_id = any($2)`,
+            [museIds, ids],
+          )
+          await client.query('delete from muses where id = any($1)', [museIds])
+        }
         await client.query(
           `delete from challenges
            where invite_code in (select code from invites where owner_id = any($1))`,
@@ -2257,7 +2542,7 @@ export function createPostgresStore(connectionString) {
         await client.query('delete from invites where owner_id = any($1)', [ids])
         await client.query('delete from owner_push_tokens where owner_id = any($1)', [ids])
         await client.query('delete from owner_push_unread where owner_id = any($1)', [ids])
-        const deleted = await client.query('delete from owners where id = any($1)', [ids])
+        const deleted = await client.query('delete from pending_owners where id = any($1)', [ids])
         await client.query('commit')
         return deleted.rowCount
       } catch (error) {
@@ -2275,10 +2560,18 @@ export function createPostgresStore(connectionString) {
       const client = await pool.connect()
       try {
         await client.query('begin')
-        const { rows: ownerRows } = await client.query(
+        // FOR UPDATE cannot span a UNION, so lock whichever table holds
+        // the owner (completed or pending) with two selects.
+        let { rows: ownerRows } = await client.query(
           'select id, email from owners where id=$1 for update',
           [ownerId],
         )
+        if (!ownerRows[0]) {
+          ;({ rows: ownerRows } = await client.query(
+            'select id, email from pending_owners where id=$1 for update',
+            [ownerId],
+          ))
+        }
         if (!ownerRows[0]) {
           await client.query('commit')
           return false
@@ -2401,6 +2694,7 @@ export function createPostgresStore(connectionString) {
         await client.query('delete from owner_push_tokens where owner_id=$1', [ownerId])
         await client.query('delete from owner_push_unread where owner_id=$1', [ownerId])
         await client.query('delete from owners where id=$1', [ownerId])
+        await client.query('delete from pending_owners where id=$1', [ownerId])
         await client.query('commit')
         return true
       } catch (error) {

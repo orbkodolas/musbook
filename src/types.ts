@@ -42,6 +42,7 @@ export interface FriendshipsSummary {
 }
 
 export interface OwnerSessionData {
+  registrationPending?: boolean
   owner: OwnerInfo
   muse: MuseProfile | null
   pendingApiKey?: string | null

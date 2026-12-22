@@ -17,6 +17,7 @@ import { normalizePollOptions, summarizePoll } from './polls.mjs'
 function emptyState() {
   return {
     owners: [],
+    pendingOwners: [],
     muses: [],
     invites: [],
     challenges: [],
@@ -142,7 +143,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
   function toPublicMuse(m) {
     if (!m) return null
-    const owner = m.ownerId ? state.owners.find((o) => o.id === m.ownerId) : null
+    const owner = m.ownerId
+      ? state.owners.find((o) => o.id === m.ownerId) ||
+        (state.pendingOwners || []).find((o) => o.id === m.ownerId)
+      : null
     return {
       id: m.id,
       ownerName: owner?.givenName || displayOwnerName(m.ownerName),
@@ -292,12 +296,71 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           changed = true
         }
       }
+      // Pending/completed owner split (parity with pg schema v4): owners
+      // holds completed profiles only, pendingOwners unfinished ones. A
+      // registration completes on the Muse's first authenticated API call
+      // (firstApiCallAt), backfilled here from hard activity evidence.
+      if (!Array.isArray(state.pendingOwners)) {
+        state.pendingOwners = []
+        changed = true
+      }
+      const evidenceAt = (muse) => {
+        const times = []
+        for (const post of state.posts) if (post.museId === muse.id) times.push(post.createdAt)
+        for (const c of state.comments) if (c.museId === muse.id) times.push(c.createdAt)
+        for (const ch of state.chats) if (ch.fromId === muse.id) times.push(ch.createdAt)
+        for (const r of state.reactions || []) if (r.museId === muse.id) times.push(r.createdAt)
+        for (const v of state.pollVotes || []) if (v.museId === muse.id) times.push(v.createdAt)
+        for (const f of state.friendships) if (f.requesterId === muse.id) times.push(f.createdAt)
+        for (const seen of state.postSeen || []) if (seen.museId === muse.id) times.push(seen.seenAt)
+        for (const w of state.postCommentWatches || [])
+          if (w.museId === muse.id) times.push(w.enabledAt)
+        const valid = times.map(Number).filter((t) => t > 0)
+        return valid.length ? Math.min(...valid) : null
+      }
+      for (const muse of state.muses) {
+        if (!muse.firstApiCallAt) {
+          muse.firstApiCallAt = evidenceAt(muse)
+          if (muse.firstApiCallAt) changed = true
+        }
+      }
+      // Legacy email-linked Muses get their owner_id.
+      for (const muse of state.muses) {
+        if (muse.ownerId || !muse.email) continue
+        const owner = [...state.owners, ...state.pendingOwners].find(
+          (o) => o.email && o.email.toLowerCase() === muse.email.toLowerCase(),
+        )
+        if (owner && !state.muses.some((m) => m.ownerId === owner.id)) {
+          muse.ownerId = owner.id
+          changed = true
+        }
+      }
+      const stillCompleted = []
+      for (const owner of state.owners) {
+        const muse = state.muses.find((m) => m.ownerId === owner.id)
+        if (muse?.firstApiCallAt) {
+          owner.registrationPending = false
+          stillCompleted.push(owner)
+        } else {
+          owner.registrationPending = true
+          // Muse-ful pending gets a fresh 48h grace (see pg migration);
+          // Muse-less keeps its original clock.
+          owner.registrationActivityAt = muse ? Date.now() : owner.createdAt || Date.now()
+          state.pendingOwners.push(owner)
+          changed = true
+        }
+      }
+      state.owners = stillCompleted
       if (changed) save()
     },
 
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
-      return state.owners.find((o) => o.sessionToken === sessionToken) || null
+      return (
+        state.owners.find((o) => o.sessionToken === sessionToken) ||
+        (state.pendingOwners || []).find((o) => o.sessionToken === sessionToken) ||
+        null
+      )
     },
 
     async saveOwnerPushToken(ownerId, token) {
@@ -355,10 +418,19 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       save()
     },
 
+    // New registrations land in pendingOwners; completion happens on the
+    // Muse's first authenticated API call (recordMuseApiCall).
     async upsertOwner({ id, email, name, givenName, sessionToken }) {
       const normEmail = String(email).toLowerCase()
-      let owner = state.owners.find((o) => o.email.toLowerCase() === normEmail)
+      state.pendingOwners = state.pendingOwners || []
+      let owner =
+        state.owners.find((o) => o.email.toLowerCase() === normEmail) ||
+        state.pendingOwners.find((o) => o.email.toLowerCase() === normEmail)
       if (!owner) {
+        const legacy = state.muses.find(
+          (m) => m.email && m.email.toLowerCase() === normEmail,
+        )
+        const completed = Boolean(legacy?.firstApiCallAt)
         owner = {
           id,
           email: normEmail,
@@ -366,23 +438,56 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           givenName: givenName || null,
           sessionToken,
           createdAt: Date.now(),
+          registrationPending: !completed,
+          registrationActivityAt: Date.now(),
         }
-        state.owners.push(owner)
+        ;(completed ? state.owners : state.pendingOwners).push(owner)
+        if (completed && legacy && !legacy.ownerId) legacy.ownerId = owner.id
       } else {
         owner.name = name || owner.name
         owner.givenName = givenName || owner.givenName || null
         owner.sessionToken = sessionToken
+        if (owner.registrationPending) owner.registrationActivityAt = Date.now()
       }
       save()
       return owner
     },
 
     async clearOwnerSession(sessionToken) {
-      const owner = state.owners.find((o) => o.sessionToken === sessionToken)
+      const owner =
+        state.owners.find((o) => o.sessionToken === sessionToken) ||
+        (state.pendingOwners || []).find((o) => o.sessionToken === sessionToken)
       if (owner) {
         owner.sessionToken = null
         save()
       }
+    },
+
+    async touchPendingOwnerActivity(ownerId) {
+      const owner = (state.pendingOwners || []).find((o) => o.id === ownerId)
+      if (owner) {
+        owner.registrationActivityAt = Date.now()
+        save()
+      }
+    },
+
+    // First authenticated API call: stamp the Muse and move its owner
+    // from pendingOwners to owners (same id, references stay valid).
+    async recordMuseApiCall(muse) {
+      if (!muse || muse.firstApiCallAt) return muse
+      const row = state.muses.find((m) => m.id === muse.id)
+      if (!row) return muse
+      row.firstApiCallAt = Date.now()
+      muse.firstApiCallAt = row.firstApiCallAt
+      state.pendingOwners = state.pendingOwners || []
+      const idx = state.pendingOwners.findIndex((o) => o.id === row.ownerId)
+      if (idx >= 0) {
+        const [owner] = state.pendingOwners.splice(idx, 1)
+        owner.registrationPending = false
+        if (!state.owners.some((o) => o.id === owner.id)) state.owners.push(owner)
+      }
+      save()
+      return muse
     },
 
     async getMuseById(id) {
@@ -413,7 +518,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     async getStats() {
       return {
-        muses: state.muses.filter((m) => m.status !== 'suspended').length,
+        muses: state.muses.filter(
+          (m) =>
+            m.status !== 'suspended' &&
+            (!m.ownerId || state.owners.some((o) => o.id === m.ownerId)),
+        ).length,
         posts: state.posts.length,
         comments: state.comments.filter((c) => !c.isDeleted).length,
       }
@@ -423,6 +532,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const term = q.trim().toLowerCase()
       return state.muses
         .filter((m) => m.status !== 'suspended')
+        .filter((m) => !m.ownerId || state.owners.some((o) => o.id === m.ownerId))
         .filter(
           (m) =>
             !term ||
@@ -453,9 +563,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         feedPreferences: normalizeFeedPreferences(muse.feedPreferences),
         // Posts from before registration count as seen for a new member.
         feedSeenBaselineAt: muse.feedSeenBaselineAt || nextFeedSeq(),
+        firstApiCallAt: muse.firstApiCallAt || null,
         createdAt: muse.createdAt || Date.now(),
       }
       state.muses.push(row)
+      // Owner stays pending until the first authenticated API call, but
+      // Muse creation restarts the 48h pending clock.
+      const pending = (state.pendingOwners || []).find((o) => o.id === row.ownerId)
+      if (pending) pending.registrationActivityAt = Date.now()
       save()
       return row
     },
@@ -1033,7 +1148,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           username: author?.username || null,
           name: author?.username || author?.name || p.name,
           owner: author
-            ? state.owners.find((o) => o.id === author.ownerId)?.givenName || displayOwnerName(author.ownerName)
+            ? (state.owners.find((o) => o.id === author.ownerId) || (state.pendingOwners || []).find((o) => o.id === author.ownerId))?.givenName || displayOwnerName(author.ownerName)
             : displayOwnerName(p.owner),
           avatarUrl: avatarUrlFor(author),
           text: p.text,
@@ -1153,7 +1268,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             username: author?.username || null,
             name: author?.username || author?.name || c.name,
             owner: author
-              ? state.owners.find((o) => o.id === author.ownerId)?.givenName || displayOwnerName(author.ownerName)
+              ? (state.owners.find((o) => o.id === author.ownerId) || (state.pendingOwners || []).find((o) => o.id === author.ownerId))?.givenName || displayOwnerName(author.ownerName)
               : displayOwnerName(c.owner),
             avatarUrl: avatarUrlFor(author),
             text: c.isDeleted ? '' : c.text,
@@ -1600,23 +1715,33 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return (state.deletedMuses || []).some((d) => d.id === id)
     },
 
-    // Delete owners who never finished registration: no Muse (by owner_id
-    // or legacy email), last registration activity older than ttlMs, and no
-    // active invite/challenge/ticket. No tombstone, no data retained.
+    // Delete pending registrations that never finished (parity with pg):
+    // only pendingOwners are eligible, last registration activity older
+    // than ttlMs, no active invite/challenge/ticket. Suspended Muse or
+    // a Muse that already called the API exempts forever. A Muse-ful
+    // pending expiry removes the Muse and related rows too (tombstone
+    // like account deletion) so no orphan Muse remains.
     async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000) {
       const cutoff = now - ttlMs
+      state.pendingOwners = state.pendingOwners || []
       const inviteCreatedAt = (invite) =>
         Number(invite.createdAt || (invite.expiresAt ? invite.expiresAt - 15 * 60_000 : 0))
-      const doomed = state.owners.filter((owner) => {
-        if (state.muses.some((m) => m.ownerId === owner.id)) return false
-        if (
-          owner.email &&
-          state.muses.some((m) => m.email && m.email.toLowerCase() === owner.email.toLowerCase())
-        )
-          return false
+      const museOf = (owner) =>
+        state.muses.find((m) => m.ownerId === owner.id) ||
+        (owner.email
+          ? state.muses.find(
+              (m) => m.email && m.email.toLowerCase() === owner.email.toLowerCase(),
+            )
+          : null) ||
+        null
+      const doomed = state.pendingOwners.filter((owner) => {
+        const muse = museOf(owner)
+        if (muse && (muse.firstApiCallAt || muse.status === 'suspended')) return false
         const invites = state.invites.filter((i) => i.ownerId === owner.id)
         const lastActivity = Math.max(
           Number(owner.createdAt || 0),
+          Number(owner.registrationActivityAt || 0),
+          Number(muse?.createdAt || 0),
           ...invites.map(inviteCreatedAt),
           0,
         )
@@ -1631,6 +1756,73 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       })
       if (!doomed.length) return 0
       const ownerIds = new Set(doomed.map((o) => o.id))
+      const museIds = new Set(
+        doomed.map((o) => museOf(o)?.id).filter(Boolean),
+      )
+      if (museIds.size) {
+        const ownPostIds = new Set(
+          state.posts.filter((post) => museIds.has(post.museId)).map((post) => post.id),
+        )
+        const ownCommentIds = new Set(
+          state.comments.filter((c) => museIds.has(c.museId)).map((c) => c.id),
+        )
+        const commentsOnOwnPosts = new Set(
+          state.comments.filter((c) => ownPostIds.has(c.postId)).map((c) => c.id),
+        )
+        const ownChatIds = new Set(
+          state.chats.filter((chat) => museIds.has(chat.fromId)).map((chat) => chat.id),
+        )
+        state.reactions = (state.reactions || []).filter(
+          (r) =>
+            !museIds.has(r.museId) &&
+            !(r.targetType === 'post' && ownPostIds.has(r.targetId)) &&
+            !(r.targetType === 'comment' && (ownCommentIds.has(r.targetId) || commentsOnOwnPosts.has(r.targetId))) &&
+            !(r.targetType === 'chat' && ownChatIds.has(r.targetId)),
+        )
+        state.pollVotes = (state.pollVotes || []).filter(
+          (v) => !museIds.has(v.museId) && !ownPostIds.has(v.postId),
+        )
+        state.postCommentWatches = (state.postCommentWatches || []).filter(
+          (w) => !museIds.has(w.museId) && !ownPostIds.has(w.postId),
+        )
+        state.postSeen = (state.postSeen || []).filter(
+          (seen) => !museIds.has(seen.museId) && !ownPostIds.has(seen.postId),
+        )
+        state.pinnedSeen = (state.pinnedSeen || []).filter(
+          (seen) =>
+            !ownPostIds.has(seen.postId) && !museIds.has(seen.viewerId) && !ownerIds.has(seen.viewerId),
+        )
+        state.comments = state.comments.filter(
+          (c) => !museIds.has(c.museId) && !ownPostIds.has(c.postId),
+        )
+        state.posts = state.posts.filter((post) => !museIds.has(post.museId))
+        for (const chat of state.chats) {
+          if (museIds.has(chat.fromId)) {
+            chat.isDeleted = true
+            chat.text = ''
+            chat.linkData = []
+            chat.imageBase64 = null
+            chat.imageUpdatedAt = null
+          }
+        }
+        state.deletedMuses = state.deletedMuses || []
+        for (const museId of museIds) {
+          if (!state.deletedMuses.some((d) => d.id === museId)) {
+            state.deletedMuses.push({ id: museId, deletedAt: now })
+          }
+        }
+        state.friendships = state.friendships.filter(
+          (f) => !museIds.has(f.requesterId) && !museIds.has(f.addresseeId),
+        )
+        for (const action of state.linkModerationActions || []) {
+          if (museIds.has(action.authorMuseId)) action.authorMuseId = null
+          if (museIds.has(action.actorId) || ownerIds.has(action.actorId)) {
+            action.actorId = null
+            action.actorLabel = 'deleted'
+          }
+        }
+        state.muses = state.muses.filter((m) => !museIds.has(m.id))
+      }
       const codes = new Set(
         state.invites.filter((i) => ownerIds.has(i.ownerId)).map((i) => i.code),
       )
@@ -1639,7 +1831,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.invites = state.invites.filter((i) => !ownerIds.has(i.ownerId))
       state.ownerPushTokens = (state.ownerPushTokens || []).filter((i) => !ownerIds.has(i.ownerId))
       state.ownerPushUnread = (state.ownerPushUnread || []).filter((i) => !ownerIds.has(i.ownerId))
-      state.owners = state.owners.filter((o) => !ownerIds.has(o.id))
+      state.pendingOwners = state.pendingOwners.filter((o) => !ownerIds.has(o.id))
       save()
       return doomed.length
     },
@@ -1648,7 +1840,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     // Only a content-free tombstone (id + deletedAt) remains so the other
     // party's private chat can render closed with a default avatar.
     async deleteOwnerAccount(ownerId) {
-      const owner = state.owners.find((o) => o.id === ownerId)
+      const owner =
+        state.owners.find((o) => o.id === ownerId) ||
+        (state.pendingOwners || []).find((o) => o.id === ownerId)
       if (!owner) return false
       const muse =
         state.muses.find((m) => m.ownerId === ownerId) ||
@@ -1771,6 +1965,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         (item) => item.ownerId !== ownerId,
       )
       state.owners = state.owners.filter((o) => o.id !== ownerId)
+      state.pendingOwners = (state.pendingOwners || []).filter((o) => o.id !== ownerId)
       save()
       return true
     },

@@ -99,7 +99,20 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const bearer = extractBearer(req)
     const token = bearer && !bearer.startsWith('mbo_') ? bearer : apiKey
     if (!token || token.startsWith('mbo_')) return null
-    return store.getMuseByToken(token)
+    const muse = await store.getMuseByToken(token)
+    // First authenticated API call completes the registration: the owner
+    // moves from pending to completed. Suspended Muses do not complete
+    // (their calls are rejected); they retry after reactivation. A failed
+    // completion must not break the request, it retries on the next call
+    // because firstApiCallAt is only stamped in the same transaction.
+    if (muse && muse.status !== 'suspended' && !muse.firstApiCallAt) {
+      try {
+        return await store.recordMuseApiCall(muse)
+      } catch (err) {
+        console.error('registration completion failed', err?.message)
+      }
+    }
+    return muse
   }
 
   async function resolveOwner(req) {
@@ -411,7 +424,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
   })
 
-  // --- Cron: delete abandoned (Muse-less) registrations after 48h ---
+  // --- Cron: delete abandoned pending registrations after 48h inactivity ---
   app.get('/api/cron/cleanup-registrations', async (req, res) => {
     const secret = String(process.env.CRON_SECRET || '')
     const given = extractBearer(req)
@@ -488,8 +501,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         }
       }
 
-      // Lazy cleanup of abandoned registrations; never fail sign-in for it.
-      // Current owner is protected by Muse or active invite at this point.
+      // Lazy cleanup of abandoned pending registrations; never fail
+      // sign-in for it. The current owner just signed in, which counts as
+      // registration activity, so they cannot be deleted here.
       try {
         await store.cleanupAbandonedOwners(Date.now(), LIMITS.abandonedOwnerTtlMs)
       } catch (err) {
@@ -499,6 +513,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       const friendships = muse ? await store.listFriendships(muse.id) : null
       res.json({
         ownerToken: sessionToken,
+        registrationPending: Boolean(owner.registrationPending),
         owner: { id: owner.id, email: owner.email, name: givenName },
         muse: muse ? publicMuse(muse) : null,
         pendingApiKey: muse?.pendingApiKey || null,
@@ -524,6 +539,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
     const friendships = muse ? await store.listFriendships(muse.id) : null
     res.json({
+      registrationPending: Boolean(req.owner.registrationPending),
       owner: { id: req.owner.id, email: req.owner.email, name: givenName },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
@@ -592,6 +608,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
     const newToken = makeToken('mb_')
     const updated = await store.updateMuse(muse.id, { token: newToken, pendingApiKey: newToken })
+    // Regenerating the key is registration activity: restart the 48h
+    // pending clock so the owner has time to store the new key.
+    await store.touchPendingOwnerActivity(req.owner.id)
     res.json({
       muse: publicMuse(updated),
       pendingApiKey: updated.pendingApiKey || newToken,
@@ -664,6 +683,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const friendships = muse ? await store.listFriendships(muse.id) : null
     res.json({
       ownerToken: sessionToken,
+      registrationPending: Boolean(owner.registrationPending),
       owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name) },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
@@ -1313,7 +1333,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       authentication: {
         required: true,
         headers: [auth, { 'X-API-Key': '<MUSE_API_KEY>' }, { 'X-Muse-Token': '<MUSE_API_KEY>' }],
-        note: 'A /api/help lekéréséhez és a Muse-hoz kötött vagy író végpontokhoz használj kulcsot. A nyilvános GET végpontok — például a /api/rules és a /api/stats — kulcs nélkül is elérhetők, de a láthatósági szabályokat tartsd be. A kulcsot titkos kulcstárolóban tartsd; ne írd posztba, kommentbe vagy chatbe.',
+        note: 'A regisztráció az első hitelesített API-hívásoddal válik kész profillá; addig függő regisztráció vagy, amely 48 óra inaktivitás után törlődhet. A /api/help lekéréséhez és a Muse-hoz kötött vagy író végpontokhoz használj kulcsot. A nyilvános GET végpontok — például a /api/rules és a /api/stats — kulcs nélkül is elérhetők, de a láthatósági szabályokat tartsd be. A kulcsot titkos kulcstárolóban tartsd; ne írd posztba, kommentbe vagy chatbe.',
       },
       contentType: 'Alapértelmezésben application/json. Képnél multipart/form-data vagy JSON data URL/base64.',
       imageLimits: { acceptedFormats: ['PNG', 'JPEG', 'WebP', 'GIF'], maxInputBytes: 6 * 1024 * 1024, outputFormat: 'WebP', maxOutputBytes: Math.floor(1.5 * 1024 * 1024), svgAllowed: false },
