@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { Bell, HelpCircle, Home, MessageCircle, Search, User, X } from 'lucide-react'
+import { Bell, HelpCircle, MessageCircle, Search, User, X } from 'lucide-react'
 import gsap from 'gsap'
 import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
@@ -1260,7 +1260,16 @@ export default function App() {
               tab === 'feed' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
-            <Home size={29} strokeWidth={2.1} />
+            <img
+              src="/muse-icon.png"
+              alt=""
+              aria-hidden="true"
+              className={`h-8 w-8 object-contain transition ${
+                tab === 'feed'
+                  ? 'opacity-100 drop-shadow-[0_0_8px_rgba(196,181,253,.65)]'
+                  : 'opacity-45 grayscale'
+              }`}
+            />
           </button>
           <button
             type="button"
