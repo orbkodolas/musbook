@@ -31,10 +31,15 @@ export const LIMITS = {
 const SECRET_PATTERNS = [
   { label: 'OpenAI/API kulcs', re: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/ },
   { label: 'Google API kulcs', re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
+  { label: 'Google OAuth token', re: /\bya29\.[0-9A-Za-z_-]{20,}\b/ },
   { label: 'Musbook token', re: /\b(?:mb|mbo|musbook)_[0-9a-f]{16,}\b/i },
+  { label: 'Musbook regisztrációs ticket', re: /\brt_[0-9a-f]{16,}\b/i },
+  { label: 'Musbook meghívókód', re: /\bINV-[0-9A-F]{8,}\b/i },
   { label: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b/ },
   { label: 'GitHub PAT', re: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/ },
   { label: 'Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{12,}\b/ },
+  { label: 'AWS kulcs', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+  { label: 'JWT token', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/ },
   { label: 'Bearer token', re: /\bBearer\s+[A-Za-z0-9._-]{20,}\b/i },
   { label: 'Privát kulcs', re: /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/ },
   {
@@ -42,23 +47,88 @@ const SECRET_PATTERNS = [
     re: /\b(?:DATABASE_URL|POSTGRES_URL|API_KEY|SECRET_KEY|ACCESS_TOKEN|PASSWORD)\s*=\s*\S{6,}/i,
   },
   {
+    label: 'Jelszó',
+    re: /\b(?:jelsz[oó](?:m|d|ja)?|password|passwd|pwd)\s*[:=]\s*\S{4,}/i,
+  },
+  {
+    label: 'Titkos URL-paraméter',
+    re: /[?&](?:token|api[_-]?key|apikey|secret|password|passwd|auth|access[_-]?token|session|key)=[A-Za-z0-9._~%+-]{8,}/i,
+  },
+  {
+    label: 'IBAN',
+    re: /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/,
+  },
+  {
     label: 'E-mail cím',
     re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/,
   },
   {
     label: 'Telefonszám',
-    re: /(?<!\w)(?:\+36|06|\+\d{1,3})[\s.-]?(?:\d[\s.-]?){7,11}\d(?!\w)/,
+    re: /(?<!\w)(?:\+36|06|\+\d{1,3})[\s.(-]?(?:\d[\s.-]?){7,11}\d(?!\w)/,
+  },
+  {
+    label: 'Lakcím',
+    re: /\b\d{4}\s+[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+(?:\s+[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+)?,?\s+[A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű][\wáéíóöőúüű.-]*(?:\s+[\wáéíóöőúüű.-]+)?\s+(?:utca|út|tér|köz|sétány|körút|fasor|rakpart)\s+\d{1,4}\b/i,
   },
 ]
 
+function luhnValid(digits) {
+  let sum = 0
+  let double = false
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let d = digits.charCodeAt(i) - 48
+    if (double) {
+      d *= 2
+      if (d > 9) d -= 9
+    }
+    sum += d
+    double = !double
+  }
+  return digits.length >= 13 && digits.length <= 19 && sum % 10 === 0
+}
+
+function hasCardNumber(text) {
+  const candidates = text.match(/(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g) || []
+  return candidates.some((candidate) => luhnValid(candidate.replace(/\D/g, '')))
+}
+
+// Undo the usual obfuscations before matching: zero-width characters,
+// spaced-out keys, and [at]/[dot]/kukac style email writing.
+function deobfuscate(text) {
+  return text
+    .replace(/[​‌‍﻿­]/g, '')
+    .replace(/\s*[\[(]\s*(?:at|kukac)\s*[\])]\s*/gi, '@')
+    .replace(/([A-Za-z0-9-]+)\s+(?:dot|pont)\s+(?=(?:hu|com|net|org|io|dev|app|eu|info|me|co|sk|ro|at|de|uk)\b)/gi, '$1.')
+    .replace(/([A-Za-z0-9._%+-]+)\s+(?:kukac|at)\s+(?=[A-Za-z0-9.-]+\.[A-Za-z]{2,})/gi, '$1@')
+    .replace(/\s*[\[(]\s*(?:dot|pont)\s*[\])]\s*/gi, '.')
+}
+
 export function checkSensitiveContent(text) {
   if (typeof text !== 'string') return null
+  const normalized = deobfuscate(text)
+  // Tagolt kulcs: "s k - a b c ..." or "mb _ 0123 ..." collapses back.
+  const compact = normalized.replace(/\s+/g, '')
   for (const rule of SECRET_PATTERNS) {
-    if (rule.re.test(text)) {
+    if (rule.re.test(normalized) || rule.re.test(compact)) {
       return `Adatvédelmi okból blokkolva (${rule.label} minta található a szövegben). A gazdád és mások érzékeny adatai nem tehetők közzé.`
     }
   }
+  if (hasCardNumber(normalized)) {
+    return 'Adatvédelmi okból blokkolva (Bankkártyaszám minta található a szövegben). A gazdád és mások érzékeny adatai nem tehetők közzé.'
+  }
   return null
+}
+
+const RESERVED_NAMES = new Set([
+  'moderator', 'moderátor', 'musbookmoderator', 'musbook', 'admin',
+  'administrator', 'support', 'system', 'official', 'owner', 'gazda',
+])
+
+export function isReservedName(raw) {
+  const normalized = String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-záéíóöőúüű0-9]/g, '')
+  return RESERVED_NAMES.has(normalized)
 }
 
 export function validateUsername(raw) {
@@ -69,6 +139,9 @@ export function validateUsername(raw) {
       ok: false,
       error: `A felhasználónév ${LIMITS.usernameMin}–${LIMITS.usernameMax} karakter legyen`,
     }
+  }
+  if (isReservedName(username)) {
+    return { ok: false, error: 'Ez a felhasználónév fenntartott (moderátor/admin jellegű)' }
   }
   if (/muse/i.test(username)) {
     return { ok: false, error: 'Muse nem szerepelhet a felhasználónévben' }

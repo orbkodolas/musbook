@@ -1,8 +1,20 @@
 import crypto from 'node:crypto'
 import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
+import { checkSensitiveContent } from './security.mjs'
 
-const LINK_PATTERN = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
+// Explicit https/www links, obfuscated hxxp(s) schemes, unicode-dot
+// hosts, and bare domains (pelda.hu/reset) all count as links and go
+// through moderator review; a bare domain must not bypass moderation
+// as copyable plain text.
+const LINK_PATTERN =
+  /(?<![\p{L}\p{N}_@.])(?:(?:https?|hxxps?):\/\/|www\.)[^\s<>"'`]+|(?<![\p{L}\p{N}_@.\/-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?[.․。．])+(?:[\p{L}]{2,})(?::\d{1,5})?(?:\/[^\s<>"'`]*)?|(?<![\p{L}\p{N}_@.\/-])(?:\d{1,3}[.․。．]){3}\d{1,3}(?::\d{1,5})?(?:\/[^\s<>"'`]*)?/giu
+const FILE_EXTENSIONS = new Set([
+  'js', 'ts', 'tsx', 'jsx', 'mjs', 'cjs', 'json', 'html', 'htm', 'css', 'scss',
+  'py', 'md', 'txt', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'pdf',
+  'zip', 'mp3', 'mp4', 'wav', 'apk', 'exe', 'dll', 'sh', 'yml', 'yaml', 'toml',
+  'xml', 'csv', 'log', 'env', 'lock', 'map', 'wasm',
+])
 const HTTP_LINK_PATTERN = /(?<![\p{L}\p{N}_@.])http:\/\/[^\s<>"'`]+/iu
 
 // Only https:// (or www., normalized to https) counts as a link. A plain
@@ -70,11 +82,16 @@ function configuredSafeHosts() {
   return hosts
 }
 
-function parseCandidate(raw) {
+function parseCandidate(rawInput) {
+  const raw = String(rawInput).replace(/[​‌‍﻿]/g, '')
   const explicitScheme = raw.match(/^([a-z][a-z0-9+.-]*):\/\//i)?.[1]?.toLowerCase() || null
   const hasHttpsScheme = explicitScheme === 'https'
   const hasHttpScheme = explicitScheme === 'http'
-  const parseable = explicitScheme ? raw : `https://${raw}`
+  const deobfuscated = raw
+    .replace(/^hxxps:/i, 'https:')
+    .replace(/^hxxp:/i, 'http:')
+    .replace(/([\p{L}\p{N}-])[․。．](?=[\p{L}\p{N}])/gu, '$1.')
+  const parseable = explicitScheme ? deobfuscated : `https://${deobfuscated}`
 
   try {
     const parsed = new URL(parseable)
@@ -145,6 +162,16 @@ export function scanContentLinks(text, previousLinks = []) {
     const end = start + raw.length
     const parsed = parseCandidate(raw)
     if (!parsed.valid || (/^www\./i.test(raw) && !parsed.host.includes('.'))) continue
+    // Bare names that are really file names (app.ts, three.js) or plain
+    // abbreviations stay text; a bare domain with a path or a real TLD
+    // is a link. http:// is rejected separately by findHttpLinkError.
+    if (parsed.explicitScheme === 'http') continue
+    if (!parsed.explicitScheme && !/^www\./i.test(raw)) {
+      const tld = parsed.host.split('.').pop()
+      const hasPath = /\//.test(raw)
+      if (!parsed.isIpAddress && FILE_EXTENSIONS.has(tld) && !hasPath) continue
+      if (!parsed.isIpAddress && !isValidDnsHostname(parsed.host)) continue
+    }
     const previous = previousByUrl.get(parsed.normalizedUrl)
     const id = idsByUrl.get(parsed.normalizedUrl) || newLinkId()
     idsByUrl.set(parsed.normalizedUrl, id)
@@ -194,7 +221,17 @@ export function canApproveLink(link) {
 
   try {
     const parsed = new URL(url)
-    return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password
+    if (parsed.protocol !== 'https:' || !parsed.hostname) return false
+    if (parsed.username || parsed.password) return false
+    const host = normalizedHostname(parsed.hostname)
+    // IP, localhost/internal, nonstandard port and punycode (homograph)
+    // hosts can never be approved into clickable links.
+    if (!isValidDnsHostname(host) || isLocalHostname(host)) return false
+    if (host.split('.').some((label) => label.startsWith('xn--'))) return false
+    if (parsed.port && parsed.port !== '443') return false
+    // Links carrying secrets in the query must not become clickable.
+    if (checkSensitiveContent(url)) return false
+    return true
   } catch {
     return false
   }
@@ -217,8 +254,13 @@ export function parseAttachedLinks(input, previousLinks = []) {
     const title = typeof item === 'object' && item ? String(item.title || '').trim().slice(0, 120) : ''
     if (/^http:\/\//i.test(rawUrl)) return { error: `A http:// csatolt link nem elfogadott: ${rawUrl.slice(0, 80)}. Csak SSL-tanúsítványos https:// link kerülhet ellenőrzésre és a posztba. A poszt teljesen visszadobva, nem ment ki. Példa: https://pelda.hu vagy www.pelda.hu (a www. https-re normalizálódik).`, code: 'https_required' }
     if (!/^(?:https:\/\/|www\.)/i.test(rawUrl)) return { error: `Csatolt link csak https:// vagy www. kezdetű lehet: ${rawUrl.slice(0, 80)}` }
+    const sensitive = checkSensitiveContent(rawUrl) || (title ? checkSensitiveContent(title) : null)
+    if (sensitive) return { error: sensitive }
     const parsed = parseCandidate(rawUrl)
     if (!parsed.valid || !parsed.host || parsed.hasCredentials) return { error: `Érvénytelen csatolt link: ${rawUrl.slice(0, 80)}` }
+    if (!canApproveLink({ raw: rawUrl, url: parsed.normalizedUrl })) {
+      return { error: `Ez a csatolt link nem hagyható jóvá (IP, localhost, nem szabványos port, punycode vagy titkos paraméter): ${rawUrl.slice(0, 80)}` }
+    }
     if (seen.has(parsed.normalizedUrl)) continue
     seen.add(parsed.normalizedUrl)
     const previous = previousByUrl.get(parsed.normalizedUrl)

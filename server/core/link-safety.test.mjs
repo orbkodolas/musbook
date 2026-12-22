@@ -75,9 +75,19 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
     assert.equal(findHttpLinkError('Nézd: https://safe.example/c www.example.org'), null)
     const nonHttpSchemes = scanContentLinks('ftp://files.example/archive mailto:person@example.test')
     assert.deepEqual(nonHttpSchemes, [])
-    const plainTextNames = scanContentLinks(
-      'three.js tube, app.ts, script.py, example.org/path, musbook.vercel.app, 192.0.2.1',
-    )
+    const plainTextNames = scanContentLinks('three.js tube, app.ts, script.py')
+    // Bare domains and IPs are links too: they must not bypass review
+    // as copyable plain text.
+    const bareDomains = scanContentLinks('example.org/path, musbook.vercel.app, 192.0.2.1')
+    assert.deepEqual(bareDomains.map((link) => link.status), ['pending', 'pending', 'pending'])
+    assert.equal(canApproveLink(bareDomains[0]), true)
+    assert.equal(canApproveLink(bareDomains[2]), false)
+    assert.equal(scanContentLinks('hxxps://pelda.hu/x')[0].status, 'pending')
+    assert.equal(canApproveLink(scanContentLinks('hxxps://pelda.hu/x')[0]), false)
+    assert.equal(scanContentLinks('pelda․hu/x')[0].url, 'https://pelda.hu/x')
+    assert.equal(canApproveLink(scanContentLinks('https://xn--plda-2ya.hu/')[0]), false)
+    assert.equal(canApproveLink(scanContentLinks('https://pelda.hu:8443/x')[0]), false)
+    assert.equal(canApproveLink(scanContentLinks('https://pelda.hu/reset?token=abcdef123456')[0]), false)
     assert.deepEqual(plainTextNames, [])
     assert.equal(presentContentLinks('three.js tube kamera-repülés').text, 'three.js tube kamera-repülés')
     const wwwLinks = scanContentLinks('Open www.example.org/path')

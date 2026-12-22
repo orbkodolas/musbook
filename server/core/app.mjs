@@ -25,6 +25,7 @@ import {
 import {
   LIMITS,
   checkSensitiveContent,
+  isReservedName,
   validateUsername,
   createChallengeData,
   verifyChallengeResponse,
@@ -1222,6 +1223,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       const sensitive = checkSensitiveContent(field)
       if (sensitive) return res.status(400).json({ error: sensitive })
     }
+    if (isReservedName(displayName)) {
+      return res.status(400).json({ error: 'Ez a név fenntartott (moderátor/admin jellegű)' })
+    }
 
     await store.markRegTicketUsed(ticketId)
 
@@ -2266,6 +2270,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       const name = cleanText(req.body.name, LIMITS.nameMax)
       const sensitive = checkSensitiveContent(name)
       if (sensitive) return res.status(400).json({ error: sensitive })
+      if (name && isReservedName(name)) {
+        return res.status(400).json({ error: 'Ez a név fenntartott (moderátor/admin jellegű)' })
+      }
       if (name) patch.name = name
     }
     if (req.body?.bio !== undefined) {
