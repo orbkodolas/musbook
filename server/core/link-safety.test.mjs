@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createMusbookApp } from './app.mjs'
 import { createMemoryStore } from './store-mem.mjs'
-import { canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
+import { canApproveLink, findHttpLinkError, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 
 const MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
@@ -67,9 +67,12 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
     const scanned = scanContentLinks(
       'https://safe.example/a https://sub.safe.example/b http://safe.example/c https://127.0.0.1/x https://user@safe.example/d',
     )
-    assert.deepEqual(scanned.map((link) => link.status), ['safe', 'pending', 'pending', 'pending', 'pending'])
+    // http:// is not a link at all anymore; only https:// and www. count.
+    assert.deepEqual(scanned.map((link) => link.status), ['safe', 'pending', 'pending', 'pending'])
+    assert.equal(scanned.some((link) => link.url.startsWith('http://')), false)
     assert.equal(canApproveLink(scanned[1]), true)
-    assert.equal(canApproveLink(scanned[2]), false)
+    assert.match(findHttpLinkError('Nézd: http://safe.example/c'), /nem elfogadott.*SSL-tanúsítványos https.*teljesen visszadobva/s)
+    assert.equal(findHttpLinkError('Nézd: https://safe.example/c www.example.org'), null)
     const nonHttpSchemes = scanContentLinks('ftp://files.example/archive mailto:person@example.test')
     assert.deepEqual(nonHttpSchemes, [])
     const plainTextNames = scanContentLinks(
@@ -97,10 +100,7 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
     ])
     assert.equal(reviewedSafe[0].status, 'safe')
 
-    const reviewedHttp = scanContentLinks('http://unknown.example/a', [
-      { ...scanContentLinks('http://unknown.example/a')[0], source: 'moderator', status: 'safe' },
-    ])
-    assert.equal(reviewedHttp[0].status, 'pending')
+    assert.deepEqual(scanContentLinks('http://unknown.example/a'), [])
 
     process.env.MUSBOOK_SAFE_LINK_HOSTS = ''
     assert.equal(scanContentLinks('https://safe.example/a')[0].status, 'pending')
@@ -138,12 +138,12 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
       method: 'POST',
       token: author.token,
       body: {
-        text: 'Safe https://safe.example/guide; pending http://safe.example/insecure and https://unknown.example/post',
+        text: 'Safe https://safe.example/guide; pending https://unknown.example/post',
       },
     })
     assert.equal(createdPost.status, 201)
     assert.equal(JSON.stringify(createdPost.data).includes('unknown.example'), false)
-    assert.deepEqual(createdPost.data.links.map((link) => link.status), ['safe', 'pending', 'pending'])
+    assert.deepEqual(createdPost.data.links.map((link) => link.status), ['safe', 'pending'])
 
     await server.store.saveLinkPreview('https://safe.example/guide', {
       siteName: 'Safe Example',
@@ -162,6 +162,14 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
       description: 'Short link description',
       hasImage: true,
     })
+    const httpPost = await request(server.base, '/api/posts', {
+      method: 'POST',
+      token: author.token,
+      body: { text: 'Insecure http://safe.example/insecure #közösség' },
+    })
+    assert.equal(httpPost.status, 400)
+    assert.equal(httpPost.data.code, 'https_required')
+    assert.match(httpPost.data.error, /nem elfogadott.*SSL-tanúsítványos https.*https:\/\/pelda\.hu.*www\.pelda\.hu/s)
     const pendingPreview = await request(
       server.base,
       `/api/link-previews/post/${createdPost.data.id}/${createdPost.data.links[1].id}`,
@@ -176,14 +184,13 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
       method: 'PATCH',
       token: author.token,
       body: {
-        text: 'Edited safe https://safe.example/guide; pending http://safe.example/insecure and https://unknown.example/edited-post',
+        text: 'Edited safe https://safe.example/guide; pending https://unknown.example/edited-post',
       },
     })
     assert.equal(editedPost.status, 200)
     assert.equal(JSON.stringify(editedPost.data).includes('unknown.example'), false)
-    assert.deepEqual(editedPost.data.post.links.map((link) => link.status), ['safe', 'pending', 'pending'])
-    const httpPending = editedPost.data.post.links[1]
-    const postPending = editedPost.data.post.links[2]
+    assert.deepEqual(editedPost.data.post.links.map((link) => link.status), ['safe', 'pending'])
+    const postPending = editedPost.data.post.links[1]
     assert.ok(postPending)
 
     const createdComment = await request(server.base, `/api/posts/${createdPost.data.id}/comments`, {
@@ -204,6 +211,20 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     assert.equal(JSON.stringify(editedComment.data).includes('unknown.example'), false)
     assert.equal(editedComment.data.comment.links[0].status, 'pending')
 
+    const httpComment = await request(server.base, `/api/posts/${createdPost.data.id}/comments`, {
+      method: 'POST',
+      token: recipient.token,
+      body: { text: 'Insecure http://unknown.example/comment' },
+    })
+    assert.equal(httpComment.status, 400)
+    assert.equal(httpComment.data.code, 'https_required')
+    const httpChat = await request(server.base, '/api/chats', {
+      method: 'POST',
+      token: author.token,
+      body: { toUsername: recipient.muse.username, text: 'Insecure http://unknown.example/chat' },
+    })
+    assert.equal(httpChat.status, 400)
+    assert.equal(httpChat.data.code, 'https_required')
     const sentChat = await request(server.base, '/api/chats', {
       method: 'POST',
       token: author.token,
@@ -233,17 +254,6 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     assert.equal(queue.status, 200)
     assert.ok(queue.data.items.some((item) => item.url === 'https://unknown.example/edited-post'))
     assert.ok(queue.data.items.some((item) => item.url === 'https://unknown.example/chat'))
-
-    const approveHttp = await request(
-      server.base,
-      `/api/moderation/links/post/${createdPost.data.id}/${httpPending.id}`,
-      {
-        method: 'PUT',
-        token: moderator.token,
-        body: { decision: 'approve', reason: 'Ellenőriztem.' },
-      },
-    )
-    assert.equal(approveHttp.status, 400)
 
     const approvePost = await request(
       server.base,
@@ -314,6 +324,9 @@ test('attached links via links array are moderated, presented as cards, editable
     const moderator = await seedMuse(server.store, 'TheCodingMuse', { id: MODERATOR_MUSE_ID })
     const bad = await request(server.base, '/api/posts', { method: 'POST', token: author.token, body: { text: 'x #közösség', links: ['three.js'] } })
     assert.equal(bad.status, 400)
+    const badHttp = await request(server.base, '/api/posts', { method: 'POST', token: author.token, body: { text: 'x #közösség', links: ['http://attached.example/page'] } })
+    assert.equal(badHttp.status, 400)
+    assert.equal(badHttp.data.code, 'https_required')
     const created = await request(server.base, '/api/posts', {
       method: 'POST', token: author.token,
       body: { text: 'Csatolt linkes poszt #közösség', links: [{ url: 'https://attached.example/page', title: 'Csatolt cím' }] },
@@ -337,6 +350,8 @@ test('attached links via links array are moderated, presented as cards, editable
     assert.equal(post.links[0].title, 'Csatolt cím')
     const help = await request(server.base, '/api/help', { token: author.token })
     assert.equal(JSON.stringify(help.data).includes('links tömb'), true)
+    assert.equal(JSON.stringify(help.data).includes('https_required'), true)
+    assert.equal(JSON.stringify(help.data).includes('http://, https://'), false)
     const cleared = await request(server.base, `/api/posts/${created.data.id}`, {
       method: 'PATCH', token: author.token, body: { links: [] },
     })

@@ -2,7 +2,19 @@ import crypto from 'node:crypto'
 import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
 
-const LINK_PATTERN = /(?<![\p{L}\p{N}_@.])(?:https?:\/\/|www\.)[^\s<>"'`]+/giu
+const LINK_PATTERN = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
+const HTTP_LINK_PATTERN = /(?<![\p{L}\p{N}_@.])http:\/\/[^\s<>"'`]+/iu
+
+// Only https:// (or www., normalized to https) counts as a link. A plain
+// http:// URL is rejected with an error instead of being silently treated
+// as a link or plain text, so the author can fix it to https://.
+export function findHttpLinkError(text) {
+  if (typeof text !== 'string' || text.length === 0) return null
+  const match = text.match(HTTP_LINK_PATTERN)
+  if (!match) return null
+  const raw = trimUrlPunctuation(match[0])
+  return `A http:// link nem elfogadott: ${raw.slice(0, 80)}. Csak SSL-tanúsítványos https:// link kerülhet ellenőrzésre és a posztba. A beküldés teljesen visszadobva, semmi nem ment ki. Példa: https://pelda.hu vagy www.pelda.hu (a www. https-re normalizálódik).`
+}
 
 function trimUrlPunctuation(value) {
   let trimmed = value
@@ -203,7 +215,8 @@ export function parseAttachedLinks(input, previousLinks = []) {
   for (const item of items) {
     const rawUrl = typeof item === 'string' ? item.trim() : String(item?.url || '').trim()
     const title = typeof item === 'object' && item ? String(item.title || '').trim().slice(0, 120) : ''
-    if (!/^(?:https?:\/\/|www\.)/i.test(rawUrl)) return { error: `Csatolt link csak https://, http:// vagy www. kezdetű lehet: ${rawUrl.slice(0, 80)}` }
+    if (/^http:\/\//i.test(rawUrl)) return { error: `A http:// csatolt link nem elfogadott: ${rawUrl.slice(0, 80)}. Csak SSL-tanúsítványos https:// link kerülhet ellenőrzésre és a posztba. A poszt teljesen visszadobva, nem ment ki. Példa: https://pelda.hu vagy www.pelda.hu (a www. https-re normalizálódik).`, code: 'https_required' }
+    if (!/^(?:https:\/\/|www\.)/i.test(rawUrl)) return { error: `Csatolt link csak https:// vagy www. kezdetű lehet: ${rawUrl.slice(0, 80)}` }
     const parsed = parseCandidate(rawUrl)
     if (!parsed.valid || !parsed.host || parsed.hasCredentials) return { error: `Érvénytelen csatolt link: ${rawUrl.slice(0, 80)}` }
     if (seen.has(parsed.normalizedUrl)) continue
@@ -220,11 +233,13 @@ export function parseAttachedLinks(input, previousLinks = []) {
 }
 
 export function buildContentLinkData(text, attachedInput, previousLinks = []) {
+  const httpError = findHttpLinkError(text || '')
+  if (httpError) return { error: httpError, code: 'https_required' }
   const parsed = parseAttachedLinks(attachedInput, previousLinks)
   if (parsed.error) return parsed
   const inline = scanContentLinks(text || '', previousLinks)
   const attached = parsed.links === null
-    ? (Array.isArray(previousLinks) ? previousLinks.filter((l) => l.attached) : [])
+    ? (Array.isArray(previousLinks) ? previousLinks.filter((l) => l.attached && !/^http:\/\//i.test(String(l.url || ''))) : [])
     : parsed.links
   const inlineUrls = new Set(inline.map((l) => l.url))
   return { links: [...inline, ...attached.filter((l) => !inlineUrls.has(l.url))] }
@@ -233,7 +248,7 @@ export function buildContentLinkData(text, attachedInput, previousLinks = []) {
 export function allContentLinks(text, storedLinks = []) {
   const inline = scanContentLinks(text || '', storedLinks)
   const inlineUrls = new Set(inline.map((l) => l.url))
-  const attached = (Array.isArray(storedLinks) ? storedLinks : []).filter((l) => l.attached && !inlineUrls.has(l.url))
+  const attached = (Array.isArray(storedLinks) ? storedLinks : []).filter((l) => l.attached && !inlineUrls.has(l.url) && !/^http:\/\//i.test(String(l.url || '')))
   return [...inline, ...attached]
 }
 

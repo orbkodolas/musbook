@@ -189,7 +189,7 @@ interface LinkedContentProps {
   textClassName?: string
 }
 
-const unreviewedUrlPattern = /(?<![\p{L}\p{N}_@.])(?:https?:\/\/|www\.)[^\s<>"'`]+/giu
+const unreviewedUrlPattern = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
 
 export default function LinkedContent({
   text,

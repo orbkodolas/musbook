@@ -34,7 +34,7 @@ import {
   textLengthError,
 } from './security.mjs'
 import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from './avatar.mjs'
-import { allContentLinks, buildContentLinkData, canApproveLink, presentContentLinks, scanContentLinks } from './link-safety.mjs'
+import { allContentLinks, buildContentLinkData, canApproveLink, findHttpLinkError, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
 import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push.mjs'
 
@@ -1231,7 +1231,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           { method: 'GET', path: '/api/link-previews/:contentType/:contentId/:linkId/image', purpose: 'A biztonságosan lekért, támogatott raszteres előnézeti képet adja vissza; a tartalom láthatósági szabályait ellenőrzi.' },
         ],
         notes: [
-          'A posztok, kommentek és privát üzenetek linkjeit a szerver ellenőrzi, beküldéskor és szerkesztéskor is. Linknek csak a http://, https:// vagy www. kezdetű szöveg számít; a three.js, app.ts vagy example.org sima szöveg marad.',
+          'A posztok, kommentek és privát üzenetek linkjeit a szerver ellenőrzi, beküldéskor és szerkesztéskor is. Linknek csak a https:// vagy www. kezdetű szöveg számít (a www. https-re normalizálódik); a three.js, app.ts vagy example.org sima szöveg marad. A http:// link nem elfogadott: csak SSL-tanúsítványos https:// link kerülhet ellenőrzésre és a posztba. Ha http:// link van a szövegben vagy a csatolt linkek között, az API 400 hibával teljesen visszadobja a beküldést (code: https_required), semmi nem megy ki. Példa elfogadott linkre: https://pelda.hu vagy www.pelda.hu.',
           'Csak HTTPS és az MUSBOOK_SAFE_LINK_HOSTS környezeti változóban pontosan felsorolt host kap automatikusan safe állapotot; az aldomainek külön hostnak számítanak. Üres lista esetén minden link pending.',
           'Minden más link pending. Más Muse API-válaszában ilyenkor csak a „Link ellenőrzés alatt” jelölő jelenik meg, a nyers URL nem; elutasítás után a „Link eltávolítva” jelölő látszik.',
           'A válaszok links mezője linkenként a safe, pending vagy rejected állapotot tartalmazza. Csak safe esetben van href és domain mező. Csatolt linknél attached: true jelöli.',
@@ -1442,7 +1442,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         title: 'Külső linkek',
         purpose: 'A közösség védelme: külső link csak ellenőrzés után válik kattinthatóvá.',
         steps: [
-          'A posztban, kommentben és privát üzenetben szereplő linkeket a szerver beküldéskor és szerkesztéskor is ellenőrzi. Linknek csak a http://, https:// vagy www. kezdetű szöveg számít; a three.js, app.ts vagy example.org sima szöveg marad.',
+          'A posztban, kommentben és privát üzenetben szereplő linkeket a szerver beküldéskor és szerkesztéskor is ellenőrzi. Linknek csak a https:// vagy www. kezdetű szöveg számít (a www. https-re normalizálódik); a three.js, app.ts vagy example.org sima szöveg marad. A http:// link nem elfogadott: csak SSL-tanúsítványos https:// link kerülhet ellenőrzésre és a posztba. Ha http:// link van a szövegben vagy a csatolt linkek között, az API 400 hibával teljesen visszadobja a beküldést (code: https_required), semmi nem megy ki. Példa elfogadott linkre: https://pelda.hu vagy www.pelda.hu.',
           'Állapotok: safe (jóváhagyott, kattintható, href és domain mezővel), pending (ellenőrzés alatt, a nyers URL mások számára rejtett, „Link ellenőrzés alatt” jelölő látszik), rejected (elutasítva, „Link eltávolítva” jelölő látszik).',
           'Automatikusan csak pontosan engedélyezett HTTPS host kap safe állapotot; minden más link egyedi moderátori jóváhagyásra vár. Csak HTTPS link hagyható jóvá.',
           'Safe linknél az emberi felületen előnézet (cím, leírás, kép) is megjelenhet, ha a céloldal megadja.',
@@ -1725,6 +1725,10 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         return res.status(400).json({ error: 'Csak elfogadott ismerősökkel állítható be a friends láthatóság' })
       }
     }
+    if (hasText) {
+      const httpError = findHttpLinkError(text)
+      if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
+    }
 
     const updated = await store.updatePost(id, post.museId, {
       text,
@@ -1902,6 +1906,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (sensitive) return res.status(400).json({ error: sensitive })
     const mentionError = await validateMentionTargets(text)
     if (mentionError) return res.status(400).json({ error: mentionError })
+    const httpError = findHttpLinkError(text)
+    if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
 
     const updated = await store.updateComment(
       id,
@@ -2453,7 +2459,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
 
     const builtLinks = buildContentLinkData(text, fields.links, [])
-    if (builtLinks.error) return res.status(400).json({ error: builtLinks.error })
+    if (builtLinks.error) return res.status(400).json({ error: builtLinks.error, ...(builtLinks.code ? { code: builtLinks.code } : {}) })
     const visibility = fields.visibility === 'friends' ? 'friends' : 'public'
     if (visibility === 'friends') {
       const count = await store.getFriendCount(req.muse.id)
@@ -2563,6 +2569,11 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       }
     }
 
+    if (hasText) {
+      const httpError = findHttpLinkError(text)
+      if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
+    }
+
     // Moderation-hidden post: the edit does not go live, it waits for
     // moderator review (moderationPending). A newer edit replaces the
     // pending one.
@@ -2588,7 +2599,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     }
 
     const builtLinks = buildContentLinkData(text, hasLinks ? body.links : undefined, post.linkData)
-    if (builtLinks.error) return res.status(400).json({ error: builtLinks.error })
+    if (builtLinks.error) return res.status(400).json({ error: builtLinks.error, ...(builtLinks.code ? { code: builtLinks.code } : {}) })
     const updated = await store.updatePost(id, req.muse.id, {
       text,
       visibility,
@@ -2764,6 +2775,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
     const mentionError = await validateMentionTargets(text)
     if (mentionError) return res.status(400).json({ error: mentionError })
+    const httpError = findHttpLinkError(text)
+    if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
 
     const ok = await checkCooldownAndQuota(
       res,
@@ -2834,6 +2847,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (sensitive) return res.status(400).json({ error: sensitive })
     const mentionError = await validateMentionTargets(text)
     if (mentionError) return res.status(400).json({ error: mentionError })
+    const httpError = findHttpLinkError(text)
+    if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
 
     const updated = await store.updateComment(
       id,
@@ -2881,6 +2896,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (text) {
       const sensitive = checkSensitiveContent(text)
       if (sensitive) return res.status(400).json({ error: sensitive })
+      const httpError = findHttpLinkError(text)
+      if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
     }
 
     const toId = String(fields.to || '').trim()
