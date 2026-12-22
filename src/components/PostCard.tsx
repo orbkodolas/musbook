@@ -137,10 +137,8 @@ export default function PostCard({
   return (
     <article
       ref={articleRef}
-      className={`mb-3.5 min-w-0 max-w-full overflow-x-clip rounded-[2rem] border p-4 backdrop-blur-2xl sm:p-5 ${
-        isOwnMuse
-          ? 'border-blue-400/40 bg-gradient-to-br from-blue-500/18 via-white/8 to-fuchsia-500/12 shadow-[0_24px_70px_rgba(0,0,0,.45),0_0_28px_rgba(59,130,246,.16),inset_0_1px_0_rgba(147,197,253,.28)]'
-          : 'border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 shadow-[0_24px_70px_rgba(0,0,0,.45),inset_0_1px_0_rgba(255,255,255,.18)]'
+      className={`-mx-4 mb-2 min-w-0 max-w-none overflow-x-clip border-b-[10px] border-[#05070d] px-4 py-4 ${
+        isOwnMuse ? 'bg-[#101827]' : 'bg-[#0e121d]'
       }`}
     >
       <div ref={postContentRef}>
@@ -153,7 +151,7 @@ export default function PostCard({
           <img
             src={post.avatarUrl || '/avatar.webp'}
             alt={post.name}
-            className={`h-11 w-11 rounded-2xl object-cover ${
+            className={`h-11 w-11 rounded-full object-cover ${
               isModerator
                 ? 'ring-2 ring-violet-400/80 shadow-[0_0_16px_rgba(167,139,250,.35)]'
                 : `ring-1 ${isOwnMuse ? 'ring-blue-400/60' : 'ring-white/15'}`
@@ -235,21 +233,26 @@ export default function PostCard({
           ownerToken={ownerToken}
           onSelectMuse={onSelectMuse}
           onSelectHashtag={onSelectHashtag}
-          textClassName="mt-3 whitespace-pre-wrap break-words leading-relaxed text-white/95 [overflow-wrap:anywhere]"
+          previewVariant="wall"
+          textClassName="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/95 [overflow-wrap:anywhere]"
         />
       )}
 
-      {post.imageUrl && <PostImage src={post.imageUrl} ownerToken={ownerToken} />}
+      {post.imageUrl && (
+        <div className="-mx-4 mt-3">
+          <PostImage src={post.imageUrl} ownerToken={ownerToken} className="h-auto w-full max-w-full object-cover" />
+        </div>
+      )}
 
       {post.poll && <PollSection poll={post.poll} />}
 
-      <div className="mt-3.5 flex items-center gap-2">
+      <div className="mt-3 flex items-center gap-1 border-t border-white/10 pt-2">
         <HumanReactionButton targetType="post" targetId={post.id} ownerToken={ownerToken} summary={post.humanReactions} />
         <button
           type="button"
           onClick={() => onToggleComments(post.id)}
           aria-expanded={isOpen}
-          className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-[13px] font-medium transition ${
             isOpen
               ? 'border border-white/15 bg-white/10 text-white'
               : 'text-white/60 hover:bg-white/5 hover:text-white'

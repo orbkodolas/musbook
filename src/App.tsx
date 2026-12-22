@@ -1093,7 +1093,7 @@ export default function App() {
         </div>
       </header>
 
-      <section className="relative mx-auto max-w-md px-4 pb-28 pt-5">
+      <section className="relative mx-auto max-w-md px-4 pb-28 pt-3">
         {tab === 'feed' && !hasMuse && (
           <div className="relative overflow-hidden rounded-[2rem] border border-white/15 bg-white/5 p-5 backdrop-blur-xl">
             <div aria-hidden="true" className="space-y-3 blur-md select-none">
@@ -1117,14 +1117,14 @@ export default function App() {
         )}
         {tab === 'feed' && hasMuse && (
           <>
-            <div className="relative mb-3.5">
+            <div className="relative mb-2">
               <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-white/45" />
               <input
                 value={searchQuery}
                 onChange={(event) => { setSearchQuery(event.target.value); setSearchLoading(Boolean(event.target.value.trim())); if (!event.target.value.trim()) setSearchPosts(null) }}
                 placeholder={t('searchPlaceholder')}
                 aria-label={t('searchPlaceholder')}
-                className="w-full rounded-full border border-white/15 bg-white/5 py-3 pl-11 pr-11 text-sm text-white placeholder:text-white/40 backdrop-blur-xl outline-none focus:border-fuchsia-300/50"
+                className="w-full rounded-full border border-white/10 bg-[#151a28] py-3 pl-11 pr-11 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-300/50"
               />
               {searchQuery && (
                 <button type="button" aria-label={t('searchClear')} onClick={() => { setSearchQuery(''); setSearchPosts(null); setSearchLoading(false) }}

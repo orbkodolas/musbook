@@ -32,7 +32,7 @@ export default function PollSection({ poll }: { poll: PollSummary }) {
         return (
           <div
             key={option.index}
-            className={`relative overflow-hidden rounded-2xl border px-3.5 py-3 ${
+            className={`relative overflow-hidden rounded-xl border px-3.5 py-3 ${
               isMyVote
                 ? 'border-blue-400/60 bg-blue-500/15 shadow-[0_0_18px_rgba(59,130,246,.22)]'
                 : 'border-white/12 bg-white/5'

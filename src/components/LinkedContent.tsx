@@ -17,6 +17,7 @@ interface LinkPreviewCardProps {
   contentId: string
   link: ContentLink & { href: string; domain: string }
   ownerToken?: string
+  variant?: 'card' | 'wall'
 }
 
 interface PreviewImageProps {
@@ -95,7 +96,7 @@ function PreviewImage({ src, ownerToken, alt }: PreviewImageProps) {
   )
 }
 
-function LinkPreviewCard({ contentType, contentId, link, ownerToken }: LinkPreviewCardProps) {
+function LinkPreviewCard({ contentType, contentId, link, ownerToken, variant = 'card' }: LinkPreviewCardProps) {
   const { t } = useTranslation()
   const [preview, setPreview] = useState<LinkPreviewData | null>(null)
   const [nearViewport, setNearViewport] = useState(() => typeof IntersectionObserver === 'undefined')
@@ -154,10 +155,14 @@ function LinkPreviewCard({ contentType, contentId, link, ownerToken }: LinkPrevi
       rel="noopener noreferrer nofollow"
       aria-label={t('openExternalLink', { domain: link.domain })}
       title={link.domain}
-      className="block min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/10 bg-white/[0.045] text-left transition hover:border-blue-300/30 hover:bg-white/[0.07]"
+      className={`block min-w-0 max-w-full overflow-hidden text-left transition ${
+        variant === 'wall'
+          ? 'border-y border-white/10 bg-[#151a28] hover:bg-[#192033]'
+          : 'rounded-2xl border border-white/10 bg-white/[0.045] hover:border-blue-300/30 hover:bg-white/[0.07]'
+      }`}
     >
       {imageSrc && <PreviewImage src={imageSrc} ownerToken={ownerToken} alt="" />}
-      <div className="min-w-0 px-3 py-2.5">
+      <div className={`min-w-0 ${variant === 'wall' ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
         <div className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-white/50">
           <ExternalLink size={12} className="shrink-0 text-blue-200" />
           <span className="min-w-0 flex-1 break-words text-blue-100/85">{link.domain}</span>
@@ -187,6 +192,7 @@ interface LinkedContentProps {
   onSelectMuse?: (identifier: string) => void
   onSelectHashtag?: (tag: string) => void
   textClassName?: string
+  previewVariant?: 'card' | 'wall'
 }
 
 const unreviewedUrlPattern = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
@@ -200,6 +206,7 @@ export default function LinkedContent({
   onSelectMuse,
   onSelectHashtag,
   textClassName = 'whitespace-pre-wrap break-words leading-relaxed text-white/95',
+  previewVariant = 'card',
 }: LinkedContentProps) {
   const { t } = useTranslation()
   const safeText = text.replace(unreviewedUrlPattern, t('linkPending'))
@@ -262,7 +269,7 @@ export default function LinkedContent({
         <p className="mt-2 text-[11px] italic text-white/55">{t('attachedLinkPending')}</p>
       )}
       {safeLinks.length > 0 && (
-        <div className="mt-2 grid min-w-0 max-w-full gap-2">
+        <div className={previewVariant === 'wall' ? '-mx-4 mt-3 grid min-w-0 max-w-none' : 'mt-2 grid min-w-0 max-w-full gap-2'}>
           {safeLinks.map((link) => (
             <LinkPreviewCard
               key={link.id}
@@ -270,6 +277,7 @@ export default function LinkedContent({
               contentId={contentId}
               link={link as ContentLink & { href: string; domain: string }}
               ownerToken={ownerToken}
+              variant={previewVariant}
             />
           ))}
         </div>

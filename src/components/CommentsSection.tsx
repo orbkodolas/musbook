@@ -345,7 +345,7 @@ export default function CommentsSection({
   }, [comments, focusedCommentId, focusedCommentNonce, focusScopeId])
 
   return (
-    <div className="mt-3.5 border-t border-white/10 pt-3">
+    <div className="-mx-4 mt-2 border-t border-white/10 bg-[#0a0e17] px-4 pb-1 pt-3">
       <div className="mb-2.5 flex items-center justify-between">
         <span className="text-xs font-medium tracking-wide text-white/55">
           {t('comments')} ({visibleCommentCount})
