@@ -445,7 +445,7 @@ export function createPostgresStore(connectionString) {
       const { rows: contentRows } = await pool.query(
         `select id, text, link_data as "linkData" from ${contentTable.table}
          where link_data='[]'::jsonb${contentTable.activeClause}
-           and text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'`,
+           and text ~* '(https?://|www[.])'`,
       )
       for (const content of contentRows) {
         const linkData = scanContentLinks(content.text, content.linkData)
@@ -2619,15 +2619,15 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `select 'post'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from posts where text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
+         from posts where text ~* '(https?://|www[.])'
          union all
          select 'comment'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from comments where is_deleted=false and text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
+         from comments where is_deleted=false and text ~* '(https?://|www[.])'
          union all
          select 'chat'::text as "contentType", id as "contentId", from_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from chats where is_deleted=false and text ~* '([a-z][a-z0-9+.-]*://|mailto:|www[.]|([[:alnum:]][[:alnum:]-]*[.])+[[:alpha:]]{2,}|([0-9]{1,3}[.]){3}[0-9]{1,3})'
+         from chats where is_deleted=false and text ~* '(https?://|www[.])'
          order by "createdAt" desc`,
       )
       const items = []

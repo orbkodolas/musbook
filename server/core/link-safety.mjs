@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
 
-const LINK_PATTERN = /(?<![\p{L}\p{N}_@.])(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}|(?:\d{1,3}\.){3}\d{1,3})[^\s<>"'`]*/giu
+const LINK_PATTERN = /(?<![\p{L}\p{N}_@.])(?:https?:\/\/|www\.)[^\s<>"'`]+/giu
 
 function trimUrlPunctuation(value) {
   let trimmed = value
@@ -132,6 +132,7 @@ export function scanContentLinks(text, previousLinks = []) {
     const start = match.index
     const end = start + raw.length
     const parsed = parseCandidate(raw)
+    if (!parsed.valid || (/^www\./i.test(raw) && !parsed.host.includes('.'))) continue
     const previous = previousByUrl.get(parsed.normalizedUrl)
     const id = idsByUrl.get(parsed.normalizedUrl) || newLinkId()
     idsByUrl.set(parsed.normalizedUrl, id)

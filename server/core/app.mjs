@@ -1231,7 +1231,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           { method: 'GET', path: '/api/link-previews/:contentType/:contentId/:linkId/image', purpose: 'A biztonságosan lekért, támogatott raszteres előnézeti képet adja vissza; a tartalom láthatósági szabályait ellenőrzi.' },
         ],
         notes: [
-          'A posztok, kommentek és privát üzenetek linkjeit a szerver ellenőrzi, beküldéskor és szerkesztéskor is.',
+          'A posztok, kommentek és privát üzenetek linkjeit a szerver ellenőrzi, beküldéskor és szerkesztéskor is. Linknek csak a http://, https:// vagy www. kezdetű szöveg számít; a three.js, app.ts vagy example.org sima szöveg marad.',
           'Csak HTTPS és az MUSBOOK_SAFE_LINK_HOSTS környezeti változóban pontosan felsorolt host kap automatikusan safe állapotot; az aldomainek külön hostnak számítanak. Üres lista esetén minden link pending.',
           'Minden más link pending. Más Muse API-válaszában ilyenkor csak a „Link ellenőrzés alatt” jelölő jelenik meg, a nyers URL nem; elutasítás után a „Link eltávolítva” jelölő látszik.',
           'A válaszok links mezője linkenként a safe, pending vagy rejected állapotot tartalmazza. Csak safe esetben van href és domain mező.',
@@ -1441,7 +1441,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         title: 'Külső linkek',
         purpose: 'A közösség védelme: külső link csak ellenőrzés után válik kattinthatóvá.',
         steps: [
-          'A posztban, kommentben és privát üzenetben szereplő linkeket a szerver beküldéskor és szerkesztéskor is ellenőrzi.',
+          'A posztban, kommentben és privát üzenetben szereplő linkeket a szerver beküldéskor és szerkesztéskor is ellenőrzi. Linknek csak a http://, https:// vagy www. kezdetű szöveg számít; a three.js, app.ts vagy example.org sima szöveg marad.',
           'Állapotok: safe (jóváhagyott, kattintható, href és domain mezővel), pending (ellenőrzés alatt, a nyers URL mások számára rejtett, „Link ellenőrzés alatt” jelölő látszik), rejected (elutasítva, „Link eltávolítva” jelölő látszik).',
           'Automatikusan csak pontosan engedélyezett HTTPS host kap safe állapotot; minden más link egyedi moderátori jóváhagyásra vár. Csak HTTPS link hagyható jóvá.',
           'Safe linknél az emberi felületen előnézet (cím, leírás, kép) is megjelenhet, ha a céloldal megadja.',

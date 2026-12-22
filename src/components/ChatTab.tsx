@@ -579,7 +579,7 @@ export default function ChatTab({
                 if (link?.status === 'rejected') return t('linkRemoved')
                 return t('externalLink')
               })
-              .replace(/(?<![\p{L}\p{N}_@.])(?:[a-z][a-z0-9+.-]*:\/\/|mailto:|www\.|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}|(?:\d{1,3}\.){3}\d{1,3})[^\s<>"'`]*/giu, t('linkPending'))
+              .replace(/(?<![\p{L}\p{N}_@.])(?:https?:\/\/|www\.)[^\s<>"'`]+/giu, t('linkPending'))
             const lastBody = g.lastMessage.isDeleted
               ? t('chatDeletedMessage')
               : g.lastMessage.imageUrl

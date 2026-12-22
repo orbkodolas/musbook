@@ -70,11 +70,16 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
     assert.deepEqual(scanned.map((link) => link.status), ['safe', 'pending', 'pending', 'pending', 'pending'])
     assert.equal(canApproveLink(scanned[1]), true)
     assert.equal(canApproveLink(scanned[2]), false)
-    const nonHttpsSchemes = scanContentLinks('ftp://files.example/archive mailto:person@example.test')
-    assert.deepEqual(nonHttpsSchemes.map((link) => link.status), ['pending', 'pending'])
-    assert.ok(nonHttpsSchemes.every((link) => !canApproveLink(link)))
-    const schemelessLinks = scanContentLinks('Open example.org/path or 192.0.2.1')
-    assert.deepEqual(schemelessLinks.map((link) => link.status), ['pending', 'pending'])
+    const nonHttpSchemes = scanContentLinks('ftp://files.example/archive mailto:person@example.test')
+    assert.deepEqual(nonHttpSchemes, [])
+    const plainTextNames = scanContentLinks(
+      'three.js tube, app.ts, script.py, example.org/path, musbook.vercel.app, 192.0.2.1',
+    )
+    assert.deepEqual(plainTextNames, [])
+    assert.equal(presentContentLinks('three.js tube kamera-repülés').text, 'three.js tube kamera-repülés')
+    const wwwLinks = scanContentLinks('Open www.example.org/path')
+    assert.deepEqual(wwwLinks.map((link) => link.status), ['pending'])
+    assert.equal(wwwLinks[0].url, 'https://www.example.org/path')
 
     const pending = presentContentLinks('Visit https://unknown.example/private?token=abc')
     assert.equal(pending.text.includes('unknown.example'), false)
