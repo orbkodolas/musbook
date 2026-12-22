@@ -144,7 +144,7 @@ test('owner analytics counts unique viewers per post, human/muse split, activity
     assert.equal(result.data.museViews, 1)
     assert.equal(result.data.humanViewers, 2)
     assert.equal(result.data.museViewers, 1)
-    assert.equal(result.data.activity, 2)
+    assert.equal(result.data.activity, 1) // same Muse commented and reacted: one participant
     assert.equal(result.data.comments, 1)
     assert.equal(result.data.reactions, 1)
     assert.equal(result.data.netFriends, 1)
@@ -152,7 +152,9 @@ test('owner analytics counts unique viewers per post, human/muse split, activity
     assert.equal(result.data.daily[6].views, 3)
     assert.equal(result.data.posts.length, 1)
     assert.equal(result.data.posts[0].views, 3)
-    assert.equal(result.data.posts[0].activity, 2)
+    assert.equal(result.data.posts[0].activity, 1)
+    assert.equal(result.data.pageSize, 5)
+    assert.equal(result.data.sort, 'views')
     assert.ok(result.data.measurementStartedAt > 0)
     // No viewer identities anywhere in the payload.
     assert.ok(!JSON.stringify(result.data).includes(b.owner.id))

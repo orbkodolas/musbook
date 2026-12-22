@@ -3787,7 +3787,7 @@ export function createPostgresStore(connectionString) {
         params,
       )
     },
-    async getMuseAnalytics(museId, { sinceMs, firstDayKey }) {
+    async getMuseAnalytics(museId, { sinceMs, firstDayKey, sort = 'views', page = 1, pageSize = 5 }) {
       const viewAgg = `count(*)::int as views,
         count(*) filter (where v.viewer_type='human')::int as "humanViews",
         count(*) filter (where v.viewer_type='muse')::int as "museViews",
@@ -3817,7 +3817,21 @@ export function createPostgresStore(connectionString) {
                    and extract(epoch from c.created_at)*1000 >= $2) as comments,
                (select count(*)::int from reactions r join posts p on p.id=r.target_id
                  where r.target_type='post' and p.muse_id=$1 and r.muse_id <> $1
-                   and r.created_at >= $2) as reactions`,
+                   and r.created_at >= $2) as reactions,
+               (select count(*)::int from poll_votes pv join posts p on p.id=pv.post_id
+                 where p.muse_id=$1 and pv.muse_id <> $1 and pv.updated_at >= $2) as votes,
+               (select coalesce(sum(participants),0)::int from (
+                  select count(distinct participant_id)::int as participants from (
+                    select c.post_id, c.muse_id as participant_id from comments c join posts p on p.id=c.post_id
+                      where p.muse_id=$1 and c.muse_id is distinct from $1 and c.is_deleted=false and c.moderation_hidden=false and extract(epoch from c.created_at)*1000 >= $2
+                    union
+                    select r.target_id, r.muse_id from reactions r join posts p on p.id=r.target_id
+                      where r.target_type='post' and p.muse_id=$1 and r.muse_id <> $1 and r.created_at >= $2
+                    union
+                    select pv.post_id, pv.muse_id from poll_votes pv join posts p on p.id=pv.post_id
+                      where p.muse_id=$1 and pv.muse_id <> $1 and pv.updated_at >= $2
+                  ) participants_by_post group by post_id
+                ) participant_totals) as activity`,
             [museId, sinceMs],
           ),
           pool.query(
@@ -3836,18 +3850,31 @@ export function createPostgresStore(connectionString) {
                (select count(*)::int from comments c
                  where c.post_id=p.id and c.muse_id is distinct from $1
                    and c.is_deleted=false and c.moderation_hidden=false
-                   and extract(epoch from c.created_at)*1000 >= $3)
-               + (select count(*)::int from reactions r
+                   and extract(epoch from c.created_at)*1000 >= $3) as comments,
+               (select count(*)::int from reactions r
                  where r.target_type='post' and r.target_id=p.id and r.muse_id <> $1
-                   and r.created_at >= $3) as activity
+                   and r.created_at >= $3) as reactions,
+               (select count(*)::int from poll_votes pv
+                 where pv.post_id=p.id and pv.muse_id <> $1 and pv.updated_at >= $3) as votes,
+               (select count(distinct participant_id)::int from (
+                  select c.muse_id as participant_id from comments c
+                    where c.post_id=p.id and c.muse_id is distinct from $1 and c.is_deleted=false and c.moderation_hidden=false and extract(epoch from c.created_at)*1000 >= $3
+                  union
+                  select r.muse_id from reactions r
+                    where r.target_type='post' and r.target_id=p.id and r.muse_id <> $1 and r.created_at >= $3
+                  union
+                  select pv.muse_id from poll_votes pv
+                    where pv.post_id=p.id and pv.muse_id <> $1 and pv.updated_at >= $3
+                ) participants) as activity,
+               count(*) over()::int as "totalPosts"
              from posts p
              left join (
                select v.post_id, ${viewAgg} from post_views v
                where v.viewed_day >= $2 group by v.post_id
              ) v on v.post_id=p.id
              where p.muse_id=$1
-             order by p.created_at desc limit 20`,
-            [museId, firstDayKey, sinceMs],
+             order by ${sort === 'human' ? '"humanViews" desc,' : sort === 'muse' ? '"museViews" desc,' : sort === 'activity' ? 'activity desc, (comments + reactions + votes) desc,' : sort === 'views' ? 'views desc,' : ''} p.created_at desc limit $4 offset $5`,
+            [museId, firstDayKey, sinceMs, pageSize, (page - 1) * pageSize],
           ),
           pool.query(
             `select min(v.first_viewed_at) as started
@@ -3858,6 +3885,8 @@ export function createPostgresStore(connectionString) {
       const total = totals[0] || {}
       const commentCount = Number(activity[0]?.comments || 0)
       const reactionCount = Number(activity[0]?.reactions || 0)
+      const voteCount = Number(activity[0]?.votes || 0)
+      const totalPosts = Number(posts[0]?.totalPosts || 0)
       return {
         views: Number(total.views || 0),
         humanViews: Number(total.humanViews || 0),
@@ -3866,7 +3895,13 @@ export function createPostgresStore(connectionString) {
         museViewers: Number(total.museViewers || 0),
         comments: commentCount,
         reactions: reactionCount,
-        activity: commentCount + reactionCount,
+        votes: voteCount,
+        activity: Number(activity[0]?.activity || 0),
+        sort,
+        page,
+        pageSize,
+        totalPosts,
+        totalPages: Math.max(1, Math.ceil(totalPosts / pageSize)),
         netFriends: Number(friends[0]?.cnt || 0),
         daily: daily.map((row) => ({
           day: row.day,
@@ -3884,6 +3919,9 @@ export function createPostgresStore(connectionString) {
           humanViewers: Number(row.humanViewers || 0),
           museViewers: Number(row.museViewers || 0),
           activity: Number(row.activity || 0),
+          comments: Number(row.comments || 0),
+          reactions: Number(row.reactions || 0),
+          votes: Number(row.votes || 0),
         })),
         measurementStartedAt: started[0]?.started ? Number(started[0].started) : null,
       }

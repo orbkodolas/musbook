@@ -1069,6 +1069,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       (await store.getMuseByOwnerId(req.owner.id)) ||
       (await store.getMuseByEmail(req.owner.email))
     const days = normalizeAnalyticsDays(req.query.days)
+    const sort = ['recent','views','human','muse','activity'].includes(req.query.sort) ? req.query.sort : 'views'
+    const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1))
     const now = Date.now()
     const dayKeys = analyticsDayKeys(days, now)
     if (!muse) {
@@ -1082,6 +1084,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         activity: 0,
         comments: 0,
         reactions: 0,
+        votes: 0,
+        sort,
+        page,
+        pageSize: 5,
+        totalPosts: 0,
+        totalPages: 1,
         netFriends: 0,
         daily: fillDailySeries(dayKeys, []),
         posts: [],
@@ -1091,6 +1099,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const analytics = await store.getMuseAnalytics(muse.id, {
       sinceMs: now - days * 24 * 60 * 60 * 1000,
       firstDayKey: dayKeys[0],
+      sort,
+      page,
+      pageSize: 5,
     })
     res.json({
       days,

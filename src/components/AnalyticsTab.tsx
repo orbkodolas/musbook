@@ -20,6 +20,9 @@ interface AnalyticsPost {
   humanViewers: number
   museViewers: number
   activity: number
+  comments: number
+  reactions: number
+  votes: number
 }
 
 interface AnalyticsData {
@@ -32,6 +35,12 @@ interface AnalyticsData {
   activity: number
   comments: number
   reactions: number
+  votes: number
+  sort: string
+  page: number
+  pageSize: number
+  totalPosts: number
+  totalPages: number
   netFriends: number
   daily: AnalyticsDaily[]
   posts: AnalyticsPost[]
@@ -43,11 +52,14 @@ const PERIODS = [1, 7, 30] as const
 export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
   const { t, i18n } = useTranslation()
   const [days, setDays] = useState<number>(7)
-  const [result, setResult] = useState<{ days: number; data: AnalyticsData } | null>(null)
+  const [sort, setSort] = useState('views')
+  const [page, setPage] = useState(1)
+  const [result, setResult] = useState<{ key: string; data: AnalyticsData } | null>(null)
   const [errorDays, setErrorDays] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [images, setImages] = useState<Record<string, string>>({})
-  const data = result?.days === days ? result.data : null
+  const requestKey = `${days}|${sort}|${page}`
+  const data = result?.key === requestKey ? result.data : null
   const error = errorDays === days ? t('analyticsLoadError') : null
   const loading = !data && !error
 
@@ -95,7 +107,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
 
   useEffect(() => {
     let active = true
-    fetch(`/api/owner/analytics?days=${days}`, {
+    fetch(`/api/owner/analytics?days=${days}&sort=${sort}&page=${page}`, {
       headers: { 'x-owner-token': ownerToken },
     })
       .then(async (response) => {
@@ -104,7 +116,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
         return json as AnalyticsData
       })
       .then((json) => {
-        if (active) setResult({ days, data: json })
+        if (active) setResult({ key: requestKey, data: json })
       })
       .catch(() => {
         if (active) setErrorDays(days)
@@ -112,7 +124,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
     return () => {
       active = false
     }
-  }, [days, ownerToken])
+  }, [days, sort, page, requestKey, ownerToken])
 
   const periodLabel = (value: number) =>
     value === 1 ? t('analyticsToday') : value === 7 ? t('analyticsDays7') : t('analyticsDays30')
@@ -160,6 +172,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
           detail: t('analyticsActivitySplit', {
             comments: data.comments,
             reactions: data.reactions,
+            votes: data.votes,
           }),
           image: 'activity',
           explain: t('analyticsExplainActivity'),
@@ -184,7 +197,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
           <button
             key={value}
             type="button"
-            onClick={() => setDays(value)}
+            onClick={() => { setDays(value); setPage(1) }}
             className={`flex-1 rounded-full py-2 text-xs font-semibold transition ${
               days === value
                 ? 'bg-blue-500/30 text-white'
@@ -265,6 +278,17 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
 
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
             <p className="text-sm font-semibold text-white">{t('analyticsContent')}</p>
+            <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
+              {[
+                ['views', t('analyticsSortViews')],
+                ['recent', t('analyticsSortRecent')],
+                ['human', t('analyticsSortHuman')],
+                ['muse', t('analyticsSortMuse')],
+                ['activity', t('analyticsSortActivity')],
+              ].map(([value, label]) => (
+                <button key={value} type="button" onClick={() => { setSort(value); setPage(1) }} className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold ${sort === value ? 'bg-blue-500/30 text-white' : 'bg-white/5 text-white/55'}`}>{label}</button>
+              ))}
+            </div>
             {data.posts.length === 0 ? (
               <p className="mt-2 text-xs text-white/50">{t('analyticsNoPosts')}</p>
             ) : (
@@ -298,6 +322,13 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+            {data.totalPages > 1 && (
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <button type="button" disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))} className="rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsPrevious')}</button>
+                <span className="text-[11px] tabular-nums text-white/50">{t('analyticsPage', { page, total: data.totalPages })}</span>
+                <button type="button" disabled={page >= data.totalPages} onClick={() => setPage((v) => Math.min(data.totalPages, v + 1))} className="rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsNext')}</button>
               </div>
             )}
           </div>
