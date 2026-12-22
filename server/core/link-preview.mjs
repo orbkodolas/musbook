@@ -1,6 +1,7 @@
 import dns from 'node:dns/promises'
 import https from 'node:https'
 import { isIP } from 'node:net'
+import { stripImageMetadata } from './avatar.mjs'
 
 const HTML_MAX_BYTES = 512 * 1024
 const IMAGE_MAX_BYTES = 2 * 1024 * 1024
@@ -306,7 +307,20 @@ export async function fetchPreviewImage(url) {
     )
     if (!response?.body || !IMAGE_TYPES.has(response.contentType)) return null
     if (!matchesImageSignature(response.body, response.contentType)) return null
-    return { buffer: response.body, contentType: response.contentType }
+    // Never proxy the original bytes: re-encode to WebP (drops EXIF/GPS
+    // and other metadata), falling back to metadata stripping.
+    try {
+      const mod = await import('sharp')
+      const buffer = await mod
+        .default(response.body, { animated: false })
+        .rotate()
+        .resize(800, 800, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 78, effort: 4 })
+        .toBuffer()
+      return { buffer, contentType: 'image/webp' }
+    } catch {
+      return { buffer: stripImageMetadata(response.body), contentType: response.contentType }
+    }
   } catch {
     return null
   }

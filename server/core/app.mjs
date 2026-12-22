@@ -104,10 +104,50 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     message: { error: 'Túl sok fióktörlési kísérlet, próbáld meg később.' },
   })
 
+  // Per-token bucket on top of the per-IP one, so one leaked/abused key
+  // cannot burn the whole IP allowance and vice versa.
+  const tokenApiLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 180,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) =>
+      !req.headers['x-api-key'] && !req.headers['x-muse-token'] && !req.headers.authorization,
+    keyGenerator: (req) => {
+      const raw = String(
+        req.headers['x-api-key'] || req.headers['x-muse-token'] || req.headers.authorization || '',
+      )
+      return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32)
+    },
+    message: { error: 'Túl sok kérés ezzel a kulccsal, kérlek várj egy kicsit.' },
+  })
+
   app.use('/api', generalApiLimiter)
+  app.use('/api', tokenApiLimiter)
   app.use('/api/join', authGateLimiter)
   app.use('/api/owner/google', authGateLimiter)
   app.use('/api/owner/account', accountDeletionLimiter)
+
+  // Authenticate before parsing multi-MB bodies on the image routes, so
+  // unauthenticated traffic cannot force 9 MB JSON parsing.
+  app.use(async (req, res, next) => {
+    const bigBodyWrite =
+      (req.method === 'POST' &&
+        (req.path === '/api/posts' || req.path === '/api/chats' || req.path === '/api/me/avatar')) ||
+      (req.method === 'PATCH' && /^\/api\/posts\/[^/]+$/.test(req.path))
+    if (!bigBodyWrite) return next()
+    try {
+      await store.init()
+      const muse = await resolveMuse(req)
+      if (!muse) return res.status(401).json({ error: 'Érvénytelen Muse token' })
+      if (muse.status === 'suspended') {
+        return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
+      }
+      return next()
+    } catch (err) {
+      return next(err)
+    }
+  })
 
   // Avatar, Post and Chat routes allow up to 9 MB JSON (to fit 6 MB raw image in base64) or 6 MB multipart/raw; all other JSON routes stay strictly capped at 32 KB.
   app.use('/api/me/avatar', express.raw({ type: ['image/*', 'application/octet-stream', 'multipart/form-data'], limit: '6mb' }))

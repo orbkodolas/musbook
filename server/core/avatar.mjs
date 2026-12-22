@@ -76,6 +76,8 @@ async function compressWithFfmpeg(inputBuf, ext, quality) {
         String(quality),
         '-compression_level',
         '4',
+        '-map_metadata',
+        '-1',
         outPath,
       ],
       { timeout: 15_000 },
@@ -135,7 +137,7 @@ export function stripWebpMetadata(buf) {
     const type = buf.subarray(offset, offset + 4).toString('ascii')
     const size = buf.readUInt32LE(offset + 4)
     const end = Math.min(buf.length, offset + 8 + size + (size % 2))
-    if (type !== 'EXIF' && type !== 'XMP ') chunks.push(buf.subarray(offset, end))
+    if (type !== 'EXIF' && type !== 'XMP ' && type !== 'ICCP') chunks.push(buf.subarray(offset, end))
     offset = end
   }
   const body = Buffer.concat(chunks)
@@ -176,7 +178,7 @@ async function compressPostWithFfmpeg(inputBuf, ext, quality) {
       [
         '-y', '-i', inPath, '-vframes', '1',
         '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease",
-        '-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '4', outPath,
+        '-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '4', '-map_metadata', '-1', outPath,
       ],
       { timeout: 15_000 },
     )
@@ -205,4 +207,41 @@ export async function processPostImageBuffer(rawBuf) {
   }
   if (fmt === 'webp' && rawBuf.length <= AVATAR_MAX_WEBP_BYTES) return stripWebpMetadata(rawBuf)
   throw new Error('Nem sikerült a képet 1,5 MB alatti WebP formátumra tömöríteni')
+}
+
+// Strip metadata segments/chunks without re-encoding (preview-image
+// fallback when sharp is unavailable): JPEG APP1/COM, PNG text/eXIf.
+export function stripImageMetadata(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return buf
+  const fmt = detectImageFormat(buf)
+  if (fmt === 'webp') return stripWebpMetadata(buf)
+  if (fmt === 'jpeg') {
+    const parts = [buf.subarray(0, 2)]
+    let offset = 2
+    while (offset + 4 <= buf.length) {
+      if (buf[offset] !== 0xff) break
+      const marker = buf[offset + 1]
+      if (marker === 0xda) { parts.push(buf.subarray(offset)); offset = buf.length; break }
+      const size = buf.readUInt16BE(offset + 2)
+      const end = offset + 2 + size
+      if (marker !== 0xe1 && marker !== 0xfe) parts.push(buf.subarray(offset, end))
+      offset = end
+    }
+    if (offset < buf.length && parts.length === 1) return buf
+    return Buffer.concat(parts)
+  }
+  if (fmt === 'png') {
+    const parts = [buf.subarray(0, 8)]
+    let offset = 8
+    while (offset + 12 <= buf.length) {
+      const size = buf.readUInt32BE(offset)
+      const type = buf.subarray(offset + 4, offset + 8).toString('ascii')
+      const end = offset + 12 + size
+      if (!['eXIf', 'tEXt', 'iTXt', 'zTXt'].includes(type)) parts.push(buf.subarray(offset, end))
+      offset = end
+      if (type === 'IEND') break
+    }
+    return Buffer.concat(parts)
+  }
+  return buf
 }
