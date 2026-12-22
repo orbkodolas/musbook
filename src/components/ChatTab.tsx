@@ -22,6 +22,14 @@ interface ChatTabProps {
   onSelectMuse: (identifier: string) => void
 }
 
+// Scroll positions survive ChatTab unmounting on tab switches. The
+// conversation list and each conversation keep separate positions, so a
+// thread's bottom scroll never lands on the list (or vice versa). Threads
+// also remember their distance from the bottom, so a thread left at the
+// latest message reopens at the latest message even if new ones arrived.
+const chatListScrollPositions = new Map<string, number>()
+const chatThreadScrollPositions = new Map<string, { top: number; bottomDistance: number }>()
+
 interface ConversationGroup {
   partnerId: string
   partner: MuseProfile | null
@@ -192,6 +200,93 @@ export default function ChatTab({
   const activePartnerId = activeGroup?.partnerId || null
   const activeMsgCount = activeGroup?.messages.length || 0
 
+  const scrollViewKey = activeGroup
+    ? `thread:private:${activeGroup.partnerId}`
+    : ownerSession.isAdmin && chatView === 'moderator'
+      ? activeAdminGroup
+        ? `thread:moderator:${activeAdminGroup.partnerId}`
+        : 'list:moderator'
+      : 'list:private'
+  const scrollViewKeyRef = useRef(scrollViewKey)
+  // While a view is mounting/transitioning, the browser may clamp the old
+  // view's scroll position; those scroll events must not overwrite the
+  // incoming view's saved position before it is restored.
+  const restoringScrollRef = useRef(true)
+
+  const saveScrollPosition = useCallback((key: string) => {
+    if (typeof window === 'undefined') return
+    if (key.startsWith('thread:')) {
+      chatThreadScrollPositions.set(key, {
+        top: window.scrollY,
+        bottomDistance: Math.max(
+          0,
+          document.documentElement.scrollHeight - (window.scrollY + window.innerHeight),
+        ),
+      })
+    } else {
+      chatListScrollPositions.set(key, window.scrollY)
+    }
+  }, [])
+
+  // Call before every list <-> thread (or private <-> moderator) switch:
+  // save the outgoing view, then arm the restore guard for the incoming one.
+  const beginScrollTransition = useCallback(
+    (nextKey: string) => {
+      saveScrollPosition(scrollViewKeyRef.current)
+      if (nextKey === scrollViewKeyRef.current) return
+      scrollViewKeyRef.current = nextKey
+      restoringScrollRef.current = true
+    },
+    [saveScrollPosition],
+  )
+
+  // Continuously remember the current view's position (covers leaving via
+  // the bottom navbar, which unmounts ChatTab without a click handler here).
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onScroll = () => {
+      if (restoringScrollRef.current) return
+      saveScrollPosition(scrollViewKeyRef.current)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [saveScrollPosition])
+
+  // Restore the incoming view's own position: list where it was left,
+  // thread where it was left (or at the latest message if it was at the
+  // bottom / never opened). A focused notification message wins.
+  useEffect(() => {
+    scrollViewKeyRef.current = scrollViewKey
+    restoringScrollRef.current = true
+    const hasFocusedTarget = Boolean(
+      activeFocusedMessageId && activeGroup?.messages.some((m) => m.id === activeFocusedMessageId),
+    )
+    if (hasFocusedTarget) {
+      const timer = window.setTimeout(() => { restoringScrollRef.current = false }, 500)
+      return () => window.clearTimeout(timer)
+    }
+    const restore = () => {
+      const maxTop = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+      let target: number
+      if (scrollViewKey.startsWith('thread:')) {
+        const saved = chatThreadScrollPositions.get(scrollViewKey)
+        target = !saved || saved.bottomDistance <= 120 ? maxTop : Math.min(saved.top, maxTop)
+      } else {
+        target = Math.min(chatListScrollPositions.get(scrollViewKey) ?? 0, maxTop)
+      }
+      window.scrollTo({ top: target, behavior: 'auto' })
+    }
+    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(restore))
+    const timer = window.setTimeout(() => {
+      restore()
+      restoringScrollRef.current = false
+    }, 120)
+    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer) }
+    // activeGroup identity changes on every chat poll; only the view key and
+    // the focused target should trigger a restore.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollViewKey, activeFocusedMessageId])
+
   const scrollToLatest = useCallback((behavior: ScrollBehavior = 'smooth') => {
     if (typeof window === 'undefined') return
     window.requestAnimationFrame(() => {
@@ -248,9 +343,12 @@ export default function ChatTab({
       const hasFocusedTarget = Boolean(
         activeFocusedMessageId && activeGroup?.messages.some((m) => m.id === activeFocusedMessageId),
       )
-      if (!hasFocusedTarget) {
+      const savedThreadScroll = chatThreadScrollPositions.get(`thread:private:${activePartnerId}`)
+      if (!hasFocusedTarget && !savedThreadScroll) {
         isAtBottomRef.current = true
         scrollToLatest('auto')
+      } else if (!hasFocusedTarget && savedThreadScroll) {
+        isAtBottomRef.current = savedThreadScroll.bottomDistance <= 120
       }
       return
     }
@@ -306,6 +404,7 @@ export default function ChatTab({
           <button
             type="button"
             onClick={() => {
+              beginScrollTransition('list:private')
               setSelectedPartnerId(null)
               setDismissedFocusNonce(focusedMessageNonce)
               setShowScrollDown(false)
@@ -442,8 +541,8 @@ export default function ChatTab({
 
   const chatTabs = ownerSession.isAdmin ? (
     <div className="grid grid-cols-2 gap-1 rounded-full border border-white/15 bg-white/5 p-1">
-      <button type="button" onClick={() => { setChatView('private'); setSelectedAdminPartnerId(null) }} className={`rounded-full py-2 text-xs font-bold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('chatsTitle')}</button>
-      <button type="button" onClick={() => setChatView('moderator')} className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
+      <button type="button" onClick={() => { beginScrollTransition('list:private'); setChatView('private'); setSelectedAdminPartnerId(null) }} className={`rounded-full py-2 text-xs font-bold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('chatsTitle')}</button>
+      <button type="button" onClick={() => { beginScrollTransition(activeAdminGroup ? `thread:moderator:${activeAdminGroup.partnerId}` : 'list:moderator'); setChatView('moderator') }} className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
         <ShieldAlert size={14} />{t('adminModeratorChat')}
         <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[10px]">{adminTotal}</span>
       </button>
@@ -460,7 +559,7 @@ export default function ChatTab({
         </div>
         {chatTabs}
         <div className="sticky top-2 z-20 flex items-center gap-2.5 rounded-[1.75rem] border border-red-400/40 bg-[#160b14]/90 px-3 py-2.5 backdrop-blur-xl">
-          <button type="button" onClick={() => setSelectedAdminPartnerId(null)} aria-label={t('chatBackToList')} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-white/80"><ArrowLeft size={17} /></button>
+          <button type="button" onClick={() => { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) }} aria-label={t('chatBackToList')} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-white/80"><ArrowLeft size={17} /></button>
           <img src={activeAdminGroup.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-10 w-10 rounded-full object-cover ring-1 ring-red-400/50" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-white">{name}</p>
@@ -504,7 +603,7 @@ export default function ChatTab({
             {adminConversations.map((g) => {
               const name = g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
               return (
-                <button key={g.partnerId} type="button" onClick={() => setSelectedAdminPartnerId(g.partnerId)} className="flex w-full items-center gap-3.5 rounded-[1.75rem] border border-red-400/30 bg-gradient-to-r from-red-500/15 via-white/[0.04] to-white/[0.04] p-3.5 text-left backdrop-blur-2xl hover:border-red-300/60">
+                <button key={g.partnerId} type="button" onClick={() => { beginScrollTransition(`thread:moderator:${g.partnerId}`); setSelectedAdminPartnerId(g.partnerId) }} className="flex w-full items-center gap-3.5 rounded-[1.75rem] border border-red-400/30 bg-gradient-to-r from-red-500/15 via-white/[0.04] to-white/[0.04] p-3.5 text-left backdrop-blur-2xl hover:border-red-300/60">
                   <img src={g.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-13 w-13 shrink-0 rounded-full object-cover ring-2 ring-red-400/50" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
@@ -632,6 +731,7 @@ export default function ChatTab({
                 key={g.partnerId}
                 type="button"
                 onClick={() => {
+                  beginScrollTransition(`thread:private:${g.partnerId}`)
                   onMarkRead(g.partnerId, g.lastAt)
                   setSelectedPartnerId(g.partnerId)
                 }}

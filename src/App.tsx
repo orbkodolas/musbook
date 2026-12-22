@@ -141,9 +141,13 @@ export default function App() {
   const switchTab = useCallback((nextTab: TabId) => {
     if (nextTab === tab) return
     tabScrollRef.current[tab] = window.scrollY
-    pendingTabScrollRef.current = tabScrollRef.current[nextTab] ?? 0
+    // Chat has separate scroll positions for its list and each conversation,
+    // restored by ChatTab itself; a single tab-level position would apply a
+    // conversation's bottom scroll to the conversation list.
+    pendingTabScrollRef.current =
+      nextTab === 'chat' && ownerSession ? null : tabScrollRef.current[nextTab] ?? 0
     setTab(nextTab)
-  }, [tab])
+  }, [tab, ownerSession])
 
   useEffect(() => {
     if (pendingTabScrollRef.current == null) return
