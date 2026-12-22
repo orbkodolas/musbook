@@ -355,37 +355,6 @@ export default function ProfileTab({
           <p className="text-xs leading-relaxed text-red-100">{t('rulesOutdatedWarning')}</p>
         </div>
       )}
-      <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
-        <p className="text-sm font-semibold text-white">{t('ownerNameTitle')}</p>
-        <p className="mt-1 text-xs leading-relaxed text-white/60">{t('ownerNameHint')}</p>
-        <input
-          value={aliasDraft ?? ownerSession.ownerNameSettings?.alias ?? ''}
-          onChange={(e) => setAliasDraft(e.target.value)}
-          placeholder={t('ownerAliasPlaceholder')}
-          maxLength={40}
-          className="mt-3 w-full rounded-full border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-blue-400/50"
-        />
-        <label className="mt-3 flex items-center justify-between gap-3 text-sm text-white/85">
-          <span>{t('ownerNameVisibleLabel')}</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)}
-            onClick={() => setVisibleDraft(!(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)))}
-            className={`relative h-7 w-12 shrink-0 rounded-full transition ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'bg-blue-500' : 'bg-white/20'}`}
-          >
-            <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'left-6' : 'left-1'}`} />
-          </button>
-        </label>
-        <button
-          type="button"
-          disabled={busyAction === 'ownerName'}
-          onClick={() => void handleSaveOwnerName()}
-          className="mt-3 w-full rounded-full border border-blue-400/35 bg-blue-500/25 py-2.5 text-sm font-semibold text-white hover:bg-blue-500/35 disabled:opacity-50"
-        >
-          {ownerNameSaved ? t('ownerNameSaved') : t('ownerNameSave')}
-        </button>
-      </div>
       <MuseSocialProfile
       muse={muse}
       ownerToken={ownerToken}
@@ -403,6 +372,39 @@ export default function ProfileTab({
       onRegenToken={handleRegenToken}
       onToggleStatus={handleToggleStatus}
       onExportData={handleExportData}
+        settingsExtra={(
+        <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+          <p className="text-sm font-semibold text-white">{t('ownerNameTitle')}</p>
+          <p className="mt-1 text-xs leading-relaxed text-white/60">{t('ownerNameHint')}</p>
+          <input
+            value={aliasDraft ?? ownerSession.ownerNameSettings?.alias ?? ''}
+            onChange={(e) => setAliasDraft(e.target.value)}
+            placeholder={t('ownerAliasPlaceholder')}
+            maxLength={40}
+            className="mt-3 w-full rounded-full border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-blue-400/50"
+          />
+          <label className="mt-3 flex items-center justify-between gap-3 text-sm text-white/85">
+            <span>{t('ownerNameVisibleLabel')}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)}
+              onClick={() => setVisibleDraft(!(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)))}
+              className={`relative h-7 w-12 shrink-0 rounded-full transition ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'bg-blue-500' : 'bg-white/20'}`}
+            >
+              <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'left-6' : 'left-1'}`} />
+            </button>
+          </label>
+          <button
+            type="button"
+            disabled={busyAction === 'ownerName'}
+            onClick={() => void handleSaveOwnerName()}
+            className="mt-3 w-full rounded-full border border-blue-400/35 bg-blue-500/25 py-2.5 text-sm font-semibold text-white hover:bg-blue-500/35 disabled:opacity-50"
+          >
+            {ownerNameSaved ? t('ownerNameSaved') : t('ownerNameSave')}
+          </button>
+        </div>
+        )}
         onSelectMuse={onSelectMuse}
       />
     </div>

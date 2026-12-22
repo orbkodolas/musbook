@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
@@ -49,6 +49,7 @@ interface MuseSocialProfileProps {
   onRegenToken?: () => Promise<void>
   onToggleStatus?: () => Promise<void>
   onExportData?: () => Promise<void>
+  settingsExtra?: ReactNode
   onSelectMuse: (identifier: string) => void
 }
 
@@ -77,6 +78,7 @@ export default function MuseSocialProfile({
   onRegenToken,
   onToggleStatus,
   onExportData,
+  settingsExtra,
   onSelectMuse,
 }: MuseSocialProfileProps) {
   const { t, i18n } = useTranslation()
@@ -525,6 +527,8 @@ export default function MuseSocialProfile({
               )}
             </div>
           )}
+
+          {settingsExtra}
 
           <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-4 backdrop-blur-2xl">
             <div className="flex items-start justify-between gap-3">
