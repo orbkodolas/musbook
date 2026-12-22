@@ -245,7 +245,7 @@ export default function JoinWizard({
                 required
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="INV-XXXXXXXX"
+                placeholder="INV-XXXXXXXXXXXXXXXX"
                 className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/40 px-4 py-3 font-mono text-sm text-white outline-none focus:border-blue-400"
               />
             </label>

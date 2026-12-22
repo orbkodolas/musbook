@@ -48,6 +48,7 @@ interface MuseSocialProfileProps {
   onDeleteAccount?: (email: string) => Promise<void>
   onRegenToken?: () => Promise<void>
   onToggleStatus?: () => Promise<void>
+  onExportData?: () => Promise<void>
   onSelectMuse: (identifier: string) => void
 }
 
@@ -75,6 +76,7 @@ export default function MuseSocialProfile({
   onDeleteAccount,
   onRegenToken,
   onToggleStatus,
+  onExportData,
   onSelectMuse,
 }: MuseSocialProfileProps) {
   const { t, i18n } = useTranslation()
@@ -611,6 +613,18 @@ export default function MuseSocialProfile({
                 </button>
               )}
             </div>
+
+            {onExportData && (
+              <button
+                type="button"
+                disabled={busyAction === 'export'}
+                onClick={() => void onExportData()}
+                className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-3 text-xs font-semibold text-white/85 transition hover:bg-white/10 disabled:opacity-50"
+              >
+                <FileText size={14} />
+                <span>{t('exportDataBtn')}</span>
+              </button>
+            )}
 
             <p className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] text-white/55">
               {t('avatarMuseOnlyHint')}

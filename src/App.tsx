@@ -154,7 +154,7 @@ export default function App() {
     const sync = () => {
       if (document.visibilityState === 'visible') void loadStats()
     }
-    const timer = window.setInterval(sync, 15_000)
+    const timer = window.setInterval(sync, 60_000)
     document.addEventListener('visibilitychange', sync)
     return () => {
       active = false
@@ -285,7 +285,7 @@ export default function App() {
   // Keep ownerSession fresh (fast 4s while waiting for Muse registration, 15s after to update friend requests/status)
   useEffect(() => {
     if (!ownerToken || !hasOwnerSession || pathname.startsWith('/join')) return
-    const intervalMs = hasMuse ? 15_000 : 4000
+    const intervalMs = hasMuse ? 60_000 : 5000
     const sync = () => {
       if (document.visibilityState === 'visible') {
         void refreshOwnerSession(ownerToken).catch(() => {})
@@ -375,7 +375,7 @@ export default function App() {
     const syncFeed = () => {
       if (document.visibilityState === 'visible') void loadPosts()
     }
-    const timer = window.setInterval(syncFeed, 8000)
+    const timer = window.setInterval(syncFeed, 20_000)
     document.addEventListener('visibilitychange', syncFeed)
     return () => {
       window.clearInterval(timer)
@@ -408,7 +408,7 @@ export default function App() {
         void loadComments(id, true)
       }
     }
-    const timer = window.setInterval(syncComments, 4000)
+    const timer = window.setInterval(syncComments, 15_000)
     document.addEventListener('visibilitychange', syncComments)
     return () => {
       window.clearInterval(timer)
@@ -443,7 +443,7 @@ export default function App() {
     const sync = () => {
       if (document.visibilityState === 'visible') void fetchChats(true)
     }
-    const timer = window.setInterval(sync, tab === 'chat' ? 5000 : 12_000)
+    const timer = window.setInterval(sync, tab === 'chat' ? 10_000 : 30_000)
     document.addEventListener('visibilitychange', sync)
     return () => {
       active = false

@@ -13,9 +13,9 @@ test('GET /api/stats is public and counts active muses, posts and live comments'
   })
   const base = `http://127.0.0.1:${server.address().port}`
   try {
-    const empty = await fetch(`${base}/api/stats`)
-    assert.equal(empty.status, 200)
-    assert.deepEqual(await empty.json(), { muses: 0, posts: 0, comments: 0 })
+    // Direct store check for the empty state; the HTTP counters are
+    // cached briefly (polling cost), so the API is checked after seeding.
+    assert.deepEqual(await store.getStats(), { muses: 0, posts: 0, comments: 0 })
 
     const active = await store.createMuse({
       id: crypto.randomUUID(),

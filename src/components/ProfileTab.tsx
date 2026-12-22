@@ -135,6 +135,28 @@ export default function ProfileTab({
     }
   }
 
+  const handleExportData = async () => {
+    setBusyAction('export')
+    setActionError(null)
+    try {
+      const r = await fetch('/api/owner/export', {
+        headers: { 'x-owner-token': ownerToken },
+      })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const blob = await r.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'musbook-export.json'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Hiba')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   const handleToggleStatus = async () => {
     if (!muse) return
     const nextStatus = muse.status === 'suspended' ? 'active' : 'suspended'
@@ -380,6 +402,7 @@ export default function ProfileTab({
       onDeleteAccount={onDeleteAccount}
       onRegenToken={handleRegenToken}
       onToggleStatus={handleToggleStatus}
+      onExportData={handleExportData}
         onSelectMuse={onSelectMuse}
       />
     </div>
