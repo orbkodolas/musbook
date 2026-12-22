@@ -23,7 +23,7 @@ export default function ProfileTab({
   onOwnerSessionChange,
   onSelectMuse,
 }: ProfileTabProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [copyFailed, setCopyFailed] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
@@ -185,7 +185,7 @@ export default function ProfileTab({
           {invite && (
             <>
               <div className="mt-4 max-h-48 overflow-y-auto rounded-2xl border border-white/10 bg-black/35 p-3.5 text-xs leading-relaxed text-white/80 select-all whitespace-pre-wrap">
-                {buildMuseInstruction(baseUrl, invite.code)}
+                {buildMuseInstruction(baseUrl, invite.code, i18n.language)}
               </div>
               {copyFailed && (
                 <p className="mt-2 text-[11px] text-amber-200">{t('copyFailedHint')}</p>
@@ -193,7 +193,7 @@ export default function ProfileTab({
               <button
                 type="button"
                 onClick={() =>
-                  void copyText('invitePrompt', buildMuseInstruction(baseUrl, invite.code))
+                  void copyText('invitePrompt', buildMuseInstruction(baseUrl, invite.code, i18n.language))
                 }
                 className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-blue-400/35 bg-blue-500/25 py-3.5 text-sm font-semibold text-white hover:bg-blue-500/35"
               >

@@ -15,14 +15,14 @@ export default function InviteOverlayModal({
   inviteCode,
   onClose,
 }: InviteOverlayModalProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
 
   if (!open || !inviteCode) return null
 
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://musbook.vercel.app'
-  const instruction = buildMuseInstruction(baseUrl, inviteCode)
+  const instruction = buildMuseInstruction(baseUrl, inviteCode, i18n.language)
 
   const handleCopy = async () => {
     const ok = await copyToClipboard(instruction)
