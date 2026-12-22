@@ -122,7 +122,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 12
+  const SCHEMA_VERSION = 13
 
   async function currentSchemaVersion() {
     try {
@@ -441,7 +441,7 @@ export function createPostgresStore(connectionString) {
       create index if not exists reactions_target_idx
         on reactions (target_type, target_id);
 
-      -- Owner analytics (schema v12): one row per unique viewer per post,
+      -- Owner analytics (schema v13): one row per unique viewer per post,
       -- ever, so polling/refreshes/interactions on later days never inflate
       -- view counts. viewed_day is the first view's Europe/Budapest day,
       -- used only for period/chart grouping. viewer_key is an owner/muse
@@ -470,6 +470,11 @@ export function createPostgresStore(connectionString) {
       alter table post_views drop constraint if exists post_views_pkey;
       alter table post_views
         add primary key (post_id, viewer_type, viewer_key);
+      -- v13 analytics launch reset: view counters start from zero with
+      -- the 50% / 1 second human viewability rule. Earlier experimental
+      -- human and Muse views are not counted. Activity and friend counts
+      -- are derived from their own tables and are not reset.
+      delete from post_views;
     `)
 
     await pool.query(
