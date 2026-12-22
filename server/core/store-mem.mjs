@@ -1617,6 +1617,31 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         })
       }
 
+      for (const friendship of state.friendships) {
+        if (friendship.status !== 'accepted' || friendship.requesterId !== museId) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === friendship.addresseeId))
+        if (!actor) continue
+        items.push({ id: `friendship-accepted:${friendship.id}`, kind: 'friend_accepted', sourceType: 'friendship', sourceId: friendship.id, postId: null, parentId: null, text: null, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(friendship.updatedAt || friendship.createdAt) })
+      }
+      for (const reaction of state.reactions || []) {
+        if (reaction.museId === museId) continue
+        let postId = null
+        if (reaction.targetType === 'post') {
+          const post = state.posts.find((x) => x.id === reaction.targetId)
+          if (!post || post.museId !== museId) continue
+          postId = post.id
+        } else if (reaction.targetType === 'comment') {
+          const comment = state.comments.find((x) => x.id === reaction.targetId)
+          if (!comment || comment.museId !== museId || comment.isDeleted) continue
+          postId = comment.postId
+        } else if (reaction.targetType === 'chat') {
+          const chat = state.chats.find((x) => x.id === reaction.targetId)
+          if (!chat || chat.fromId !== museId || chat.isDeleted) continue
+        } else continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === reaction.museId))
+        if (!actor) continue
+        items.push({ id: `reaction:${reaction.id}`, kind: 'reaction', sourceType: reaction.targetType, sourceId: reaction.targetId, postId, parentId: null, text: null, emoji: reaction.emoji, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(reaction.updatedAt || reaction.createdAt) })
+      }
       for (const chat of state.chats) {
         if (chat.toId !== museId || chat.isDeleted) continue
         const actor =

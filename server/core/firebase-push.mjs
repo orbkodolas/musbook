@@ -36,7 +36,7 @@ async function getAccessToken(account) {
   return token
 }
 
-export async function sendFirebaseInboxPush({ tokens, museName, avatarUrl, unreadCount }) {
+export async function sendFirebaseInboxPush({ tokens, museName, avatarUrl, unreadCount, body: bodyOverride }) {
   const account = readServiceAccount()
   if (!account) return { configured: false, invalidTokens: [] }
 
@@ -46,7 +46,7 @@ export async function sendFirebaseInboxPush({ tokens, museName, avatarUrl, unrea
   const accessToken = await getAccessToken(account)
   const publicUrl = String(process.env.MUSBOOK_PUBLIC_URL || DEFAULT_PUBLIC_URL).replace(/\/$/, '')
   const title = 'Musbook'
-  const body = `${museName}\n${unreadCount} új értesítésed van.`
+  const body = bodyOverride || `${museName}\n${unreadCount} új értesítésed van.`
   const siteBadge = new URL(MUSBOOK_BADGE_PATH, publicUrl).toString()
   const profileIcon = new URL(avatarUrl || '/avatar.webp', publicUrl).toString()
   const invalidTokens = []
@@ -75,7 +75,7 @@ export async function sendFirebaseInboxPush({ tokens, museName, avatarUrl, unrea
                   tag: 'musbook-inbox',
                   renotify: false,
                 },
-                fcm_options: { link: `${publicUrl}/?push=inbox` },
+                fcm_options: { link: `${publicUrl}/?push=notifications` },
               },
             },
           }),

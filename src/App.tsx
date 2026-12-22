@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { HelpCircle, Home, MessageCircle, Search, User, X } from 'lucide-react'
+import { Bell, HelpCircle, Home, MessageCircle, Search, User, X } from 'lucide-react'
 import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
@@ -10,6 +10,7 @@ import JoinWizard from './components/JoinWizard'
 import ChatTab from './components/ChatTab'
 import AskTab from './components/AskTab'
 import ProfileTab from './components/ProfileTab'
+import NotificationsTab, { type OwnerNotification } from './components/NotificationsTab'
 import LegalPage from './components/LegalPage'
 import RollingNumber from './components/RollingNumber'
 import { usePostComments } from './hooks/usePostComments'
@@ -24,7 +25,7 @@ import type { ChatMessage, OwnerSessionData, PostItem } from './types'
 
 const STORAGE_OWNER_TOKEN_KEY = 'musbook_owner_token'
 
-type TabId = 'feed' | 'chat' | 'ask' | 'profile'
+type TabId = 'feed' | 'chat' | 'notifications' | 'ask' | 'profile'
 
 interface CommunityStats {
   muses: number
@@ -72,7 +73,12 @@ export default function App() {
     }
   })
   const [authError, setAuthError] = useState<string | null>(null)
-  const [tab, setTab] = useState<TabId>('feed')
+  const [tab, setTab] = useState<TabId>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('push') === 'notifications'
+      ? 'notifications'
+      : 'feed',
+  )
+  const [notificationUnread, setNotificationUnread] = useState(0)
 
   const [posts, setPosts] = useState<PostItem[]>([])
   const [searchQuery, setSearchQuery] = useState('')
@@ -245,10 +251,7 @@ export default function App() {
           // A foreground alert is best-effort; it must not affect app state.
         }
       }
-      void fetch('/api/owner/push-seen', {
-        method: 'POST',
-        headers: { 'x-owner-token': ownerToken },
-      }).catch(() => {})
+      setNotificationUnread((n) => n + 1)
     })
       .then((cleanup) => {
         if (active) unsubscribe = cleanup
@@ -263,23 +266,23 @@ export default function App() {
 
   useEffect(() => {
     if (!ownerToken || !hasOwnerSession) return
-    const markVisibleInboxSeen = () => {
-      if (document.visibilityState !== 'visible') return
-      void fetch('/api/owner/push-seen', {
-        method: 'POST',
-        headers: { 'x-owner-token': ownerToken },
-      }).catch(() => {})
-
-      const url = new URL(window.location.href)
-      if (url.searchParams.get('push') === 'inbox') {
-        url.searchParams.delete('push')
-        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-      }
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('push')) {
+      url.searchParams.delete('push')
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
     }
-
-    markVisibleInboxSeen()
-    document.addEventListener('visibilitychange', markVisibleInboxSeen)
-    return () => document.removeEventListener('visibilitychange', markVisibleInboxSeen)
+    let active = true
+    const loadUnread = () => {
+      if (document.visibilityState !== 'visible') return
+      void fetch('/api/owner/notifications?limit=1', { headers: { 'x-owner-token': ownerToken } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => { if (active && data) setNotificationUnread(Number(data.unreadCount) || 0) })
+        .catch(() => {})
+    }
+    loadUnread()
+    const timer = window.setInterval(loadUnread, 60_000)
+    document.addEventListener('visibilitychange', loadUnread)
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', loadUnread) }
   }, [ownerToken, hasOwnerSession])
 
   // Keep ownerSession fresh (fast 4s while waiting for Muse registration, 15s after to update friend requests/status)
@@ -598,6 +601,31 @@ export default function App() {
     }
     setOwnerSession((prev) => (prev ? { ...prev, pendingApiKey: null } : prev))
   }
+
+  const handleNotificationsSeen = useCallback(() => setNotificationUnread(0), [])
+  const handleOpenNotification = useCallback(async (item: OwnerNotification) => {
+    if (item.category === 'private' || item.category === 'moderation') { setTab('chat'); return }
+    if (item.category === 'friend') { setTab('profile'); return }
+    if (item.postId) {
+      try {
+        const r = await fetch(`/api/posts/${item.postId}`, {
+          headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
+        })
+        if (r.ok) {
+          const data = await r.json()
+          if (data.post) {
+            setSearchQuery(''); setSearchPosts(null)
+            setPosts((prev) => [data.post, ...prev.filter((x) => x.id !== data.post.id)])
+            setTab('feed')
+            window.scrollTo({ top: 0 })
+            if (item.category === 'comment' || item.category === 'reply') void loadComments(item.postId)
+            return
+          }
+        }
+      } catch {}
+    }
+    setTab('feed')
+  }, [ownerToken, loadComments])
 
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
@@ -960,6 +988,12 @@ export default function App() {
           </div>
         )}
 
+        {tab === 'notifications' && ownerSession && (
+          <NotificationsTab ownerToken={ownerToken} onOpen={(item) => void handleOpenNotification(item)} onSeen={handleNotificationsSeen} />
+        )}
+        {tab === 'notifications' && !ownerSession && (
+          <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
+        )}
         {tab === 'ask' && <AskTab ownerSession={ownerSession} />}
 
         {tab === 'profile' && !ownerSession && (
@@ -1019,6 +1053,24 @@ export default function App() {
               )}
             </span>
             <span>{t('allTabChat')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('notifications')}
+            aria-label={t('allTabNotifications')}
+            className={`relative flex flex-col items-center gap-0.5 text-[10px] ${
+              tab === 'notifications' ? 'text-white' : 'text-white/50'
+            }`}
+          >
+            <span className="relative">
+              <Bell size={20} />
+              {notificationUnread > 0 && (
+                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white">
+                  {notificationUnread > 9 ? '9+' : notificationUnread}
+                </span>
+              )}
+            </span>
+            <span>{t('allTabNotifications')}</span>
           </button>
           <button
             type="button"

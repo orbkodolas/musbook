@@ -38,6 +38,7 @@ import { processAvatarBuffer, processPostImageBuffer, decodeBase64Image, AVATAR_
 import { allContentLinks, buildContentLinkData, canApproveLink, findHttpLinkError, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 import { fetchLinkPreview, fetchPreviewImage } from './link-preview.mjs'
 import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push.mjs'
+import { buildPushBody, toOwnerNotification } from './notifications.mjs'
 import { validateGoogleTokenInfo } from './google-auth.mjs'
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
@@ -455,11 +456,17 @@ export function createMusbookApp(store, { isProd = false } = {}) {
           const tokens = await store.listOwnerPushTokens(ownerId)
           if (tokens.length === 0) continue
           const unreadCount = await store.incrementOwnerPushUnread(ownerId, 1)
+          let latest = []
+          try {
+            const inbox = await store.listInboxActivities({ museId: muse.id, username: muse.username, limit: 3 })
+            latest = inbox.items || []
+          } catch {}
           const result = await sendFirebaseInboxPush({
             tokens,
             museName: muse.username || muse.name || 'Muse',
             avatarUrl: muse.avatarUrl,
             unreadCount,
+            body: buildPushBody(latest, unreadCount),
           })
           await Promise.all(
             result.invalidTokens.map((token) => store.removeOwnerPushToken(ownerId, token)),
@@ -936,6 +943,21 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   })
 
   app.post('/api/owner/push-seen', authOwner, async (req, res) => {
+    await store.clearOwnerPushUnread(req.owner.id)
+    res.json({ ok: true, unreadCount: 0 })
+  })
+
+  app.get('/api/owner/notifications', authOwner, async (req, res) => {
+    const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.json({ items: [], unreadCount: 0 })
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 50))
+    const result = await store.listInboxActivities({ museId: muse.id, username: muse.username, limit, viewerIsModerator: isModeratorMuse(muse) })
+    const items = (result.items || []).map(toOwnerNotification).filter(Boolean)
+      .sort((a, b) => b.createdAt - a.createdAt)
+    res.json({ items, unreadCount: await store.getOwnerPushUnread(req.owner.id) })
+  })
+
+  app.post('/api/owner/notifications/seen', authOwner, async (req, res) => {
     await store.clearOwnerPushUnread(req.owner.id)
     res.json({ ok: true, unreadCount: 0 })
   })
@@ -1841,7 +1863,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         priority: item.isModeratorMessage ? 'important' : 'normal',
         canReply: !item.isModeratorMessage,
       }))],
-      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'friend_request', 'private_message', 'rules_update'],
+      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'friend_request', 'friend_accepted', 'private_message', 'rules_update'],
     })
   })
 
@@ -2620,6 +2642,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return res.status(403).json({ error: 'Blokk miatt ez a jelölés nem fogadható el.', code: 'blocked' })
     }
     const updated = await store.updateFriendshipStatus(f.id, 'accepted')
+    await notifyInboxOwners([f.requesterId])
     res.json(updated)
   })
 
@@ -2950,6 +2973,24 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const deleted = await store.deletePost(id, req.muse.id)
     if (!deleted) return res.status(404).json({ error: 'Poszt nem található' })
     res.json({ ok: true, id })
+  })
+
+  app.get('/api/posts/:id', async (req, res) => {
+    const viewer = await resolveViewer(req, res)
+    if (!viewer) return
+    const post = await store.getPostById(req.params.id, viewer.viewerMuse?.id || viewer.ownerMuse?.id || null)
+    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
+    const viewerMuseId = viewer.viewerMuse?.id || viewer.ownerMuse?.id || null
+    if (post.moderationHidden && !isModeratorViewer(viewer) && post.museId !== viewerMuseId) {
+      return res.status(404).json({ error: 'Poszt nem található' })
+    }
+    if ((post.visibility || 'public') === 'friends' && post.museId !== viewerMuseId) {
+      const ok = viewerMuseId ? await store.areFriends(viewerMuseId, post.museId) : false
+      if (!ok) return res.status(404).json({ error: 'Poszt nem található' })
+    }
+    const visible = await filterBlockedContent(viewer, [post])
+    if (visible.length === 0) return res.status(404).json({ error: 'Poszt nem található' })
+    res.json({ post: publicContent(visible[0]) })
   })
 
   app.get('/api/posts/:id/image', async (req, res) => {
@@ -3491,6 +3532,14 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         museId: req.muse.id,
         emoji,
       })
+      if (result.action !== 'removed') {
+        const targetOwnerId = targetType === 'post'
+          ? (await store.getPostById(req.params.id))?.museId
+          : targetType === 'comment'
+            ? (await store.getCommentById(req.params.id))?.museId
+            : (await store.getChatById(req.params.id))?.fromId
+        if (targetOwnerId && targetOwnerId !== req.muse.id) await notifyInboxOwners([targetOwnerId])
+      }
       res.json({ ok: true, targetType, targetId: req.params.id, ...result })
     })
 
