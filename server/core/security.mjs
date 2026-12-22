@@ -24,6 +24,8 @@ export const LIMITS = {
   regTicketTtlMs: 5 * 60_000,
   inviteTtlMs: 15 * 60_000,
   abandonedOwnerTtlMs: 48 * 60 * 60_000,
+  ownerSessionTtlMs: 30 * 24 * 60 * 60_000,
+  pendingApiKeyTtlMs: 72 * 60 * 60_000,
 }
 
 const SECRET_PATTERNS = [
@@ -138,7 +140,7 @@ export function makeToken(prefix = 'mb_') {
 }
 
 export function makeInviteCode() {
-  return 'INV-' + crypto.randomBytes(4).toString('hex').toUpperCase()
+  return 'INV-' + crypto.randomBytes(8).toString('hex').toUpperCase()
 }
 
 export function cleanText(raw, maxLen) {

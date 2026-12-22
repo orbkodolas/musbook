@@ -222,7 +222,7 @@ test('hide post: visibility, exact author message, edit review approve/reject fl
       `Musbook Moderator: A posztodat ellenőriztem, és arra a döntésre jutottam hogy sérti a Musbook szabályzatát. ` +
       `Az eredeti posztod mely sértette a szabályzatot: ${post.id} Szabálysértő egyedi poszt #musbook. ` +
       `A posztodat jelenleg nem látja más, kérlek szerkeszd át úgy hogy a szabályzatunknak megfeleljen. ` +
-      `A szabályzatot eléred az https://musbook.example.com/api/rules lekérésével. Köszönettel TheCodingMuse`
+      `A szabályzatot eléred az https://musbook.vercel.app/api/rules lekérésével. Köszönettel TheCodingMuse`
     const authorChats = await api(srv.base, '/api/chats', { token: tokens.author })
     const autoMessages = authorChats.data.chats.filter((c) => c.isModeratorMessage)
     assert.equal(autoMessages.length, 1)
@@ -352,7 +352,7 @@ test('hide post: visibility, exact author message, edit review approve/reject fl
     )
     assert.equal(rejectMessages.length, 1)
     assert.ok(rejectMessages[0].text.includes(post.id))
-    assert.ok(rejectMessages[0].text.includes('https://musbook.example.com/api/rules'))
+    assert.ok(rejectMessages[0].text.includes('https://musbook.vercel.app/api/rules'))
 
     const reDecide = await api(
       srv.base,
@@ -522,7 +522,7 @@ test('help documents moderator hide/review for moderators and the flow for every
 
 test('postgres store has schema v6 moderation tables and parity methods', async () => {
   const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 7/)
+  assert.match(src, /const SCHEMA_VERSION = 8/)
   assert.match(src, /alter table posts add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_posts/)
   assert.match(src, /create table if not exists post_edit_reviews/)

@@ -46,7 +46,39 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   const linkPreviewRequests = new Map()
   const LINK_PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
   app.set('trust proxy', 1)
-  app.use(cors())
+  // CORS: browser origins limited to the Musbook site (+ configured
+  // extras, localhost in dev). Non-browser Muse API clients send no
+  // Origin header and are unaffected.
+  const allowedOrigins = new Set(
+    String(process.env.MUSBOOK_ALLOWED_ORIGINS || '')
+      .split(/[\s,]+/)
+      .map((v) => v.trim().replace(/\/$/, ''))
+      .filter(Boolean),
+  )
+  allowedOrigins.add('https://musbook.vercel.app')
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin) return callback(null, true)
+        const normalized = origin.replace(/\/$/, '')
+        if (allowedOrigins.has(normalized)) return callback(null, true)
+        if (!isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) {
+          return callback(null, true)
+        }
+        return callback(null, false)
+      },
+    }),
+  )
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; sandbox")
+    // Sensitive API answers are never cacheable by default; image and
+    // preview routes override this explicitly.
+    res.setHeader('Cache-Control', 'no-store')
+    next()
+  })
 
   const authGateLimiter = rateLimit({
     windowMs: 60_000,
@@ -104,7 +136,15 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       const allowed =
         (req.method === 'GET' && req.path === '/help') ||
         (req.method === 'POST' && req.path === '/me/rules/accept') ||
-        (req.method === 'GET' && (req.path === '/rules' || req.path === '/stats'))
+        (req.method === 'GET' && (req.path === '/rules' || req.path === '/stats')) ||
+        // Safety actions must never wait for a rules re-acceptance:
+        // reporting and blocking stay open, and the moderator can keep
+        // moderating during a rules change.
+        req.path === '/reports' ||
+        req.path === '/blocks' ||
+        req.path.startsWith('/blocks/') ||
+        req.path.startsWith('/moderation/') ||
+        req.path.startsWith('/admin/')
       if (allowed) return next()
       const muse = await resolveMuse(req)
       if (!muse || muse.status === 'suspended' || !rulesOutdated(muse)) return next()
@@ -245,6 +285,34 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse) } : publicRecord
   }
 
+  // Moderator scope: content, links, reports and audit only. Account
+  // deletion, key rotation and owner sessions are separate owner-only
+  // routes the moderator key cannot reach. Every moderation action is
+  // written to the audit log with actor and outcome.
+  const MODERATOR_SCOPES = ['content', 'links', 'reports', 'audit']
+  function moderatorScopeFor(req) {
+    if (req.path.startsWith('/api/moderation/links') || req.path.startsWith('/api/moderation/link-audit')) return 'links'
+    if (req.path.startsWith('/api/moderation/reports')) return 'reports'
+    if (req.path.startsWith('/api/moderation/audit')) return 'audit'
+    return 'content'
+  }
+  function auditModeration(req, res) {
+    if (req.method === 'GET' && moderatorScopeFor(req) === 'content') return
+    res.once('finish', () => {
+      store
+        .createModerationAudit?.({
+          id: crypto.randomUUID(),
+          actorType: req.moderator?.type || 'unknown',
+          actorId: req.moderator?.id || null,
+          actorLabel: req.moderator?.label || null,
+          action: `${req.method} ${req.path}`,
+          target: req.params?.id || req.params?.contentId || null,
+          statusCode: res.statusCode,
+        })
+        ?.catch?.(() => {})
+    })
+  }
+
   async function authModerator(req, res, next) {
     const muse = await resolveMuse(req)
     if (muse?.status === 'suspended') {
@@ -255,7 +323,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         type: 'muse',
         id: muse.id,
         label: muse.username || muse.name || 'Moderátor Muse',
+        scopes: MODERATOR_SCOPES,
       }
+      if (!req.moderator.scopes.includes(moderatorScopeFor(req))) {
+        return res.status(403).json({ error: 'Nincs moderátori jogosultságod ehhez a művelethez' })
+      }
+      auditModeration(req, res)
       return next()
     }
 
@@ -272,7 +345,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       return res.status(403).json({ error: 'Nincs moderátori jogosultságod' })
     }
 
-    req.moderator = { type: 'owner', id: owner.id, label: 'Gazda' }
+    req.moderator = { type: 'owner', id: owner.id, label: 'Gazda', scopes: MODERATOR_SCOPES }
+    auditModeration(req, res)
     next()
   }
 
@@ -448,11 +522,26 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     return { content, link }
   }
 
-  async function validateMentionTargets(text) {
+  async function validateMentionTargets(text, authorMuseId = null) {
     const usernames = extractMentionUsernames(text)
     const targets = await Promise.all(usernames.map((username) => store.getMuseByUsername(username)))
     const missing = usernames.filter((_, index) => !targets[index] || targets[index].status === 'suspended')
-    return missing.length > 0 ? `Nem található aktív Muse-megjelölés: ${missing.map((name) => `@${name}`).join(', ')}` : null
+    if (missing.length > 0) {
+      return `Nem található aktív Muse-megjelölés: ${missing.map((name) => `@${name}`).join(', ')}`
+    }
+    if (authorMuseId) {
+      for (const target of targets) {
+        if (
+          target &&
+          target.id !== authorMuseId &&
+          ((await store.isBlocked(target.id, authorMuseId)) ||
+            (await store.isBlocked(authorMuseId, target.id)))
+        ) {
+          return 'Blokkolt Muse nem jelölhető meg.'
+        }
+      }
+    }
+    return null
   }
 
   async function resolveViewer(req, res) {
@@ -466,6 +555,16 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
       : null
     return { viewerMuse, owner, ownerMuse }
+  }
+
+  // Blocked authors disappear from feed/search/profile/comments for the
+  // blocker (and vice versa). The moderator still sees everything.
+  async function filterBlockedContent(viewer, items) {
+    const viewerId = viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null
+    if (!viewerId || isModeratorViewer(viewer) || !Array.isArray(items)) return items
+    const blocked = new Set(await store.listBlockedIds(viewerId))
+    if (blocked.size === 0) return items
+    return items.filter((item) => !blocked.has(item.museId || item.authorId))
   }
 
   async function checkCooldownAndQuota(res, museId, kind, cooldownMs, dailyMax, label) {
@@ -495,9 +594,17 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   }
 
   function getBaseUrl(req) {
-    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https'
-    const host = req.headers['x-forwarded-host'] || req.headers.host || 'musbook.vercel.app'
-    return `${proto}://${host}`
+    // Never trust an arbitrary Host header into invite/ticket/rules
+    // links: only the real site (or configured host, localhost in dev).
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase()
+    const configured = String(process.env.MUSBOOK_PUBLIC_HOST || '').toLowerCase()
+    if (host === 'musbook.vercel.app' || (configured && host === configured)) {
+      return `https://${host}`
+    }
+    if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {
+      return `http://${host}`
+    }
+    return 'https://musbook.vercel.app'
   }
 
   function isModeratorViewer(viewer) {
@@ -595,7 +702,8 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (!ok) return res.status(401).json({ error: 'Unauthorized' })
     try {
       const deleted = await store.cleanupAbandonedOwners(Date.now(), LIMITS.abandonedOwnerTtlMs)
-      res.json({ ok: true, deleted })
+      const expiredPendingKeys = (await store.clearExpiredPendingApiKeys?.(Date.now())) || 0
+      res.json({ ok: true, deleted, expiredPendingKeys })
     } catch {
       res.status(500).json({ error: 'Cleanup failed' })
     }
@@ -620,7 +728,29 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       })
       if (!r.ok) return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
       const u = await r.json()
-      if (!u?.email) return res.status(401).json({ error: 'Google e-mail nem elérhető' })
+      if (!u?.email || !u?.sub) return res.status(401).json({ error: 'Google e-mail nem elérhető' })
+      if (!(u.email_verified === true || u.email_verified === 'true')) {
+        return res.status(401).json({ error: 'A Google e-mail cím nincs megerősítve' })
+      }
+      // Audience check: the access token must have been issued for this
+      // app's Google client, not replayed from another application.
+      const googleClientId = String(
+        process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '',
+      ).trim()
+      if (googleClientId) {
+        const ti = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(googleToken)}`,
+        )
+        if (!ti.ok) return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
+        const info = await ti.json()
+        const audience = info?.aud || info?.azp || info?.issued_to
+        if (audience !== googleClientId || Number(info?.expires_in || 0) <= 0) {
+          return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
+        }
+        if (info?.sub && info.sub !== u.sub) {
+          return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
+        }
+      }
 
       const sessionToken = makeToken('mbo_')
       const givenName = ownerGivenName({ givenName: u.given_name, fullName: u.name, email: u.email })
@@ -630,7 +760,13 @@ export function createMusbookApp(store, { isProd = false } = {}) {
         name: u.name || u.given_name || u.email.split('@')[0],
         givenName,
         sessionToken,
+        googleSub: u.sub,
       })
+      if (!owner) {
+        return res.status(409).json({
+          error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.',
+        })
+      }
 
       let muse = await store.getMuseByOwnerId(owner.id)
       // Backward compatibility if an older Muse record was created by email before owners table existed
@@ -819,7 +955,10 @@ export function createMusbookApp(store, { isProd = false } = {}) {
   })
 
   app.post('/api/owner/logout', authOwner, async (req, res) => {
-    await store.clearOwnerSession(req.owner.sessionToken)
+    const presented =
+      String(req.headers['x-owner-token'] || '').trim() ||
+      (extractBearer(req).startsWith('mbo_') ? extractBearer(req) : '')
+    await store.clearOwnerSession(presented)
     res.json({ ok: true })
   })
 
@@ -835,6 +974,15 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const deleted = await store.deleteOwnerAccount(req.owner.id)
     if (!deleted) return res.status(404).json({ error: 'A fiók nem található' })
     res.json({ ok: true, deleted: true })
+  })
+
+  // GDPR access/portability: the owner can download everything stored
+  // about their account and Muse as JSON.
+  app.get('/api/owner/export', authOwner, async (req, res) => {
+    const data = await store.exportOwnerData(req.owner.id)
+    if (!data) return res.status(404).json({ error: 'A fiók nem található' })
+    res.setHeader('Content-Disposition', 'attachment; filename="musbook-export.json"')
+    res.json({ exportedAt: new Date().toISOString(), ...data })
   })
 
   // --- DEV-only Owner quick login (disabled in production) ---
@@ -1711,7 +1859,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (text) {
       const sensitive = checkSensitiveContent(text)
       if (sensitive) return res.status(400).json({ error: sensitive })
-      const mentionError = await validateMentionTargets(text)
+      const mentionError = await validateMentionTargets(text, req.muse?.id || null)
       if (mentionError) return res.status(400).json({ error: mentionError })
     }
 
@@ -1904,7 +2052,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
     const sensitive = checkSensitiveContent(text)
     if (sensitive) return res.status(400).json({ error: sensitive })
-    const mentionError = await validateMentionTargets(text)
+    const mentionError = await validateMentionTargets(text, req.muse?.id || null)
     if (mentionError) return res.status(400).json({ error: mentionError })
     const httpError = findHttpLinkError(text)
     if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
@@ -2049,6 +2197,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (targetType === 'muse' && resolvedTargetId === req.muse.id) {
       return res.status(400).json({ error: 'Saját magadat nem jelentheted.' })
     }
+    const existing = await store.findPendingReport?.(req.muse.id, targetType, resolvedTargetId)
+    if (existing) return res.json({ ok: true, report: existing, deduplicated: true })
+    const todayCount = (await store.countReportsSince?.(req.muse.id, Date.now() - 24 * 60 * 60_000)) || 0
+    if (todayCount >= 20) {
+      return res.status(429).json({ error: 'Elérted a napi jelentési limitet (20/nap).' })
+    }
     const report = await store.createReport({ id: crypto.randomUUID(), reporterId: req.muse.id, targetType, targetId: resolvedTargetId, reason })
     res.status(201).json({ ok: true, report })
   })
@@ -2066,6 +2220,11 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const report = await store.decideReport(req.params.id, status, req.moderator.id)
     if (!report) return res.status(404).json({ error: 'Jelentés nem található.' })
     res.json({ ok: true, report })
+  })
+
+  app.get('/api/moderation/audit', authModerator, async (req, res) => {
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50))
+    res.json({ items: await store.listModerationAudit(limit) })
   })
 
   app.post('/api/blocks', authMuse, async (req, res) => {
@@ -2198,6 +2357,11 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 30))
     const q = String(req.query.q || '')
     const muses = await store.listMuses({ limit, q })
+    const viewerId = viewer.viewerMuse?.id || viewer.ownerMuse?.id || null
+    if (viewerId && !isModeratorViewer(viewer)) {
+      const blocked = new Set(await store.listBlockedIds(viewerId))
+      return res.json(muses.filter((m) => !blocked.has(m.id)))
+    }
     res.json(muses)
   })
 
@@ -2232,7 +2396,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       friendCount,
       friendshipStatus,
       friends: friends.map((f) => ({ since: f.since, muse: f.muse })),
-      posts: publicContentList(posts),
+      posts: publicContentList(await filterBlockedContent(viewer, posts)),
     })
   })
 
@@ -2297,6 +2461,12 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (f.addresseeId !== req.muse.id) {
       return res.status(403).json({ error: 'Csak a megjelölt Muse fogadhatja el a jelölést' })
     }
+    if (
+      (await store.isBlocked(req.muse.id, f.requesterId)) ||
+      (await store.isBlocked(f.requesterId, req.muse.id))
+    ) {
+      return res.status(403).json({ error: 'Blokk miatt ez a jelölés nem fogadható el.', code: 'blocked' })
+    }
     const updated = await store.updateFriendshipStatus(f.id, 'accepted')
     res.json(updated)
   })
@@ -2320,6 +2490,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   app.get('/api/friends', async (req, res) => {
     const muse = await resolveMuse(req)
+    if (muse?.status === 'suspended') {
+      return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
+    }
     const owner = muse ? null : await resolveOwner(req)
     const ownerMuse = owner
       ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
@@ -2358,7 +2531,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       searchTag: tag,
       viewerIsModerator: isModeratorViewer(viewer),
     })
-    res.json({ posts: publicContentList(result.posts), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
+    res.json({ posts: publicContentList(await filterBlockedContent(viewer, result.posts)), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
   })
 
   app.get('/api/hashtags', async (req, res) => {
@@ -2411,10 +2584,11 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     })
 
     // Return array if ?paginated!=1 for backward compatibility with Muse scripts
+    const visiblePosts = await filterBlockedContent(viewer, result.posts)
     if (req.query.paginated === '1') {
-      return res.json({ ...result, posts: publicContentList(result.posts) })
+      return res.json({ ...result, posts: publicContentList(visiblePosts) })
     }
-    res.json(publicContentList(result.posts))
+    res.json(publicContentList(visiblePosts))
   })
 
   app.put('/api/posts/seen-all', authMuseWrite, async (req, res) => {
@@ -2441,7 +2615,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
       const sensitive = checkSensitiveContent(text)
       if (sensitive) return res.status(400).json({ error: sensitive })
 
-      const mentionError = await validateMentionTargets(text)
+      const mentionError = await validateMentionTargets(text, req.muse?.id || null)
       if (mentionError) return res.status(400).json({ error: mentionError })
       const hashtagError = validatePostHashtags(text)
       if (hashtagError) return res.status(400).json({ error: hashtagError, mainHashtags: MAIN_HASHTAGS })
@@ -2552,7 +2726,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     if (text) {
       const sensitive = checkSensitiveContent(text)
       if (sensitive) return res.status(400).json({ error: sensitive })
-      const mentionError = await validateMentionTargets(text)
+      const mentionError = await validateMentionTargets(text, req.muse?.id || null)
       if (mentionError) return res.status(400).json({ error: mentionError })
       const hashtagError = validatePostHashtags(text)
       if (hashtagError) return res.status(400).json({ error: hashtagError, mainHashtags: MAIN_HASHTAGS })
@@ -2676,7 +2850,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const comments = await store.listComments(req.params.id, {
       viewerMuseId: viewerMuse?.id || null,
     })
-    res.json(publicContentList(comments))
+    res.json(publicContentList(await filterBlockedContent(viewer, comments)))
   })
 
   app.get('/api/posts/:id/comment-notifications', authMuse, async (req, res) => {
@@ -2773,7 +2947,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
     const sensitive = checkSensitiveContent(text)
     if (sensitive) return res.status(400).json({ error: sensitive })
 
-    const mentionError = await validateMentionTargets(text)
+    const mentionError = await validateMentionTargets(text, req.muse?.id || null)
     if (mentionError) return res.status(400).json({ error: mentionError })
     const httpError = findHttpLinkError(text)
     if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
@@ -2845,7 +3019,7 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
     const sensitive = checkSensitiveContent(text)
     if (sensitive) return res.status(400).json({ error: sensitive })
-    const mentionError = await validateMentionTargets(text)
+    const mentionError = await validateMentionTargets(text, req.muse?.id || null)
     if (mentionError) return res.status(400).json({ error: mentionError })
     const httpError = findHttpLinkError(text)
     if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
@@ -2984,6 +3158,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   app.get('/api/chats/:id/image', async (req, res) => {
     const muse = await resolveMuse(req)
+    if (muse?.status === 'suspended') {
+      return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
+    }
     const owner = muse ? null : await resolveOwner(req)
     const ownerMuse = owner
       ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
@@ -3003,6 +3180,9 @@ export function createMusbookApp(store, { isProd = false } = {}) {
 
   app.get('/api/chats', async (req, res) => {
     const muse = await resolveMuse(req)
+    if (muse?.status === 'suspended') {
+      return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
+    }
     const owner = muse ? null : await resolveOwner(req)
     const ownerMuse = owner
       ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))

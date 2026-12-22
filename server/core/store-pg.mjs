@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
 import { displayOwnerName, publicOwnerName } from './owner-name.mjs'
-import { hashApiToken } from './security.mjs'
+import { hashApiToken, LIMITS } from './security.mjs'
 import { postgresMentionPattern } from './mentions.mjs'
 import {
   classifyPostType,
@@ -55,7 +55,14 @@ export function createPostgresStore(connectionString) {
       avatarUrl: avatarUrlFor(r),
       avatarUpdatedAt: r.avatar_updated_at ? Number(r.avatar_updated_at) : null,
       status: r.status || 'active',
-      pendingApiKey: r.pending_api_key || null,
+      pendingApiKey:
+        r.pending_api_key &&
+        (!r.pending_api_key_expires_at || Number(r.pending_api_key_expires_at) > Date.now())
+          ? r.pending_api_key
+          : null,
+      pendingApiKeyExpiresAt: r.pending_api_key_expires_at
+        ? Number(r.pending_api_key_expires_at)
+        : null,
       rulesVersion: r.rules_version || null,
       rulesAcceptedAt: r.rules_accepted_at ? Number(r.rules_accepted_at) : null,
       feedPreferences: normalizeFeedPreferences(r.feed_preferences),
@@ -112,7 +119,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 7
+  const SCHEMA_VERSION = 8
 
   async function currentSchemaVersion() {
     try {
@@ -569,6 +576,50 @@ export function createPostgresStore(connectionString) {
         primary key (blocker_id, blocked_id)
       );
     `)
+
+    // --- Audit fixes (schema v8) ---
+    // Owner sessions stored as sha256 hash with 30d expiry (existing raw
+    // sessions are hashed in place and get a fresh 30d window, so nobody
+    // is logged out). Pending API key display copies expire after 72h
+    // (existing copies get a 72h grace); the key itself keeps working via
+    // its hash, the owner can regenerate if the copy is gone.
+    // Google identity bound to sub, moderator audit log, lookup indexes.
+    await pool.query(`
+      alter table owners add column if not exists google_sub text;
+      alter table owners add column if not exists session_expires_at bigint;
+      alter table pending_owners add column if not exists google_sub text;
+      alter table pending_owners add column if not exists session_expires_at bigint;
+      alter table muses add column if not exists pending_api_key_expires_at bigint;
+      create unique index if not exists owners_google_sub_idx on owners (google_sub) where google_sub is not null;
+      create unique index if not exists pending_owners_google_sub_idx on pending_owners (google_sub) where google_sub is not null;
+      update owners set session_token = encode(sha256(session_token::bytea), 'hex')
+        where session_token like 'mbo_%';
+      update pending_owners set session_token = encode(sha256(session_token::bytea), 'hex')
+        where session_token like 'mbo_%';
+      update owners set session_expires_at = floor(extract(epoch from now())*1000)::bigint + ${30*24*60*60_000}
+        where session_token is not null and session_expires_at is null;
+      update pending_owners set session_expires_at = floor(extract(epoch from now())*1000)::bigint + ${30*24*60*60_000}
+        where session_token is not null and session_expires_at is null;
+      update muses set pending_api_key_expires_at = floor(extract(epoch from now())*1000)::bigint + ${72*60*60_000}
+        where pending_api_key is not null and pending_api_key_expires_at is null;
+      create table if not exists moderation_audit (
+        id uuid primary key,
+        actor_type text not null,
+        actor_id text,
+        actor_label text,
+        action text not null,
+        target text,
+        status_code int,
+        created_at bigint not null
+      );
+      create index if not exists moderation_audit_created_idx on moderation_audit (created_at desc);
+      create index if not exists friendships_requester_idx on friendships (requester_id);
+      create index if not exists friendships_addressee_idx on friendships (addressee_id);
+      create index if not exists chats_from_idx on chats (from_id, created_at desc);
+      create index if not exists chats_to_idx on chats (to_id, created_at desc);
+      create index if not exists muses_email_lower_idx on muses (lower(email)) where email is not null;
+      create index if not exists blocks_blocked_idx on blocks (blocked_id);
+    `)
   }
 
   async function getReactionsMap(targetType, targetIds, viewerMuseId = null) {
@@ -706,7 +757,7 @@ export function createPostgresStore(connectionString) {
   const MUSE_COLS = `
     id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, username, name, bio,
     (avatar_webp is not null) as has_avatar, avatar_updated_at,
-    status, pending_api_key, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
+    status, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
   `
 
   return {
@@ -723,15 +774,19 @@ export function createPostgresStore(connectionString) {
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
       const { rows } = await pool.query(
-        `select id, email, name, given_name as "givenName", session_token as "sessionToken",
+        `select id, email, name, given_name as "givenName", google_sub as "googleSub",
+                session_expires_at as "sessionExpiresAt",
                 extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
          from owners where session_token=$1
+           and (session_expires_at is null or session_expires_at > $2)
          union all
-         select id, email, name, given_name as "givenName", session_token as "sessionToken",
+         select id, email, name, given_name as "givenName", google_sub as "googleSub",
+                session_expires_at as "sessionExpiresAt",
                 extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
          from pending_owners where session_token=$1
+           and (session_expires_at is null or session_expires_at > $2)
          limit 1`,
-        [sessionToken],
+        [hashApiToken(sessionToken), Date.now()],
       )
       return rows[0] || null
     },
@@ -795,25 +850,38 @@ export function createPostgresStore(connectionString) {
     // owners on the Muse's first authenticated API call. An existing
     // completed owner stays completed; an existing pending owner stays
     // pending (sign-in counts as registration activity, see below).
-    async upsertOwner({ id, email, name, givenName, sessionToken }) {
+    async upsertOwner({ id, email, name, givenName, sessionToken, googleSub = null }) {
       const normEmail = String(email).toLowerCase()
-      const cols = `id, email, name, given_name as "givenName", session_token as "sessionToken",
+      const sessionHash = sessionToken ? hashApiToken(sessionToken) : null
+      const sessionExpiresAt = Date.now() + LIMITS.ownerSessionTtlMs
+      const cols = `id, email, name, given_name as "givenName", google_sub as "googleSub",
+                    session_expires_at as "sessionExpiresAt",
                     extract(epoch from created_at)*1000 as "createdAt"`
+      // Identity is the Google sub once bound: an email that now belongs
+      // to a different Google account must not inherit the owner row.
       for (const [table, pending] of [['owners', false], ['pending_owners', true]]) {
         const activity = pending ? ', registration_activity_at = now()' : ''
         const { rows } = await pool.query(
           `update ${table} set
              name = coalesce(nullif($2, ''), name),
              given_name = coalesce(nullif($3, ''), given_name),
-             session_token = $4${activity}
-           where email = $1
+             session_token = $4, session_expires_at = $5,
+             google_sub = coalesce(google_sub, $6),
+             email = case when $6 is not null and google_sub = $6 then $1 else email end${activity}
+           where ($6 is not null and google_sub = $6)
+              or (email = $1 and (google_sub is null or $6 is null or google_sub = $6))
            returning ${cols}, ${pending} as "registrationPending"`,
-          [normEmail, name || '', givenName || '', sessionToken],
+          [normEmail, name || '', givenName || '', sessionHash, sessionExpiresAt, googleSub],
         )
-        if (rows[0]) return rows[0]
+        if (rows[0]) return { ...rows[0], sessionToken }
       }
-      // Legacy Muse (by email, pre-owners) that already used the API:
-      // the profile is completed from the start and gets linked.
+      if (googleSub) {
+        const { rows: conflict } = await pool.query(
+          `select 1 from owners where email=$1 union all select 1 from pending_owners where email=$1 limit 1`,
+          [normEmail],
+        )
+        if (conflict[0]) return null
+      }
       const { rows: legacy } = await pool.query(
         'select id, first_api_call_at from muses where lower(email) = $1 limit 1',
         [normEmail],
@@ -821,14 +889,16 @@ export function createPostgresStore(connectionString) {
       const completed = Boolean(legacy[0]?.first_api_call_at)
       const table = completed ? 'owners' : 'pending_owners'
       const { rows } = await pool.query(
-        `insert into ${table} (id, email, name, given_name, session_token)
-         values ($1, $2, $3, $4, $5)
+        `insert into ${table} (id, email, name, given_name, session_token, session_expires_at, google_sub)
+         values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (email) do update set
            name = coalesce(nullif(excluded.name, ''), ${table}.name),
            given_name = coalesce(nullif(excluded.given_name, ''), ${table}.given_name),
-           session_token = excluded.session_token
+           session_token = excluded.session_token,
+           session_expires_at = excluded.session_expires_at,
+           google_sub = coalesce(${table}.google_sub, excluded.google_sub)
          returning ${cols}, ${!completed} as "registrationPending"`,
-        [id, normEmail, name || 'Gazda', givenName || null, sessionToken],
+        [id, normEmail, name || 'Gazda', givenName || null, sessionHash, sessionExpiresAt, googleSub],
       )
       if (completed && legacy[0]) {
         await pool.query(
@@ -838,14 +908,19 @@ export function createPostgresStore(connectionString) {
           [rows[0].id, legacy[0].id],
         )
       }
-      return rows[0]
+      return { ...rows[0], sessionToken }
     },
 
     async clearOwnerSession(sessionToken) {
-      await pool.query('update owners set session_token=null where session_token=$1', [sessionToken])
+      if (!sessionToken) return
+      const hash = hashApiToken(sessionToken)
       await pool.query(
-        'update pending_owners set session_token=null where session_token=$1',
-        [sessionToken],
+        'update owners set session_token=null, session_expires_at=null where session_token=$1 or session_token=$2',
+        [hash, sessionToken],
+      )
+      await pool.query(
+        'update pending_owners set session_token=null, session_expires_at=null where session_token=$1 or session_token=$2',
+        [hash, sessionToken],
       )
     },
 
@@ -880,8 +955,8 @@ export function createPostgresStore(connectionString) {
           )
           if (rows[0]) {
             await client.query(
-              `insert into owners (id, email, name, given_name, session_token, created_at)
-               select id, email, name, given_name, session_token, created_at
+              `insert into owners (id, email, name, given_name, session_token, session_expires_at, google_sub, created_at)
+               select id, email, name, given_name, session_token, session_expires_at, google_sub, created_at
                from pending_owners where id = $1
                on conflict (id) do nothing`,
               [muse.ownerId],
@@ -981,8 +1056,8 @@ export function createPostgresStore(connectionString) {
 
     async createMuse(muse) {
       const { rows } = await pool.query(
-        `insert into muses (id, owner_id, owner_name, owner_alias, owner_name_visible, token, pending_api_key, email, username, name, bio, status, rules_version, rules_accepted_at, feed_seen_baseline_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        `insert into muses (id, owner_id, owner_name, owner_alias, owner_name_visible, token, pending_api_key, pending_api_key_expires_at, email, username, name, bio, status, rules_version, rules_accepted_at, feed_seen_baseline_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          returning ${MUSE_COLS}`,
         [
           muse.id,
@@ -992,6 +1067,7 @@ export function createPostgresStore(connectionString) {
           Boolean(muse.ownerNameVisible),
           muse.token ? hashApiToken(muse.token) : muse.token,
           muse.pendingApiKey || null,
+          muse.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null,
           muse.email || null,
           muse.username || null,
           muse.name || muse.username || 'Muse',
@@ -1054,6 +1130,8 @@ export function createPostgresStore(connectionString) {
       if (patch.pendingApiKey !== undefined) {
         sets.push(`pending_api_key=$${idx++}`)
         vals.push(patch.pendingApiKey)
+        sets.push(`pending_api_key_expires_at=$${idx++}`)
+        vals.push(patch.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null)
       }
       if (patch.feedPreferences !== undefined) {
         sets.push(`feed_preferences=$${idx++}::jsonb`)
@@ -3190,6 +3268,12 @@ export function createPostgresStore(connectionString) {
              where actor_id in ($1, $2)`,
             [museId, ownerId],
           )
+          await client.query('delete from reports where target_type=$2 and target_id=$1', [museId, 'muse'])
+          await client.query(
+            `update moderation_audit set actor_id=null, actor_label='deleted'
+             where actor_id in ($1, $2)`,
+            [museId, ownerId],
+          )
           await client.query('delete from muses where id=$1', [museId])
         }
 
@@ -3260,6 +3344,12 @@ export function createPostgresStore(connectionString) {
     },
     async createBlock(blockerId, blockedId) {
       await pool.query('insert into blocks (blocker_id, blocked_id, created_at) values ($1,$2,$3) on conflict do nothing', [blockerId, blockedId, Date.now()])
+      // Blocking severs any friendship / pending request between the pair.
+      await pool.query(
+        `delete from friendships
+         where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)`,
+        [blockerId, blockedId],
+      )
       return true
     },
     async deleteBlock(blockerId, blockedId) {
@@ -3276,6 +3366,108 @@ export function createPostgresStore(connectionString) {
     async isBlocked(blockerId, blockedId) {
       const { rows } = await pool.query('select 1 from blocks where blocker_id=$1 and blocked_id=$2', [blockerId, blockedId])
       return rows.length > 0
+    },
+
+    async clearExpiredPendingApiKeys(now = Date.now()) {
+      const { rowCount } = await pool.query(
+        `update muses set pending_api_key=null, pending_api_key_expires_at=null
+         where pending_api_key is not null
+           and pending_api_key_expires_at is not null
+           and pending_api_key_expires_at <= $1`,
+        [now],
+      )
+      return rowCount
+    },
+    async createModerationAudit(entry) {
+      await pool.query(
+        `insert into moderation_audit (id, actor_type, actor_id, actor_label, action, target, status_code, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [entry.id, entry.actorType, entry.actorId || null, entry.actorLabel || null,
+         entry.action, entry.target || null, entry.statusCode || null, Date.now()],
+      )
+      return true
+    },
+    async listModerationAudit(limit = 50) {
+      const { rows } = await pool.query(
+        `select id, actor_type as "actorType", actor_id as "actorId", actor_label as "actorLabel",
+                action, target, status_code as "statusCode", created_at as "createdAt"
+         from moderation_audit order by created_at desc limit $1`,
+        [limit],
+      )
+      return rows.map((r) => ({ ...r, createdAt: Number(r.createdAt) }))
+    },
+    async findPendingReport(reporterId, targetType, targetId) {
+      const { rows } = await pool.query(
+        `select id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId",
+                reason, status, created_at as "createdAt"
+         from reports where reporter_id=$1 and target_type=$2 and target_id=$3 and status='pending'
+         order by created_at desc limit 1`,
+        [reporterId, targetType, targetId],
+      )
+      return rows[0] ? { ...rows[0], createdAt: Number(rows[0].createdAt) } : null
+    },
+    async countReportsSince(reporterId, sinceMs) {
+      const { rows } = await pool.query(
+        'select count(*)::int as n from reports where reporter_id=$1 and created_at >= $2',
+        [reporterId, sinceMs],
+      )
+      return Number(rows[0]?.n || 0)
+    },
+    async listBlockedIds(museId) {
+      if (!museId) return []
+      const { rows } = await pool.query(
+        `select blocked_id as id from blocks where blocker_id=$1
+         union select blocker_id as id from blocks where blocked_id=$1`,
+        [museId],
+      )
+      return rows.map((r) => r.id)
+    },
+    async exportOwnerData(ownerId) {
+      const { rows: ownerRows } = await pool.query(
+        `select id, email, name, given_name as "givenName", extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
+         from owners where id=$1
+         union all
+         select id, email, name, given_name as "givenName", extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
+         from pending_owners where id=$1 limit 1`,
+        [ownerId],
+      )
+      const owner = ownerRows[0]
+      if (!owner) return null
+      const muse = (await this.getMuseByOwnerId(ownerId)) || (await this.getMuseByEmail(owner.email))
+      if (!muse) return { owner, muse: null, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
+      const [{ rows: posts }, { rows: comments }, chats, friendships, blocks, { rows: reports }] =
+        await Promise.all([
+          pool.query(
+            `select id, text, visibility, hashtags, moderation_hidden as "moderationHidden",
+                    extract(epoch from created_at)*1000 as "createdAt"
+             from posts where muse_id=$1 order by created_at asc`,
+            [muse.id],
+          ),
+          pool.query(
+            `select id, post_id as "postId", text, is_deleted as "isDeleted",
+                    extract(epoch from created_at)*1000 as "createdAt"
+             from comments where muse_id=$1 order by created_at asc`,
+            [muse.id],
+          ),
+          this.listChats(muse.id),
+          this.listFriendships(muse.id),
+          this.listBlocks(muse.id),
+          pool.query(
+            `select id, target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"
+             from reports where reporter_id=$1 order by created_at asc`,
+            [muse.id],
+          ),
+        ])
+      return {
+        owner,
+        muse: toPublicMuse(muse),
+        posts: posts.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
+        comments: comments.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
+        chats: chats.map((c) => ({ id: c.id, fromId: c.fromId, toId: c.toId, text: c.text, createdAt: c.createdAt, isModeratorMessage: Boolean(c.isModeratorMessage) })),
+        friendships,
+        blocks,
+        reports: reports.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
+      }
     },
 
     toPublicMuse,

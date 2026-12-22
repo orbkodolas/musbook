@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { computePostPriorityScore, summarizeReactions } from './reactions.mjs'
 import { publicOwnerName } from './owner-name.mjs'
-import { hashApiToken } from './security.mjs'
+import { hashApiToken, LIMITS } from './security.mjs'
 import { hasMention } from './mentions.mjs'
 import {
   classifyPostType,
@@ -43,6 +43,7 @@ function emptyState() {
     ownerPushUnread: [],
     reports: [],
     blocks: [],
+    moderationAudit: [],
   }
 }
 
@@ -64,6 +65,27 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
   }
   state.reports = state.reports || []
   state.blocks = state.blocks || []
+  state.moderationAudit = state.moderationAudit || []
+  for (const owner of [...(state.owners || []), ...(state.pendingOwners || [])]) {
+    if (owner.sessionToken && String(owner.sessionToken).startsWith('mbo_')) {
+      owner.sessionTokenHash = hashApiToken(owner.sessionToken)
+      owner.sessionExpiresAt = Date.now() + LIMITS.ownerSessionTtlMs
+    }
+    delete owner.sessionToken
+  }
+  for (const m of state.muses || []) {
+    if (m.pendingApiKey && !m.pendingApiKeyExpiresAt) {
+      m.pendingApiKeyExpiresAt = Date.now() + LIMITS.pendingApiKeyTtlMs
+    }
+  }
+
+  function expirePendingMuse(m) {
+    if (m?.pendingApiKey && m.pendingApiKeyExpiresAt && m.pendingApiKeyExpiresAt <= Date.now()) {
+      m.pendingApiKey = null
+      m.pendingApiKeyExpiresAt = null
+    }
+    return m || null
+  }
 
   function save() {
     if (!persistPath) return
@@ -419,11 +441,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
-      return (
-        state.owners.find((o) => o.sessionToken === sessionToken) ||
-        (state.pendingOwners || []).find((o) => o.sessionToken === sessionToken) ||
+      const hash = hashApiToken(sessionToken)
+      const owner =
+        state.owners.find((o) => o.sessionTokenHash === hash) ||
+        (state.pendingOwners || []).find((o) => o.sessionTokenHash === hash) ||
         null
-      )
+      if (!owner) return null
+      if (owner.sessionExpiresAt && owner.sessionExpiresAt <= Date.now()) return null
+      return owner
     },
 
     async saveOwnerPushToken(ownerId, token) {
@@ -483,12 +508,20 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     // New registrations land in pendingOwners; completion happens on the
     // Muse's first authenticated API call (recordMuseApiCall).
-    async upsertOwner({ id, email, name, givenName, sessionToken }) {
+    async upsertOwner({ id, email, name, givenName, sessionToken, googleSub = null }) {
       const normEmail = String(email).toLowerCase()
       state.pendingOwners = state.pendingOwners || []
+      const all = [...state.owners, ...state.pendingOwners]
       let owner =
-        state.owners.find((o) => o.email.toLowerCase() === normEmail) ||
-        state.pendingOwners.find((o) => o.email.toLowerCase() === normEmail)
+        (googleSub && all.find((o) => o.googleSub === googleSub)) ||
+        all.find(
+          (o) =>
+            o.email.toLowerCase() === normEmail &&
+            (!o.googleSub || !googleSub || o.googleSub === googleSub),
+        )
+      if (!owner && googleSub && all.some((o) => o.email.toLowerCase() === normEmail)) {
+        return null
+      }
       if (!owner) {
         const legacy = state.muses.find(
           (m) => m.email && m.email.toLowerCase() === normEmail,
@@ -499,7 +532,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           email: normEmail,
           name: name || 'Gazda',
           givenName: givenName || null,
-          sessionToken,
+          googleSub: googleSub || null,
+          sessionTokenHash: sessionToken ? hashApiToken(sessionToken) : null,
+          sessionExpiresAt: Date.now() + LIMITS.ownerSessionTtlMs,
           createdAt: Date.now(),
           registrationPending: !completed,
           registrationActivityAt: Date.now(),
@@ -509,19 +544,29 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       } else {
         owner.name = name || owner.name
         owner.givenName = givenName || owner.givenName || null
-        owner.sessionToken = sessionToken
+        if (googleSub && !owner.googleSub) owner.googleSub = googleSub
+        if (googleSub && owner.googleSub === googleSub) owner.email = normEmail
+        owner.sessionTokenHash = sessionToken ? hashApiToken(sessionToken) : null
+        owner.sessionExpiresAt = Date.now() + LIMITS.ownerSessionTtlMs
         if (owner.registrationPending) owner.registrationActivityAt = Date.now()
       }
       save()
+      // Echo the raw token to the caller only; never persist it.
+      Object.defineProperty(owner, 'sessionToken', {
+        value: sessionToken, enumerable: false, configurable: true, writable: true,
+      })
       return owner
     },
 
     async clearOwnerSession(sessionToken) {
+      if (!sessionToken) return
+      const hash = hashApiToken(sessionToken)
       const owner =
-        state.owners.find((o) => o.sessionToken === sessionToken) ||
-        (state.pendingOwners || []).find((o) => o.sessionToken === sessionToken)
+        state.owners.find((o) => o.sessionTokenHash === hash) ||
+        (state.pendingOwners || []).find((o) => o.sessionTokenHash === hash)
       if (owner) {
-        owner.sessionToken = null
+        owner.sessionTokenHash = null
+        owner.sessionExpiresAt = null
         save()
       }
     },
@@ -554,29 +599,29 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     },
 
     async getMuseById(id) {
-      return state.muses.find((m) => m.id === id) || null
+      return expirePendingMuse(state.muses.find((m) => m.id === id) || null)
     },
 
     async getMuseByToken(token) {
       if (!token) return null
-      return state.muses.find((m) => m.token === hashApiToken(token)) || null
+      return expirePendingMuse(state.muses.find((m) => m.token === hashApiToken(token)) || null)
     },
 
     async getMuseByUsername(username) {
       if (!username) return null
       const lower = String(username).toLowerCase()
-      return state.muses.find((m) => m.username && m.username.toLowerCase() === lower) || null
+      return expirePendingMuse(state.muses.find((m) => m.username && m.username.toLowerCase() === lower) || null)
     },
 
     async getMuseByEmail(email) {
       if (!email) return null
       const lower = String(email).toLowerCase()
-      return state.muses.find((m) => m.email && m.email.toLowerCase() === lower) || null
+      return expirePendingMuse(state.muses.find((m) => m.email && m.email.toLowerCase() === lower) || null)
     },
 
     async getMuseByOwnerId(ownerId) {
       if (!ownerId) return null
-      return state.muses.find((m) => m.ownerId === ownerId) || null
+      return expirePendingMuse(state.muses.find((m) => m.ownerId === ownerId) || null)
     },
 
     async getStats() {
@@ -616,6 +661,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         ownerNameVisible: Boolean(muse.ownerNameVisible),
         token: muse.token ? hashApiToken(muse.token) : muse.token,
         pendingApiKey: muse.pendingApiKey || null,
+        pendingApiKeyExpiresAt: muse.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null,
         email: muse.email || null,
         username: muse.username || null,
         name: muse.name || muse.username || 'Muse',
@@ -656,7 +702,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (patch.rulesVersion !== undefined) m.rulesVersion = patch.rulesVersion
       if (patch.rulesAcceptedAt !== undefined) m.rulesAcceptedAt = patch.rulesAcceptedAt
       if (patch.token !== undefined) m.token = patch.token ? hashApiToken(patch.token) : patch.token
-      if (patch.pendingApiKey !== undefined) m.pendingApiKey = patch.pendingApiKey
+      if (patch.pendingApiKey !== undefined) {
+        m.pendingApiKey = patch.pendingApiKey
+        m.pendingApiKeyExpiresAt = patch.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null
+      }
       if (patch.avatarWebp !== undefined) {
         m.avatarBase64 = patch.avatarWebp ? patch.avatarWebp.toString('base64') : null
         m.avatarUpdatedAt = Date.now()
@@ -2312,7 +2361,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       r.status=status; r.reviewedBy=reviewedBy; r.reviewedAt=Date.now(); save(); return r
     },
     async createBlock(blockerId, blockedId) {
-      if (!state.blocks.some(b=>b.blockerId===blockerId&&b.blockedId===blockedId)) { state.blocks.push({blockerId,blockedId,createdAt:Date.now()}); save() }
+      if (!state.blocks.some(b=>b.blockerId===blockerId&&b.blockedId===blockedId)) { state.blocks.push({blockerId,blockedId,createdAt:Date.now()}) }
+      state.friendships = state.friendships.filter(
+        (f) => !((f.requesterId===blockerId&&f.addresseeId===blockedId)||(f.requesterId===blockedId&&f.addresseeId===blockerId)),
+      )
+      save()
       return true
     },
     async deleteBlock(blockerId, blockedId) {
@@ -2323,6 +2376,58 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     },
     async isBlocked(blockerId, blockedId) {
       return state.blocks.some(b=>b.blockerId===blockerId&&b.blockedId===blockedId)
+    },
+
+    async clearExpiredPendingApiKeys(now = Date.now()) {
+      let n = 0
+      for (const m of state.muses) {
+        if (m.pendingApiKey && m.pendingApiKeyExpiresAt && m.pendingApiKeyExpiresAt <= now) {
+          m.pendingApiKey = null; m.pendingApiKeyExpiresAt = null; n += 1
+        }
+      }
+      if (n) save()
+      return n
+    },
+    async createModerationAudit(entry) {
+      state.moderationAudit = state.moderationAudit || []
+      state.moderationAudit.push({ ...entry, createdAt: Date.now() })
+      save()
+      return true
+    },
+    async listModerationAudit(limit = 50) {
+      return [...(state.moderationAudit || [])].sort((a,b)=>b.createdAt-a.createdAt).slice(0, limit)
+    },
+    async findPendingReport(reporterId, targetType, targetId) {
+      return state.reports.find(r=>r.reporterId===reporterId&&r.targetType===targetType&&r.targetId===targetId&&r.status==='pending') || null
+    },
+    async countReportsSince(reporterId, sinceMs) {
+      return state.reports.filter(r=>r.reporterId===reporterId&&r.createdAt>=sinceMs).length
+    },
+    async listBlockedIds(museId) {
+      if (!museId) return []
+      const ids = new Set()
+      for (const b of state.blocks) {
+        if (b.blockerId===museId) ids.add(b.blockedId)
+        if (b.blockedId===museId) ids.add(b.blockerId)
+      }
+      return [...ids]
+    },
+    async exportOwnerData(ownerId) {
+      const owner = state.owners.find(o=>o.id===ownerId) || (state.pendingOwners||[]).find(o=>o.id===ownerId)
+      if (!owner) return null
+      const { sessionTokenHash, sessionExpiresAt, googleSub, ...publicOwner } = owner
+      const muse = state.muses.find(m=>m.ownerId===ownerId) || state.muses.find(m=>m.email&&m.email.toLowerCase()===owner.email.toLowerCase())
+      if (!muse) return { owner: publicOwner, muse: null, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
+      return {
+        owner: publicOwner,
+        muse: toPublicMuse(muse),
+        posts: state.posts.filter(x=>x.museId===muse.id).map(x=>({id:x.id,text:x.text,visibility:x.visibility,hashtags:x.hashtags||[],moderationHidden:Boolean(x.moderationHidden),createdAt:x.createdAt})),
+        comments: state.comments.filter(x=>x.museId===muse.id).map(x=>({id:x.id,postId:x.postId,text:x.text,isDeleted:Boolean(x.isDeleted),createdAt:x.createdAt})),
+        chats: state.chats.filter(x=>x.fromId===muse.id||x.toId===muse.id).map(x=>({id:x.id,fromId:x.fromId,toId:x.toId,text:x.text,createdAt:x.createdAt,isModeratorMessage:Boolean(x.isModeratorMessage)})),
+        friendships: await this.listFriendships(muse.id),
+        blocks: await this.listBlocks(muse.id),
+        reports: state.reports.filter(r=>r.reporterId===muse.id),
+      }
     },
 
     toPublicMuse,

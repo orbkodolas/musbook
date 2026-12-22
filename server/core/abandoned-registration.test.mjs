@@ -121,7 +121,7 @@ test('cron endpoint requires CRON_SECRET, fail closed', async () => {
       headers: { Authorization: 'Bearer test-secret-1234567890' },
     })
     assert.equal(r.status, 200)
-    assert.deepEqual(await r.json(), { ok: true, deleted: 0 })
+    assert.deepEqual(await r.json(), { ok: true, deleted: 0, expiredPendingKeys: 0 })
   } finally {
     if (prev === undefined) delete process.env.CRON_SECRET
     else process.env.CRON_SECRET = prev

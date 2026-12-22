@@ -126,7 +126,7 @@ test('report and block: blocked muse cannot chat or friend-request', async () =>
   } finally { await srv.close() }
 })
 
-test('EXIF/XMP chunks stripped from webp fallback; pg schema v7 hash migration present', async () => {
+test('EXIF/XMP chunks stripped from webp fallback; pg schema v8 hash migration present', async () => {
   const chunk = (type, data) => {
     const b = Buffer.alloc(8 + data.length + (data.length % 2))
     b.write(type, 0, 'ascii'); b.writeUInt32LE(data.length, 4); data.copy(b, 8); return b
@@ -139,7 +139,7 @@ test('EXIF/XMP chunks stripped from webp fallback; pg schema v7 hash migration p
   assert.ok(!out.includes('EXIF'))
   assert.ok(out.includes('VP8 '))
   const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 7/)
+  assert.match(src, /const SCHEMA_VERSION = 8/)
   assert.match(src, /sha256\(token::bytea\)/)
   assert.match(src, /create table if not exists reports/)
   assert.match(src, /create table if not exists blocks/)
