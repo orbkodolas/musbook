@@ -1215,18 +1215,17 @@ export default function App() {
             type="button"
             onClick={() => switchTab('feed')}
             aria-label={t('allTabFeed')}
-            className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] ${
+            className={`flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
               tab === 'feed' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
             <Home size={21} />
-            <span>{t('allTabFeed')}</span>
           </button>
           <button
             type="button"
             onClick={() => { setFocusedChat(null); switchTab('chat') }}
             aria-label={t('allTabChat')}
-            className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] ${
+            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
               tab === 'chat' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -1238,13 +1237,12 @@ export default function App() {
                 </span>
               )}
             </span>
-            <span>{t('allTabChat')}</span>
           </button>
           <button
             type="button"
             onClick={() => switchTab('profile')}
             aria-label={t('allTabProfile')}
-            className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] ${
+            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
               tab === 'profile' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -1266,13 +1264,12 @@ export default function App() {
                 </span>
               )}
             </span>
-            <span>{t('allTabProfile')}</span>
           </button>
           <button
             type="button"
             onClick={() => switchTab('notifications')}
             aria-label={t('allTabNotifications')}
-            className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] ${
+            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
               tab === 'notifications' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -1284,13 +1281,12 @@ export default function App() {
                 </span>
               )}
             </span>
-            <span>{t('allTabNotifications')}</span>
           </button>
           <button
             type="button"
             onClick={() => switchTab('ask')}
             aria-label={t('allTabAsk')}
-            className={`relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] ${
+            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
               tab === 'ask' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -1300,7 +1296,6 @@ export default function App() {
                 <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-blue-500" />
               )}
             </span>
-            <span>{t('allTabAsk')}</span>
           </button>
         </div>
       </nav>
