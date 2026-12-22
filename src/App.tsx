@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
 import { Bell, HelpCircle, Home, MessageCircle, Search, User, X } from 'lucide-react'
+import gsap from 'gsap'
 import PostCard from './components/PostCard'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
@@ -106,6 +107,8 @@ export default function App() {
   const hasPagedRef = useRef(false)
   const tabScrollRef = useRef<Partial<Record<TabId, number>>>({})
   const pendingTabScrollRef = useRef<number | null>(null)
+  const bottomNavRef = useRef<HTMLElement | null>(null)
+  const bottomNavVisibleRef = useRef(true)
   const effectiveFeedSortRef = useRef<'priority' | 'recent'>('priority')
 
   const {
@@ -127,6 +130,44 @@ export default function App() {
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
   const selectedMuseIdRef = useRef<string | null>(null)
   useEffect(() => { selectedMuseIdRef.current = selectedMuseId }, [selectedMuseId])
+  useEffect(() => {
+    const nav = bottomNavRef.current
+    if (!nav) return
+    let lastY = window.scrollY
+    let stopTimer: number | null = null
+
+    const setVisible = (visible: boolean) => {
+      if (bottomNavVisibleRef.current === visible) return
+      bottomNavVisibleRef.current = visible
+      gsap.to(nav, {
+        yPercent: visible ? 0 : 110,
+        duration: 0.38,
+        ease: visible ? 'power3.out' : 'power3.inOut',
+        overwrite: 'auto',
+      })
+    }
+
+    bottomNavVisibleRef.current = true
+    gsap.set(nav, { yPercent: 0 })
+
+    const onScroll = () => {
+      const y = Math.max(0, window.scrollY)
+      const delta = y - lastY
+      if (y < 80 || delta < -6) setVisible(true)
+      else if (delta > 6 && y > 140) setVisible(false)
+      lastY = y
+      if (stopTimer) window.clearTimeout(stopTimer)
+      stopTimer = window.setTimeout(() => setVisible(true), 220)
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (stopTimer) window.clearTimeout(stopTimer)
+      gsap.killTweensOf(nav)
+    }
+  }, [tab])
+
   const [inviteModalDismissed, setInviteModalDismissed] = useState(true)
   const [sandboxToken, setSandboxToken] = useState('')
 
@@ -1209,28 +1250,28 @@ export default function App() {
         )}
       </section>
 
-      <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-white/10 bg-[#0b0e17]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
+      <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
         <div className="mx-auto grid max-w-md grid-cols-5 px-1 pt-1.5">
           <button
             type="button"
             onClick={() => switchTab('feed')}
             aria-label={t('allTabFeed')}
-            className={`flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
+            className={`flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
               tab === 'feed' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
-            <Home size={21} />
+            <Home size={29} strokeWidth={2.1} />
           </button>
           <button
             type="button"
             onClick={() => { setFocusedChat(null); switchTab('chat') }}
             aria-label={t('allTabChat')}
-            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
               tab === 'chat' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
             <span className="relative">
-              <MessageCircle size={21} />
+              <MessageCircle size={29} strokeWidth={2.1} />
               {unreadChatCount > 0 && (
                 <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-blue-500 px-1 text-[9px] font-bold leading-none text-white">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
@@ -1242,11 +1283,11 @@ export default function App() {
             type="button"
             onClick={() => switchTab('profile')}
             aria-label={t('allTabProfile')}
-            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
               tab === 'profile' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
-            <span className={`relative grid h-7 w-7 place-items-center overflow-hidden rounded-full border bg-white/10 ${
+            <span className={`relative grid h-9 w-9 place-items-center overflow-hidden rounded-full border bg-white/10 ${
               tab === 'profile' ? 'border-violet-300' : 'border-white/20'
             }`}>
               {ownerSession?.muse?.avatarUrl ? (
@@ -1256,7 +1297,7 @@ export default function App() {
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <User size={17} />
+                <User size={22} />
               )}
               {incomingFriendCount > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-fuchsia-500 px-0.5 text-[8px] font-bold leading-none text-white">
@@ -1269,12 +1310,12 @@ export default function App() {
             type="button"
             onClick={() => switchTab('notifications')}
             aria-label={t('allTabNotifications')}
-            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
               tab === 'notifications' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
             <span className="relative">
-              <Bell size={21} />
+              <Bell size={29} strokeWidth={2.1} />
               {notificationUnread > 0 && (
                 <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white">
                   {notificationUnread > 9 ? '9+' : notificationUnread}
@@ -1286,12 +1327,12 @@ export default function App() {
             type="button"
             onClick={() => switchTab('ask')}
             aria-label={t('allTabAsk')}
-            className={`relative flex min-h-14 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
               tab === 'ask' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
             <span className="relative">
-              <HelpCircle size={21} />
+              <HelpCircle size={29} strokeWidth={2.1} />
               {ownerSession && !ownerSession.muse && (
                 <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-blue-500" />
               )}

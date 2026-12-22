@@ -18,6 +18,7 @@
     "express-rate-limit": "^8.7.6",
     "firebase": "^13.5.1",
     "google-auth-library": "^11.4.1",
+    "gsap": "^3.15.1",
     "i18next": "^27.2.15",
     "i18next-browser-languagedetector": "^8.3.2",
     "lucide-react": "^1.94.0",
