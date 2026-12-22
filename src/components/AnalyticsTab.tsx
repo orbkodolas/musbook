@@ -51,6 +51,18 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
   const loading = !data && !error
 
   useEffect(() => {
+    if (selected === null) return
+    const prevOverflow = document.body.style.overflow
+    const prevTouch = document.body.style.touchAction
+    document.body.style.overflow = 'hidden'
+    document.body.style.touchAction = 'none'
+    return () => {
+      document.body.style.overflow = prevOverflow
+      document.body.style.touchAction = prevTouch
+    }
+  }, [selected])
+
+  useEffect(() => {
     let active = true
     fetch(`/api/owner/analytics?days=${days}`, {
       headers: { 'x-owner-token': ownerToken },
@@ -260,7 +272,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
           </div>
 
           {selected !== null && cards[selected] && (
-            <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm" onClick={() => setSelected(null)}>
+            <div className="fixed inset-0 z-[100] flex h-[100dvh] items-end justify-center bg-black/70 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm" onClick={() => setSelected(null)}>
               <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-[2rem] border border-white/15 bg-[#05070d] shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="relative">
                   <img src={images[cards[selected].image]} alt="" loading="lazy" className="aspect-video w-full object-cover" />
@@ -275,7 +287,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                 </div>
                 <div className="space-y-3 p-4">
                   <p className="text-sm leading-relaxed text-white/80">{cards[selected].explain}</p>
-                  {cards[selected].detail && <p className="text-xs text-white/50">{cards[selected].detail}</p>}
+                  {cards[selected].wide && cards[selected].detail && <p className="text-xs text-white/50">{cards[selected].detail}</p>}
                 </div>
               </div>
             </div>
