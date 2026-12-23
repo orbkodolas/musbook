@@ -75,9 +75,6 @@ function normalizeGroups(raw: unknown): StoryGroup[] {
 
 export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: StoriesProps) {
   const { t, i18n } = useTranslation()
-  const [groups, setGroups] = useState<StoryGroup[]>([])
-  const [loadedOnce, setLoadedOnce] = useState(false)
-  const [pendingStories, setPendingStories] = useState<StoryItem[]>([])
   const [approvalStory, setApprovalStory] = useState<StoryItem | null>(null)
   const [approvalBusy, setApprovalBusy] = useState(false)
   const [promptCopied, setPromptCopied] = useState(false)
@@ -110,6 +107,12 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
       return { groups: normalizeGroups(groupsData), pendingStories: pendingData.stories || [] }
     },
   })
+
+  // Initialize from cache synchronously. Waiting for the sync effect would
+  // render one skeleton frame every time the feed remounts.
+  const [groups, setGroups] = useState<StoryGroup[]>(() => storiesQuery.data?.groups || [])
+  const [loadedOnce, setLoadedOnce] = useState(() => Boolean(storiesQuery.data))
+  const [pendingStories, setPendingStories] = useState<StoryItem[]>(() => storiesQuery.data?.pendingStories || [])
 
   useEffect(() => {
     if (!storiesQuery.data) return
