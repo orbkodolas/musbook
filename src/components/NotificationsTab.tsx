@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchJsonWithEtag } from '../utils/queryFetch'
 import { useTranslation } from 'react-i18next'
 import { Bell, Heart, MessageCircle, Pin, Reply, ShieldAlert, UserPlus, X } from 'lucide-react'
 import BottomSheet from './BottomSheet'
@@ -70,63 +72,72 @@ export default function NotificationsTab({
   onUnreadCount?: (count: number) => void
 }) {
   const { t, i18n } = useTranslation()
+  const queryClient = useQueryClient()
   const [panel, setPanel] = useState<Panel>('community')
-  const [items, setItems] = useState<OwnerNotification[] | null>(null)
-  const [systemItems, setSystemItems] = useState<SystemNotification[]>([])
-  const [communityUnread, setCommunityUnread] = useState(0)
-  const [officialUnread, setOfficialUnread] = useState(0)
-  const [error, setError] = useState(false)
-  const [nextOffset, setNextOffset] = useState<number | null>(null)
-  const [loadingMore, setLoadingMore] = useState(false)
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<SystemNotification | null>(null)
   const [deciding, setDeciding] = useState(false)
 
-  const applyCounts = useCallback((data: Record<string, unknown>) => {
-    if (typeof data.communityUnreadCount === 'number') setCommunityUnread(data.communityUnreadCount)
-    if (typeof data.officialUnreadCount === 'number') setOfficialUnread(data.officialUnreadCount)
-    if (typeof data.unreadCount === 'number') onUnreadCount?.(data.unreadCount)
-  }, [onUnreadCount])
+  interface NotificationPage {
+    items: OwnerNotification[]
+    systemItems: SystemNotification[]
+    nextOffset: number | null
+    communityUnreadCount: number
+    officialUnreadCount: number
+    unreadCount: number
+  }
+
+  const query = useInfiniteQuery({
+    queryKey: ['notifications'],
+    initialPageParam: 0,
+    staleTime: 15_000,
+    queryFn: ({ pageParam }) => fetchJsonWithEtag<NotificationPage>(
+      `notifications:${pageParam}`,
+      `/api/owner/notifications?limit=20&offset=${pageParam}`,
+      { 'x-owner-token': ownerToken },
+    ),
+    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
+  })
+  const pages = query.data?.pages || []
+  const items = useMemo(() => {
+    if (!query.data) return null
+    const seen = new Set<string>()
+    return (query.data.pages || []).flatMap((page) => page.items || []).filter((item) => {
+      if (seen.has(item.id)) return false
+      seen.add(item.id)
+      return true
+    })
+  }, [query.data])
+  const latestPage = pages[pages.length - 1]
+  const systemItems = latestPage?.systemItems || []
+  const communityUnread = latestPage?.communityUnreadCount || 0
+  const officialUnread = latestPage?.officialUnreadCount || 0
+  const error = query.isError && !query.data
+  const loadingMore = query.isFetchingNextPage
 
   useEffect(() => {
-    let active = true
-    // Opening the list deliberately marks nothing read.
-    fetch('/api/owner/notifications?limit=20&offset=0', { headers: { 'x-owner-token': ownerToken } })
-      .then(async (r) => {
-        if (!r.ok) throw new Error('load')
-        return r.json()
-      })
-      .then((data) => {
-        if (!active) return
-        setItems(Array.isArray(data.items) ? data.items : [])
-        setSystemItems(Array.isArray(data.systemItems) ? data.systemItems : [])
-        setNextOffset(typeof data.nextOffset === 'number' ? data.nextOffset : null)
-        applyCounts(data)
-      })
-      .catch(() => active && setError(true))
-    return () => { active = false }
-  }, [ownerToken, applyCounts])
+    if (typeof latestPage?.unreadCount === 'number') onUnreadCount?.(latestPage.unreadCount)
+  }, [latestPage?.unreadCount, onUnreadCount])
+
+  const updateCachedPage = useCallback((update: (page: NotificationPage) => NotificationPage) => {
+    queryClient.setQueryData(['notifications'], (old: { pages: NotificationPage[]; pageParams: number[] } | undefined) => {
+      if (!old) return old
+      return { ...old, pages: old.pages.map(update) }
+    })
+  }, [queryClient])
+
+  const applyCounts = useCallback((data: Record<string, unknown>) => {
+    if (typeof data.unreadCount === 'number') onUnreadCount?.(data.unreadCount)
+    updateCachedPage((page) => ({
+      ...page,
+      communityUnreadCount: typeof data.communityUnreadCount === 'number' ? data.communityUnreadCount : page.communityUnreadCount,
+      officialUnreadCount: typeof data.officialUnreadCount === 'number' ? data.officialUnreadCount : page.officialUnreadCount,
+      unreadCount: typeof data.unreadCount === 'number' ? data.unreadCount : page.unreadCount,
+    }))
+  }, [onUnreadCount, updateCachedPage])
 
   const loadMore = () => {
-    if (nextOffset == null || loadingMore) return
-    setLoadingMore(true)
-    fetch(`/api/owner/notifications?limit=20&offset=${nextOffset}`, { headers: { 'x-owner-token': ownerToken } })
-      .then(async (r) => {
-        if (!r.ok) throw new Error('load')
-        return r.json()
-      })
-      .then((data) => {
-        const page: OwnerNotification[] = Array.isArray(data.items) ? data.items : []
-        setItems((prev) => {
-          const known = new Set((prev || []).map((item) => item.id))
-          return [...(prev || []), ...page.filter((item) => !known.has(item.id))]
-        })
-        if (Array.isArray(data.systemItems)) setSystemItems(data.systemItems)
-        setNextOffset(typeof data.nextOffset === 'number' ? data.nextOffset : null)
-        applyCounts(data)
-      })
-      .catch(() => setError(true))
-      .finally(() => setLoadingMore(false))
+    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage()
   }
 
   const openCommunity = async (item: OwnerNotification) => {
@@ -135,8 +146,12 @@ export default function NotificationsTab({
     try {
       const opened = await onOpen(item)
       if (opened === true && item.unread) {
-        setItems((prev) => (prev || []).map((entry) => (entry.id === item.id ? { ...entry, unread: false } : entry)))
-        setCommunityUnread((count) => Math.max(0, count - 1))
+        updateCachedPage((page) => ({
+          ...page,
+          items: page.items.map((entry) => (entry.id === item.id ? { ...entry, unread: false } : entry)),
+          communityUnreadCount: Math.max(0, page.communityUnreadCount - 1),
+          unreadCount: Math.max(0, page.unreadCount - 1),
+        }))
       }
     } finally {
       setOpeningId(null)
@@ -154,7 +169,7 @@ export default function NotificationsTab({
       .then(async (r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.item) return
-        setSystemItems((prev) => prev.map((entry) => (entry.id === item.id ? data.item : entry)))
+        updateCachedPage((page) => ({ ...page, systemItems: page.systemItems.map((entry) => (entry.id === item.id ? data.item : entry)) }))
         setSelectedSystem((prev) => (prev?.id === item.id ? data.item : prev))
         applyCounts(data)
       })
@@ -172,7 +187,7 @@ export default function NotificationsTab({
       })
       const data = r.ok ? await r.json().catch(() => null) : null
       if (data?.item) {
-        setSystemItems((prev) => prev.map((entry) => (entry.id === selectedSystem.id ? data.item : entry)))
+        updateCachedPage((page) => ({ ...page, systemItems: page.systemItems.map((entry) => (entry.id === selectedSystem.id ? data.item : entry)) }))
         setSelectedSystem(data.item)
         applyCounts(data)
       }
@@ -297,7 +312,7 @@ export default function NotificationsTab({
                 </button>
               )
             })}
-            {nextOffset != null && (
+            {query.hasNextPage && (
               <button
                 type="button"
                 onClick={loadMore}

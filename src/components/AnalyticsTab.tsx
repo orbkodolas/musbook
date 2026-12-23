@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { fetchJsonWithEtag } from '../utils/queryFetch'
 import { useTranslation } from 'react-i18next'
 import StableAsyncContent from './StableAsyncContent'
 import BottomSheet from './BottomSheet'
@@ -55,38 +57,22 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
   const [days, setDays] = useState<number>(7)
   const [sort, setSort] = useState('views')
   const [page, setPage] = useState(1)
-  const [result, setResult] = useState<{ key: string; data: AnalyticsData } | null>(null)
-  const [errorDays, setErrorDays] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [images, setImages] = useState<Record<string, string>>({})
-  const requestKey = `${days}|${sort}|${page}`
-  // Keep previous data visible while the next request loads. Clearing it
-  // collapses page height and makes the browser clamp the scroll position.
-  const data = result?.data ?? null
-  const refreshing = Boolean(result && result.key !== requestKey)
-  const error = !data && errorDays === days ? t('analyticsLoadError') : null
-  const loading = !data && !error
-
-  useEffect(() => {
-    let active = true
-    fetch(`/api/owner/analytics?days=${days}&sort=${sort}&page=${page}`, {
-      headers: { 'x-owner-token': ownerToken },
-    })
-      .then(async (response) => {
-        const json = await response.json()
-        if (!response.ok) throw new Error(json?.error || `HTTP ${response.status}`)
-        return json as AnalyticsData
-      })
-      .then((json) => {
-        if (active) setResult({ key: requestKey, data: json })
-      })
-      .catch(() => {
-        if (active) setErrorDays(days)
-      })
-    return () => {
-      active = false
-    }
-  }, [days, sort, page, requestKey, ownerToken])
+  const query = useQuery({
+    queryKey: ['analytics', days, sort, page],
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    queryFn: () => fetchJsonWithEtag<AnalyticsData>(
+      `analytics:${days}:${sort}:${page}`,
+      `/api/owner/analytics?days=${days}&sort=${sort}&page=${page}`,
+      { 'x-owner-token': ownerToken },
+    ),
+  })
+  const data = query.data ?? null
+  const refreshing = query.isFetching && Boolean(data)
+  const error = !data && query.isError ? t('analyticsLoadError') : null
+  const loading = query.isPending && !data
 
   const periodLabel = (value: number) =>
     value === 1 ? t('analyticsToday') : value === 7 ? t('analyticsDays7') : t('analyticsDays30')

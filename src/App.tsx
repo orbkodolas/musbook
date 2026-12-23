@@ -26,6 +26,8 @@ import {
   saveChatReadTimestamp,
 } from './utils/chatRead'
 import { listenForForegroundPush } from './utils/firebase-push'
+import { useQueryClient } from '@tanstack/react-query'
+import { clearEtagCache, fetchJsonWithEtag } from './utils/queryFetch'
 import type { ChatMessage, OwnerSessionData, PostItem } from './types'
 
 const STORAGE_OWNER_TOKEN_KEY = 'musbook_owner_token'
@@ -40,6 +42,7 @@ interface CommunityStats {
 
 export default function App() {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
 
   const [pathname, setPathname] = useState(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/',
@@ -141,6 +144,10 @@ export default function App() {
   const [nextOffset, setNextOffset] = useState<number>(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const hasPagedRef = useRef(false)
+  const lastFeedFetchRef = useRef(0)
+  const lastHashtagFetchRef = useRef(0)
+  const lastChatFetchRef = useRef(0)
+  const previousOwnerTokenRef = useRef('')
   const tabScrollRef = useRef<Partial<Record<TabId, number>>>({})
   const pendingTabScrollRef = useRef<number | null>(null)
   const bottomNavRef = useRef<HTMLElement | null>(null)
@@ -238,6 +245,17 @@ export default function App() {
       if (header) gsap.killTweensOf(header)
     }
   }, [tab, ownerSession])
+
+  useEffect(() => {
+    if (previousOwnerTokenRef.current && previousOwnerTokenRef.current !== ownerToken) {
+      queryClient.clear()
+      clearEtagCache()
+      lastFeedFetchRef.current = 0
+      lastHashtagFetchRef.current = 0
+      lastChatFetchRef.current = 0
+    }
+    previousOwnerTokenRef.current = ownerToken
+  }, [ownerToken, queryClient])
 
   const [inviteModalDismissed, setInviteModalDismissed] = useState(true)
   const [sandboxToken, setSandboxToken] = useState('')
@@ -501,6 +519,8 @@ export default function App() {
         }
       }
       setNotificationUnread((n) => n + 1)
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      lastChatFetchRef.current = 0
     })
       .then((cleanup) => {
         if (active) unsubscribe = cleanup
@@ -511,7 +531,7 @@ export default function App() {
       active = false
       unsubscribe()
     }
-  }, [ownerToken])
+  }, [ownerToken, queryClient])
 
   useEffect(() => {
     if (!ownerToken || !hasOwnerSession) return
@@ -551,24 +571,20 @@ export default function App() {
     }
   }, [ownerToken, hasOwnerSession, hasMuse, pathname, refreshOwnerSession])
 
-  const loadPosts = useCallback(async () => {
+  const loadPosts = useCallback(async (force = false) => {
+    if (!force && Date.now() - lastFeedFetchRef.current < 15_000) return
     try {
       const sortQuery = feedSort === 'personal' ? '' : `&sort=${feedSort}`
-      const r = await fetch(
+      const data = await fetchJsonWithEtag<unknown>(
+        `feed:${feedSort}`,
         `/api/posts?paginated=1&limit=20${sortQuery}`,
-        ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
+        ownerToken ? { 'x-owner-token': ownerToken } : {},
       )
-      if (!r.ok) return
-      const data = await r.json()
+      lastFeedFetchRef.current = Date.now()
       setPostsLoadedOnce(true)
-      if (data?.sort === 'priority' || data?.sort === 'recent') {
-        effectiveFeedSortRef.current = data.sort
-      }
-      const fresh: PostItem[] = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.posts)
-          ? data.posts
-          : []
+      const page = (Array.isArray(data) ? { posts: data } : data) as { posts?: PostItem[]; sort?: string; hasMore?: boolean; nextBefore?: string | null; nextOffset?: number }
+      if (page.sort === 'priority' || page.sort === 'recent') effectiveFeedSortRef.current = page.sort
+      const fresh: PostItem[] = Array.isArray(page.posts) ? page.posts : []
       setPosts((prev) => {
         if (!hasPagedRef.current) {
           return JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh
@@ -578,10 +594,10 @@ export default function App() {
         const merged = [...fresh, ...older]
         return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged
       })
-      if (!Array.isArray(data) && !hasPagedRef.current) {
-        setHasMorePosts(Boolean(data.hasMore))
-        setNextBefore(data.nextBefore ?? null)
-        setNextOffset(Number(data.nextOffset ?? fresh.length))
+      if (!hasPagedRef.current) {
+        setHasMorePosts(Boolean(page.hasMore))
+        setNextBefore(page.nextBefore ?? null)
+        setNextOffset(Number(page.nextOffset ?? fresh.length))
       }
     } catch {
       // silent background refresh failure
@@ -626,7 +642,7 @@ export default function App() {
     void loadPosts()
 
     const syncFeed = () => {
-      if (document.visibilityState === 'visible') void loadPosts()
+      if (document.visibilityState === 'visible') void loadPosts(true)
     }
     const timer = window.setInterval(syncFeed, 20_000)
     document.addEventListener('visibilitychange', syncFeed)
@@ -638,13 +654,16 @@ export default function App() {
 
   useEffect(() => {
     if (tab !== 'feed' || !hasMuse) return
+    if (Date.now() - lastHashtagFetchRef.current < 5 * 60_000) return
     let cancelled = false
-    fetch('/api/hashtags', ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
-      .then((r) => (r.ok ? r.json() : null))
+    fetchJsonWithEtag<{ hashtagStats?: unknown }>('hashtags', '/api/hashtags', ownerToken ? { 'x-owner-token': ownerToken } : {})
       .then((data) => {
-        if (!cancelled) setHashtagStats(Array.isArray(data?.hashtagStats) ? data.hashtagStats : [])
+        if (!cancelled) {
+          lastHashtagFetchRef.current = Date.now()
+          setHashtagStats(Array.isArray(data?.hashtagStats) ? data.hashtagStats as typeof hashtagStats : [])
+        }
       })
-      .catch(() => { if (!cancelled) setHashtagStats([]) })
+      .catch(() => {})
     return () => { cancelled = true }
   }, [tab, ownerToken, hasMuse])
 
@@ -689,11 +708,8 @@ export default function App() {
 
     const fetchChats = async (silent: boolean) => {
       try {
-        const r = await fetch('/api/chats', {
-          headers: { 'x-owner-token': ownerToken },
-        })
-        const json = await r.json()
-        if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
+        const json = await fetchJsonWithEtag<{ chats?: ChatMessage[] }>('chats', '/api/chats', { 'x-owner-token': ownerToken })
+        lastChatFetchRef.current = Date.now()
         if (!active) return
         const list = Array.isArray(json?.chats) ? (json.chats as ChatMessage[]) : []
         setChats((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list))
@@ -705,7 +721,7 @@ export default function App() {
       }
     }
 
-    void fetchChats(false)
+    if (Date.now() - lastChatFetchRef.current >= 10_000) void fetchChats(false)
     const sync = () => {
       if (document.visibilityState === 'visible') void fetchChats(true)
     }
@@ -824,6 +840,8 @@ export default function App() {
     setPosts([])
     setChats([])
     setChatsLoadedOnce(false)
+    queryClient.clear()
+    clearEtagCache()
     setTab('feed')
     if (tok) {
       await fetch('/api/owner/logout', {

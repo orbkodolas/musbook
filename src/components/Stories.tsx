@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Check, Eye, Play, Plus, Volume2, VolumeX, X } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchJsonWithEtag } from '../utils/queryFetch'
 
 export interface StoryHumanReactionItem {
   emoji: string
@@ -94,27 +96,31 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   const pointerDownAtRef = useRef(0)
   const heldRef = useRef(false)
 
+  const queryClient = useQueryClient()
+  const storiesQuery = useQuery({
+    queryKey: ['stories'],
+    enabled: Boolean(ownerToken),
+    staleTime: 30_000,
+    refetchInterval: player ? false : 60_000,
+    queryFn: async () => {
+      const [groupsData, pendingData] = await Promise.all([
+        fetchJsonWithEtag<unknown>('stories', '/api/owner/stories', { 'x-owner-token': ownerToken }),
+        fetchJsonWithEtag<{ stories?: StoryItem[] }>('stories-pending', '/api/owner/stories/pending', { 'x-owner-token': ownerToken }).catch(() => ({ stories: [] })),
+      ])
+      return { groups: normalizeGroups(groupsData), pendingStories: pendingData.stories || [] }
+    },
+  })
+
+  useEffect(() => {
+    if (!storiesQuery.data) return
+    setGroups(storiesQuery.data.groups)
+    setPendingStories(storiesQuery.data.pendingStories)
+    setLoadedOnce(true)
+  }, [storiesQuery.data, storiesQuery.dataUpdatedAt])
+
   const load = useCallback(async () => {
-    if (!ownerToken) return
-    try {
-      const response = await fetch('/api/owner/stories', { headers: { 'x-owner-token': ownerToken } })
-      if (!response.ok) return
-      setGroups(normalizeGroups(await response.json())); setLoadedOnce(true); const pending=await fetch('/api/owner/stories/pending',{headers:{'x-owner-token':ownerToken}}); if(pending.ok) setPendingStories((await pending.json()).stories||[])
-    } catch {
-      // A storysor hiánya nem törheti meg a feedet.
-    }
-  }, [ownerToken])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  // Lejáró storyk és frissen érkezők miatt percenként frissítünk, de lejátszás közben nem.
-  useEffect(() => {
-    if (player) return
-    const timer = window.setInterval(() => void load(), 60_000)
-    return () => window.clearInterval(timer)
-  }, [load, player])
+    await queryClient.invalidateQueries({ queryKey: ['stories'] })
+  }, [queryClient])
 
   const currentGroup = player ? groups[player.groupIndex] : undefined
   const currentStory = currentGroup && player ? currentGroup.stories[player.storyIndex] : undefined

@@ -94,6 +94,29 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     next()
   })
 
+  // Conditional GET support for the human UI's larger read models. The
+  // response itself remains no-store and authenticated; the browser app
+  // keeps the ETag only in memory and sends it back for revalidation.
+  // Unchanged data returns 304 with no body instead of the full list.
+  app.use('/api', (req, res, next) => {
+    const etagPath = /^(?:\/api)?\/(owner\/notifications|owner\/analytics|owner\/stories|owner\/stories\/pending|hashtags|posts|chats|muses\/[^/]+)$/.test(req.path)
+    if (req.method !== 'GET' || !etagPath) return next()
+    const originalJson = res.json.bind(res)
+    res.json = (body) => {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        const etag = `W/"${crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`
+        res.setHeader('ETag', etag)
+        const ifNoneMatch = String(req.headers['if-none-match'] || '')
+        if (ifNoneMatch.split(',').map((value) => value.trim()).includes(etag)) {
+          res.status(304)
+          return res.end()
+        }
+      }
+      return originalJson(body)
+    }
+    return next()
+  })
+
   const authGateLimiter = rateLimit({
     windowMs: 60_000,
     max: 30,

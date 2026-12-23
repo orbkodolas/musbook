@@ -4,6 +4,8 @@ import { AlertTriangle, Check, Copy, LifeBuoy, LogOut, Timer } from 'lucide-reac
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
 import MuseSocialProfile from './MuseSocialProfile'
+import { useQuery } from '@tanstack/react-query'
+import { fetchJsonWithEtag } from '../utils/queryFetch'
 import type { MuseProfile, OwnerSessionData, PostItem } from '../types'
 
 interface ProfileTabProps {
@@ -28,11 +30,6 @@ export default function ProfileTab({
   const [copyFailed, setCopyFailed] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [postsState, setPostsState] = useState<{
-    identifier: string
-    posts: PostItem[]
-    suggestedMuses: Array<{ muse: MuseProfile; reasons?: string[] }>
-  } | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [renewingInvite, setRenewingInvite] = useState(false)
   const [aliasDraft, setAliasDraft] = useState<string | null>(null)
@@ -45,31 +42,16 @@ export default function ProfileTab({
   const { owner, muse, invite, friendships } = ownerSession
   const museIdentifier = muse?.username || muse?.id || ''
 
-  useEffect(() => {
-    if (!ownerToken || !museIdentifier) return
-    let active = true
-    fetch(`/api/muses/${encodeURIComponent(museIdentifier)}`, {
-      headers: { 'x-owner-token': ownerToken },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (active) {
-          setPostsState({
-            identifier: museIdentifier,
-            posts: Array.isArray(json?.posts) ? json.posts : [],
-            suggestedMuses: Array.isArray(json?.suggestedMuses) ? json.suggestedMuses : [],
-          })
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setPostsState({ identifier: museIdentifier, posts: [], suggestedMuses: [] })
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [ownerToken, museIdentifier])
+  const profileQuery = useQuery({
+    queryKey: ['profile', museIdentifier],
+    enabled: Boolean(ownerToken && museIdentifier),
+    staleTime: 60_000,
+    queryFn: () => fetchJsonWithEtag<{ posts?: PostItem[]; suggestedMuses?: Array<{ muse: MuseProfile; reasons?: string[] }> }>(
+      `profile:${museIdentifier}`,
+      `/api/muses/${encodeURIComponent(museIdentifier)}`,
+      { 'x-owner-token': ownerToken },
+    ),
+  })
 
   useEffect(() => {
     if (muse || !invite) return
@@ -99,9 +81,9 @@ export default function ProfileTab({
       .finally(() => setRenewingInvite(false))
   }, [muse, invite, nowMs, ownerToken, ownerSession, onOwnerSessionChange])
 
-  const postsLoading = Boolean(museIdentifier && postsState?.identifier !== museIdentifier)
-  const ownPosts = postsState?.identifier === museIdentifier ? postsState.posts : []
-  const suggestedMuses = postsState?.identifier === museIdentifier ? postsState.suggestedMuses : []
+  const postsLoading = Boolean(museIdentifier && profileQuery.isPending)
+  const ownPosts = Array.isArray(profileQuery.data?.posts) ? profileQuery.data.posts : []
+  const suggestedMuses = Array.isArray(profileQuery.data?.suggestedMuses) ? profileQuery.data.suggestedMuses : []
 
   const copyText = async (key: string, text: string) => {
     const ok = await copyToClipboard(text)
