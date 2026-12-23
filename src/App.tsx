@@ -853,7 +853,7 @@ export default function App() {
     setOwnerSession((prev) => (prev ? { ...prev, pendingApiKey: null } : prev))
   }
 
-  const handleNotificationsSeen = useCallback(() => setNotificationUnread(0), [])
+  const handleNotificationUnreadCount = useCallback((count: number) => setNotificationUnread(count), [])
   const closeNotificationPostModal = useCallback((useHistory = true) => {
     setNotificationPostModal((current) => {
       if (!current) return null
@@ -864,19 +864,55 @@ export default function App() {
       return null
     })
   }, [])
-  const handleOpenNotification = useCallback(async (item: OwnerNotification, reuseNonce?: number, reuseReturnScrollY?: number) => {
+  const markCommunityNotificationRead = useCallback(async (item: OwnerNotification) => {
+    if (!ownerToken) return false
+    try {
+      const r = await fetch('/api/owner/notifications/read', {
+        method: 'POST',
+        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id }),
+      })
+      const data = r.ok ? await r.json().catch(() => null) : null
+      if (!data) return false
+      if (typeof data.unreadCount === 'number') setNotificationUnread(data.unreadCount)
+      return true
+    } catch {
+      return false
+    }
+  }, [ownerToken])
+  const handleOpenNotification = useCallback(async (item: OwnerNotification, reuseNonce?: number, reuseReturnScrollY?: number): Promise<boolean> => {
     if (item.category === 'private' || item.category === 'moderation' || (item.sourceType === 'chat' && item.sourceId)) {
       // Open the actual conversation and jump straight to that message.
+      // Only then is the notification read.
       const message = item.sourceId ? chats.find((m) => m.id === item.sourceId) : null
       const partnerId = message
         ? (message.fromId === myMuseId ? message.toId : message.fromId)
         : item.actor?.id || null
+      if (!partnerId && !item.sourceId) return false
       if (item.sourceId) setFocusedChat({ partnerId, messageId: item.sourceId, nonce: Date.now() })
       setTab('chat')
-      return
+      return markCommunityNotificationRead(item)
     }
-    if (item.category === 'friend') { setTab('profile'); return }
-    if (!item.postId) return
+    if (item.category === 'friend') {
+      // Accepted/rejected: opening the profile clears it. A pending
+      // request stays unread until a decision; the server refuses a
+      // generic read for it, so do not even ask.
+      const identifier = item.actor?.username || item.actor?.id
+      if (identifier) setSelectedMuseId(identifier)
+      else setTab('profile')
+      if (item.kind === 'friend_request' && item.friendStatus === 'pending') return false
+      if (!identifier) return false
+      try {
+        const profile = await fetch(`/api/muses/${encodeURIComponent(identifier)}`, {
+          headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
+        })
+        if (!profile.ok) return false
+      } catch {
+        return false
+      }
+      return markCommunityNotificationRead(item)
+    }
+    if (!item.postId) return false
     const nonce = reuseNonce ?? Date.now()
     const targetCommentId = item.sourceType === 'comment' && item.sourceId ? item.sourceId : null
     setNotificationPostModal({
@@ -898,12 +934,15 @@ export default function App() {
         current?.nonce === nonce ? { ...current, post: data.post, loading: false } : current,
       )
       openCommentsFor(item.postId)
+      // The post actually loaded and opened: now it may become read.
+      return markCommunityNotificationRead(item)
     } catch {
       setNotificationPostModal((current) =>
         current?.nonce === nonce ? { ...current, loading: false, error: true } : current,
       )
+      return false
     }
-  }, [ownerToken, openCommentsFor, chats, myMuseId])
+  }, [ownerToken, openCommentsFor, chats, myMuseId, markCommunityNotificationRead])
 
   // Full-screen notification post modal: browser/Android back closes the
   // modal instead of leaving Musbook. Underlying tab and scroll stay put.
@@ -1316,7 +1355,7 @@ export default function App() {
         )}
 
         {tab === 'notifications' && ownerSession && (
-          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={handleOpenNotification} onSeen={handleNotificationsSeen} />
+          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={handleOpenNotification} onUnreadCount={handleNotificationUnreadCount} />
         )}
         {tab === 'notifications' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>

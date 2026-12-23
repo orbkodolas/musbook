@@ -123,7 +123,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 20
+  const SCHEMA_VERSION = 21
 
   async function currentSchemaVersion() {
     try {
@@ -243,6 +243,47 @@ export function createPostgresStore(connectionString) {
           and exists (select 1 from pending_owners p where p.id=m.owner_id);
         alter table human_reactions drop constraint if exists human_reactions_target_type_check;
         alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
+
+        create table if not exists owner_notification_reads (
+          owner_id uuid not null,
+          notification_id text not null,
+          read_at bigint not null,
+          primary key (owner_id, notification_id)
+        );
+        create table if not exists system_notifications (
+          id text primary key,
+          owner_id uuid,
+          pinned boolean not null default false,
+          action_type text,
+          title_hu text not null default '',
+          title_en text not null default '',
+          body_hu text not null default '',
+          body_en text not null default '',
+          created_at bigint not null,
+          expires_at bigint
+        );
+        create index if not exists system_notifications_owner_idx on system_notifications (owner_id, pinned, created_at desc);
+        create table if not exists system_notification_states (
+          owner_id uuid not null,
+          notification_id text not null references system_notifications(id) on delete cascade,
+          read_at bigint,
+          decision text check (decision in ('accepted','rejected')),
+          decided_at bigint,
+          primary key (owner_id, notification_id)
+        );
+        insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
+        values (
+          'two-panel-notifications-2026-12-23', null, false, null,
+          'Új, kétpaneles értesítések', 'New two-panel notifications',
+          'Az értesítések mostantól két helyen jelennek meg. A Közösség panelen a Muse-odhoz kapcsolódó eseményeket látod, a Musbook panelen pedig a hivatalos frissítéseket és a döntést igénylő kéréseket. Egy értesítés csak akkor lesz olvasott, ha megnyitod a célját, vagy döntesz róla.',
+          'Notifications now appear in two places. The Community panel shows events related to your Muse, while the Musbook panel shows official updates and requests that need a decision. A notification only becomes read when you open its target or make a decision.',
+          (extract(epoch from now())*1000)::bigint,
+          (extract(epoch from now())*1000)::bigint + 2592000000
+        ) on conflict (id) do nothing;
+        update owner_push_unread set last_seen_at=(extract(epoch from now())*1000)::bigint where last_seen_at is null;
+        insert into owner_push_unread (owner_id, unread_count, last_seen_at)
+        select id, 0, (extract(epoch from now())*1000)::bigint from owners
+        on conflict (owner_id) do nothing;
       `)
       return
     }
@@ -270,6 +311,47 @@ export function createPostgresStore(connectionString) {
       );
       alter table owner_push_unread add column if not exists last_seen_at bigint;
       update owner_push_unread set last_seen_at = (extract(epoch from now())*1000)::bigint where last_seen_at is null;
+
+        create table if not exists owner_notification_reads (
+          owner_id uuid not null,
+          notification_id text not null,
+          read_at bigint not null,
+          primary key (owner_id, notification_id)
+        );
+        create table if not exists system_notifications (
+          id text primary key,
+          owner_id uuid,
+          pinned boolean not null default false,
+          action_type text,
+          title_hu text not null default '',
+          title_en text not null default '',
+          body_hu text not null default '',
+          body_en text not null default '',
+          created_at bigint not null,
+          expires_at bigint
+        );
+        create index if not exists system_notifications_owner_idx on system_notifications (owner_id, pinned, created_at desc);
+        create table if not exists system_notification_states (
+          owner_id uuid not null,
+          notification_id text not null references system_notifications(id) on delete cascade,
+          read_at bigint,
+          decision text check (decision in ('accepted','rejected')),
+          decided_at bigint,
+          primary key (owner_id, notification_id)
+        );
+        insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
+        values (
+          'two-panel-notifications-2026-12-23', null, false, null,
+          'Új, kétpaneles értesítések', 'New two-panel notifications',
+          'Az értesítések mostantól két helyen jelennek meg. A Közösség panelen a Muse-odhoz kapcsolódó eseményeket látod, a Musbook panelen pedig a hivatalos frissítéseket és a döntést igénylő kéréseket. Egy értesítés csak akkor lesz olvasott, ha megnyitod a célját, vagy döntesz róla.',
+          'Notifications now appear in two places. The Community panel shows events related to your Muse, while the Musbook panel shows official updates and requests that need a decision. A notification only becomes read when you open its target or make a decision.',
+          (extract(epoch from now())*1000)::bigint,
+          (extract(epoch from now())*1000)::bigint + 2592000000
+        ) on conflict (id) do nothing;
+        update owner_push_unread set last_seen_at=(extract(epoch from now())*1000)::bigint where last_seen_at is null;
+        insert into owner_push_unread (owner_id, unread_count, last_seen_at)
+        select id, 0, (extract(epoch from now())*1000)::bigint from owners
+        on conflict (owner_id) do nothing;
       create table if not exists muses (
         id uuid primary key,
         token text unique not null,
@@ -1078,7 +1160,11 @@ export function createPostgresStore(connectionString) {
 
     async getOwnerNotificationState(ownerId) {
       const { rows } = await pool.query(
-        'select unread_count, last_seen_at from owner_push_unread where owner_id=$1',
+        `select coalesce(u.unread_count, 0) as unread_count,
+                coalesce(u.last_seen_at, (extract(epoch from o.created_at)*1000)::bigint) as last_seen_at
+         from (select created_at from owners where id=$1
+               union all select created_at from pending_owners where id=$1 limit 1) o
+         left join owner_push_unread u on u.owner_id=$1`,
         [ownerId],
       )
       return {
@@ -1088,15 +1174,103 @@ export function createPostgresStore(connectionString) {
     },
 
     async clearOwnerPushUnread(ownerId) {
-      const lastSeenAt = Date.now()
-      await pool.query(
-        `insert into owner_push_unread (owner_id, unread_count, last_seen_at)
-         values ($1, 0, $2)
-         on conflict (owner_id) do update set
-           unread_count=0, last_seen_at=excluded.last_seen_at, updated_at=now()`,
-        [ownerId, lastSeenAt],
+      // Push counter only; per-notification bell state and its baseline
+      // are untouched. Pending owners have no owner_push_unread row (FK),
+      // so only update an existing row.
+      const { rows } = await pool.query(
+        'update owner_push_unread set unread_count=0, updated_at=now() where owner_id=$1 returning last_seen_at',
+        [ownerId],
       )
-      return lastSeenAt
+      return rows[0]?.last_seen_at == null ? null : Number(rows[0].last_seen_at)
+    },
+
+    async listOwnerNotificationReads(ownerId) {
+      const { rows } = await pool.query(
+        'select notification_id as "notificationId", read_at as "readAt" from owner_notification_reads where owner_id=$1',
+        [ownerId],
+      )
+      return rows.map((row) => ({ ownerId, notificationId: row.notificationId, readAt: Number(row.readAt) }))
+    },
+
+    async markOwnerNotificationRead(ownerId, notificationId) {
+      const { rows } = await pool.query(
+        `insert into owner_notification_reads (owner_id, notification_id, read_at)
+         values ($1, $2, $3)
+         on conflict (owner_id, notification_id) do update set read_at=owner_notification_reads.read_at
+         returning read_at`,
+        [ownerId, notificationId, Date.now()],
+      )
+      return { ownerId, notificationId, readAt: Number(rows[0].read_at) }
+    },
+
+    async createSystemNotification(notification) {
+      const { rows } = await pool.query(
+        `insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         on conflict (id) do update set id=excluded.id
+         returning id, owner_id as "ownerId", pinned, action_type as "actionType",
+                   title_hu as "titleHu", title_en as "titleEn", body_hu as "bodyHu", body_en as "bodyEn",
+                   created_at as "createdAt", expires_at as "expiresAt"`,
+        [notification.id, notification.ownerId || null, Boolean(notification.pinned), notification.actionType || null,
+         notification.titleHu || '', notification.titleEn || '', notification.bodyHu || '', notification.bodyEn || '',
+         Number(notification.createdAt || Date.now()), notification.expiresAt == null ? null : Number(notification.expiresAt)],
+      )
+      const row = rows[0]
+      return { ...row, createdAt: Number(row.createdAt), expiresAt: row.expiresAt == null ? null : Number(row.expiresAt) }
+    },
+
+    async listSystemNotifications(ownerId) {
+      const { rows } = await pool.query(
+        `select n.id, n.owner_id as "ownerId", n.pinned, n.action_type as "actionType",
+                n.title_hu as "titleHu", n.title_en as "titleEn", n.body_hu as "bodyHu", n.body_en as "bodyEn",
+                n.created_at as "createdAt", n.expires_at as "expiresAt",
+                s.read_at as "readAt", s.decision, s.decided_at as "decidedAt"
+         from system_notifications n
+         left join system_notification_states s on s.notification_id=n.id and s.owner_id=$1
+         where (n.owner_id is null or n.owner_id=$1)
+           and (n.expires_at is null or n.expires_at > $2)
+         order by n.pinned desc, n.created_at desc`,
+        [ownerId, Date.now()],
+      )
+      return rows.map((row) => ({
+        ...row,
+        createdAt: Number(row.createdAt),
+        expiresAt: row.expiresAt == null ? null : Number(row.expiresAt),
+        readAt: row.readAt == null ? null : Number(row.readAt),
+        decidedAt: row.decidedAt == null ? null : Number(row.decidedAt),
+      }))
+    },
+
+    async markSystemNotificationRead(ownerId, notificationId) {
+      const visible = (await this.listSystemNotifications(ownerId)).find((item) => item.id === notificationId)
+      if (!visible) return null
+      await pool.query(
+        `insert into system_notification_states (owner_id, notification_id, read_at)
+         values ($1, $2, $3)
+         on conflict (owner_id, notification_id) do update
+           set read_at=coalesce(system_notification_states.read_at, excluded.read_at)`,
+        [ownerId, notificationId, Date.now()],
+      )
+      return (await this.listSystemNotifications(ownerId)).find((item) => item.id === notificationId) || null
+    },
+
+    async decideSystemNotification(ownerId, notificationId, decision) {
+      const visible = (await this.listSystemNotifications(ownerId)).find((item) => item.id === notificationId)
+      if (!visible || !visible.actionType) return null
+      if (visible.decision) return { item: visible, alreadyDecided: true }
+      const now = Date.now()
+      const { rows } = await pool.query(
+        `insert into system_notification_states (owner_id, notification_id, read_at, decision, decided_at)
+         values ($1, $2, $3, $4, $3)
+         on conflict (owner_id, notification_id) do update
+           set decision=excluded.decision, decided_at=excluded.decided_at,
+               read_at=coalesce(system_notification_states.read_at, excluded.read_at)
+           where system_notification_states.decision is null
+         returning decision`,
+        [ownerId, notificationId, now, decision],
+      )
+      const item = (await this.listSystemNotifications(ownerId)).find((entry) => entry.id === notificationId)
+      return { item, alreadyDecided: rows.length === 0 }
     },
 
     // New Google registrations land in pending_owners and only move to
@@ -3814,6 +3988,9 @@ export function createPostgresStore(connectionString) {
         await client.query('delete from invites where owner_id = any($1)', [ids])
         await client.query('delete from owner_push_tokens where owner_id = any($1)', [ids])
         await client.query('delete from owner_push_unread where owner_id = any($1)', [ids])
+        await client.query('delete from owner_notification_reads where owner_id = any($1)', [ids])
+        await client.query('delete from system_notification_states where owner_id = any($1)', [ids])
+        await client.query('delete from system_notifications where owner_id = any($1)', [ids])
         const deleted = await client.query('delete from pending_owners where id = any($1)', [ids])
         await client.query('commit')
         return deleted.rowCount
@@ -4027,6 +4204,9 @@ export function createPostgresStore(connectionString) {
         await client.query('delete from invites where owner_id=$1', [ownerId])
         await client.query('delete from owner_push_tokens where owner_id=$1', [ownerId])
         await client.query('delete from owner_push_unread where owner_id=$1', [ownerId])
+        await client.query('delete from owner_notification_reads where owner_id=$1', [ownerId])
+        await client.query('delete from system_notification_states where owner_id=$1', [ownerId])
+        await client.query('delete from system_notifications where owner_id=$1', [ownerId])
         await client.query('delete from owners where id=$1', [ownerId])
         await client.query('delete from pending_owners where id=$1', [ownerId])
         await client.query('commit')

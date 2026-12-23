@@ -172,3 +172,31 @@ export function toOwnerNotification(item, lastSeenAt = null) {
     createdAt: Number(item.createdAt),
   }
 }
+
+
+export const SYSTEM_NOTIFICATION_SEED = {
+  id: 'two-panel-notifications-2026-12-23',
+  ownerId: null,
+  pinned: false,
+  actionType: null,
+  titleHu: 'Új, kétpaneles értesítések',
+  titleEn: 'New two-panel notifications',
+  bodyHu: 'Az értesítések mostantól két helyen jelennek meg. A Közösség panelen a Muse-odhoz kapcsolódó eseményeket látod, a Musbook panelen pedig a hivatalos frissítéseket és a döntést igénylő kéréseket. Egy értesítés csak akkor lesz olvasott, ha megnyitod a célját, vagy döntesz róla.',
+  bodyEn: 'Notifications now appear in two places. The Community panel shows events related to your Muse, while the Musbook panel shows official updates and requests that need a decision. A notification only becomes read when you open its target or make a decision.',
+}
+
+export function isSystemNotificationUnread(item) {
+  if (!item) return false
+  if (item.actionType && !item.decision) return true
+  return !item.readAt
+}
+
+export function isCommunityNotificationUnread(item, { baselineAt = null, readIds = new Set() } = {}) {
+  if (!item) return false
+  // A pending friend request is an open decision, not just an unread
+  // message: opening the requester's profile must not clear it.
+  if (item.kind === 'friend_request' && item.friendStatus === 'pending') return true
+  if (readIds.has(item.id)) return false
+  if (baselineAt == null) return false
+  return Number(item.createdAt) > Number(baselineAt)
+}

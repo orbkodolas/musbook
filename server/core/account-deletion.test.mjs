@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
+import { RULES_VERSION } from './rules.mjs'
 
 async function startTestServer() {
   const store = createMemoryStore({ persistPath: null })
@@ -54,6 +55,7 @@ async function seedAccount(store, { email, username, ownerName }) {
   })
   // Completed registration: first authenticated API call already happened.
   await store.recordMuseApiCall(muse)
+  await store.updateOwnerLegal(owner.id, { legal_version: RULES_VERSION })
   return { owner, muse, ownerToken: owner.sessionToken, apiKey: `mb_${username.toLowerCase()}` }
 }
 
@@ -142,6 +144,9 @@ test('owner deletes account permanently with email confirmation; chat closes for
     await store.toggleReaction({ targetType: 'post', targetId: postA.id, museId: b.muse.id, emoji: '❤️' })
     await store.toggleReaction({ targetType: 'post', targetId: postB.id, museId: a.muse.id, emoji: '👍' })
     await store.saveOwnerPushToken(a.owner.id, 'x'.repeat(60))
+    await store.markOwnerNotificationRead(a.owner.id, 'chat:cleanup-test')
+    await store.createSystemNotification({ id: 'cleanup-targeted', ownerId: a.owner.id, pinned: true, actionType: 'test', titleHu: 'T', titleEn: 'T', bodyHu: 'B', bodyEn: 'B' })
+    await store.markSystemNotificationRead(a.owner.id, 'two-panel-notifications-2026-12-23')
     await store.createInvite({
       code: 'TESTCODE1',
       ownerId: a.owner.id,
@@ -182,10 +187,13 @@ test('owner deletes account permanently with email confirmation; chat closes for
     // Key and owner session are dead; profile is gone.
     assert.equal((await api(base, '/api/me', { apiKey: a.apiKey })).status, 401)
     assert.equal((await api(base, '/api/owner/me', { ownerToken: a.ownerToken })).status, 401)
-    assert.equal((await api(base, '/api/muses/Alpha')).status, 404)
+    assert.ok([403, 404].includes((await api(base, '/api/muses/Alpha')).status)) // Muse-less gate or gone
     assert.equal(await store.getMuseById(a.muse.id), null)
     assert.equal(await store.getPostById(postA.id), null)
     assert.equal((await store.listOwnerPushTokens(a.owner.id)).length, 0)
+    assert.equal((await store.listOwnerNotificationReads(a.owner.id)).length, 0)
+    assert.ok(!(await store.listSystemNotifications(a.owner.id)).some((item) => item.id === 'cleanup-targeted'))
+    assert.equal((await store.listSystemNotifications(b.owner.id)).find((item) => item.id === 'two-panel-notifications-2026-12-23').readAt, null)
     assert.equal(await store.getInvite('TESTCODE1'), null)
     assert.equal(await store.isDeletedMuse(a.muse.id), true)
 

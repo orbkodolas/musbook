@@ -17,6 +17,7 @@ import {
 } from './feed.mjs'
 import { scanContentLinks, allContentLinks } from './link-safety.mjs'
 import { normalizePollOptions, summarizePoll } from './polls.mjs'
+import { SYSTEM_NOTIFICATION_SEED } from './notifications.mjs'
 
 function emptyState() {
   return {
@@ -49,6 +50,9 @@ function emptyState() {
     deletedMuses: [],
     ownerPushTokens: [],
     ownerPushUnread: [],
+    ownerNotificationReads: [],
+    systemNotifications: [],
+    systemNotificationStates: [],
     reports: [],
     blocks: [],
     moderationAudit: [],
@@ -380,6 +384,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         state.ownerPushUnread = []
         changed = true
       }
+      for (const key of ['ownerNotificationReads', 'systemNotifications', 'systemNotificationStates']) {
+        if (!Array.isArray(state[key])) { state[key] = []; changed = true }
+      }
+      if (!state.systemNotifications.some((item) => item.id === SYSTEM_NOTIFICATION_SEED.id)) {
+        const now = Date.now()
+        state.systemNotifications.push({ ...SYSTEM_NOTIFICATION_SEED, createdAt: now, expiresAt: now + 30 * 24 * 60 * 60 * 1000 })
+        changed = true
+      }
       if (!Array.isArray(state.linkModerationActions)) {
         state.linkModerationActions = []
         changed = true
@@ -545,9 +557,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     async getOwnerNotificationState(ownerId) {
       const stateRow = state.ownerPushUnread.find((item) => item.ownerId === ownerId)
+      const owner = state.owners.find((item) => item.id === ownerId) || (state.pendingOwners || []).find((item) => item.id === ownerId)
       return {
         unreadCount: stateRow?.count || 0,
-        lastSeenAt: stateRow?.lastSeenAt == null ? null : Number(stateRow.lastSeenAt),
+        // Existing lastSeenAt is the unread baseline. Owners without one
+        // start at account creation, so pre-account history is not unread.
+        lastSeenAt: stateRow?.lastSeenAt == null ? (owner?.createdAt == null ? null : Number(owner.createdAt)) : Number(stateRow.lastSeenAt),
       }
     },
 
@@ -557,10 +572,80 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         stateRow = { ownerId, count: 0 }
         state.ownerPushUnread.push(stateRow)
       }
+      // Push counter only: bell unread state is per notification now and
+      // the baseline must never move just because a list was opened.
       stateRow.count = 0
-      stateRow.lastSeenAt = Date.now()
       save()
-      return stateRow.lastSeenAt
+      return stateRow.lastSeenAt == null ? null : Number(stateRow.lastSeenAt)
+    },
+
+    async listOwnerNotificationReads(ownerId) {
+      return (state.ownerNotificationReads || []).filter((item) => item.ownerId === ownerId).map((item) => ({ ...item }))
+    },
+
+    async markOwnerNotificationRead(ownerId, notificationId) {
+      state.ownerNotificationReads = state.ownerNotificationReads || []
+      let row = state.ownerNotificationReads.find((item) => item.ownerId === ownerId && item.notificationId === notificationId)
+      if (!row) {
+        row = { ownerId, notificationId, readAt: Date.now() }
+        state.ownerNotificationReads.push(row)
+        save()
+      }
+      return { ...row }
+    },
+
+    async createSystemNotification(notification) {
+      state.systemNotifications = state.systemNotifications || []
+      const existing = state.systemNotifications.find((item) => item.id === notification.id)
+      if (existing) return { ...existing }
+      const row = {
+        id: notification.id,
+        ownerId: notification.ownerId || null,
+        pinned: Boolean(notification.pinned),
+        actionType: notification.actionType || null,
+        titleHu: notification.titleHu || '', titleEn: notification.titleEn || '',
+        bodyHu: notification.bodyHu || '', bodyEn: notification.bodyEn || '',
+        createdAt: Number(notification.createdAt || Date.now()),
+        expiresAt: notification.expiresAt == null ? null : Number(notification.expiresAt),
+      }
+      state.systemNotifications.push(row)
+      save()
+      return { ...row }
+    },
+
+    async listSystemNotifications(ownerId) {
+      const now = Date.now()
+      return (state.systemNotifications || [])
+        .filter((item) => (!item.ownerId || item.ownerId === ownerId) && (!item.expiresAt || Number(item.expiresAt) > now))
+        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || Number(b.createdAt) - Number(a.createdAt))
+        .map((item) => {
+          const stateRow = (state.systemNotificationStates || []).find((row) => row.ownerId === ownerId && row.notificationId === item.id)
+          return { ...item, readAt: stateRow?.readAt || null, decision: stateRow?.decision || null, decidedAt: stateRow?.decidedAt || null }
+        })
+    },
+
+    async markSystemNotificationRead(ownerId, notificationId) {
+      const visible = (await this.listSystemNotifications(ownerId)).find((item) => item.id === notificationId)
+      if (!visible) return null
+      state.systemNotificationStates = state.systemNotificationStates || []
+      let row = state.systemNotificationStates.find((item) => item.ownerId === ownerId && item.notificationId === notificationId)
+      if (!row) { row = { ownerId, notificationId, readAt: null, decision: null, decidedAt: null }; state.systemNotificationStates.push(row) }
+      if (!row.readAt) { row.readAt = Date.now(); save() }
+      return (await this.listSystemNotifications(ownerId)).find((item) => item.id === notificationId) || null
+    },
+
+    async decideSystemNotification(ownerId, notificationId, decision) {
+      const visible = (await this.listSystemNotifications(ownerId)).find((item) => item.id === notificationId)
+      if (!visible || !visible.actionType) return null
+      if (visible.decision) return { item: visible, alreadyDecided: true }
+      state.systemNotificationStates = state.systemNotificationStates || []
+      let row = state.systemNotificationStates.find((item) => item.ownerId === ownerId && item.notificationId === notificationId)
+      if (!row) { row = { ownerId, notificationId, readAt: null, decision: null, decidedAt: null }; state.systemNotificationStates.push(row) }
+      const now = Date.now()
+      row.decision = decision; row.decidedAt = now; row.readAt = row.readAt || now
+      save()
+      const item = (await this.listSystemNotifications(ownerId)).find((entry) => entry.id === notificationId)
+      return { item, alreadyDecided: false }
     },
 
     // New registrations land in pendingOwners; completion happens on the
@@ -2642,6 +2727,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.invites = state.invites.filter((i) => !ownerIds.has(i.ownerId))
       state.ownerPushTokens = (state.ownerPushTokens || []).filter((i) => !ownerIds.has(i.ownerId))
       state.ownerPushUnread = (state.ownerPushUnread || []).filter((i) => !ownerIds.has(i.ownerId))
+      state.ownerNotificationReads = (state.ownerNotificationReads || []).filter((i) => !ownerIds.has(i.ownerId))
+      state.systemNotificationStates = (state.systemNotificationStates || []).filter((i) => !ownerIds.has(i.ownerId))
+      state.systemNotifications = (state.systemNotifications || []).filter((i) => !i.ownerId || !ownerIds.has(i.ownerId))
       state.pendingOwners = state.pendingOwners.filter((o) => !ownerIds.has(o.id))
       save()
       return doomed.length
@@ -2823,6 +2911,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.ownerPushUnread = (state.ownerPushUnread || []).filter(
         (item) => item.ownerId !== ownerId,
       )
+      state.ownerNotificationReads = (state.ownerNotificationReads || []).filter((item) => item.ownerId !== ownerId)
+      state.systemNotificationStates = (state.systemNotificationStates || []).filter((item) => item.ownerId !== ownerId)
+      state.systemNotifications = (state.systemNotifications || []).filter((item) => item.ownerId !== ownerId)
       state.owners = state.owners.filter((o) => o.id !== ownerId)
       state.pendingOwners = (state.pendingOwners || []).filter((o) => o.id !== ownerId)
       save()

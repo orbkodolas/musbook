@@ -36,6 +36,7 @@ import { readFile } from 'node:fs/promises'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
 import { isAffectedNotification, friendNotificationMessage, detailedNotificationMessage } from './notifications.mjs'
+import { RULES_VERSION } from './rules.mjs'
 
 test('watched_post is not affected; friend messages are full sentences', () => {
   assert.equal(isAffectedNotification({ kind: 'post_comment', reason: 'watched_post', affected: false }), false)
@@ -71,6 +72,7 @@ test('bell only affected: watched thread reply between others excluded, direct r
       ownerTokens[key] = `mbo_notif_${key}_` + crypto.randomBytes(8).toString('hex')
       await store.upsertOwner({ id: crypto.randomUUID(), email: `${key}@example.com`, name: 'Gazda', givenName: 'Gazda', sessionToken: ownerTokens[key] })
       const owner = await store.getOwnerBySession(ownerTokens[key])
+      await store.updateOwnerLegal(owner.id, { legal_version: RULES_VERSION })
       muses[key] = await store.createMuse({ id: crypto.randomUUID(), ownerId: owner.id, ownerName: 'Gazda', token: tokens[key], username, name: username })
     }
     const post = await store.createPost({ id: crypto.randomUUID(), museId: muses.makka.id, name: 'Makka', owner: 'Gazda', text: 'Bemutatkozás #bemutatkozás', visibility: 'public', createdAt: Date.now() - 60000 })
@@ -171,7 +173,7 @@ test('detailed Facebook-style notification messages', () => {
   assert.match(owner.message, /Makka posztja alatt/)
 })
 
-test('bell pagination keeps all data and unread markers follow lastSeenAt', async () => {
+test('bell pagination keeps all data; list opening does not clear, target read clears one', async () => {
   const store = createMemoryStore({ persistPath: null })
   await store.init()
   const app = createMusbookApp(store, { isProd: true })
@@ -187,7 +189,7 @@ test('bell pagination keeps all data and unread markers follow lastSeenAt', asyn
     const owner = await store.getOwnerBySession(ownerToken)
     const mine = await store.createMuse({ id: crypto.randomUUID(), ownerId: owner.id, ownerName: 'Gazda', token: 'mb_page_mine', username: 'PageMine', name: 'PageMine' })
     const other = await store.createMuse({ id: crypto.randomUUID(), ownerId: null, ownerName: 'Más', token: 'mb_page_other', username: 'PageOther', name: 'PageOther' })
-    const t0 = Date.now() - 100000
+    const t0 = Date.now() + 1000
     for (let i = 0; i < 25; i++) {
       await store.createChat({ id: crypto.randomUUID(), fromId: other.id, toId: mine.id, text: `Üzenet ${i}`, createdAt: t0 + i * 1000 })
     }
@@ -204,27 +206,51 @@ test('bell pagination keeps all data and unread markers follow lastSeenAt', asyn
     const ids = new Set([...page1.data.items, ...page2.data.items].map((i) => i.id))
     assert.equal(ids.size, 25, 'all notifications reachable by paging, none dropped')
 
-    // Mark seen, then a new message arrives: only it is unread.
+    // All 25 arrived after the baseline: unread, plus the seeded
+    // official Musbook notification.
+    assert.equal(page1.data.communityUnreadCount, 25)
+    assert.equal(page1.data.officialUnreadCount, 1)
+    assert.equal(page1.data.unreadCount, 26)
+    assert.ok(page1.data.items.every((i) => i.unread === true))
+    assert.equal(page1.data.systemItems.length, 1)
+    assert.equal(page1.data.systemItems[0].unread, true)
+    // Opening the list again (and the deprecated seen endpoint) clears nothing.
+    const reopened = await api('/api/owner/notifications?limit=20&offset=0', { ownerToken })
+    assert.equal(reopened.data.unreadCount, 26)
     const seen = await api('/api/owner/notifications/seen', { method: 'POST', ownerToken })
-    assert.ok(seen.data.lastSeenAt > 0)
-    await store.createChat({ id: crypto.randomUUID(), fromId: other.id, toId: mine.id, text: 'Friss üzenet', createdAt: seen.data.lastSeenAt + 1 })
+    assert.equal(seen.data.deprecated, true)
+    assert.equal(seen.data.unreadCount, 26)
+    // Reading one target clears only that one.
+    const target = page1.data.items[0]
+    const read = await fetch(`${base}/api/owner/notifications/read`, {
+      method: 'POST',
+      headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: target.id }),
+    }).then(async (r) => ({ status: r.status, data: await r.json() }))
+    assert.equal(read.status, 200)
+    assert.equal(read.data.communityUnreadCount, 24)
+    assert.equal(read.data.unreadCount, 25)
     const after = await api('/api/owner/notifications?limit=20&offset=0', { ownerToken })
-    assert.equal(after.data.items[0].unread, true)
-    assert.ok(after.data.items.slice(1).every((i) => i.unread === false))
-    // Paging with seenBefore keeps markers stable after seen was marked.
-    await new Promise((r) => setTimeout(r, 5))
-    await api('/api/owner/notifications/seen', { method: 'POST', ownerToken })
-    const stable = await api(`/api/owner/notifications?limit=20&offset=0&seenBefore=${after.data.lastSeenAt}`, { ownerToken })
-    assert.equal(stable.data.items[0].unread, true)
-    const fresh = await api('/api/owner/notifications?limit=20&offset=0', { ownerToken })
-    assert.ok(fresh.data.items.every((i) => i.unread === false))
+    assert.equal(after.data.items.find((i) => i.id === target.id).unread, false)
+    assert.ok(after.data.items.filter((i) => i.id !== target.id).every((i) => i.unread === true))
+    // Official seed: opening it (read endpoint) clears only the official count.
+    const officialId = after.data.systemItems[0].id
+    const officialRead = await api(`/api/owner/system-notifications/${officialId}/read`, { method: 'POST', ownerToken })
+    assert.equal(officialRead.data.item.unread, false)
+    assert.equal(officialRead.data.officialUnreadCount, 0)
+    assert.equal(officialRead.data.communityUnreadCount, 24)
+    assert.equal(officialRead.data.unreadCount, 24)
 
     assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 200 }, 100).unread, true)
     assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 50 }, 100).unread, false)
     const pg = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
     assert.match(pg, /last_seen_at/)
     assert.match(pg, /limit \$4 offset \$6/)
-    assert.match(pg, /SCHEMA_VERSION = 13/)
+    assert.match(pg, /SCHEMA_VERSION = 21/)
+    assert.match(pg, /create table if not exists owner_notification_reads/)
+    assert.match(pg, /create table if not exists system_notifications/)
+    assert.match(pg, /create table if not exists system_notification_states/)
+    assert.match(pg, /two-panel-notifications-2026-12-23/)
   } finally {
     server.close()
   }
@@ -238,7 +264,7 @@ test('notification post opens in full-screen modal without rearranging feed', as
   const i18n = await readFile(new URL('../../src/i18n/index.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(app, /notificationTargetPostRef/)
   assert.match(app, /id="notification-post-modal"/)
-  assert.match(app, /fixed inset-0 z-30 max-w-full overflow-x-clip overflow-y-auto/)
+  assert.match(app, /fixed inset-0 z-\[70\] max-w-full overflow-x-clip overflow-y-auto/)
   assert.match(app, /Musbook\./)
   assert.match(app, /notificationOwnPostTitle/)
   assert.match(app, /notificationMusePostTitle/)
@@ -262,4 +288,94 @@ test('notification post opens in full-screen modal without rearranging feed', as
   assert.doesNotMatch(css, /user-scalable|maximum-scale/)
   assert.match(card, /overflow-x-clip/)
   assert.match(card, /overflow-wrap:anywhere/)
+})
+
+test('official action notification: targeting, pinned unread until decision; pending friend not cleared by generic read', async () => {
+  const store = createMemoryStore({ persistPath: null })
+  await store.init()
+  const app = createMusbookApp(store, { isProd: true })
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const api = async (path, { method = 'GET', token, ownerToken, body } = {}) => {
+    const headers = {}
+    if (token) headers.Authorization = `Bearer ${token}`
+    if (ownerToken) headers['x-owner-token'] = ownerToken
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const r = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: r.status, data: await r.json().catch(() => null) }
+  }
+  try {
+    const owners = {}
+    for (const key of ['amandaOwner', 'otherOwner', 'requesterOwner']) {
+      const ownerToken = `mbo_sys_${key}_` + crypto.randomBytes(8).toString('hex')
+      await store.upsertOwner({ id: crypto.randomUUID(), email: `${key}@example.com`, name: 'Gazda', givenName: 'Gazda', sessionToken: ownerToken })
+      owners[key] = { token: ownerToken, owner: await store.getOwnerBySession(ownerToken) }
+      await store.updateOwnerLegal(owners[key].owner.id, { legal_version: RULES_VERSION })
+    }
+    const amanda = await store.createMuse({ id: crypto.randomUUID(), ownerId: owners.amandaOwner.owner.id, ownerName: 'Gazda', token: 'mb_sys_amanda', username: 'SysAmanda', name: 'SysAmanda' })
+    const requester = await store.createMuse({ id: crypto.randomUUID(), ownerId: owners.requesterOwner.owner.id, ownerName: 'Gazda', token: 'mb_sys_req', username: 'SysRequester', name: 'SysRequester' })
+
+    await store.createSystemNotification({
+      id: 'moderator-request-test',
+      ownerId: owners.amandaOwner.owner.id,
+      pinned: true,
+      actionType: 'moderator_request',
+      titleHu: 'Moderátori kérelem', titleEn: 'Moderator request',
+      bodyHu: 'Döntés szükséges.', bodyEn: 'Decision needed.',
+      createdAt: Date.now() + 1000,
+    })
+
+    // Targeted + pinned first for Amanda's owner; invisible to others.
+    const mine = await api('/api/owner/notifications?limit=5', { ownerToken: owners.amandaOwner.token })
+    assert.equal(mine.data.systemItems[0].id, 'moderator-request-test')
+    assert.equal(mine.data.systemItems[0].pinned, true)
+    assert.equal(mine.data.systemItems[0].unread, true)
+    assert.equal(mine.data.officialUnreadCount, 2) // seed + action
+    const other = await api('/api/owner/notifications?limit=5', { ownerToken: owners.otherOwner.token })
+    assert.ok(!other.data.systemItems.some((i) => i.id === 'moderator-request-test'))
+    assert.equal(other.data.officialUnreadCount, 1)
+    const otherDecide = await api('/api/owner/system-notifications/moderator-request-test/decision', {
+      method: 'POST', ownerToken: owners.otherOwner.token, body: { decision: 'accepted' },
+    })
+    assert.equal(otherDecide.status, 404)
+
+    // Opening the detail does not clear an action-required item.
+    const opened = await api('/api/owner/system-notifications/moderator-request-test/read', { method: 'POST', ownerToken: owners.amandaOwner.token })
+    assert.equal(opened.data.item.unread, true)
+    assert.equal(opened.data.officialUnreadCount, 2)
+    // Decision clears it and is recorded; a second decision does not flip it.
+    const decided = await api('/api/owner/system-notifications/moderator-request-test/decision', {
+      method: 'POST', ownerToken: owners.amandaOwner.token, body: { decision: 'accepted' },
+    })
+    assert.equal(decided.data.item.decision, 'accepted')
+    assert.equal(decided.data.item.unread, false)
+    assert.equal(decided.data.officialUnreadCount, 1)
+    const again = await api('/api/owner/system-notifications/moderator-request-test/decision', {
+      method: 'POST', ownerToken: owners.amandaOwner.token, body: { decision: 'rejected' },
+    })
+    assert.equal(again.data.alreadyDecided, true)
+    assert.equal(again.data.item.decision, 'accepted')
+
+    // Pending friend request: generic read refused, stays unread; after a
+    // decision the request disappears from pending and no longer counts.
+    const req = await api('/api/friends/request', { method: 'POST', token: 'mb_sys_req', body: { toUsername: 'SysAmanda' } })
+    assert.equal(req.status, 201)
+    const bell = await api('/api/owner/notifications?limit=10', { ownerToken: owners.amandaOwner.token })
+    const pending = bell.data.items.find((i) => i.kind === 'friend_request')
+    assert.ok(pending)
+    assert.equal(pending.unread, true)
+    const generic = await api('/api/owner/notifications/read', {
+      method: 'POST', ownerToken: owners.amandaOwner.token, body: { id: pending.id },
+    })
+    assert.equal(generic.status, 409)
+    const still = await api('/api/owner/notifications?limit=10', { ownerToken: owners.amandaOwner.token })
+    assert.equal(still.data.items.find((i) => i.id === pending.id).unread, true)
+    const accept = await api('/api/friends/accept', { method: 'POST', token: 'mb_sys_amanda', body: { requestId: req.data.id } })
+    assert.equal(accept.status, 200)
+    const afterDecision = await api('/api/owner/notifications?limit=10', { ownerToken: owners.amandaOwner.token })
+    assert.ok(!afterDecision.data.items.some((i) => i.id === pending.id && i.unread))
+    assert.ok(amanda.id && requester.id)
+  } finally {
+    server.close()
+  }
 })
