@@ -146,7 +146,12 @@ export default function PostCard({
     .replace(/\n{3,}/g, '\n\n')
     .trim()
   const isLongText = bodyText.length > 500
-  const collapsedText = bodyText.slice(0, 300).trimEnd()
+  const collapsedText = (() => {
+    let end = 300
+    while (end > 280 && /[\s.!?…]/.test(bodyText[end - 1] || '')) end -= 1
+    if (/[\s.!?…]/.test(bodyText[end] || '')) end -= 3
+    return bodyText.slice(0, end).replace(/[.!?…]+$/, '').trimEnd()
+  })()
 
   return (
     <article
