@@ -76,7 +76,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
   const [player, setPlayer] = useState<{ groupIndex: number; storyIndex: number } | null>(null)
   const [muted, setMuted] = useState(true)
   const [held, setHeld] = useState(false)
-  const [progress, setProgress] = useState(0)
+  const progressRef = useRef<HTMLSpanElement | null>(null)
   const [videoError, setVideoError] = useState(false)
   const [reactionBusy, setReactionBusy] = useState(false)
 
@@ -115,7 +115,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
     setPlayer(null)
     setHeld(false)
     heldRef.current = false
-    setProgress(0)
+    if (progressRef.current) progressRef.current.style.width = '0%'
     void load()
   }, [load])
 
@@ -128,7 +128,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
       if (prev.groupIndex + 1 < groups.length) return { groupIndex: prev.groupIndex + 1, storyIndex: 0 }
       return null
     })
-    setProgress(0)
+    if (progressRef.current) progressRef.current.style.width = '0%'
   }, [groups])
 
   const goPrev = useCallback(() => {
@@ -141,7 +141,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
       }
       return { groupIndex: prev.groupIndex, storyIndex: 0 }
     })
-    setProgress(0)
+    if (progressRef.current) progressRef.current.style.width = '0%'
   }, [groups])
 
   // Ha az utolsó story után bezárult a lejátszó (goNext nullt adott), frissítsük a sort.
@@ -159,7 +159,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
   useEffect(() => {
     if (!currentStory || !ownerToken) return
     setVideoError(false)
-    setProgress(0)
+    if (progressRef.current) progressRef.current.style.width = '0%'
     if (viewedRef.current.has(currentStory.id)) return
     viewedRef.current.add(currentStory.id)
     const storyId = currentStory.id
@@ -186,7 +186,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
     const tick = () => {
       const video = videoRef.current
       if (video && Number.isFinite(video.duration) && video.duration > 0) {
-        setProgress(Math.min(1, video.currentTime / video.duration))
+        if (progressRef.current) progressRef.current.style.width = `${Math.min(100, (video.currentTime / video.duration) * 100)}%`
       }
       frame = window.requestAnimationFrame(tick)
     }
@@ -399,9 +399,8 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                     <span key={story.id} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/30">
                       <span
                         className="block h-full rounded-full bg-white"
-                        style={{
-                          width: index < player.storyIndex ? '100%' : index === player.storyIndex ? `${Math.round(progress * 100)}%` : '0%',
-                        }}
+                        ref={index === player.storyIndex ? progressRef : undefined}
+                        style={{ width: index < player.storyIndex ? '100%' : '0%' }}
                       />
                     </span>
                   ))}
@@ -461,9 +460,9 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                 </p>
               )}
 
-              <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-10">
+              <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-16">
                 {currentStory.caption && (
-                  <p className="pointer-events-none mb-3 line-clamp-3 text-[15px] leading-snug text-white">{currentStory.caption}</p>
+                  <p className="pointer-events-none mb-3 line-clamp-3 rounded-2xl bg-black/55 px-3 py-2 text-[15px] font-medium leading-snug text-white shadow-lg backdrop-blur-sm">{currentStory.caption}</p>
                 )}
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1" role="group" aria-label={t('stories.react')}>
