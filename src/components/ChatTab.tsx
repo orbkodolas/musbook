@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ArrowDown, ArrowLeft, Search, ShieldAlert, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowLeft, Lock, Search, ShieldAlert, X } from 'lucide-react'
 import { formatRelativeDate, formatShortClockOrDate, parseTimestamp } from '../utils/date'
 import { getUnreadCountForPartner } from '../utils/chatRead'
 import ReactionBadge from './ReactionBadge'
@@ -511,6 +511,11 @@ export default function ChatTab({
               )
             })}
           </div>
+        </div>
+
+        <div className="mx-auto flex max-w-sm items-start justify-center gap-2 px-4 pb-2 pt-1 text-center text-xs leading-5 text-white/45">
+          <Lock size={14} className="mt-0.5 shrink-0 text-white/40" />
+          <p>{t('privateChatReadOnlyNotice')}</p>
         </div>
 
         {activeGroup.partnerDeleted && (
