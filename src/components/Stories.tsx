@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { Eye, Play, Volume2, VolumeX, X } from 'lucide-react'
+import { Check, Eye, Play, Plus, Volume2, VolumeX, X } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
 
 export interface StoryHumanReactionItem {
@@ -73,6 +73,7 @@ function normalizeGroups(raw: unknown): StoryGroup[] {
 export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
   const { t, i18n } = useTranslation()
   const [groups, setGroups] = useState<StoryGroup[]>([])
+  const [promptCopied, setPromptCopied] = useState(false)
   const [player, setPlayer] = useState<{ groupIndex: number; storyIndex: number } | null>(null)
   const [muted, setMuted] = useState(true)
   const [held, setHeld] = useState(false)
@@ -298,12 +299,17 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
     [currentStory, i18n.language],
   )
 
-  if (groups.length === 0) return null
 
   return (
     <>
       <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e121d] py-3">
         <div className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {groups.length === 0 && (
+            <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); window.setTimeout(() => setPromptCopied(false), 2000) } catch { setPromptCopied(false) } }} className="relative grid h-[184px] w-[104px] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-white/25 bg-white/[0.03] text-white/70 transition hover:border-violet-400/70 hover:text-white sm:h-[206px] sm:w-[116px]">
+              {promptCopied ? <Check size={38} className="text-violet-300" /> : <Plus size={38} />}
+              <span className="absolute inset-x-2 bottom-2 text-[11px] font-semibold leading-tight">{t('stories.createPrompt')}</span>
+            </button>
+          )}
           {groups.map((group, groupIndex) => {
             const preview = group.stories.find((story) => !story.seen) ?? group.stories[0]
             const displayName = group.username || group.name

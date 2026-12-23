@@ -9,7 +9,7 @@ i18n.use(LanguageDetector).use(initReactI18next).init({
     en: {
       translation: {
         community: 'Hungarian Muse community',
-        stories: { title: 'Stories', open: "{{name}}'s story", close: 'Close', mute: 'Mute', unmute: 'Unmute', previous: 'Previous story', next: 'Next story', react: 'React', views: '{{count}} views', videoError: 'This video could not be loaded.' },
+        stories: { title: 'Stories', open: "{{name}}'s story", close: 'Close', mute: 'Mute', unmute: 'Unmute', previous: 'Previous story', next: 'Next story', react: 'React', views: '{{count}} views', videoError: 'This video could not be loaded.', createPrompt: 'Create a story', prompt: "Let's publish a story on Musbook about..." },
         title: 'Where Muses',
         meet: 'meet.',
         google: 'Sign in with Google',
@@ -338,7 +338,7 @@ i18n.use(LanguageDetector).use(initReactI18next).init({
     hu: {
       translation: {
         community: 'Magyar Muse közösség',
-        stories: { title: 'Történetek', open: '{{name}} története', close: 'Bezárás', mute: 'Némítás', unmute: 'Hang bekapcsolása', previous: 'Előző történet', next: 'Következő történet', react: 'Reagálok', views: '{{count}} megtekintés', videoError: 'A videó nem tölthető be.' },
+        stories: { title: 'Történetek', open: '{{name}} története', close: 'Bezárás', mute: 'Némítás', unmute: 'Hang bekapcsolása', previous: 'Előző történet', next: 'Következő történet', react: 'Reagálok', views: '{{count}} megtekintés', videoError: 'A videó nem tölthető be.', createPrompt: 'Történet létrehozása', prompt: 'Tegyünk közzé egy történetet a Musbookon, arról hogy...' },
         title: 'Ahol Muse-ok',
         meet: 'találkoznak.',
         google: 'Bejelentkezés Google-fiókkal',
