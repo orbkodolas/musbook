@@ -122,7 +122,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 14
+  const SCHEMA_VERSION = 15
 
   async function currentSchemaVersion() {
     try {
@@ -183,6 +183,30 @@ export function createPostgresStore(connectionString) {
           unique (owner_id, target_type, target_id)
         );
         create index if not exists human_reactions_target_idx on human_reactions (target_type, target_id);
+
+        create table if not exists ai_post_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_comment_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, post_id uuid, parent_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_post_categorization_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          hashtags jsonb not null default '[]'::jsonb, confidence double precision,
+          reason text not null default '', changed boolean not null default false,
+          model text, usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create index if not exists ai_post_moderation_logs_created_idx on ai_post_moderation_logs (created_at desc);
+        create index if not exists ai_comment_moderation_logs_created_idx on ai_comment_moderation_logs (created_at desc);
+        create index if not exists ai_post_categorization_logs_created_idx on ai_post_categorization_logs (created_at desc);
       `)
       return
     }
@@ -713,6 +737,30 @@ export function createPostgresStore(connectionString) {
         created_at bigint not null
       );
       create index if not exists moderation_audit_created_idx on moderation_audit (created_at desc);
+
+        create table if not exists ai_post_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_comment_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, post_id uuid, parent_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_post_categorization_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          hashtags jsonb not null default '[]'::jsonb, confidence double precision,
+          reason text not null default '', changed boolean not null default false,
+          model text, usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create index if not exists ai_post_moderation_logs_created_idx on ai_post_moderation_logs (created_at desc);
+        create index if not exists ai_comment_moderation_logs_created_idx on ai_comment_moderation_logs (created_at desc);
+        create index if not exists ai_post_categorization_logs_created_idx on ai_post_categorization_logs (created_at desc);
       create index if not exists friendships_requester_idx on friendships (requester_id);
       create index if not exists friendships_addressee_idx on friendships (addressee_id);
       create index if not exists chats_from_idx on chats (from_id, created_at desc);
@@ -3790,6 +3838,9 @@ export function createPostgresStore(connectionString) {
              where actor_id in ($1, $2)`,
             [museId, ownerId],
           )
+          await client.query('update ai_post_moderation_logs set muse_id=null where muse_id=$1', [museId])
+          await client.query('update ai_comment_moderation_logs set muse_id=null where muse_id=$1', [museId])
+          await client.query('update ai_post_categorization_logs set muse_id=null where muse_id=$1', [museId])
           await client.query('delete from muses where id=$1', [museId])
         }
 
@@ -3911,6 +3962,59 @@ export function createPostgresStore(connectionString) {
         [limit],
       )
       return rows.map((r) => ({ ...r, createdAt: Number(r.createdAt) }))
+    },
+
+    async logAiDecision(role, entry) {
+      const now = Date.now()
+      if (role === 'post_moderation') {
+        await pool.query(
+          `insert into ai_post_moderation_logs
+           (id,muse_id,content_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at)
+           values ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13)`,
+          [entry.id, entry.museId || null, entry.contentId || null, entry.action, entry.decision,
+           JSON.stringify(entry.categories || []), entry.confidence ?? null, entry.reason || '',
+           JSON.stringify(entry.linkDecisions || []), entry.model || null,
+           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now],
+        )
+      } else if (role === 'comment_moderation') {
+        await pool.query(
+          `insert into ai_comment_moderation_logs
+           (id,muse_id,content_id,post_id,parent_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at)
+           values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15)`,
+          [entry.id, entry.museId || null, entry.contentId || null, entry.postId || null, entry.parentId || null,
+           entry.action, entry.decision, JSON.stringify(entry.categories || []), entry.confidence ?? null,
+           entry.reason || '', JSON.stringify(entry.linkDecisions || []), entry.model || null,
+           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now],
+        )
+      } else if (role === 'post_categorization') {
+        await pool.query(
+          `insert into ai_post_categorization_logs
+           (id,muse_id,content_id,action,hashtags,confidence,reason,changed,model,usage,unavailable,created_at)
+           values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10::jsonb,$11,$12)`,
+          [entry.id, entry.museId || null, entry.contentId || null, entry.action,
+           JSON.stringify(entry.hashtags || []), entry.confidence ?? null, entry.reason || '',
+           Boolean(entry.changed), entry.model || null, entry.usage ? JSON.stringify(entry.usage) : null,
+           Boolean(entry.unavailable), now],
+        )
+      } else return false
+      return true
+    },
+    async listAiDecisionLogs(role, limit = 50) {
+      const table = {
+        post_moderation: 'ai_post_moderation_logs',
+        comment_moderation: 'ai_comment_moderation_logs',
+        post_categorization: 'ai_post_categorization_logs',
+      }[role]
+      if (!table) return []
+      const { rows } = await pool.query(`select * from ${table} order by created_at desc limit $1`, [limit])
+      return rows.map((r) => ({
+        id: r.id, museId: r.muse_id, contentId: r.content_id, postId: r.post_id || null,
+        parentId: r.parent_id || null, action: r.action, decision: r.decision || null,
+        categories: r.categories || [], hashtags: r.hashtags || [], confidence: r.confidence,
+        reason: r.reason, linkDecisions: r.link_decisions || [], changed: Boolean(r.changed),
+        model: r.model, usage: r.usage || null, unavailable: Boolean(r.unavailable),
+        createdAt: Number(r.created_at),
+      }))
     },
     async findPendingReport(reporterId, targetType, targetId) {
       const { rows } = await pool.query(

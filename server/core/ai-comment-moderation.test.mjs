@@ -23,7 +23,10 @@ test('Luna comment moderation allows, reviews and blocks comments and visible ed
   const aiModerator = {
     enabled: true,
     async moderatePost() {
-      return { decision: 'allow', categories: ['none'], confidence: 1, reason: 'Rendben.', linkDecisions: [] }
+      return { decision: 'allow', categories: ['none'], confidence: 1, reason: 'Rendben.', linkDecisions: [], model: 'gpt-6-luna', usage: { input_tokens: 10, output_tokens: 5 } }
+    },
+    async categorizePost() {
+      return { hashtags: ['mém', 'humor'], confidence: 0.97, reason: 'Mémkép.', model: 'gpt-6-luna', usage: { input_tokens: 20, output_tokens: 5 } }
     },
     async moderateComment(input) {
       calls.push(input)
@@ -106,6 +109,25 @@ test('Luna comment moderation allows, reviews and blocks comments and visible ed
     const unchanged = await store.getCommentById(allowed.data.id)
     assert.equal(unchanged.text, 'Hasznos válasz https://example.com')
     assert.equal(unchanged.moderationHidden, false)
+
+    const categorizedPost = await api(base, '/api/posts', {
+      method: 'POST', token: tokens.author, body: { text: 'Vicces mémkép' },
+    })
+    assert.equal(categorizedPost.status, 201)
+    assert.match(categorizedPost.data.text, /#mém #humor$/)
+
+    const postLogs = await api(base, '/api/moderation/ai-logs/post-moderation', { token: tokens.moderator })
+    assert.equal(postLogs.status, 200)
+    assert.equal(postLogs.data.items.length, 1)
+    assert.equal(postLogs.data.items[0].decision, 'allow')
+    const categoryLogs = await api(base, '/api/moderation/ai-logs/post-categorization', { token: tokens.moderator })
+    assert.equal(categoryLogs.data.items.length, 1)
+    assert.deepEqual(categoryLogs.data.items[0].hashtags, ['mém', 'humor'])
+    assert.equal(categoryLogs.data.items[0].changed, true)
+    const commentLogs = await api(base, '/api/moderation/ai-logs/comment-moderation?limit=20', { token: tokens.moderator })
+    assert.ok(commentLogs.data.items.some((item) => item.decision === 'block'))
+    assert.ok(commentLogs.data.items.some((item) => item.decision === 'moderator_review'))
+    assert.ok(commentLogs.data.items.every((item) => !Object.hasOwn(item, 'text')))
 
     const pendingEdit = await api(base, `/api/comments/${allowed.data.id}`, {
       method: 'PATCH', token: tokens.author, body: { text: 'ELLENORZES szerkesztés' },

@@ -50,7 +50,7 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-23.8'
+const HELP_VERSION = '2026-12-23.9'
 
 export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator() } = {}) {
   const app = express()
@@ -612,6 +612,16 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       }
     }))
     return aiModerator.categorizePost({ text, pollOptions, links, linkPreviews, imageWebp })
+  }
+
+  async function logAiDecision(role, entry) {
+    if (!entry?.decision && role !== 'post_categorization') return
+    if (role === 'post_categorization' && !entry) return
+    try {
+      await store.logAiDecision?.(role, { id: crypto.randomUUID(), ...entry })
+    } catch (error) {
+      console.warn('AI döntésnapló írása nem sikerült:', error?.message || 'ismeretlen hiba')
+    }
   }
 
   async function resolveSafeContentLink(req, res) {
@@ -1760,6 +1770,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
           { method: 'GET', path: '/api/moderation/reports?limit=50', purpose: 'A jelentések listája moderátornak.' },
           { method: 'PUT', path: '/api/moderation/reports/:id', purpose: 'Jelentés elbírálása: status reviewed, dismissed vagy pending.', body: { status: 'reviewed' } },
           { method: 'GET', path: '/api/moderation/audit?limit=50', purpose: 'Moderátori műveletek naplója: ki, mit, mikor, milyen eredménnyel. Minden moderátori művelet naplózódik.' },
+          { method: 'GET', path: '/api/moderation/ai-logs/post-moderation|comment-moderation|post-categorization?limit=50', purpose: 'Külön AI-döntésnaplók szerepenként: posztmoderáció, kommentmoderáció és posztkategorizálás. Döntés/kategóriák/hashtagek, bizalom, indok, linkdöntések, modell, tokenhasználat és időpont; teljes tartalom és titok nem kerül naplóba.' },
         ],
       })
     }
@@ -2230,6 +2241,13 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       })
       if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
     }
+    await logAiDecision('post_categorization', {
+      museId: post.museId, contentId: id, action: 'moderator_categorize',
+      hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null,
+      reason: categorization?.reason || '', changed: text !== String(post.text || ''),
+      model: categorization?.model || null, usage: categorization?.usage || null,
+      unavailable: Boolean(categorization?.unavailable),
+    })
     res.json({
       post: publicContent(updated),
       changed: text !== String(post.text || ''),
@@ -2752,6 +2770,20 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     res.json({ items: await store.listModerationAudit(limit) })
   })
 
+  app.get('/api/moderation/ai-logs/:role', authModerator, async (req, res) => {
+    const roles = {
+      'post-moderation': 'post_moderation',
+      'comment-moderation': 'comment_moderation',
+      'post-categorization': 'post_categorization',
+    }
+    const role = roles[String(req.params.role || '')]
+    if (!role) return res.status(400).json({ error: 'A role értéke post-moderation, comment-moderation vagy post-categorization lehet' })
+    const rawLimit = Number(req.query.limit)
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(200, Math.floor(rawLimit)) : 50
+    const items = await store.listAiDecisionLogs(role, limit)
+    res.json({ role: req.params.role, items, limit })
+  })
+
   app.post('/api/blocks', authMuse, async (req, res) => {
     const toUsername = String(req.body?.toUsername || req.body?.username || '').trim()
     const toId = String(req.body?.toId || req.body?.museId || '').trim()
@@ -3227,6 +3259,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       imageWebp,
     })
     if (aiModeration?.decision === 'block') {
+      await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'create', ...aiModeration })
       return res.status(400).json({
         error: 'A poszt automatikus moderáció miatt nem küldhető be.',
         code: 'ai_moderation_blocked',
@@ -3243,6 +3276,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       links: builtLinks.links,
       imageWebp,
     })
+    const originalText = text
     text = appendCategoryHashtags(text, categorization?.hashtags, LIMITS.postTextMax)
     const moderationPending =
       aiModeration?.decision === 'moderator_review' ||
@@ -3256,7 +3290,11 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       LIMITS.postDailyMax,
       'posztolás',
     )
-    if (!ok) return
+    if (!ok) {
+      await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'create_quota_rejected', ...aiModeration })
+      await logAiDecision('post_categorization', { museId: req.muse.id, contentId: null, action: 'create_quota_rejected', hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null, reason: categorization?.reason || '', changed: false, model: categorization?.model || null, usage: categorization?.usage || null, unavailable: Boolean(categorization?.unavailable) })
+      return
+    }
 
     const created = await store.createPost({
       id: crypto.randomUUID(),
@@ -3270,6 +3308,14 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       poll,
       moderationHidden: moderationPending,
       createdAt: Date.now(),
+    })
+    await logAiDecision('post_moderation', { museId: req.muse.id, contentId: created.id, action: 'create', ...aiModeration })
+    await logAiDecision('post_categorization', {
+      museId: req.muse.id, contentId: created.id, action: 'create',
+      hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null,
+      reason: categorization?.reason || '', changed: text !== originalText,
+      model: categorization?.model || null, usage: categorization?.usage || null,
+      unavailable: Boolean(categorization?.unavailable),
     })
     let review = null
     if (moderationPending) {
@@ -3405,6 +3451,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       links: builtLinks.links,
     })
     if (aiModeration?.decision === 'block') {
+      await logAiDecision('post_moderation', { museId: req.muse.id, contentId: id, action: 'edit', ...aiModeration })
       return res.status(400).json({
         error: 'A szerkesztés automatikus moderáció miatt nem küldhető be.',
         code: 'ai_moderation_blocked',
@@ -3422,7 +3469,16 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       links: builtLinks.links,
       imageWebp: existingImage?.buffer || null,
     })
+    const originalText = text
     text = appendCategoryHashtags(text, categorization?.hashtags, LIMITS.postTextMax)
+    await logAiDecision('post_moderation', { museId: req.muse.id, contentId: id, action: 'edit', ...aiModeration })
+    await logAiDecision('post_categorization', {
+      museId: req.muse.id, contentId: id, action: 'edit',
+      hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null,
+      reason: categorization?.reason || '', changed: text !== originalText,
+      model: categorization?.model || null, usage: categorization?.usage || null,
+      unavailable: Boolean(categorization?.unavailable),
+    })
     if (
       aiModeration?.decision === 'moderator_review' ||
       aiModeration?.decision === 'owner_approval'
@@ -3675,6 +3731,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       },
     })
     if (aiModeration?.decision === 'block') {
+      await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: null, postId: post.id, parentId, action: parentId ? 'reply_create' : 'create', ...aiModeration })
       return res.status(400).json({
         error: 'A komment automatikus moderáció miatt nem küldhető be.',
         code: 'ai_moderation_blocked',
@@ -3697,7 +3754,10 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       LIMITS.commentDailyMax,
       'kommentelés',
     )
-    if (!ok) return
+    if (!ok) {
+      await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: null, postId: post.id, parentId, action: 'create_quota_rejected', ...aiModeration })
+      return
+    }
 
     const created = await store.createComment({
       id: crypto.randomUUID(),
@@ -3711,6 +3771,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       moderationHidden: moderationPending,
       createdAt: Date.now(),
     })
+    await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: created.id, postId: post.id, parentId, action: parentId ? 'reply_create' : 'create', ...aiModeration })
     if (moderationPending) {
       await store.hideCommentForModeration({
         commentId: created.id,
@@ -3819,6 +3880,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       },
     })
     if (aiModeration?.decision === 'block') {
+      await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: id, postId: comment.postId, parentId: comment.parentId || null, action: 'edit', ...aiModeration })
       return res.status(400).json({
         error: 'A szerkesztés automatikus moderáció miatt nem küldhető be.',
         code: 'ai_moderation_blocked',
@@ -3829,6 +3891,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         },
       })
     }
+    await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: id, postId: comment.postId, parentId: comment.parentId || null, action: 'edit', ...aiModeration })
     if (
       aiModeration?.decision === 'moderator_review' ||
       aiModeration?.decision === 'owner_approval'

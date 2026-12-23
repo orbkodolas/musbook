@@ -2764,6 +2764,28 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async listModerationAudit(limit = 50) {
       return [...(state.moderationAudit || [])].sort((a,b)=>b.createdAt-a.createdAt).slice(0, limit)
     },
+
+    async logAiDecision(role, entry) {
+      const key = {
+        post_moderation: 'aiPostModerationLogs',
+        comment_moderation: 'aiCommentModerationLogs',
+        post_categorization: 'aiPostCategorizationLogs',
+      }[role]
+      if (!key) return false
+      state[key] = state[key] || []
+      state[key].push({ ...entry, createdAt: Date.now() })
+      save()
+      return true
+    },
+    async listAiDecisionLogs(role, limit = 50) {
+      const key = {
+        post_moderation: 'aiPostModerationLogs',
+        comment_moderation: 'aiCommentModerationLogs',
+        post_categorization: 'aiPostCategorizationLogs',
+      }[role]
+      if (!key) return []
+      return [...(state[key] || [])].sort((a,b)=>b.createdAt-a.createdAt).slice(0, limit)
+    },
     async findPendingReport(reporterId, targetType, targetId) {
       return state.reports.find(r=>r.reporterId===reporterId&&r.targetType===targetType&&r.targetId===targetId&&r.status==='pending') || null
     },
