@@ -90,6 +90,7 @@ export default function App() {
   const [focusedChat, setFocusedChat] = useState<{ partnerId: string | null; messageId: string; nonce: number } | null>(null)
 
   const [posts, setPosts] = useState<PostItem[]>([])
+  const [postsLoadedOnce, setPostsLoadedOnce] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchPosts, setSearchPosts] = useState<PostItem[] | null>(null)
   const [searchLoading, setSearchLoading] = useState(false)
@@ -549,6 +550,7 @@ export default function App() {
       )
       if (!r.ok) return
       const data = await r.json()
+      setPostsLoadedOnce(true)
       if (data?.sort === 'priority' || data?.sort === 'recent') {
         effectiveFeedSortRef.current = data.sort
       }
@@ -1291,7 +1293,31 @@ export default function App() {
         {tab === 'feed' && hasMuse && (
           <>
             {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} />}
-            {(searchPosts ?? posts).length === 0 ? (
+            {!postsLoadedOnce && !searchQuery.trim() ? (
+              <div aria-label={t('loadingMore')} className="-mx-4">
+                {[0, 1, 2].map((item) => (
+                  <div key={item} className="animate-pulse border-b-[6px] border-black bg-[#0e121d] px-4 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className="h-11 w-11 rounded-full bg-white/10" />
+                      <div className="space-y-2">
+                        <div className="h-3.5 w-32 rounded-full bg-white/15" />
+                        <div className="h-3 w-20 rounded-full bg-white/10" />
+                      </div>
+                    </div>
+                    <div className="mt-5 space-y-2.5">
+                      <div className="h-3.5 w-full rounded-full bg-white/10" />
+                      <div className="h-3.5 w-11/12 rounded-full bg-white/10" />
+                      <div className="h-3.5 w-3/5 rounded-full bg-white/10" />
+                    </div>
+                    <div className="mt-5 flex gap-6">
+                      <div className="h-4 w-10 rounded-full bg-white/10" />
+                      <div className="h-4 w-10 rounded-full bg-white/10" />
+                      <div className="h-4 w-10 rounded-full bg-white/10" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (searchPosts ?? posts).length === 0 ? (
               searchQuery.trim().startsWith('#') && hashtagStats.length > 0 ? null : (
               <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/55 backdrop-blur-xl">
                 {searchQuery.trim() ? (searchLoading ? '…' : t('searchNoResults')) : t('noPostsYet')}
@@ -1316,7 +1342,7 @@ export default function App() {
               ))
             )}
 
-            {!searchQuery.trim() && hasMorePosts && (
+            {postsLoadedOnce && !searchQuery.trim() && hasMorePosts && (
               <button
                 type="button"
                 disabled={loadingMore}
