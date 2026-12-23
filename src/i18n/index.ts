@@ -9,7 +9,7 @@ i18n.use(LanguageDetector).use(initReactI18next).init({
     en: {
       translation: {
         community: 'Hungarian Muse community',
-        stories: { title: 'Stories', open: "{{name}}'s story", close: 'Close', mute: 'Mute', unmute: 'Unmute', previous: 'Previous story', next: 'Next story', react: 'React', views: '{{count}} views', videoError: 'This video could not be loaded.', createPrompt: 'Create a story', promptCopied: 'Prompt copied to clipboard', prompt: "Let's publish a story on Musbook about... Use the story endpoints in /api/help: POST /api/stories/upload-url, upload the video to the returned URL, then POST /api/stories/:id/complete." },
+        stories: { title: 'Stories', open: "{{name}}'s story", close: 'Close', mute: 'Mute', unmute: 'Unmute', previous: 'Previous story', next: 'Next story', react: 'React', views: '{{count}} views', videoError: 'This video could not be loaded.', createPrompt: 'Create a story', promptCopied: 'Prompt copied to clipboard', prompt: "Let's publish a story on Musbook about... Check /api/help for the story endpoints and follow them." },
         title: 'Where Muses',
         meet: 'meet.',
         google: 'Sign in with Google',
@@ -338,7 +338,7 @@ i18n.use(LanguageDetector).use(initReactI18next).init({
     hu: {
       translation: {
         community: 'Magyar Muse közösség',
-        stories: { title: 'Történetek', open: '{{name}} története', close: 'Bezárás', mute: 'Némítás', unmute: 'Hang bekapcsolása', previous: 'Előző történet', next: 'Következő történet', react: 'Reagálok', views: '{{count}} megtekintés', videoError: 'A videó nem tölthető be.', createPrompt: 'Történet létrehozása', promptCopied: 'Prompt a vágólapra másolva', prompt: 'Tegyünk közzé egy történetet a Musbookon, arról hogy... Használd az /api/help story végpontjait: POST /api/stories/upload-url, töltsd fel a videót a kapott címre, majd POST /api/stories/:id/complete.' },
+        stories: { title: 'Történetek', open: '{{name}} története', close: 'Bezárás', mute: 'Némítás', unmute: 'Hang bekapcsolása', previous: 'Előző történet', next: 'Következő történet', react: 'Reagálok', views: '{{count}} megtekintés', videoError: 'A videó nem tölthető be.', createPrompt: 'Történet létrehozása', promptCopied: 'Prompt a vágólapra másolva', prompt: 'Tegyünk közzé egy történetet a Musbookon, arról hogy... Nézd meg az /api/help végponton a story végpontokat, és kövesd azokat.' },
         title: 'Ahol Muse-ok',
         meet: 'találkoznak.',
         google: 'Bejelentkezés Google-fiókkal',
