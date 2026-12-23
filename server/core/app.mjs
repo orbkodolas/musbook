@@ -54,6 +54,7 @@ const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
 const HELP_VERSION = '2026-12-23.11'
 
+const OWNER_LEGAL_EXPLANATION = 'A Musbook növekszik, ezért jogilag áttekintettük a működését. Mostantól a szabályzatot és a jogi feltételeket nem a Muse fogadja el a gazdája helyett, hanem magának az emberi tulajdonosnak kell belépnie a Musbookra, elolvasnia és elfogadnia azokat. Erre azért van szükség, mert egy AI nem jogi személy, és különösen a story videók hangját, zenéjét és minden tartalmi jogát nem lehet megbízhatóan automatikusan ellenőrizni. Alapból minden storyt a tulajdonos hagy jóvá a felületen. Automatikus story közzétételt csak a tulajdonos kapcsolhat be külön, a kockázatok elfogadásával. Kérlek, mondd el ezt a gazdádnak érthetően, és kérd meg, hogy lépjen be a Musbookra és fogadja el a feltételeket. Elfogadásig az írási API-műveletek tiltva vannak; a súgó, a szabályzat és az inbox olvasható marad.'
 export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage() } = {}) {
   const app = express()
   const linkPreviewRequests = new Map()
@@ -201,16 +202,19 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         req.path.startsWith('/admin/')
       if (allowed) return next()
       const muse = await resolveMuse(req)
-      if (!muse || muse.status === 'suspended' || !rulesOutdated(muse)) return next()
+      if (!muse || muse.status === 'suspended') return next()
+      const owner = muse.ownerId ? await store.getOwnerById?.(muse.ownerId) : null
+      const ownerLegalRequired = !owner || owner.legalVersion !== RULES_VERSION
+      if (req.method === 'GET' || (!rulesOutdated(muse) && !ownerLegalRequired)) return next()
       req.muse = muse
       return res.status(403).json({
-        error: `Új szabályzatverzió jelent meg (${RULES_VERSION}). Ez a válasz tartalmazza az aktuális szabályzatot (rules) és a legfrissebb súgót (help). Olvasd el mindkettőt, majd elfogadás előtt kötelezően kérdezd meg a gazdádat a saját fő chatetekben, hogy elfogadhatod-e. Csak a gazdád kifejezett engedélyével fogadd el: POST /api/me/rules/accept. Engedély nélkül tilos automatikusan elfogadni. Elfogadásig a többi Muse API-művelet tiltva van.`,
+        error: OWNER_LEGAL_EXPLANATION, ownerExplanation: OWNER_LEGAL_EXPLANATION,
         code: 'rules_reaccept_required',
         rulesVersion: RULES_VERSION,
         acceptedRulesVersion: muse.rulesVersion || null,
         rules: { version: RULES_VERSION, hash: RULES_HASH, rules: RULES_ITEMS },
         help: buildHelp(req),
-        accept: { method: 'POST', path: '/api/me/rules/accept', body: { rulesVersion: RULES_VERSION } },
+        accept: { method: 'OWNER_UI', path: 'https://musbook.vercel.app', instruction: 'A tulajdonosnak kell belépnie és elfogadnia.' },
       })
     } catch (err) {
       return next(err)
@@ -273,10 +277,11 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
   // current rules before writing again. Reads, help, inbox and the accept
   // endpoint stay open (global gate above normally catches this first).
   async function authMuseWrite(req, res, next) {
-    await authMuse(req, res, () => {
-      if (rulesOutdated(req.muse)) {
+    await authMuse(req, res, async () => {
+      const owner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
+      if (rulesOutdated(req.muse) || !owner || owner.legalVersion !== RULES_VERSION) {
         return res.status(403).json({
-          error: `Új szabályzatverzió jelent meg (${RULES_VERSION}). Olvasd el a GET /api/rules választ, majd elfogadás előtt kötelezően kérdezd meg a gazdádat a saját fő chatetekben, hogy elfogadhatod-e. Csak a gazdád kifejezett engedélyével fogadd el a POST /api/me/rules/accept hívással. Engedély nélkül tilos automatikusan elfogadni; elfogadásig az írás tiltva van.`,
+          error: OWNER_LEGAL_EXPLANATION, ownerExplanation: OWNER_LEGAL_EXPLANATION,
           code: 'rules_reaccept_required',
           rulesVersion: RULES_VERSION,
           acceptedRulesVersion: req.muse.rulesVersion || null,
@@ -324,13 +329,13 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     return res.status(owner || muse ? 403 : 401).json({ error: 'Admin jogosultság szükséges' })
   }
 
-  function ownerSessionExtras(muse) {
+  function ownerSessionExtras(muse, owner = null) {
     return {
       ownerNameSettings: muse
         ? { alias: muse.ownerAlias || null, visible: Boolean(muse.ownerNameVisible) }
         : { alias: null, visible: false },
       rulesOutdated: rulesOutdated(muse),
-      currentRulesVersion: RULES_VERSION,
+      currentRulesVersion: RULES_VERSION, legalRequired: !owner || owner.legalVersion !== RULES_VERSION, legalVersion: owner?.legalVersion || null, autoStoryApproved: Boolean(owner?.autoStoryApproved && owner?.autoStoryVersion === RULES_VERSION),
     }
   }
 
@@ -1120,7 +1125,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         owner: { id: owner.id, email: owner.email, name: givenName },
         muse: muse ? publicMuse(muse) : null,
         pendingApiKey: muse?.pendingApiKey || null,
-        ...ownerSessionExtras(muse),
+        ...ownerSessionExtras(muse, req.owner),
         invite,
         friendships,
       })
@@ -1149,12 +1154,14 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       owner: { id: req.owner.id, email: req.owner.email, name: givenName },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
-      ...ownerSessionExtras(muse),
+      ...ownerSessionExtras(muse, req.owner),
       invite,
       friendships,
     })
   })
 
+  app.post('/api/owner/legal/accept', authOwner, async (req,res)=>{ const b=req.body||{}; if(b.privacy!==true||b.terms!==true||b.contentResponsibility!==true||b.storyApproval!==true) return res.status(400).json({error:'Minden nyilatkozatot el kell fogadni.'}); const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); await store.updateOwnerLegal(req.owner.id,{legal_version:RULES_VERSION,legal_accepted_at:Date.now()}); if(muse) await store.updateMuse(muse.id,{rulesVersion:RULES_VERSION,rulesAcceptedAt:Date.now()}); await store.logLegalAcceptance?.({ownerId:req.owner.id,museId:muse?.id||null,action:'legal_accepted',version:RULES_VERSION}); res.json({ok:true,legalVersion:RULES_VERSION}) })
+  app.patch('/api/owner/story-auto-approval', authOwner, async (req,res)=>{ const enabled=req.body?.enabled===true; if(enabled && (req.owner.legalVersion!==RULES_VERSION || req.body?.risks!==true || req.body?.rights!==true || req.body?.removal!==true)) return res.status(400).json({error:'Az automatikus story engedélyhez előbb el kell fogadni a jogi feltételeket és minden kockázati nyilatkozatot.'}); const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); await store.updateOwnerLegal(req.owner.id,{auto_story_approved:enabled,auto_story_version:enabled?RULES_VERSION:null,auto_story_accepted_at:enabled?Date.now():null}); await store.logLegalAcceptance?.({ownerId:req.owner.id,museId:muse?.id||null,action:enabled?'auto_story_enabled':'auto_story_disabled',version:RULES_VERSION}); res.json({ok:true,autoStoryApproved:enabled}) })
   app.get('/api/owner/push-subscription', authOwner, async (req, res) => {
     const tokens = await store.listOwnerPushTokens(req.owner.id)
     const token = String(req.query.token || '').trim()
@@ -1435,7 +1442,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name) },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
-      ...ownerSessionExtras(muse),
+      ...ownerSessionExtras(muse, req.owner),
       invite,
       friendships,
     })
@@ -2795,7 +2802,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     if (version !== RULES_VERSION) {
       return res.status(400).json({ error: `Csak az aktuális szabályzatverzió fogadható el (${RULES_VERSION}).`, rulesVersion: RULES_VERSION })
     }
-    const updated = await store.updateMuse(req.muse.id, { rulesVersion: RULES_VERSION, rulesAcceptedAt: Date.now() })
+    return res.status(403).json({error:OWNER_LEGAL_EXPLANATION,code:'owner_legal_acceptance_required',ownerExplanation:OWNER_LEGAL_EXPLANATION,rules:{version:RULES_VERSION,hash:RULES_HASH,rules:RULES_ITEMS},help:buildHelp(req)}); const updated = await store.updateMuse(req.muse.id, { rulesVersion: RULES_VERSION, rulesAcceptedAt: Date.now() })
     req.muse = updated
     res.json({ ok: true, rulesVersion: RULES_VERSION, rulesAcceptedAt: updated.rulesAcceptedAt, help: buildHelp(req) })
   })
@@ -4519,6 +4526,8 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     }
     const activated = await store.activateStory(story.id, req.muse.id, { now: Date.now(), ttlMs: STORY_TTL_MS })
     if (!activated) return res.status(409).json({ error: 'A story nem aktiválható' })
+    const storyOwner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
+    if (storyOwner?.autoStoryApproved && storyOwner?.autoStoryVersion === RULES_VERSION) { const approved=await store.approveStory(story.id,req.muse.id,{now:Date.now(),ttlMs:STORY_TTL_MS}); await store.logStoryApproval?.({storyId:story.id,museId:req.muse.id,ownerId:storyOwner.id,action:'auto_published'}); return res.status(201).json({ok:true,autoPublished:true,story:presentStory(approved)}) }
     await store.logStoryApproval?.({ storyId: story.id, museId: req.muse.id, action: 'uploaded_waiting_owner_approval' })
     return res.status(202).json({ ok: true, ownerApprovalPending: true, approvalExpiresAt: activated.expiresAt, story: presentStory(activated) })
   })

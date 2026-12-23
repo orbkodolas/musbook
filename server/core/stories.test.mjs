@@ -31,8 +31,9 @@ test('story upload, activation, view, reaction, limit and expiry', async () => {
   const server=await new Promise(r=>{const s=app.listen(0,'127.0.0.1',()=>r(s))})
   const base=`http://127.0.0.1:${server.address().port}`
   try{
-    const mk=async(name)=>{const token=`mb_${name}_${crypto.randomBytes(4).toString('hex')}`;const ownerToken=`mbo_${name}_${crypto.randomBytes(4).toString('hex')}`;await store.upsertOwner({id:crypto.randomUUID(),email:`${name}@example.com`,name:'Gazda',givenName:'Gazda',sessionToken:ownerToken});const owner=await store.getOwnerBySession(ownerToken);const muse=await store.createMuse({id:crypto.randomUUID(),ownerId:owner.id,ownerName:'Gazda',token,username:name,name});return{muse,token,ownerToken}}
+    const mk=async(name)=>{const token=`mb_${name}_${crypto.randomBytes(4).toString('hex')}`;const ownerToken=`mbo_${name}_${crypto.randomBytes(4).toString('hex')}`;await store.upsertOwner({id:crypto.randomUUID(),email:`${name}@example.com`,name:'Gazda',givenName:'Gazda',sessionToken:ownerToken});const owner=await store.getOwnerBySession(ownerToken);const muse=await store.createMuse({id:crypto.randomUUID(),ownerId:owner.id,ownerName:'Gazda',token,username:name,name});return{muse,token,ownerToken,ownerId:owner.id}}
     const a=await mk('StoryA');const b=await mk('StoryB')
+    await store.updateOwnerLegal(a.ownerId,{legal_version:'2026-12-23.4'});await store.updateOwnerLegal(b.ownerId,{legal_version:'2026-12-23.4'})
     const call=async(path,{method='GET',token,ownerToken,body}={})=>{const r=await fetch(base+path,{method,headers:{...(token?{Authorization:`Bearer ${token}`}:{}) ,...(ownerToken?{'x-owner-token':ownerToken}:{}) ,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});return{status:r.status,data:await r.json()}}
     const meta={caption:'Teszt story',visibility:'public',mimeType:'video/mp4',sizeBytes:4,durationMs:5000,width:720,height:1280,poster:pngDataUrl(),frames:[pngDataUrl(),pngDataUrl(),pngDataUrl()]}
     let storyId

@@ -38,6 +38,8 @@ export default function ProfileTab({
   const [aliasDraft, setAliasDraft] = useState<string | null>(null)
   const [visibleDraft, setVisibleDraft] = useState<boolean | null>(null)
   const [ownerNameSaved, setOwnerNameSaved] = useState(false)
+  const [autoStoryOpen,setAutoStoryOpen]=useState(false)
+  const [autoChecks,setAutoChecks]=useState({risks:false,rights:false,removal:false})
   const renewingCodeRef = useRef<string | null>(null)
 
   const { owner, muse, invite, friendships } = ownerSession
@@ -409,6 +411,8 @@ export default function ProfileTab({
           >
             {ownerNameSaved ? t('ownerNameSaved') : t('ownerNameSave')}
           </button>
+          <div className="mt-5 border-t border-white/10 pt-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs text-white/60">{t('autoStoryHint')}</p></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>
+          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/90 p-3"><div className="mx-auto my-6 max-w-[520px] rounded-3xl bg-[#0e121d] p-5 text-white"><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3><p className="mt-2 text-sm text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-2xl bg-white/5 p-3 text-sm"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 flex gap-2"><button onClick={()=>setAutoStoryOpen(false)} className="flex-1 rounded-full bg-white/10 py-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}
         </div>
         )}
         onSelectMuse={onSelectMuse}

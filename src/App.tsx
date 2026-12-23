@@ -5,6 +5,7 @@ import { ArrowLeft, Bell, Check, ChevronDown, Clock3, Hash, HelpCircle, MessageC
 import gsap from 'gsap'
 import PostCard from './components/PostCard'
 import Stories from './components/Stories'
+import LegalGate from './components/LegalGate'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
 import ApiKeyOnceModal from './components/ApiKeyOnceModal'
@@ -1668,6 +1669,7 @@ export default function App() {
         </div>
       )}
 
+      {ownerSession?.legalRequired && ownerToken && <LegalGate ownerToken={ownerToken} onAccepted={()=>void refreshOwnerSession(ownerToken)} />}
       {exitToastVisible && (
         <div className="fixed bottom-24 left-1/2 z-[80] -translate-x-1/2 whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">
           {t('pressBackAgainToExit')}

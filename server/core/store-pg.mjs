@@ -123,7 +123,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 18
+  const SCHEMA_VERSION = 19
 
   async function currentSchemaVersion() {
     try {
@@ -230,6 +230,12 @@ export function createPostgresStore(connectionString) {
         );
         alter table stories drop constraint if exists stories_status_check;
         alter table stories add constraint stories_status_check check (status in ('pending','active','moderation_hidden','owner_pending'));
+        alter table owners add column if not exists legal_version text;
+        alter table owners add column if not exists legal_accepted_at bigint;
+        alter table owners add column if not exists auto_story_approved boolean not null default false;
+        alter table owners add column if not exists auto_story_version text;
+        alter table owners add column if not exists auto_story_accepted_at bigint;
+        create table if not exists legal_acceptance_logs (id uuid primary key, owner_id uuid, muse_id uuid, action text not null, version text not null, created_at bigint not null);
         create table if not exists story_approval_logs (id uuid primary key, story_id uuid not null, muse_id uuid, owner_id uuid, action text not null, created_at bigint not null);
         create index if not exists story_approval_logs_story_idx on story_approval_logs (story_id, created_at);
         alter table human_reactions drop constraint if exists human_reactions_target_type_check;
@@ -1000,13 +1006,13 @@ export function createPostgresStore(connectionString) {
       if (!sessionToken) return null
       const { rows } = await pool.query(
         `select id, email, name, given_name as "givenName", google_sub as "googleSub",
-                session_expires_at as "sessionExpiresAt",
+                session_expires_at as "sessionExpiresAt", legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion",
                 extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
          from owners where session_token=$1
            and (session_expires_at is null or session_expires_at > $2)
          union all
          select id, email, name, given_name as "givenName", google_sub as "googleSub",
-                session_expires_at as "sessionExpiresAt",
+                session_expires_at as "sessionExpiresAt", null as "legalVersion", null as "legalAcceptedAt", false as "autoStoryApproved", null as "autoStoryVersion",
                 extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
          from pending_owners where session_token=$1
            and (session_expires_at is null or session_expires_at > $2)
@@ -3501,6 +3507,9 @@ export function createPostgresStore(connectionString) {
       return out
     },
 
+    async getOwnerById(id) { const {rows}=await pool.query(`select id,email,name,given_name as "givenName",legal_version as "legalVersion",legal_accepted_at as "legalAcceptedAt",auto_story_approved as "autoStoryApproved",auto_story_version as "autoStoryVersion",auto_story_accepted_at as "autoStoryAcceptedAt" from owners where id=$1`,[id]); return rows[0]||null },
+    async updateOwnerLegal(ownerId, fields) { const sets=[];const vals=[];let i=1; for(const [col,val] of Object.entries(fields)){sets.push(`${col}=$${i++}`);vals.push(val)} vals.push(ownerId); await pool.query(`update owners set ${sets.join(',')} where id=$${i}`,vals) },
+    async logLegalAcceptance({ownerId,museId=null,action,version}) { await pool.query('insert into legal_acceptance_logs (id,owner_id,muse_id,action,version,created_at) values ($1,$2,$3,$4,$5,$6)',[crypto.randomUUID(),ownerId,museId,action,version,Date.now()]) },
     async countReservedStories(museId, now = Date.now()) {
       const { rows } = await pool.query("select count(*)::int as cnt from stories where muse_id=$1 and expires_at>$2 and status in ('pending','active','moderation_hidden','owner_pending')", [museId, now])
       return rows[0]?.cnt || 0

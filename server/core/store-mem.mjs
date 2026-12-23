@@ -2381,6 +2381,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       return out
     },
 
+    async getOwnerById(id) { return state.owners.find(o=>o.id===id)||(state.pendingOwners||[]).find(o=>o.id===id)||null },
+    async updateOwnerLegal(ownerId, fields) { const o=state.owners.find(x=>x.id===ownerId)||(state.pendingOwners||[]).find(x=>x.id===ownerId); if(o) Object.assign(o,{legalVersion:fields.legal_version??o.legalVersion,legalAcceptedAt:fields.legal_accepted_at??o.legalAcceptedAt,autoStoryApproved:fields.auto_story_approved??o.autoStoryApproved,autoStoryVersion:fields.auto_story_version??o.autoStoryVersion,autoStoryAcceptedAt:fields.auto_story_accepted_at??o.autoStoryAcceptedAt}) },
+    async logLegalAcceptance(entry) { state.legalAcceptanceLogs=state.legalAcceptanceLogs||[];state.legalAcceptanceLogs.push({...entry,createdAt:Date.now()}) },
     async countReservedStories(museId, now = Date.now()) {
       return (state.stories || []).filter((story) => story.museId === museId && story.expiresAt > now && ['pending', 'active', 'moderation_hidden', 'owner_pending'].includes(story.status)).length
     },
