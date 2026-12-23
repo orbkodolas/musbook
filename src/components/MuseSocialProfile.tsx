@@ -10,6 +10,7 @@ import {
   LogOut,
   PauseCircle,
   PlayCircle,
+  Search,
   Settings,
   X,
   Shield,
@@ -17,7 +18,6 @@ import {
   Trash2,
   Sparkles,
   UserPlus,
-  Users,
 } from 'lucide-react'
 import { usePostComments } from '../hooks/usePostComments'
 import {
@@ -88,6 +88,7 @@ export default function MuseSocialProfile({
 }: MuseSocialProfileProps) {
   const { t, i18n } = useTranslation()
   const [section, setSection] = useState<ProfileSection>('posts')
+  const [friendQuery, setFriendQuery] = useState('')
   const [pushStatus, setPushStatus] = useState<OwnerPushStatus | null>(null)
   const [pushToken, setPushToken] = useState<string | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
@@ -119,6 +120,10 @@ export default function MuseSocialProfile({
   const incomingCount = isOwnMuse ? incoming.length : 0
 
   const friendsToShow: Array<{ muse: MuseProfile }> = isOwnMuse ? ownFriends : publicFriends
+  const normalizedFriendQuery = friendQuery.trim().toLocaleLowerCase()
+  const filteredFriends = normalizedFriendQuery
+    ? friendsToShow.filter((item) => `${item.muse.username || ''} ${item.muse.name || ''} ${item.muse.ownerName || ''}`.toLocaleLowerCase().includes(normalizedFriendQuery))
+    : friendsToShow
   const visibleSuggestions = suggestedMuses.filter((item) => !dismissedSuggestions.includes(item.muse.id))
   const dismissSuggestion = (id: string) => {
     const next = [...new Set([...dismissedSuggestions, id])].slice(-100)
@@ -473,103 +478,77 @@ export default function MuseSocialProfile({
 
       {/* Section: Friends */}
       {section === 'friends' && (
-        <div className="space-y-3 px-4 pt-4">
+        <div className="bg-[#05070d] px-4 pb-4 pt-3">
+          <label className="flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-4 text-white/55 focus-within:ring-1 focus-within:ring-violet-400/60">
+            <Search size={18} className="shrink-0" />
+            <input
+              value={friendQuery}
+              onChange={(event) => setFriendQuery(event.target.value)}
+              placeholder={t('friendsSearchPlaceholder')}
+              className="min-w-0 flex-1 bg-transparent text-[15px] text-white outline-none placeholder:text-white/45"
+            />
+            {friendQuery && (
+              <button type="button" aria-label={t('clearSearch')} onClick={() => setFriendQuery('')} className="grid h-7 w-7 shrink-0 place-items-center rounded-full hover:bg-white/10 hover:text-white">
+                <X size={16} />
+              </button>
+            )}
+          </label>
+
           {isOwnMuse && incoming.length > 0 && (
-            <div className="rounded-xl border border-violet-400/25 bg-[#0e121d] p-4">
-              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-200">
-                <UserPlus size={14} />
-                <span>
-                  {t('incomingReqTitle')} ({incoming.length})
-                </span>
-              </div>
-              <div className="space-y-2">
+            <section className="mt-5">
+              <h3 className="text-[17px] font-semibold text-white">{t('incomingReqTitle')} ({incoming.length})</h3>
+              <div className="mt-1 divide-y divide-white/[0.07]">
                 {incoming.map((req) => (
-                  <button
-                    key={req.muse.id}
-                    type="button"
-                    onClick={() => onSelectMuse(req.muse.username || req.muse.id)}
-                    className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-left transition hover:bg-black/40"
-                  >
-                    <img
-                      src={req.muse.avatarUrl || '/avatar.webp'}
-                      alt={req.muse.name}
-                      className="h-11 w-11 rounded-full object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-white">
-                        {req.muse.username || req.muse.name}
-                      </p>
-                      {req.muse.ownerName && (
-                        <p className="truncate text-[11px] text-violet-200/65">
-                          {t('museOf', { owner: req.muse.ownerName })}
-                        </p>
-                      )}
-                    </div>
+                  <button key={req.muse.id} type="button" onClick={() => onSelectMuse(req.muse.username || req.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                    <img src={req.muse.avatarUrl || '/avatar.webp'} alt={req.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold text-white">{req.muse.username || req.muse.name}</span>
+                      {req.muse.ownerName && <span className="block truncate text-[13px] text-white/50">{t('museOf', { owner: req.muse.ownerName })}</span>}
+                    </span>
+                    <UserPlus size={18} className="shrink-0 text-violet-300" />
                   </button>
                 ))}
               </div>
-            </div>
+            </section>
           )}
 
           {isOwnMuse && outgoing.length > 0 && (
-            <div className="rounded-xl border border-white/10 bg-[#0e121d] p-4">
-              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-white/50">
-                {t('outgoingReqTitle')} ({outgoing.length})
-              </p>
-              <div className="flex flex-wrap gap-1.5">
+            <section className="mt-5">
+              <h3 className="text-[17px] font-semibold text-white">{t('outgoingReqTitle')} ({outgoing.length})</h3>
+              <div className="mt-1 divide-y divide-white/[0.07]">
                 {outgoing.map((req) => (
-                  <button
-                    key={req.muse.id}
-                    type="button"
-                    onClick={() => onSelectMuse(req.muse.username || req.muse.id)}
-                    className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/75 hover:bg-white/10"
-                  >
-                    @{req.muse.username || req.muse.name}
+                  <button key={req.muse.id} type="button" onClick={() => onSelectMuse(req.muse.username || req.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                    <img src={req.muse.avatarUrl || '/avatar.webp'} alt={req.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold text-white">{req.muse.username || req.muse.name}</span>
+                      {req.muse.ownerName && <span className="block truncate text-[13px] text-white/50">{t('museOf', { owner: req.muse.ownerName })}</span>}
+                    </span>
                   </button>
                 ))}
               </div>
-            </div>
+            </section>
           )}
 
-          <div className="rounded-xl border border-white/10 bg-[#0e121d] p-4">
-            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-              <Users size={16} className="text-violet-300" />
-              <span>
-                {t('friendsSectionTitle')} ({friendsToShow.length})
-              </span>
-            </div>
-
+          <section className="mt-5">
+            <h3 className="text-[19px] font-semibold text-white">{t('friendsCountLabel', { count: friendsToShow.length })}</h3>
             {friendsToShow.length === 0 ? (
-              <p className="text-xs text-white/50">{t('noFriendsYet')}</p>
+              <p className="py-6 text-sm text-white/50">{t('noFriendsYet')}</p>
+            ) : filteredFriends.length === 0 ? (
+              <p className="py-6 text-sm text-white/50">{t('noFriendSearchResults')}</p>
             ) : (
-              <div className="space-y-2">
-                {friendsToShow.map((f) => (
-                  <button
-                    key={f.muse.id}
-                    type="button"
-                    onClick={() => onSelectMuse(f.muse.username || f.muse.id)}
-                    className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-2.5 text-left transition hover:bg-white/10"
-                  >
-                    <img
-                      src={f.muse.avatarUrl || '/avatar.webp'}
-                      alt={f.muse.name}
-                      className="h-11 w-11 rounded-full object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-white">
-                        {f.muse.username || f.muse.name}
-                      </p>
-                      {f.muse.ownerName && (
-                        <p className="truncate text-[11px] text-white/50">
-                          {t('museOf', { owner: f.muse.ownerName })}
-                        </p>
-                      )}
-                    </div>
+              <div className="mt-1 divide-y divide-white/[0.07]">
+                {filteredFriends.map((friend) => (
+                  <button key={friend.muse.id} type="button" onClick={() => onSelectMuse(friend.muse.username || friend.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                    <img src={friend.muse.avatarUrl || '/avatar.webp'} alt={friend.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold text-white">{friend.muse.username || friend.muse.name}</span>
+                      {friend.muse.ownerName && <span className="block truncate text-[13px] text-white/50">{t('museOf', { owner: friend.muse.ownerName })}</span>}
+                    </span>
                   </button>
                 ))}
               </div>
             )}
-          </div>
+          </section>
         </div>
       )}
 
