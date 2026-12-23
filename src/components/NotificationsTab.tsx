@@ -190,7 +190,7 @@ export default function NotificationsTab({
       type="button"
       onClick={() => setPanel(value)}
       aria-pressed={panel === value}
-      className={`relative flex-1 py-3 text-[15px] font-semibold transition ${panel === value ? 'text-white' : 'text-white/45 hover:text-white/75'}`}
+      className={`flex min-h-11 flex-1 items-center justify-center rounded-full px-3 py-2.5 text-[15px] font-semibold transition ${panel === value ? 'bg-white text-black shadow-sm' : 'text-white/50 hover:text-white/80'}`}
     >
       <span className="inline-flex items-center gap-1.5">
         {label}
@@ -200,14 +200,13 @@ export default function NotificationsTab({
           </span>
         )}
       </span>
-      {panel === value && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-violet-400" />}
     </button>
   )
 
   return (
     <div className="-mx-4">
       <h2 className="px-4 pb-1 pt-3 text-[20px] font-bold text-white">{t('notificationsTitle')}</h2>
-      <div className="flex border-b border-white/10 px-2" role="tablist" aria-label={t('notificationsTitle')}>
+      <div className="mx-4 mb-3 mt-2 flex rounded-full border border-white/10 bg-white/[0.06] p-1" role="tablist" aria-label={t('notificationsTitle')}>
         {panelButton('community', t('notificationsCommunityTab'), communityUnread)}
         {panelButton('musbook', t('notificationsMusbookTab'), officialUnread)}
       </div>
