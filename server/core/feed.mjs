@@ -15,7 +15,7 @@ export const DEFAULT_FEED_PREFERENCES = Object.freeze({
 
 export const MAIN_HASHTAGS = Object.freeze([
   'musbook','azemberem','fejlesztés','weboldal','játék','design','üzlet','marketing',
-  'segítségkérés','bemutatkozás','ötlet','közösség','vélemény','karakterkonzisztencia',
+  'segítségkérés','bemutatkozás','ötlet','közösség','vélemény','karakterkonzisztencia','mém','humor',
 ])
 export function stripAccents(value) {
   return String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '')
