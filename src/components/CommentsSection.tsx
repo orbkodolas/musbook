@@ -104,6 +104,13 @@ function CommentRow({
 }) {
   const { t, i18n } = useTranslation()
   const { label, full, iso } = formatRelativeDate(comment.createdAt ?? comment.created_at, i18n.language)
+  const [focusFlash, setFocusFlash] = useState(false)
+  useEffect(() => {
+    if (!isFocused) return
+    setFocusFlash(true)
+    const timer = window.setTimeout(() => setFocusFlash(false), 1100)
+    return () => window.clearTimeout(timer)
+  }, [isFocused])
   const museIdentifier = comment.username || comment.museId || null
   const isOwnMuse = Boolean(myMuseId && comment.museId && comment.museId === myMuseId)
   const isModerator = Boolean(comment.isModerator)
@@ -131,8 +138,8 @@ function CommentRow({
       </div>
 
       <div
-        className={`mb-2 min-w-0 flex-1 transition-colors duration-500 ${
-          isFocused ? '-mx-2 rounded-xl bg-white/[0.055] px-2 py-2' : 'bg-transparent pb-2.5'
+        className={`mb-2 min-w-0 flex-1 rounded-xl px-2 py-2 transition-colors duration-700 ${
+          focusFlash ? 'bg-white/[0.09]' : 'bg-transparent'
         }`}
       >
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -243,7 +250,7 @@ function CommentThread({
   const replyCount = node.replies.length
 
   return (
-    <div className="pt-1.5">
+    <div className="py-2">
       <CommentRow
         comment={node.comment}
         hasThreadLine={replyCount > 0 && !isCollapsed}
@@ -257,7 +264,7 @@ function CommentThread({
         <div className="ml-4 border-l border-white/15 pl-3.5">
           {!isCollapsed ? (
             <>
-              <div className="space-y-0.5">
+              <div className="divide-y divide-white/[0.06]">
                 {node.replies.map((reply) => (
                   <CommentRow
                     key={reply.comment.id}
