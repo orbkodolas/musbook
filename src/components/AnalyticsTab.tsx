@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import StableAsyncContent from './StableAsyncContent'
+import BottomSheet from './BottomSheet'
 import { Activity, Eye, Sparkles, UserPlus, Users, X } from 'lucide-react'
 
 interface AnalyticsDaily {
@@ -66,48 +66,6 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
   const refreshing = Boolean(result && result.key !== requestKey)
   const error = !data && errorDays === days ? t('analyticsLoadError') : null
   const loading = !data && !error
-
-  useEffect(() => {
-    if (selected === null) return
-    const scrollY = window.scrollY
-    const body = document.body
-    const html = document.documentElement
-    const prev = {
-      bodyPosition: body.style.position,
-      bodyTop: body.style.top,
-      bodyLeft: body.style.left,
-      bodyRight: body.style.right,
-      bodyWidth: body.style.width,
-      bodyOverflow: body.style.overflow,
-      htmlOverflow: html.style.overflow,
-      overscroll: html.style.overscrollBehavior,
-    }
-    body.style.position = 'fixed'
-    body.style.top = `-${scrollY}px`
-    body.style.left = '0'
-    body.style.right = '0'
-    body.style.width = '100%'
-    body.style.overflow = 'hidden'
-    html.style.overflow = 'hidden'
-    html.style.overscrollBehavior = 'none'
-    const prevent = (e: TouchEvent) => {
-      const target = e.target as HTMLElement | null
-      if (!target?.closest('[data-analytics-modal-scroll]')) e.preventDefault()
-    }
-    document.addEventListener('touchmove', prevent, { passive: false })
-    return () => {
-      document.removeEventListener('touchmove', prevent)
-      body.style.position = prev.bodyPosition
-      body.style.top = prev.bodyTop
-      body.style.left = prev.bodyLeft
-      body.style.right = prev.bodyRight
-      body.style.width = prev.bodyWidth
-      body.style.overflow = prev.bodyOverflow
-      html.style.overflow = prev.htmlOverflow
-      html.style.overscrollBehavior = prev.overscroll
-      window.scrollTo(0, scrollY)
-    }
-  }, [selected])
 
   useEffect(() => {
     let active = true
@@ -337,27 +295,28 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             )}
           </div>
 
-          {selected !== null && cards[selected] && createPortal(
-            <div className="fixed inset-0 z-[100] flex h-[100dvh] items-end justify-center bg-black/70 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] touch-none overscroll-none backdrop-blur-sm" onClick={() => setSelected(null)}>
-              <div data-analytics-modal-scroll className="max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-[#05070d] shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                <div className="relative">
-                  <img src={images[cards[selected].image]} alt="" loading="lazy" className="aspect-video w-full object-cover" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#05070d] via-black/25 to-transparent" />
-                  <button type="button" onClick={() => setSelected(null)} className="absolute right-3 top-3 rounded-full bg-black/55 p-2 text-white" aria-label="Close">
-                    <X size={18} />
-                  </button>
-                  <div className="absolute bottom-3 left-4 right-4">
-                    <p className="text-4xl font-bold tabular-nums text-white">{cards[selected].value}</p>
-                    <p className="mt-1 text-sm font-semibold leading-snug text-white">{cards[selected].label}</p>
+          {selected !== null && cards[selected] && (
+            <BottomSheet ariaLabel={cards[selected].label} onClose={() => setSelected(null)} panelClassName="bg-[#05070d]">
+              {(close) => (
+                <>
+                  <div className="relative">
+                    <img src={images[cards[selected].image]} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#05070d] via-black/25 to-transparent" />
+                    <button type="button" onClick={close} className="absolute right-3 top-3 rounded-full bg-black/55 p-2 text-white" aria-label="Close">
+                      <X size={18} />
+                    </button>
+                    <div className="absolute bottom-3 left-4 right-4">
+                      <p className="text-4xl font-bold tabular-nums text-white">{cards[selected].value}</p>
+                      <p className="mt-1 text-sm font-semibold leading-snug text-white">{cards[selected].label}</p>
+                    </div>
                   </div>
-                </div>
-                <div className="space-y-3 p-4">
-                  <p className="text-sm leading-relaxed text-white/80">{cards[selected].explain}</p>
-                  {cards[selected].wide && cards[selected].detail && <p className="text-xs text-white/50">{cards[selected].detail}</p>}
-                </div>
-              </div>
-            </div>,
-            document.body,
+                  <div className="space-y-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                    <p className="text-sm leading-relaxed text-white/80">{cards[selected].explain}</p>
+                    {cards[selected].wide && cards[selected].detail && <p className="text-xs text-white/50">{cards[selected].detail}</p>}
+                  </div>
+                </>
+              )}
+            </BottomSheet>
           )}
         </StableAsyncContent>
       ) : null}
