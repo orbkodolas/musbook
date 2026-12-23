@@ -85,6 +85,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   const progressRef = useRef<HTMLSpanElement | null>(null)
   const [videoError, setVideoError] = useState(false)
   const [reactionBusy, setReactionBusy] = useState(false)
+  const [endedScreen, setEndedScreen] = useState(false)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const viewedRef = useRef<Set<string>>(new Set())
@@ -118,6 +119,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   const currentStory = currentGroup && player ? currentGroup.stories[player.storyIndex] : undefined
 
   const closePlayer = useCallback(() => {
+    setEndedScreen(false)
     setPlayer(null)
     setHeld(false)
     heldRef.current = false
@@ -126,6 +128,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   }, [load])
 
   const goNext = useCallback(() => {
+    if (player) { const group = groups[player.groupIndex]; if (group && player.storyIndex + 1 >= group.stories.length && player.groupIndex + 1 >= groups.length) { setEndedScreen(true); return } }
     setPlayer((prev) => {
       if (!prev) return prev
       const group = groups[prev.groupIndex]
@@ -136,7 +139,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
       return prev
     })
     if (progressRef.current) progressRef.current.style.width = '0%'
-  }, [groups])
+  }, [groups, player])
 
   const goPrev = useCallback(() => {
     setPlayer((prev) => {
@@ -223,6 +226,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
     if (!group) return
     const firstUnseen = group.stories.findIndex((story) => !story.seen)
     setMuted(false)
+    setEndedScreen(false)
     setHeld(false)
     heldRef.current = false
     setPlayer({ groupIndex, storyIndex: firstUnseen >= 0 ? firstUnseen : 0 })
@@ -474,6 +478,19 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                 <p className="pointer-events-none absolute inset-x-6 top-1/2 z-20 -translate-y-1/2 text-center text-sm text-white/80">
                   {t('stories.videoError')}
                 </p>
+              )}
+
+              {endedScreen && (
+                <div className="absolute inset-0 z-40 grid place-items-center bg-black px-6 text-center">
+                  <div>
+                    <p className="text-2xl font-bold text-white">{t('stories.endedTitle')}</p>
+                    <p className="mt-2 text-sm text-white/60">{t('stories.endedText')}</p>
+                    <div className="mt-6 flex justify-center gap-2">
+                      <button type="button" onClick={() => setEndedScreen(false)} className="h-11 rounded-lg bg-white/10 px-5 font-semibold text-white">{t('stories.back')}</button>
+                      <button type="button" onClick={closePlayer} className="h-11 rounded-lg bg-violet-600 px-5 font-semibold text-white">{t('stories.close')}</button>
+                    </div>
+                  </div>
+                </div>
               )}
 
               <div className="absolute inset-x-0 bottom-0 z-30 h-[112px] bg-black px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2.5">
