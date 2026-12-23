@@ -402,7 +402,7 @@ export default function MuseSocialProfile({
         <section className="border-b border-white/10 bg-[#0a0e17] px-4 py-4">
           <h3 className="text-[15px] font-semibold text-white">{t('suggestedMusesTitle')}</h3>
           <p className="mt-0.5 text-xs text-white/50">{t('suggestedMusesDesc')}</p>
-          <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 before:w-0 before:shrink-0 before:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {visibleSuggestions.map((item) => (
               <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl border border-white/10 bg-[#121827] p-3 text-center">
                 <button
@@ -437,7 +437,7 @@ export default function MuseSocialProfile({
 
       {/* Section: Posts */}
       {section === 'posts' && (
-        <div>
+        <div className="px-4">
           {postsLoading && posts.length === 0 ? (
             <div className="space-y-3">
               {[0, 1].map((idx) => (
