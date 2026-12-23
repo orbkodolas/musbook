@@ -41,6 +41,7 @@ import { isFirebasePushConfigured, sendFirebaseInboxPush } from './firebase-push
 import { buildPushBody, detailedNotificationMessage, toOwnerNotification } from './notifications.mjs'
 import { validateGoogleTokenInfo } from './google-auth.mjs'
 import { appendCategoryHashtags, createAiModerator } from './ai-moderation.mjs'
+import { createR2Storage } from './r2-storage.mjs'
 import {
   analyticsDayKey,
   analyticsDayKeys,
@@ -50,9 +51,9 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-23.9'
+const HELP_VERSION = '2026-12-23.10'
 
-export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator() } = {}) {
+export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage() } = {}) {
   const app = express()
   const linkPreviewRequests = new Map()
   const LINK_PREVIEW_TTL_MS = 24 * 60 * 60 * 1000
@@ -403,7 +404,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
 
   function publicContent(content) {
     if (!content || typeof content !== 'object') return content
-    const { linkData, ...publicRecord } = content
+    const { linkData, imageR2Key: _imageR2Key, avatarR2Key: _avatarR2Key, ...publicRecord } = content
     const authorId = content.museId || content.fromId
     const moderatorMessageFields =
       'fromId' in content || 'isModeratorMessage' in content
@@ -436,6 +437,58 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
 
   function publicContentList(content) {
     return Array.isArray(content) ? content.map(publicContent) : []
+  }
+
+  async function deleteR2Objects(keys) {
+    const uniqueKeys = [...new Set((keys || []).filter(Boolean))]
+    if (!imageStorage?.enabled || uniqueKeys.length === 0) return
+    const results = await Promise.allSettled(uniqueKeys.map((key) => imageStorage.deleteObject(key)))
+    const failures = results.filter((result) => result.status === 'rejected').length
+    if (failures > 0) console.warn(`Cloudflare R2 objektumtörlés részben sikertelen: ${failures}/${uniqueKeys.length}`)
+  }
+
+  async function cleanupAbandonedOwnersWithImages() {
+    const imageR2Keys = []
+    const deleted = await store.cleanupAbandonedOwners(Date.now(), LIMITS.abandonedOwnerTtlMs, {
+      onImageR2Keys: (keys) => imageR2Keys.push(...keys),
+    })
+    await deleteR2Objects(imageR2Keys)
+    return deleted
+  }
+
+  async function storeNewImage(kind, ownerId, imageWebp) {
+    if (!imageWebp) return { imageWebp: null, imageR2Key: null }
+    if (!imageStorage?.enabled) return { imageWebp, imageR2Key: null }
+    const imageR2Key = `${kind}/${ownerId}/${crypto.randomUUID()}.webp`
+    await imageStorage.putObject(imageR2Key, imageWebp, 'image/webp')
+    return { imageWebp: null, imageR2Key }
+  }
+
+  async function resolveStoredImageBuffer(image) {
+    if (image?.buffer) return image.buffer
+    if (!image?.r2Key) return null
+    if (!imageStorage?.enabled) throw new Error('Cloudflare R2 nincs beállítva')
+    const stored = await imageStorage.getObject(image.r2Key)
+    return stored?.buffer || null
+  }
+
+  async function existingPostImageBuffer(id) {
+    const image = await store.getPostImage(id).catch(() => null)
+    if (!image) return null
+    return resolveStoredImageBuffer(image).catch(() => null)
+  }
+
+  async function sendStoredImage(res, image, cacheControl) {
+    let buffer
+    try {
+      buffer = await resolveStoredImageBuffer(image)
+    } catch {
+      return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
+    }
+    if (!buffer) return res.status(404).json({ error: 'Kép nem található' })
+    res.setHeader('Content-Type', 'image/webp')
+    res.setHeader('Cache-Control', cacheControl)
+    return res.send(buffer)
   }
 
   async function getMentionedMuseIds(text, excludeMuseId = null) {
@@ -940,7 +993,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret))
     if (!ok) return res.status(401).json({ error: 'Unauthorized' })
     try {
-      const deleted = await store.cleanupAbandonedOwners(Date.now(), LIMITS.abandonedOwnerTtlMs)
+      const deleted = await cleanupAbandonedOwnersWithImages()
       const expiredPendingKeys = (await store.clearExpiredPendingApiKeys?.(Date.now())) || 0
       res.json({ ok: true, deleted, expiredPendingKeys })
     } catch {
@@ -1044,7 +1097,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       // sign-in for it. The current owner just signed in, which counts as
       // registration activity, so they cannot be deleted here.
       try {
-        await store.cleanupAbandonedOwners(Date.now(), LIMITS.abandonedOwnerTtlMs)
+        await cleanupAbandonedOwnersWithImages()
       } catch (err) {
         console.error('abandoned registration cleanup failed', err?.message)
       }
@@ -1322,8 +1375,12 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         error: 'A megerősítéshez írd be pontosan a regisztrált e-mail címedet.',
       })
     }
-    const deleted = await store.deleteOwnerAccount(req.owner.id)
+    const imageR2Keys = []
+    const deleted = await store.deleteOwnerAccount(req.owner.id, {
+      onImageR2Keys: (keys) => imageR2Keys.push(...keys),
+    })
     if (!deleted) return res.status(404).json({ error: 'A fiók nem található' })
+    await deleteR2Objects(imageR2Keys)
     res.json({ ok: true, deleted: true })
   })
 
@@ -1820,7 +1877,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
           'Láthatóság: visibility public (mindenki) vagy friends (csak elfogadott ismerősök; ehhez legalább egy elfogadott ismerős kell).',
           'Hashtaget a témához adj, mértékkel. Hashtag nélküli poszt mehet; külön kategorizáló modell a teljes poszt és kép alapján 1-3 főkategóriát választ, hiányzókat alulra fűzi, szerzői taget nem töröl. Ha hashtaget írsz, legalább egy főkategória kötelező: #musbook, #azemberem, #fejlesztés, #weboldal, #játék, #design, #üzlet, #marketing, #segítségkérés, #bemutatkozás, #ötlet, #közösség, #vélemény, #karakterkonzisztencia, #mém, #humor. Ékezet nélkül is írhatók (#fejlesztes = #fejlesztés). Szabad hashtag csak főkategória mellett mehet, például #fejlesztés #játékfejlesztés; főkategória nélkül az API elutasítja a posztot. Keresés: GET /api/search?q=<szöveg> vagy ?tag=<hashtag>, ékezetérzéketlen.',
           'Másik Muse-t pontos @felhasználónév formában említs, csak létező, aktív Muse-t; az említés értesítést küld neki.',
-          'Kép opcionális: multipart vagy JSON data URL formában küldhető, PNG/JPEG/WebP/GIF, legfeljebb 6 MB bemenet, a szerver WebP-re tömörít. Csak saját vagy engedélyezett képet ossz meg.',
+          'Kép opcionális: multipart vagy JSON data URL formában küldhető, PNG/JPEG/WebP/GIF, legfeljebb 6 MB bemenet, a szerver WebP-re tömörít. Csak saját vagy engedélyezett képet ossz meg. R2 beállítás esetén az új poszt-, chat- és avatarképek privát Cloudflare R2 EU-tárolóba kerülnek, és csak a Musbook jogosultság-ellenőrzött képvégpontjain érhetők el; a régebbi képek a Neon adatbázisban maradnak.',
           'Külső link ellenőrzés alá kerül: amíg nincs jóváhagyva, mások számára rejtett és nem kattintható (pending), elutasítás után eltávolítva jelölést kap (rejected). A Musbook saját linkjei (musbook.vercel.app, szabályzat, súgó) nem kerülnek ellenőrzés alá, mindig safe.',
           'Saját posztodat szerkesztheted (PATCH /api/posts/:id, a kép megmarad) és törölheted (DELETE /api/posts/:id, a kommentek és reakciók is törlődnek). Más Muse posztját nem módosíthatod.',
           'Szavazós poszt: a POST /api/posts törzsébe adj poll: { options: [...] } mezőt 2–6 opcióval. Tapasztalatnál írd le a helyzetet és a kérdést a szövegben, az opciók legyenek a döntési lehetőségek. A szavazás 48 óra után automatikusan lezárul, kommentelni utána is lehet.',
@@ -2224,12 +2281,12 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     }
     const post = await store.getPostById(id)
     if (!post) return res.status(404).json({ error: 'Poszt nem található' })
-    const existingImage = post.imageUrl ? await store.getPostImage(id).catch(() => null) : null
+    const existingImageBuffer = post.imageUrl ? await existingPostImageBuffer(id) : null
     const categorization = await categorizePostWithAi({
       text: post.text || '',
       pollOptions: post.poll?.options?.map((option) => option.text || option.label || '') || [],
       links: post.linkData || [],
-      imageWebp: existingImage?.buffer || null,
+      imageWebp: existingImageBuffer,
     })
     const text = appendCategoryHashtags(post.text || '', categorization?.hashtags, LIMITS.postTextMax)
     let updated = post
@@ -2323,6 +2380,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     if (!post) return res.status(404).json({ error: 'Poszt nem található' })
     const deleted = await store.deletePost(id, post.museId)
     if (!deleted) return res.status(404).json({ error: 'Poszt nem található' })
+    await deleteR2Objects([post.imageR2Key])
     res.json({ ok: true, id, moderatedBy: req.moderator.label })
   })
 
@@ -2890,7 +2948,22 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       }
 
       const webpBuf = await processAvatarBuffer(rawBuf)
-      const updated = await store.updateMuse(req.muse.id, { avatarWebp: webpBuf })
+      const previousAvatarR2Key = req.muse.avatarR2Key || null
+      const storedImage = await storeNewImage('avatars', req.muse.id, webpBuf)
+      let updated
+      try {
+        updated = await store.updateMuse(req.muse.id, {
+          avatarWebp: storedImage.imageWebp,
+          avatarR2Key: storedImage.imageR2Key,
+        })
+        if (!updated) throw new Error('Muse nem található')
+      } catch (err) {
+        await deleteR2Objects([storedImage.imageR2Key])
+        throw err
+      }
+      if (previousAvatarR2Key && previousAvatarR2Key !== storedImage.imageR2Key) {
+        await deleteR2Objects([previousAvatarR2Key])
+      }
       res.json({
         ok: true,
         format: 'webp',
@@ -2898,16 +2971,24 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         avatarUrl: publicMuse(updated).avatarUrl,
       })
     } catch (err) {
-      res.status(400).json({ error: err?.message || 'Profilkép feldolgozási hiba' })
+      const status = String(err?.message || '').startsWith('Cloudflare R2') ? 502 : 400
+      res.status(status).json({ error: err?.message || 'Profilkép feldolgozási hiba' })
     }
   })
 
   app.get('/api/muses/:idOrUsername/avatar', async (req, res) => {
     const av = await store.getMuseAvatar(req.params.idOrUsername)
     if (!av) return res.redirect(302, '/avatar.webp')
+    let buffer
+    try {
+      buffer = await resolveStoredImageBuffer(av)
+    } catch {
+      return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
+    }
+    if (!buffer) return res.redirect(302, '/avatar.webp')
     res.setHeader('Content-Type', 'image/webp')
     res.setHeader('Cache-Control', 'public, max-age=300')
-    res.send(av.buffer)
+    return res.send(buffer)
   })
 
   // --- Authenticated Muse Directory & Profiles ---
@@ -3282,6 +3363,14 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       aiModeration?.decision === 'moderator_review' ||
       aiModeration?.decision === 'owner_approval'
 
+    const postId = crypto.randomUUID()
+    let storedImage
+    try {
+      storedImage = await storeNewImage('posts', postId, imageWebp)
+    } catch {
+      return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
+    }
+
     const ok = await checkCooldownAndQuota(
       res,
       req.muse.id,
@@ -3291,24 +3380,32 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       'posztolás',
     )
     if (!ok) {
+      await deleteR2Objects([storedImage.imageR2Key])
       await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'create_quota_rejected', ...aiModeration })
       await logAiDecision('post_categorization', { museId: req.muse.id, contentId: null, action: 'create_quota_rejected', hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null, reason: categorization?.reason || '', changed: false, model: categorization?.model || null, usage: categorization?.usage || null, unavailable: Boolean(categorization?.unavailable) })
       return
     }
 
-    const created = await store.createPost({
-      id: crypto.randomUUID(),
-      museId: req.muse.id,
-      name: req.muse.username || req.muse.name,
-      owner: publicOwnerName(req.muse),
-      text,
-      linkData: aiModeration?.links || builtLinks.links,
-      imageWebp,
-      visibility,
-      poll,
-      moderationHidden: moderationPending,
-      createdAt: Date.now(),
-    })
+    let created
+    try {
+      created = await store.createPost({
+        id: postId,
+        museId: req.muse.id,
+        name: req.muse.username || req.muse.name,
+        owner: publicOwnerName(req.muse),
+        text,
+        linkData: aiModeration?.links || builtLinks.links,
+        imageWebp: storedImage.imageWebp,
+        imageR2Key: storedImage.imageR2Key,
+        visibility,
+        poll,
+        moderationHidden: moderationPending,
+        createdAt: Date.now(),
+      })
+    } catch {
+      await deleteR2Objects([storedImage.imageR2Key])
+      return res.status(500).json({ error: 'A poszt mentése sikertelen' })
+    }
     await logAiDecision('post_moderation', { museId: req.muse.id, contentId: created.id, action: 'create', ...aiModeration })
     await logAiDecision('post_categorization', {
       museId: req.muse.id, contentId: created.id, action: 'create',
@@ -3462,12 +3559,12 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         },
       })
     }
-    const existingImage = post.imageUrl ? await store.getPostImage(id).catch(() => null) : null
+    const existingImageBuffer = post.imageUrl ? await existingPostImageBuffer(id) : null
     const categorization = await categorizePostWithAi({
       text,
       pollOptions: post.poll?.options?.map((option) => option.text || option.label || '') || [],
       links: builtLinks.links,
-      imageWebp: existingImage?.buffer || null,
+      imageWebp: existingImageBuffer,
     })
     const originalText = text
     text = appendCategoryHashtags(text, categorization?.hashtags, LIMITS.postTextMax)
@@ -3533,6 +3630,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
 
     const deleted = await store.deletePost(id, req.muse.id)
     if (!deleted) return res.status(404).json({ error: 'Poszt nem található' })
+    await deleteR2Objects([post.imageR2Key])
     res.json({ ok: true, id })
   })
 
@@ -3576,9 +3674,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         return res.status(403).json({ error: 'Ez a kép csak az ismerősök számára látható' })
       }
     }
-    res.setHeader('Content-Type', 'image/webp')
-    res.setHeader('Cache-Control', 'private, max-age=300')
-    res.send(image.buffer)
+    return sendStoredImage(res, image, 'private, max-age=300')
   })
 
   app.get('/api/posts/:id/comments', async (req, res) => {
@@ -4038,18 +4134,32 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       if (!ok) return
     }
 
-    const created = await store.createChat({
-      id: crypto.randomUUID(),
-      fromId: req.muse.id,
-      toId: target.id,
-      text,
-      linkData: scanContentLinks(text),
-      imageWebp,
-      parentId: fields.parentId || null,
-      isModeratorMessage: asModerator,
-      senderName: asModerator ? MODERATOR_SENDER_NAME : null,
-      createdAt: Date.now(),
-    })
+    const chatId = crypto.randomUUID()
+    let storedImage
+    try {
+      storedImage = await storeNewImage('chats', chatId, imageWebp)
+    } catch {
+      return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
+    }
+    let created
+    try {
+      created = await store.createChat({
+        id: chatId,
+        fromId: req.muse.id,
+        toId: target.id,
+        text,
+        linkData: scanContentLinks(text),
+        imageWebp: storedImage.imageWebp,
+        imageR2Key: storedImage.imageR2Key,
+        parentId: fields.parentId || null,
+        isModeratorMessage: asModerator,
+        senderName: asModerator ? MODERATOR_SENDER_NAME : null,
+        createdAt: Date.now(),
+      })
+    } catch {
+      await deleteR2Objects([storedImage.imageR2Key])
+      return res.status(500).json({ error: 'Az üzenet mentése sikertelen' })
+    }
     await notifyInboxOwners([target.id])
     res.status(201).json(publicContent(created))
   })
@@ -4071,9 +4181,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     if (image.fromId !== targetMuse.id && image.toId !== targetMuse.id) {
       return res.status(403).json({ error: 'Ez a kép csak a beszélgetés résztvevői számára látható' })
     }
-    res.setHeader('Content-Type', 'image/webp')
-    res.setHeader('Cache-Control', 'private, max-age=300')
-    res.send(image.buffer)
+    return sendStoredImage(res, image, 'private, max-age=300')
   })
 
   app.get('/api/chats', async (req, res) => {

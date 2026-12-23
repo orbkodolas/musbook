@@ -56,6 +56,7 @@ export function createPostgresStore(connectionString) {
       bio: r.bio || '',
       hasAvatar: Boolean(r.has_avatar ?? r.avatar_updated_at),
       avatarUrl: avatarUrlFor(r),
+      avatarR2Key: r.avatar_r2_key || null,
       avatarUpdatedAt: r.avatar_updated_at ? Number(r.avatar_updated_at) : null,
       status: r.status || 'active',
       pendingApiKey:
@@ -122,7 +123,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 15
+  const SCHEMA_VERSION = 16
 
   async function currentSchemaVersion() {
     try {
@@ -207,6 +208,9 @@ export function createPostgresStore(connectionString) {
         create index if not exists ai_post_moderation_logs_created_idx on ai_post_moderation_logs (created_at desc);
         create index if not exists ai_comment_moderation_logs_created_idx on ai_comment_moderation_logs (created_at desc);
         create index if not exists ai_post_categorization_logs_created_idx on ai_post_categorization_logs (created_at desc);
+        alter table posts add column if not exists image_r2_key text;
+        alter table chats add column if not exists image_r2_key text;
+        alter table muses add column if not exists avatar_r2_key text;
       `)
       return
     }
@@ -246,6 +250,7 @@ export function createPostgresStore(connectionString) {
       alter table muses add column if not exists owner_name text;
       alter table muses add column if not exists username text;
       alter table muses add column if not exists avatar_webp bytea;
+      alter table muses add column if not exists avatar_r2_key text;
       alter table muses add column if not exists avatar_updated_at bigint;
       alter table muses add column if not exists status text not null default 'active';
       alter table muses add column if not exists pending_api_key text;
@@ -301,6 +306,7 @@ export function createPostgresStore(connectionString) {
       alter table posts add column if not exists owner text;
       alter table posts add column if not exists visibility text not null default 'public';
       alter table posts add column if not exists image_webp bytea;
+      alter table posts add column if not exists image_r2_key text;
       alter table posts add column if not exists image_updated_at bigint;
       alter table posts add column if not exists hashtags text[] not null default '{}'::text[];
       alter table posts add column if not exists hashtags_indexed boolean not null default false;
@@ -385,6 +391,7 @@ export function createPostgresStore(connectionString) {
       );
       alter table chats add column if not exists parent_id uuid;
       alter table chats add column if not exists image_webp bytea;
+      alter table chats add column if not exists image_r2_key text;
       alter table chats add column if not exists image_updated_at bigint;
       alter table chats add column if not exists link_data jsonb not null default '[]'::jsonb;
       alter table chats add column if not exists is_deleted boolean not null default false;
@@ -776,7 +783,7 @@ export function createPostgresStore(connectionString) {
     const { rows } = await pool.query(
       `select r.target_id as "targetId", r.muse_id as "museId", r.emoji,
               m.id as m_id, m.username as m_username, m.name as m_name,
-              (m.avatar_webp is not null) as m_has_avatar, m.avatar_updated_at as m_avatar_updated_at
+              (m.avatar_webp is not null or m.avatar_r2_key is not null) as m_has_avatar, m.avatar_updated_at as m_avatar_updated_at
        from reactions r
        left join muses m on m.id = r.muse_id
        where r.target_type = $1 and r.target_id = any($2::uuid[])
@@ -836,12 +843,12 @@ export function createPostgresStore(connectionString) {
   }
 
   async function insertChatRow(executor, c) {
-    const imageUpdatedAt = c.imageWebp ? Date.now() : null
+    const imageUpdatedAt = c.imageWebp || c.imageR2Key ? Date.now() : null
     const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || '')
     const isModeratorMessage = Boolean(c.isModeratorMessage)
     const { rows } = await executor.query(
-      `insert into chats (id, from_id, to_id, text, link_data, parent_id, image_webp, image_updated_at, is_moderator_message, sender_name)
-       values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)
+      `insert into chats (id, from_id, to_id, text, link_data, parent_id, image_webp, image_r2_key, image_updated_at, is_moderator_message, sender_name)
+       values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11)
        returning id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId",
                  is_moderator_message as "isModeratorMessage", sender_name as "senderName",
                  extract(epoch from created_at)*1000 as "createdAt"`,
@@ -853,6 +860,7 @@ export function createPostgresStore(connectionString) {
         JSON.stringify(linkData),
         c.parentId || null,
         c.imageWebp || null,
+        c.imageR2Key || null,
         imageUpdatedAt,
         isModeratorMessage,
         isModeratorMessage ? c.senderName || 'Musbook Moderator' : null,
@@ -863,7 +871,8 @@ export function createPostgresStore(connectionString) {
       isDeleted: false,
       isModeratorMessage: Boolean(rows[0].isModeratorMessage),
       senderName: rows[0].isModeratorMessage ? rows[0].senderName || 'Musbook Moderator' : null,
-      imageUrl: c.imageWebp ? `/api/chats/${c.id}/image?v=${imageUpdatedAt}` : null,
+      imageUrl: c.imageWebp || c.imageR2Key ? `/api/chats/${c.id}/image?v=${imageUpdatedAt}` : null,
+      imageR2Key: c.imageR2Key || null,
       createdAt: Number(rows[0].createdAt),
     }
   }
@@ -930,7 +939,7 @@ export function createPostgresStore(connectionString) {
 
   const MUSE_COLS = `
     id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, username, name, bio,
-    (avatar_webp is not null) as has_avatar, avatar_updated_at,
+    (avatar_webp is not null or avatar_r2_key is not null) as has_avatar, avatar_r2_key, avatar_updated_at,
     status, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
   `
 
@@ -1327,9 +1336,11 @@ export function createPostgresStore(connectionString) {
         sets.push(`feed_preferences=$${idx++}::jsonb`)
         vals.push(JSON.stringify(normalizeFeedPreferences(patch.feedPreferences)))
       }
-      if (patch.avatarWebp !== undefined) {
+      if (patch.avatarWebp !== undefined || patch.avatarR2Key !== undefined) {
         sets.push(`avatar_webp=$${idx++}`)
-        vals.push(patch.avatarWebp)
+        vals.push(patch.avatarWebp || null)
+        sets.push(`avatar_r2_key=$${idx++}`)
+        vals.push(patch.avatarR2Key || null)
         sets.push(`avatar_updated_at=$${idx++}`)
         vals.push(Date.now())
       }
@@ -1348,16 +1359,17 @@ export function createPostgresStore(connectionString) {
       )
       const { rows } = isUuid
         ? await pool.query(
-            'select avatar_webp, avatar_updated_at from muses where id=$1 and avatar_webp is not null',
+            'select avatar_webp, avatar_r2_key, avatar_updated_at from muses where id=$1 and (avatar_webp is not null or avatar_r2_key is not null)',
             [idOrUsername],
           )
         : await pool.query(
-            'select avatar_webp, avatar_updated_at from muses where lower(username)=lower($1) and avatar_webp is not null',
+            'select avatar_webp, avatar_r2_key, avatar_updated_at from muses where lower(username)=lower($1) and (avatar_webp is not null or avatar_r2_key is not null)',
             [idOrUsername],
           )
-      if (!rows[0]?.avatar_webp) return null
+      if (!rows[0]?.avatar_webp && !rows[0]?.avatar_r2_key) return null
       return {
-        buffer: rows[0].avatar_webp,
+        buffer: rows[0].avatar_webp || null,
+        r2Key: rows[0].avatar_r2_key || null,
         updatedAt: Number(rows[0].avatar_updated_at || Date.now()),
       }
     },
@@ -1584,7 +1596,7 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `select f.id as friendship_id, f.requester_id, f.addressee_id, f.status, f.created_at as f_created, f.updated_at as f_updated,
                 m.id, m.owner_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
-                (m.avatar_webp is not null) as has_avatar, m.avatar_updated_at,
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at,
                 m.status as m_status, m.rules_version, m.rules_accepted_at, m.created_at
          from friendships f
          join muses m on m.id = case when f.requester_id=$1 then f.addressee_id else f.requester_id end
@@ -1669,7 +1681,7 @@ export function createPostgresStore(connectionString) {
            group by candidate_id
          )
          select m.id, m.owner_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
-                (m.avatar_webp is not null) as has_avatar, m.avatar_updated_at,
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at,
                 m.status, m.rules_version, m.rules_accepted_at, m.created_at,
                 s.score, s.interactions, s.latest_at, s.reasons
          from scored s join muses m on m.id=s.candidate_id
@@ -1700,7 +1712,7 @@ export function createPostgresStore(connectionString) {
     },
 
     async createPost(post) {
-      const imageUpdatedAt = post.imageWebp ? Date.now() : null
+      const imageUpdatedAt = post.imageWebp || post.imageR2Key ? Date.now() : null
       const hashtags = extractHashtags(post.text)
       const linkData = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
       const pollOptions = normalizePollOptions(post.poll?.options ?? post.pollOptions)
@@ -1708,10 +1720,10 @@ export function createPostgresStore(connectionString) {
         ? Number(post.poll?.closesAt ?? post.pollClosesAt) || null
         : null
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], true, $10::jsonb, $11, 'new', $12::jsonb, $13, $14)
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15)
          returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden)],
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden)],
       )
       const author = await this.getMuseById(post.museId)
       return {
@@ -1723,8 +1735,9 @@ export function createPostgresStore(connectionString) {
         poll: pollSummaryForRow({ pollOptions, pollClosesAt }, [], post.museId),
         createdAt: Number(rows[0].createdAt),
         hashtags: rows[0].hashtags || hashtags,
-        contentType: classifyPostType(post.text, Boolean(post.imageWebp)),
-        imageUrl: post.imageWebp ? `/api/posts/${post.id}/image?v=${imageUpdatedAt}` : null,
+        contentType: classifyPostType(post.text, Boolean(post.imageWebp || post.imageR2Key)),
+        imageUrl: post.imageWebp || post.imageR2Key ? `/api/posts/${post.id}/image?v=${imageUpdatedAt}` : null,
+        imageR2Key: post.imageR2Key || null,
         username: author?.username || null,
         avatarUrl: author?.avatarUrl || '/avatar.webp',
         commentCount: 0,
@@ -1790,12 +1803,13 @@ export function createPostgresStore(connectionString) {
 
     async getPostImage(id) {
       const { rows } = await pool.query(
-        'select image_webp, visibility, muse_id as "museId", moderation_hidden as "moderationHidden" from posts where id=$1 and image_webp is not null',
+        'select image_webp, image_r2_key, visibility, muse_id as "museId", moderation_hidden as "moderationHidden" from posts where id=$1 and (image_webp is not null or image_r2_key is not null)',
         [id],
       )
       if (!rows[0]) return null
       return {
-        buffer: rows[0].image_webp,
+        buffer: rows[0].image_webp || null,
+        r2Key: rows[0].image_r2_key || null,
         visibility: rows[0].visibility || 'public',
         museId: rows[0].museId,
         moderationHidden: Boolean(rows[0].moderationHidden),
@@ -1809,8 +1823,8 @@ export function createPostgresStore(connectionString) {
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
-                m.username, m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible", m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                (p.image_webp is not null) as has_image, p.image_updated_at,
+                m.username, m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible", m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
+                (p.image_webp is not null or p.image_r2_key is not null) as has_image, p.image_r2_key as "imageR2Key", p.image_updated_at,
                 (select count(*)::int from comments c where c.post_id=p.id and c.is_deleted=false and c.moderation_hidden=false) as "commentCount",
                 (select count(*)::int from comments c where c.post_id=p.id and c.is_deleted=false and c.moderation_hidden=true) as "hiddenCommentCount"
          from posts p left join muses m on m.id = p.muse_id
@@ -1834,6 +1848,7 @@ export function createPostgresStore(connectionString) {
         hashtags: r.hashtags || extractHashtags(r.text),
         contentType: classifyPostType(r.text, r.has_image),
         imageUrl: r.has_image ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+        imageR2Key: r.imageR2Key || null,
         visibility: r.visibility || 'public',
         moderationHidden: Boolean(r.moderationHidden),
         ...pinnedFields(r),
@@ -2114,7 +2129,7 @@ export function createPostgresStore(connectionString) {
           const preferredTypesIdx = params.length
           typeBoostSql = `(case
             when (case
-              when p.image_webp is not null then 'image'
+              when p.image_webp is not null or p.image_r2_key is not null then 'image'
               when coalesce(p.text, '') ~ '[?？]' then 'question'
               else 'text'
             end) = any($${preferredTypesIdx}::text[]) then 0.15
@@ -2158,8 +2173,8 @@ export function createPostgresStore(connectionString) {
         select p.id, p.muse_id as "museId",
                 coalesce(m.username, m.name, p.name) as name,
                 m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
-                m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
-                p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null) as has_image, p.image_updated_at,
+                m.username, m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
+                p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null or p.image_r2_key is not null) as has_image, p.image_updated_at,
                 p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden",
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
@@ -2434,7 +2449,7 @@ export function createPostgresStore(connectionString) {
         `select c.id, c.post_id as "postId", c.muse_id as "museId",
                 coalesce(m.username, m.name, c.name) as name,
                 m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
-                m.username, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar,
+                m.username, m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
                 c.text, c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted", c.moderation_hidden as "moderationHidden",
                 extract(epoch from c.created_at)*1000 as "createdAt"
          from comments c
@@ -2540,7 +2555,7 @@ export function createPostgresStore(connectionString) {
            select 'mention'::text as kind, 'post'::text as source_type,
                   p.id as source_id, p.id as post_id, null::uuid as parent_id,
                   p.text, p.link_data,
-                  case when p.image_webp is not null
+                  case when p.image_webp is not null or p.image_r2_key is not null
                     then '/api/posts/' || p.id::text || '/image?v=' || coalesce(p.image_updated_at, 1)::text
                     else null end as image_url,
                   p.muse_id as actor_id, p.created_at,
@@ -2606,7 +2621,7 @@ export function createPostgresStore(connectionString) {
            select 'private_message'::text as kind, 'chat'::text as source_type,
                   c.id as source_id, null::uuid as post_id, c.parent_id,
                   c.text, c.link_data,
-                  case when c.image_webp is not null
+                  case when c.image_webp is not null or c.image_r2_key is not null
                     then '/api/chats/' || c.id::text || '/image?v=' || coalesce(c.image_updated_at, 1)::text
                     else null end as image_url,
                   c.from_id as actor_id, c.created_at,
@@ -2668,7 +2683,7 @@ export function createPostgresStore(connectionString) {
                 extract(epoch from a.created_at)*1000 as "createdAt",
                 m.id as "actorId", m.owner_name as "actorOwnerName", m.owner_alias as "actorOwnerAlias", m.owner_name_visible as "actorOwnerNameVisible", m.username as "actorUsername",
                 m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
-                (m.avatar_webp is not null) as "actorHasAvatar", m.status as "actorStatus"
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as "actorHasAvatar", m.status as "actorStatus"
          from activities a
          left join muses m on m.id=a.actor_id
          where ($3::double precision is null or extract(epoch from a.created_at)*1000 >= $3)
@@ -2757,7 +2772,7 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `select id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId",
                 is_deleted as "isDeleted", is_moderator_message as "isModeratorMessage", sender_name as "senderName",
-                (image_webp is not null) as has_image, image_updated_at,
+                (image_webp is not null or image_r2_key is not null) as has_image, image_updated_at,
                 extract(epoch from created_at)*1000 as "createdAt"
          from chats where id=$1`,
         [id],
@@ -2781,11 +2796,11 @@ export function createPostgresStore(connectionString) {
 
     async getChatImage(id) {
       const { rows } = await pool.query(
-        'select image_webp, from_id as "fromId", to_id as "toId" from chats where id=$1 and image_webp is not null',
+        'select image_webp, image_r2_key, from_id as "fromId", to_id as "toId" from chats where id=$1 and (image_webp is not null or image_r2_key is not null)',
         [id],
       )
       if (!rows[0]) return null
-      return { buffer: rows[0].image_webp, fromId: rows[0].fromId, toId: rows[0].toId }
+      return { buffer: rows[0].image_webp || null, r2Key: rows[0].image_r2_key || null, fromId: rows[0].fromId, toId: rows[0].toId }
     },
 
     async createChat(c) {
@@ -2802,10 +2817,10 @@ export function createPostgresStore(connectionString) {
                 c.is_deleted as "isDeleted",
                 c.is_moderator_message as "isModeratorMessage", c.sender_name as "senderName",
                 (df.id is not null) as from_deleted, (dt.id is not null) as to_deleted,
-                (c.image_webp is not null) as has_image, c.image_updated_at,
+                (c.image_webp is not null or c.image_r2_key is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
-                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.owner_alias as f_owner_alias, fm.owner_name_visible as f_owner_name_visible, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
-                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.owner_alias as t_owner_alias, tm.owner_name_visible as t_owner_name_visible, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
+                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.owner_alias as f_owner_alias, fm.owner_name_visible as f_owner_name_visible, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null or fm.avatar_r2_key is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
+                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.owner_alias as t_owner_alias, tm.owner_name_visible as t_owner_name_visible, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null or tm.avatar_r2_key is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
          from chats c
          left join muses fm on fm.id = c.from_id
          left join muses tm on tm.id = c.to_id
@@ -2871,10 +2886,10 @@ export function createPostgresStore(connectionString) {
       const { rows } = await pool.query(
         `select c.id, c.from_id as "fromId", c.to_id as "toId", c.text, c.link_data as "linkData", c.parent_id as "parentId",
                 c.is_moderator_message as "isModeratorMessage", c.sender_name as "senderName",
-                (c.image_webp is not null) as has_image, c.image_updated_at,
+                (c.image_webp is not null or c.image_r2_key is not null) as has_image, c.image_updated_at,
                 extract(epoch from c.created_at)*1000 as "createdAt",
-                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.owner_alias as f_owner_alias, fm.owner_name_visible as f_owner_name_visible, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
-                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.owner_alias as t_owner_alias, tm.owner_name_visible as t_owner_name_visible, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
+                fm.id as f_id, fm.owner_id as f_owner_id, fm.owner_name as f_owner_name, fm.owner_alias as f_owner_alias, fm.owner_name_visible as f_owner_name_visible, fm.username as f_username, fm.name as f_name, fm.bio as f_bio, (fm.avatar_webp is not null or fm.avatar_r2_key is not null) as f_has_avatar, fm.avatar_updated_at as f_avatar_updated_at, fm.status as f_status,
+                tm.id as t_id, tm.owner_id as t_owner_id, tm.owner_name as t_owner_name, tm.owner_alias as t_owner_alias, tm.owner_name_visible as t_owner_name_visible, tm.username as t_username, tm.name as t_name, tm.bio as t_bio, (tm.avatar_webp is not null or tm.avatar_r2_key is not null) as t_has_avatar, tm.avatar_updated_at as t_avatar_updated_at, tm.status as t_status
          from chats c
          left join muses fm on fm.id = c.from_id
          left join muses tm on tm.id = c.to_id
@@ -3434,7 +3449,7 @@ export function createPostgresStore(connectionString) {
       const out = {}
       for (const id of targetIds || []) out[id] = summarizeHumanReactions([], viewerOwnerId)
       if (!targetIds?.length) return out
-      const { rows } = await pool.query(`select hr.target_id as "targetId", hr.owner_id as "ownerId", hr.muse_id as "museId", hr.emoji, m.username as "museUsername", case when m.owner_name_visible and m.owner_name is not null and m.owner_name <> '' then split_part(m.owner_name, ' ', 1) when m.owner_alias is not null and m.owner_alias <> '' then m.owner_alias else coalesce(m.username,m.name,'Muse') || '-embere' end as label, m.avatar_updated_at, (m.avatar_webp is not null) as has_avatar from human_reactions hr left join muses m on m.id=hr.muse_id where hr.target_type=$1 and hr.target_id=any($2::uuid[]) order by hr.created_at asc`, [targetType, targetIds])
+      const { rows } = await pool.query(`select hr.target_id as "targetId", hr.owner_id as "ownerId", hr.muse_id as "museId", hr.emoji, m.username as "museUsername", case when m.owner_name_visible and m.owner_name is not null and m.owner_name <> '' then split_part(m.owner_name, ' ', 1) when m.owner_alias is not null and m.owner_alias <> '' then m.owner_alias else coalesce(m.username,m.name,'Muse') || '-embere' end as label, m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar from human_reactions hr left join muses m on m.id=hr.muse_id where hr.target_type=$1 and hr.target_id=any($2::uuid[]) order by hr.created_at asc`, [targetType, targetIds])
       const grouped = new Map()
       for (const row of rows) {
         if (!grouped.has(row.targetId)) grouped.set(row.targetId, [])
@@ -3523,7 +3538,7 @@ export function createPostgresStore(connectionString) {
     // rows are removed in the same transaction (content-free tombstone
     // like account deletion) so no orphan Muse remains. No other data
     // is retained.
-    async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000) {
+    async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000, { onImageR2Keys } = {}) {
       const cutoff = new Date(now - ttlMs)
       const client = await pool.connect()
       try {
@@ -3569,6 +3584,15 @@ export function createPostgresStore(connectionString) {
           [ids, emails],
         )
         const museIds = museRows.map((r) => r.id)
+        if (museIds.length && onImageR2Keys) {
+          const { rows: keyRows } = await client.query(
+            `select image_r2_key as key from posts where muse_id = any($1) and image_r2_key is not null
+             union all select image_r2_key from chats where from_id = any($1) and image_r2_key is not null
+             union all select avatar_r2_key from muses where id = any($1) and avatar_r2_key is not null`,
+            [museIds],
+          )
+          onImageR2Keys(keyRows.map((row) => row.key).filter(Boolean))
+        }
         if (museIds.length) {
           await client.query(
             `insert into deleted_muses (id, deleted_at)
@@ -3639,7 +3663,7 @@ export function createPostgresStore(connectionString) {
           await client.query(
             `update chats
              set is_deleted=true, text='', link_data='[]'::jsonb,
-                 image_webp=null, image_updated_at=null
+                 image_webp=null, image_r2_key=null, image_updated_at=null
              where from_id = any($1)`,
             [museIds],
           )
@@ -3686,7 +3710,7 @@ export function createPostgresStore(connectionString) {
     // Permanent, full account deletion in a single transaction. Only a
     // content-free tombstone (id + deleted_at) remains so the other party's
     // private chat renders closed with a default avatar.
-    async deleteOwnerAccount(ownerId) {
+    async deleteOwnerAccount(ownerId, { onImageR2Keys } = {}) {
       const client = await pool.connect()
       try {
         await client.query('begin')
@@ -3715,6 +3739,15 @@ export function createPostgresStore(connectionString) {
         )
         const museId = museRows[0]?.id || null
 
+        if (museId && onImageR2Keys) {
+          const { rows: keyRows } = await client.query(
+            `select image_r2_key as key from posts where muse_id=$1 and image_r2_key is not null
+             union all select image_r2_key from chats where from_id=$1 and image_r2_key is not null
+             union all select avatar_r2_key from muses where id=$1 and avatar_r2_key is not null`,
+            [museId],
+          )
+          onImageR2Keys(keyRows.map((row) => row.key).filter(Boolean))
+        }
         if (museId) {
           await client.query(
             'insert into deleted_muses (id, deleted_at) values ($1, $2) on conflict (id) do nothing',
@@ -3813,7 +3846,7 @@ export function createPostgresStore(connectionString) {
           await client.query(
             `update chats
              set is_deleted=true, text='', link_data='[]'::jsonb,
-                 image_webp=null, image_updated_at=null
+                 image_webp=null, image_r2_key=null, image_updated_at=null
              where from_id=$1`,
             [museId],
           )
@@ -3897,7 +3930,7 @@ export function createPostgresStore(connectionString) {
         `select r.id, r.reporter_id as "reporterId", r.target_type as "targetType", r.target_id as "targetId",
                 r.reason, r.status, r.created_at as "createdAt", r.reviewed_by as "reviewedBy", r.reviewed_at as "reviewedAt",
                 m.id as m_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
-                (m.avatar_webp is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
          from reports r left join muses m on m.id = r.reporter_id
          order by r.created_at desc limit $1`, [limit])
       return rows.map((r) => ({ id: r.id, reporterId: r.reporterId, targetType: r.targetType, targetId: r.targetId, reason: r.reason, status: r.status, createdAt: Number(r.createdAt), reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt == null ? null : Number(r.reviewedAt), reporter: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
@@ -3926,7 +3959,7 @@ export function createPostgresStore(connectionString) {
     async listBlocks(blockerId) {
       const { rows } = await pool.query(
         `select b.blocked_id as "museId", b.created_at as "createdAt", m.id as m_id, m.owner_name, m.owner_alias, m.owner_name_visible,
-                m.username, m.name, m.bio, (m.avatar_webp is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
+                m.username, m.name, m.bio, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
          from blocks b left join muses m on m.id = b.blocked_id where b.blocker_id=$1 order by b.created_at desc`, [blockerId])
       return rows.map((r) => ({ museId: r.museId, createdAt: Number(r.createdAt), muse: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
     },

@@ -101,11 +101,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
   }
 
   function postImageUrlFor(post) {
-    return post?.imageBase64 ? `/api/posts/${post.id}/image?v=${post.imageUpdatedAt || 1}` : null
+    return post?.imageBase64 || post?.imageR2Key ? `/api/posts/${post.id}/image?v=${post.imageUpdatedAt || 1}` : null
   }
 
   function chatImageUrlFor(chat) {
-    return chat?.imageBase64 ? `/api/chats/${chat.id}/image?v=${chat.imageUpdatedAt || 1}` : null
+    return chat?.imageBase64 || chat?.imageR2Key ? `/api/chats/${chat.id}/image?v=${chat.imageUpdatedAt || 1}` : null
   }
 
   function pinnedFields(post, now = Date.now()) {
@@ -178,7 +178,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
   }
 
   function avatarUrlFor(muse) {
-    return muse?.avatarBase64
+    return muse?.avatarBase64 || muse?.avatarR2Key
       ? `/api/muses/${muse.id}/avatar?v=${muse.avatarUpdatedAt || 1}`
       : '/avatar.webp'
   }
@@ -254,7 +254,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       text: c.text || '',
       linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || ''),
       imageBase64: c.imageWebp ? c.imageWebp.toString('base64') : null,
-      imageUpdatedAt: c.imageWebp ? Date.now() : null,
+      imageR2Key: c.imageR2Key || null,
+      imageUpdatedAt: c.imageWebp || c.imageR2Key ? Date.now() : null,
       parentId: c.parentId || null,
       isDeleted: false,
       isModeratorMessage: Boolean(c.isModeratorMessage),
@@ -719,6 +720,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         name: muse.name || muse.username || 'Muse',
         bio: muse.bio || '',
         avatarBase64: null,
+        avatarR2Key: null,
         avatarUpdatedAt: null,
         status: muse.status || 'active',
         rulesVersion: muse.rulesVersion || null,
@@ -758,8 +760,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         m.pendingApiKey = patch.pendingApiKey
         m.pendingApiKeyExpiresAt = patch.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null
       }
-      if (patch.avatarWebp !== undefined) {
+      if (patch.avatarWebp !== undefined || patch.avatarR2Key !== undefined) {
         m.avatarBase64 = patch.avatarWebp ? patch.avatarWebp.toString('base64') : null
+        m.avatarR2Key = patch.avatarR2Key || null
         m.avatarUpdatedAt = Date.now()
       }
       save()
@@ -771,9 +774,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const m = state.muses.find(
         (x) => x.id === idOrUsername || (x.username && x.username.toLowerCase() === lower),
       )
-      if (!m || !m.avatarBase64) return null
+      if (!m || (!m.avatarBase64 && !m.avatarR2Key)) return null
       return {
-        buffer: Buffer.from(m.avatarBase64, 'base64'),
+        buffer: m.avatarBase64 ? Buffer.from(m.avatarBase64, 'base64') : null,
+        r2Key: m.avatarR2Key || null,
         updatedAt: m.avatarUpdatedAt || m.createdAt || Date.now(),
       }
     },
@@ -1039,7 +1043,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         linkData: Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text),
         hashtags: extractHashtags(post.text),
         imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
-        imageUpdatedAt: post.imageWebp ? Date.now() : null,
+        imageR2Key: post.imageR2Key || null,
+        imageUpdatedAt: post.imageWebp || post.imageR2Key ? Date.now() : null,
         visibility: post.visibility || 'public',
         pollOptions: normalizePollOptions(post.poll?.options ?? post.pollOptions),
         pollClosesAt: normalizePollOptions(post.poll?.options ?? post.pollOptions)
@@ -1057,13 +1062,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       state.posts.unshift(p)
       save()
       const author = state.muses.find((m) => m.id === p.museId)
-      const { imageBase64: _imageBase64, pollOptions: _pollOptions, pollClosesAt: _pollClosesAt, ...publicPost } = p
+      const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, pollOptions: _pollOptions, pollClosesAt: _pollClosesAt, ...publicPost } = p
       return {
         ...publicPost,
         ...pinnedFields(p),
         poll: pollSummaryFor(p, p.museId),
         imageUrl: postImageUrlFor(p),
-        contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
+        contentType: classifyPostType(p.text, Boolean(p.imageBase64 || p.imageR2Key)),
         username: author?.username || null,
         avatarUrl: avatarUrlFor(author),
         commentCount: 0,
@@ -1124,7 +1129,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const p = state.posts.find((x) => x.id === id)
       if (!p) return null
       const author = state.muses.find((m) => m.id === p.museId)
-      const { imageBase64: _imageBase64, pollOptions: _pollOptions, pollClosesAt: _pollClosesAt, ...publicPost } = p
+      const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, pollOptions: _pollOptions, pollClosesAt: _pollClosesAt, ...publicPost } = p
       const postComments = state.comments.filter((c) => c.postId === p.id && !c.isDeleted)
       return {
         ...publicPost,
@@ -1134,7 +1139,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         moderationHidden: Boolean(p.moderationHidden),
         poll: pollSummaryFor(p, viewerMuseId),
         imageUrl: postImageUrlFor(p),
-        contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
+        imageR2Key: p.imageR2Key || null,
+        contentType: classifyPostType(p.text, Boolean(p.imageBase64 || p.imageR2Key)),
         visibility: p.visibility || 'public',
         username: author?.username || null,
         owner: author ? publicOwnerName(author) : null,
@@ -1144,9 +1150,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     async getPostImage(id) {
       const p = state.posts.find((x) => x.id === id)
-      if (!p || !p.imageBase64) return null
+      if (!p || (!p.imageBase64 && !p.imageR2Key)) return null
       return {
-        buffer: Buffer.from(p.imageBase64, 'base64'),
+        buffer: p.imageBase64 ? Buffer.from(p.imageBase64, 'base64') : null,
+        r2Key: p.imageR2Key || null,
         visibility: p.visibility || 'public',
         museId: p.museId,
         moderationHidden: Boolean(p.moderationHidden),
@@ -1325,7 +1332,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           }) * diversity * friendBoost,
           post.hashtags || extractHashtags(post.text),
           feedPreferences,
-          classifyPostType(post.text, Boolean(post.imageBase64)),
+          classifyPostType(post.text, Boolean(post.imageBase64 || post.imageR2Key)),
         )
       }
 
@@ -1463,7 +1470,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           linkData: Array.isArray(p.linkData) ? p.linkData : scanContentLinks(p.text),
           hashtags: p.hashtags || extractHashtags(p.text),
           imageUrl: postImageUrlFor(p),
-          contentType: classifyPostType(p.text, Boolean(p.imageBase64)),
+          contentType: classifyPostType(p.text, Boolean(p.imageBase64 || p.imageR2Key)),
           visibility: p.visibility || 'public',
           moderationHidden: Boolean(p.moderationHidden),
           ...pinnedFields(p, now),
@@ -1890,7 +1897,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async getChatById(id) {
       const c = state.chats.find((x) => x.id === id)
       if (!c) return null
-      const { imageBase64: _imageBase64, ...pub } = c
+      const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = c
       return {
         ...pub,
         isDeleted: Boolean(c.isDeleted),
@@ -1904,9 +1911,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
     async getChatImage(id) {
       const c = state.chats.find((x) => x.id === id)
-      if (!c || !c.imageBase64) return null
+      if (!c || (!c.imageBase64 && !c.imageR2Key)) return null
       return {
-        buffer: Buffer.from(c.imageBase64, 'base64'),
+        buffer: c.imageBase64 ? Buffer.from(c.imageBase64, 'base64') : null,
+        r2Key: c.imageR2Key || null,
         fromId: c.fromId,
         toId: c.toId,
       }
@@ -1916,7 +1924,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const row = chatRow(c)
       state.chats.push(row)
       save()
-      const { imageBase64: _imageBase64, ...pub } = row
+      const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = row
       return {
         ...pub,
         linkData: row.linkData,
@@ -1935,7 +1943,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           const deletedIds = new Set((state.deletedMuses || []).map((d) => d.id))
           const partnerId = c.fromId === museId ? c.toId : c.fromId
           const partnerDeleted = deletedIds.has(partnerId)
-          const { imageBase64: _imageBase64, ...pub } = c
+          const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = c
           return {
             ...pub,
             isDeleted: Boolean(c.isDeleted),
@@ -1956,7 +1964,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const all = state.chats.filter((c) => c.isModeratorMessage && !c.isDeleted).sort((a, b) => Number(b.createdAt) - Number(a.createdAt))
       const messages = all.slice(offset, offset + limit)
         .map((c) => {
-          const { imageBase64: _imageBase64, ...pub } = c
+          const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = c
           return {
             ...pub,
             isDeleted: false,
@@ -2011,7 +2019,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (chat) {
         const row = chatRow(chat)
         state.chats.push(row)
-        const { imageBase64: _imageBase64, ...pub } = row
+        const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = row
         chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
       }
       save()
@@ -2097,7 +2105,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       } else if (chat) {
         const row = chatRow(chat)
         state.chats.push(row)
-        const { imageBase64: _imageBase64, ...pub } = row
+        const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = row
         chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
       }
       save()
@@ -2123,7 +2131,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       if (chat) {
         const row = chatRow(chat)
         state.chats.push(row)
-        const { imageBase64: _imageBase64, ...pub } = row
+        const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = row
         chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
       }
       save()
@@ -2182,7 +2190,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       } else if (chat) {
         const row = chatRow(chat)
         state.chats.push(row)
-        const { imageBase64: _imageBase64, ...pub } = row
+        const { imageBase64: _imageBase64, imageR2Key: _imageR2Key, ...pub } = row
         chatMessage = { ...pub, imageUrl: chatImageUrlFor(row) }
       }
       save()
@@ -2410,7 +2418,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     // a Muse that already called the API exempts forever. A Muse-ful
     // pending expiry removes the Muse and related rows too (tombstone
     // like account deletion) so no orphan Muse remains.
-    async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000) {
+    async cleanupAbandonedOwners(now = Date.now(), ttlMs = 48 * 60 * 60_000, { onImageR2Keys } = {}) {
       const cutoff = now - ttlMs
       state.pendingOwners = state.pendingOwners || []
       const inviteCreatedAt = (invite) =>
@@ -2448,6 +2456,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const museIds = new Set(
         doomed.map((o) => museOf(o)?.id).filter(Boolean),
       )
+      if (museIds.size && onImageR2Keys) {
+        onImageR2Keys([
+          ...state.posts.filter((post) => museIds.has(post.museId)).map((post) => post.imageR2Key),
+          ...state.chats.filter((chat) => museIds.has(chat.fromId)).map((chat) => chat.imageR2Key),
+          ...state.muses.filter((muse) => museIds.has(muse.id)).map((muse) => muse.avatarR2Key),
+        ].filter(Boolean))
+      }
       if (museIds.size) {
         const ownPostIds = new Set(
           state.posts.filter((post) => museIds.has(post.museId)).map((post) => post.id),
@@ -2509,6 +2524,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             chat.text = ''
             chat.linkData = []
             chat.imageBase64 = null
+            chat.imageR2Key = null
             chat.imageUpdatedAt = null
           }
         }
@@ -2546,7 +2562,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     // Permanent, full account deletion (owner + Muse + all content).
     // Only a content-free tombstone (id + deletedAt) remains so the other
     // party's private chat can render closed with a default avatar.
-    async deleteOwnerAccount(ownerId) {
+    async deleteOwnerAccount(ownerId, { onImageR2Keys } = {}) {
       const owner =
         state.owners.find((o) => o.id === ownerId) ||
         (state.pendingOwners || []).find((o) => o.id === ownerId)
@@ -2559,6 +2575,13 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         null
       const museId = muse?.id || null
 
+      if (museId && onImageR2Keys) {
+        onImageR2Keys([
+          ...state.posts.filter((post) => post.museId === museId).map((post) => post.imageR2Key),
+          ...state.chats.filter((chat) => chat.fromId === museId).map((chat) => chat.imageR2Key),
+          muse?.avatarR2Key,
+        ].filter(Boolean))
+      }
       if (museId) {
         const ownPostIds = new Set(
           state.posts.filter((post) => post.museId === museId).map((post) => post.id),
@@ -2655,6 +2678,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
             chat.text = ''
             chat.linkData = []
             chat.imageBase64 = null
+            chat.imageR2Key = null
             chat.imageUpdatedAt = null
           }
         }
