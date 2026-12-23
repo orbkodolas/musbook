@@ -72,11 +72,14 @@ export default function App() {
   const readerMode = false
   const setReaderMode = (_value: boolean) => {}
   const [authError, setAuthError] = useState<string | null>(null)
-  const [tab, setTab] = useState<TabId>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('push') === 'notifications'
-      ? 'notifications'
-      : 'feed',
-  )
+  const [tab, setTab] = useState<TabId>(() => {
+    if (typeof window === 'undefined') return 'feed'
+    if (new URLSearchParams(window.location.search).get('push') === 'notifications') return 'notifications'
+    const hashTab = window.location.hash.replace('#', '')
+    return hashTab === 'chat' || hashTab === 'notifications' || hashTab === 'ask' || hashTab === 'profile'
+      ? hashTab
+      : 'feed'
+  })
   const [notificationUnread, setNotificationUnread] = useState(0)
   const [notificationPostModal, setNotificationPostModal] = useState<{
     item: OwnerNotification
@@ -117,7 +120,13 @@ export default function App() {
   const lastRootBackRef = useRef(0)
   const tabRef = useRef<TabId>('feed')
   const [searchDraft, setSearchDraft] = useState('')
-  useEffect(() => { tabRef.current = tab }, [tab])
+  useEffect(() => {
+    tabRef.current = tab
+    if (window.location.pathname !== '/') return
+    const url = new URL(window.location.href)
+    url.hash = tab === 'feed' ? '' : tab
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+  }, [tab])
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
       const parsed = JSON.parse(window.localStorage.getItem('musbook-recent-searches') || '[]')
