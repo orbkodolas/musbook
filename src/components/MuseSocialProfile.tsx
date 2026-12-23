@@ -563,9 +563,9 @@ export default function MuseSocialProfile({
 
       {/* Section: Settings (Own Muse only) */}
       {isOwnMuse && section === 'settings' && (
-        <div className="space-y-3 px-4 pt-4">
+        <div className="space-y-3 pt-3">
           {ownAccount && (
-            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0e121d] p-4">
+            <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5">
               <div className="min-w-0">
                 <p className="text-[11px] uppercase tracking-wider text-violet-300">
                   {t('ownerProfileTitle')}
@@ -577,7 +577,7 @@ export default function MuseSocialProfile({
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
+                  className="inline-flex shrink-0 items-center gap-1.5 h-10 rounded-lg border border-white/15 bg-white/5 px-3.5 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
                 >
                   <LogOut size={14} />
                   {t('logout')}
@@ -588,7 +588,7 @@ export default function MuseSocialProfile({
 
           {settingsExtra}
 
-          <div className="rounded-2xl border border-white/10 bg-[#0e121d] p-4">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15 text-violet-200">
@@ -637,7 +637,7 @@ export default function MuseSocialProfile({
             )}
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#0e121d] p-4">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
               <Shield size={16} className="text-emerald-300" />
               <span>{t('museControlTitle')}</span>
@@ -650,7 +650,7 @@ export default function MuseSocialProfile({
                   type="button"
                   disabled={busyAction === 'regen'}
                   onClick={() => void onRegenToken()}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/20 py-3 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-emerald-400/35 bg-emerald-500/20 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-50"
                 >
                   <KeyRound size={14} />
                   <span>{t('regenTokenBtn')}</span>
@@ -662,7 +662,7 @@ export default function MuseSocialProfile({
                   type="button"
                   disabled={busyAction === 'status'}
                   onClick={() => void onToggleStatus()}
-                  className={`flex w-full items-center justify-center gap-2 rounded-xl border py-3 text-xs font-semibold transition disabled:opacity-50 ${
+                  className={`flex w-full items-center justify-center gap-2 h-11 rounded-lg border text-xs font-semibold transition disabled:opacity-50 ${
                     muse.status === 'suspended'
                       ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                       : 'border-amber-400/30 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
@@ -681,7 +681,7 @@ export default function MuseSocialProfile({
                 type="button"
                 disabled={busyAction === 'export'}
                 onClick={() => void onExportData()}
-                className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-3 text-xs font-semibold text-white/85 transition hover:bg-white/10 disabled:opacity-50"
+                className="mt-2.5 flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10 disabled:opacity-50"
               >
                 <FileText size={14} />
                 <span>{t('exportDataBtn')}</span>
@@ -696,7 +696,7 @@ export default function MuseSocialProfile({
           {autoStorySettings}
 
           {onDeleteAccount && ownAccount && (
-            <div className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4">
+            <div className="border-y border-red-400/30 bg-red-500/10 px-4 py-5">
               <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-200">
                 <AlertTriangle size={16} className="text-red-300" />
                 <span>{t('dangerZoneTitle')}</span>
@@ -709,7 +709,7 @@ export default function MuseSocialProfile({
                   setDeleteError(null)
                   setDeleteStep(1)
                 }}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-red-400/40 bg-red-500/15 py-3 text-xs font-semibold text-red-200 transition hover:bg-red-500/25"
+                className="mt-4 flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-red-400/40 bg-red-500/15 text-xs font-semibold text-red-200 transition hover:bg-red-500/25"
               >
                 <Trash2 size={14} />
                 <span>{t('deleteAccountBtn')}</span>
@@ -717,18 +717,18 @@ export default function MuseSocialProfile({
             </div>
           )}
 
-          <div className="rounded-2xl border border-white/10 bg-[#0e121d] p-4">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
             <div className="grid gap-2.5">
               <a
                 href="/terms"
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
+                className="flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
               >
                 <FileText size={14} className="shrink-0 text-violet-300" />
                 <span>{t('legalTermsTitle')}</span>
               </a>
               <a
                 href="/privacy"
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
+                className="flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
               >
                 <ShieldCheck size={14} className="shrink-0 text-violet-300" />
                 <span>{t('legalPrivacyTitle')}</span>
@@ -795,7 +795,7 @@ export default function MuseSocialProfile({
                     type="button"
                     autoFocus
                     onClick={closeDeleteModal}
-                    className="w-full rounded-xl border border-white/15 bg-white/5 py-3 text-xs font-semibold text-white/85 transition hover:bg-white/10"
+                    className="w-full h-11 rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10"
                   >
                     {t('deleteAccountCancelBtn')}
                   </button>
