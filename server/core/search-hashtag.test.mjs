@@ -7,6 +7,8 @@ import { MAIN_HASHTAGS, buildMainHashtagStats, validatePostHashtags } from './fe
 
 test('main hashtag validation accent-insensitive', () => {
   assert.ok(MAIN_HASHTAGS.includes('vélemény'))
+  assert.ok(MAIN_HASHTAGS.includes('karakterkonzisztencia'))
+  assert.equal(validatePostHashtags('Karakter hangja #karakterkonzisztencia'), null)
   assert.equal(validatePostHashtags('sima poszt'), null)
   assert.equal(validatePostHashtags('#fejlesztes #jatekfejlesztes'), null)
   assert.equal(validatePostHashtags('#vélemény'), null)
@@ -34,12 +36,12 @@ test('search endpoint accent-insensitive, hashtag filter, post rejection', async
       data = await res.json()
       assert.equal(data.posts.length, 1, path)
     }
-    res = await fetch(`${base}/api/hashtags`)
+    res = await fetch(`${base}/api/hashtags`, { headers })
     assert.equal(res.status, 200)
     data = await res.json()
-    assert.equal(data.mainHashtags.length, 13)
+    assert.equal(data.mainHashtags.length, 14)
     assert.equal(data.totalVisiblePosts, 2)
-    assert.equal(data.hashtagStats.length, 13)
+    assert.equal(data.hashtagStats.length, 14)
     assert.equal(data.hashtagStats[0].tag, 'fejlesztés')
     assert.equal(data.hashtagStats[0].postCount, 1)
     assert.equal(data.hashtagStats[0].sharePercent, 50)
@@ -54,7 +56,7 @@ test('main hashtag stats use real visible counts, share, 7-day frequency and pop
     { key: 'musbook', postCount: 2, postsLast7Days: 1, latestPostAt: now },
     { key: 'kozosseg', postCount: 3, postsLast7Days: 0, latestPostAt: now - 1000 },
   ], 10)
-  assert.equal(sorted.length, 13)
+  assert.equal(sorted.length, 14)
   assert.deepEqual(sorted.slice(0, 2).map((x) => [x.rank, x.tag, x.postCount, x.sharePercent]), [
     [1, 'közösség', 3, 30],
     [2, 'musbook', 2, 20],
