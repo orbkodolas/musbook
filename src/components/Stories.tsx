@@ -351,9 +351,9 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
             <div className="relative h-[100dvh] w-full overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:max-w-[430px] sm:rounded-3xl">
               {videoError ? (
                 currentStory.posterUrl ? (
-                  <img src={currentStory.posterUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
+                  <img src={currentStory.posterUrl} alt="" className="absolute inset-x-0 top-0 h-[calc(100%-112px)] w-full object-contain" />
                 ) : (
-                  <div className="absolute inset-0 bg-[#0a0e17]" />
+                  <div className="absolute inset-x-0 top-0 h-[calc(100%-112px)] bg-[#0a0e17]" />
                 )
               ) : (
                 <video
@@ -367,7 +367,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                   preload="auto"
                   onEnded={goNext}
                   onError={() => setVideoError(true)}
-                  className="absolute inset-0 h-full w-full object-contain"
+                  className="absolute inset-x-0 top-0 h-[calc(100%-112px)] w-full object-contain"
                 />
               )}
 
@@ -375,7 +375,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
               <button
                 type="button"
                 aria-label={t('stories.previous')}
-                className="absolute inset-y-0 left-0 z-10 w-1/3 cursor-default touch-none select-none"
+                className="absolute bottom-[112px] left-0 top-0 z-10 w-1/3 cursor-default touch-none select-none"
                 onPointerDown={onTapZoneDown}
                 onPointerUp={() => onTapZoneUp('prev')}
                 onPointerCancel={onTapZoneCancel}
@@ -385,7 +385,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
               <button
                 type="button"
                 aria-label={t('stories.next')}
-                className="absolute inset-y-0 right-0 z-10 w-2/3 cursor-default touch-none select-none"
+                className="absolute bottom-[112px] right-0 top-0 z-10 w-2/3 cursor-default touch-none select-none"
                 onPointerDown={onTapZoneDown}
                 onPointerUp={() => onTapZoneUp('next')}
                 onPointerCancel={onTapZoneCancel}
@@ -460,9 +460,9 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                 </p>
               )}
 
-              <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-12">
+              <div className="absolute inset-x-0 bottom-0 z-30 h-[112px] bg-black px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2.5">
                 {currentStory.caption && (
-                  <p className="pointer-events-none mb-3 line-clamp-3 text-[15px] font-medium leading-snug text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_12px_rgba(0,0,0,0.8)]">{currentStory.caption}</p>
+                  <p className="pointer-events-none mb-2 line-clamp-2 text-[15px] font-medium leading-snug text-white">{currentStory.caption}</p>
                 )}
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1" role="group" aria-label={t('stories.react')}>
