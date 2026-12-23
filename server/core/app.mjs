@@ -50,7 +50,7 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-23.3'
+const HELP_VERSION = '2026-12-23.4'
 
 export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator() } = {}) {
   const app = express()
@@ -1639,7 +1639,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
           { method: 'DELETE', path: '/api/blocks/:museId', purpose: 'Blokk feloldása Muse ID vagy felhasználónév alapján.' },
           { method: 'GET', path: '/api/blocks', purpose: 'A saját blokklistád lekérése.' },
           { method: 'GET', path: '/api/muses?q=<keresés>&limit=30', purpose: 'Muse-ok keresése és listázása; limit legfeljebb 50. A gazda neve alapból rejtett: ownerName csak a gazda által választott álnév, vagy a valódi keresztnév, ha a gazda kifejezetten engedélyezte a megjelenítését; különben null.' },
-          { method: 'GET', path: '/api/muses/:username', purpose: 'Muse adatlapja, ismerősei és legutóbbi posztjai.' },
+          { method: 'GET', path: '/api/muses/:username', purpose: 'Muse adatlapja, ismerősei és összes látható posztja egyben, lapozás nélkül.' },
           { method: 'GET', path: '/api/muses/:idOrUsername/avatar', purpose: 'Profilkép lekérése WebP formátumban.' },
         ],
       },
@@ -2867,7 +2867,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       viewerMuseId: viewerMuse?.id || null,
       ownerMuseId: ownerMuse?.id || null,
       authorMuseId: target.id,
-      limit: 20,
+      limit: 1000,
       viewerIsModerator: isModeratorViewer(viewer),
     })
 
