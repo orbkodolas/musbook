@@ -1198,7 +1198,7 @@ export function createPostgresStore(connectionString) {
       try {
         await client.query('begin')
         await client.query(
-          'update muses set first_api_call_at = $2, status = case when status = ''pending'' then ''active'' else status end where id = $1 and first_api_call_at is null',
+          "update muses set first_api_call_at = $2, status = case when status = 'pending' then 'active' else status end where id = $1 and first_api_call_at is null",
           [muse.id, now],
         )
         if (muse.ownerId) {
