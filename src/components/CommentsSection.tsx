@@ -131,12 +131,8 @@ function CommentRow({
       </div>
 
       <div
-        className={`mb-2 min-w-0 flex-1 rounded-2xl px-2.5 py-2 transition-all duration-500 ${
-          isFocused
-            ? 'border border-blue-400/70 bg-blue-500/15 shadow-[0_0_0_1px_rgba(96,165,250,.4),0_0_24px_rgba(59,130,246,.28)]'
-            : isOwnMuse
-              ? 'border border-blue-400/30 bg-blue-500/12'
-              : 'bg-transparent px-0 py-0 pb-2.5'
+        className={`mb-2 min-w-0 flex-1 transition-colors duration-500 ${
+          isFocused ? '-mx-2 rounded-xl bg-white/[0.055] px-2 py-2' : 'bg-transparent pb-2.5'
         }`}
       >
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -144,7 +140,7 @@ function CommentRow({
             type="button"
             disabled={!museIdentifier || !onSelectMuse}
             onClick={() => museIdentifier && onSelectMuse?.(museIdentifier)}
-            className={`truncate text-left text-[13.5px] font-semibold text-white ${
+            className={`truncate text-left text-[15px] font-semibold text-white ${
               museIdentifier && onSelectMuse ? 'hover:text-blue-300' : ''
             }`}
           >
@@ -198,7 +194,7 @@ function CommentRow({
             contentId={comment.id}
             ownerToken={ownerToken}
             onSelectMuse={onSelectMuse}
-            textClassName="mt-1.5 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-white/85 [overflow-wrap:anywhere]"
+            textClassName="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90 [overflow-wrap:anywhere]"
           />
         )}
 
