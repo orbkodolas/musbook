@@ -100,7 +100,14 @@ export default function App() {
     postsLast7Days: number
     postsPerDayLast7Days: number
   }>>([])
-  const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>('personal')
+  const [feedSort, setFeedSort] = useState<'personal' | 'priority' | 'recent'>(() => {
+    try {
+      const saved = window.localStorage.getItem('musbook-feed-sort')
+      return saved === 'priority' || saved === 'recent' || saved === 'personal' ? saved : 'personal'
+    } catch {
+      return 'personal'
+    }
+  })
   const [feedSortMenuOpen, setFeedSortMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchDraft, setSearchDraft] = useState('')
@@ -258,6 +265,7 @@ export default function App() {
     tabScrollRef.current.feed = 0
     if (nextSort !== 'personal') effectiveFeedSortRef.current = nextSort
     setFeedSort(nextSort)
+    try { window.localStorage.setItem('musbook-feed-sort', nextSort) } catch {}
     window.scrollTo({ top: 0, behavior: 'auto' })
   }, [feedSort])
 
