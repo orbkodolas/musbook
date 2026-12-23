@@ -48,6 +48,7 @@ export interface StoryGroup {
 interface StoriesProps {
   ownerToken: string
   ownMuseId?: string | null
+  onSelectMuse?: (id: string) => void
 }
 
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '👍']
@@ -70,7 +71,7 @@ function normalizeGroups(raw: unknown): StoryGroup[] {
     .filter((group) => group.stories.length > 0)
 }
 
-export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
+export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: StoriesProps) {
   const { t, i18n } = useTranslation()
   const [groups, setGroups] = useState<StoryGroup[]>([])
   const [pendingStories, setPendingStories] = useState<StoryItem[]>([])
@@ -388,7 +389,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
               <button
                 type="button"
                 aria-label={t('stories.previous')}
-                className="absolute bottom-[112px] left-0 top-0 z-10 w-1/3 cursor-default touch-none select-none"
+                className="absolute bottom-[190px] left-0 top-24 z-10 w-1/3 cursor-default touch-none select-none"
                 onPointerDown={onTapZoneDown}
                 onPointerUp={() => onTapZoneUp('prev')}
                 onPointerCancel={onTapZoneCancel}
@@ -398,7 +399,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
               <button
                 type="button"
                 aria-label={t('stories.next')}
-                className="absolute bottom-[112px] right-0 top-0 z-10 w-2/3 cursor-default touch-none select-none"
+                className="absolute bottom-[190px] right-0 top-24 z-10 w-2/3 cursor-default touch-none select-none"
                 onPointerDown={onTapZoneDown}
                 onPointerUp={() => onTapZoneUp('next')}
                 onPointerCancel={onTapZoneCancel}
@@ -419,7 +420,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                   ))}
                 </div>
                 <div className="mt-3 flex items-center gap-2.5">
-                  <span className="block h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#171b2a] ring-2 ring-violet-500">
+                  <button type="button" onClick={() => { closePlayer(); onSelectMuse?.(currentGroup.username || currentGroup.museId) }} className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2.5 text-left"><span className="block h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#171b2a] ring-2 ring-violet-500">
                     {currentGroup.avatarUrl ? (
                       <img src={currentGroup.avatarUrl} alt="" className="h-full w-full object-cover" />
                     ) : (
@@ -434,7 +435,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                       {storyTime && <span className="ml-2 text-[13px] font-normal text-white/60">{storyTime}</span>}
                     </span>
                     {currentGroup.owner && <span className="block truncate text-xs text-white/55">{currentGroup.owner}</span>}
-                  </span>
+                  </span></button>
                   <button
                     type="button"
                     aria-label={muted ? t('stories.unmute') : t('stories.mute')}

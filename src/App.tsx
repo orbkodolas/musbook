@@ -1251,7 +1251,7 @@ export default function App() {
         )}
         {tab === 'feed' && hasMuse && (
           <>
-            {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} />}
+            {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} />}
             {(searchPosts ?? posts).length === 0 ? (
               searchQuery.trim().startsWith('#') && hashtagStats.length > 0 ? null : (
               <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/55 backdrop-blur-xl">
