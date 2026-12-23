@@ -318,8 +318,10 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
           {!loadedOnce && [0, 1, 2, 3].map((item) => (
             <div key={item} aria-hidden="true" className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-white/[0.04] sm:h-[206px] sm:w-[116px]">
               <div className="skeleton-shimmer absolute left-2 top-2 h-10 w-10 rounded-full" />
-              <div className="skeleton-shimmer absolute inset-x-2 bottom-5 h-3 rounded-full" />
-              <div className="skeleton-shimmer absolute bottom-2 left-2 h-3 w-3/5 rounded-full" />
+              <div className="absolute inset-x-2 bottom-2 space-y-1.5">
+                <div className="skeleton-shimmer h-3 rounded-full" />
+                <div className="skeleton-shimmer h-3 w-3/5 rounded-full" />
+              </div>
             </div>
           ))}
           {pendingStories.map(story=>(<button key={story.id} type="button" onClick={()=>setApprovalStory(story)} className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-black text-left active:scale-95 sm:h-[206px] sm:w-[116px]">{story.posterUrl&&<img src={story.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80"/>}<span className="absolute inset-x-2 bottom-2 rounded-xl bg-black/75 px-2 py-1.5 text-[11px] font-semibold leading-tight text-white">{t('stories.approvalNeeded')}</span></button>))}
