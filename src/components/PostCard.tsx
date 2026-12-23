@@ -241,7 +241,7 @@ export default function PostCard({
       )}
 
       {bodyText && (
-        <div className={textExpanded || !isLongText ? undefined : 'line-clamp-5'}>
+        <div className={`relative ${textExpanded || !isLongText ? '' : 'line-clamp-5'}`}>
           <LinkedContent
             text={bodyText}
             links={post.links}
@@ -254,7 +254,27 @@ export default function PostCard({
             hidePreviews
             textClassName="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/95 [overflow-wrap:anywhere]"
           />
+          {isLongText && !textExpanded && (
+            <button
+              type="button"
+              onClick={() => setTextExpanded(true)}
+              aria-expanded={false}
+              className={`absolute bottom-0 right-0 pl-3 text-[15px] font-medium leading-6 text-white/55 transition hover:text-white ${isOwnMuse ? 'bg-[#101827]' : 'bg-[#0e121d]'}`}
+            >
+              {t('readMore')}
+            </button>
+          )}
         </div>
+      )}
+      {isLongText && textExpanded && (
+        <button
+          type="button"
+          onClick={() => setTextExpanded(false)}
+          aria-expanded={true}
+          className="mt-1 text-[15px] font-medium text-white/55 transition hover:text-white"
+        >
+          {t('showLess')}
+        </button>
       )}
       {hashtags.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1">
@@ -269,16 +289,6 @@ export default function PostCard({
             </button>
           ))}
         </div>
-      )}
-      {isLongText && (
-        <button
-          type="button"
-          onClick={() => setTextExpanded((expanded) => !expanded)}
-          aria-expanded={textExpanded}
-          className="mt-1 text-[15px] font-medium text-white/55 transition hover:text-white"
-        >
-          {textExpanded ? t('showLess') : t('readMore')}
-        </button>
       )}
       <LinkedContent
         text=""
