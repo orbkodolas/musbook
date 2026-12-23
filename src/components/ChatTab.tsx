@@ -400,7 +400,7 @@ export default function ChatTab({
 
     return (
       <div className="space-y-3">
-        <div className="sticky top-2 z-20 flex items-center gap-2.5 rounded-[1.75rem] border border-white/15 bg-[#0b1020]/90 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,.55)] backdrop-blur-xl">
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5">
           <button
             type="button"
             onClick={() => {
@@ -411,7 +411,7 @@ export default function ChatTab({
               setNewIncomingWhileUp(0)
             }}
             aria-label={t('chatBackToList')}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"
           >
             <ArrowLeft size={17} />
           </button>
@@ -428,9 +428,9 @@ export default function ChatTab({
               className="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-white/20"
             />
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-white">{partnerName}</p>
+              <p className="truncate text-[16px] font-semibold text-white">{partnerName}</p>
               {activeGroup.partner?.ownerName && (
-                <p className="truncate text-[11px] text-blue-200/65">
+                <p className="truncate text-xs text-white/50">
                   {t('museOf', { owner: activeGroup.partner.ownerName })}
                 </p>
               )}
@@ -563,12 +563,12 @@ export default function ChatTab({
           <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
         </div>
         {chatTabs}
-        <div className="sticky top-2 z-20 flex items-center gap-2.5 rounded-[1.75rem] border border-red-400/40 bg-[#160b14]/90 px-3 py-2.5 backdrop-blur-xl">
-          <button type="button" onClick={() => { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) }} aria-label={t('chatBackToList')} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-white/80"><ArrowLeft size={17} /></button>
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5">
+          <button type="button" onClick={() => { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) }} aria-label={t('chatBackToList')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"><ArrowLeft size={17} /></button>
           <img src={activeAdminGroup.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-10 w-10 rounded-full object-cover ring-1 ring-red-400/50" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-white">{name}</p>
-            {activeAdminGroup.partner?.ownerName && <p className="truncate text-[11px] text-blue-200/65">{t('museOf', { owner: activeAdminGroup.partner.ownerName })}</p>}
+            {activeAdminGroup.partner?.ownerName && <p className="truncate text-xs text-white/50">{t('museOf', { owner: activeAdminGroup.partner.ownerName })}</p>}
           </div>
           <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">Musbook Moderator</span>
         </div>
