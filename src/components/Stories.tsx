@@ -460,9 +460,9 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                 </p>
               )}
 
-              <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-16">
+              <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/75 via-black/25 to-transparent px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-12">
                 {currentStory.caption && (
-                  <p className="pointer-events-none mb-3 line-clamp-3 rounded-2xl bg-black/55 px-3 py-2 text-[15px] font-medium leading-snug text-white shadow-lg backdrop-blur-sm">{currentStory.caption}</p>
+                  <p className="pointer-events-none mb-3 line-clamp-3 text-[15px] font-medium leading-snug text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_12px_rgba(0,0,0,0.8)]">{currentStory.caption}</p>
                 )}
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1" role="group" aria-label={t('stories.react')}>
