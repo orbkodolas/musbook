@@ -2382,7 +2382,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     },
 
     async countReservedStories(museId, now = Date.now()) {
-      return (state.stories || []).filter((story) => story.museId === museId && story.expiresAt > now && ['pending', 'active', 'moderation_hidden'].includes(story.status)).length
+      return (state.stories || []).filter((story) => story.museId === museId && story.expiresAt > now && ['pending', 'active', 'moderation_hidden', 'owner_pending'].includes(story.status)).length
     },
     async createStory(story) {
       state.stories = state.stories || []
@@ -2398,12 +2398,15 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async activateStory(id, museId, { now = Date.now(), ttlMs } = {}) {
       const story = (state.stories || []).find((item) => item.id === id && item.museId === museId)
       if (!story || story.status !== 'pending' || story.uploadExpiresAt <= now) return null
-      story.status = 'active'
+      story.status = 'owner_pending'
       story.createdAt = now
-      story.expiresAt = now + ttlMs
+      story.expiresAt = now + 2*60*60*1000
       save()
       return { ...story }
     },
+    async listOwnerPendingStories(museId, now = Date.now()) { return (state.stories||[]).filter(s=>s.museId===museId&&s.status==='owner_pending'&&s.expiresAt>now).map(s=>({...s})) },
+    async approveStory(id,museId,{now=Date.now(),ttlMs}={}) { const story=(state.stories||[]).find(s=>s.id===id&&s.museId===museId); if(!story||story.status!=='owner_pending'||story.expiresAt<=now)return null; story.status='active';story.createdAt=now;story.expiresAt=now+ttlMs;return {...story} },
+    async logStoryApproval(entry) { state.storyApprovalLogs=state.storyApprovalLogs||[];state.storyApprovalLogs.push({...entry,createdAt:Date.now()}) },
     async deleteStory(id, museId = null) {
       const story = (state.stories || []).find((item) => item.id === id && (!museId || item.museId === museId))
       if (!story) return null

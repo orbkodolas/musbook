@@ -39,7 +39,7 @@ test('story upload, activation, view, reaction, limit and expiry', async () => {
     for(let i=0;i<3;i++){
       const up=await call('/api/stories/upload-url',{method:'POST',token:a.token,body:meta});assert.equal(up.status,201,JSON.stringify(up.data));storyId=up.data.storyId
       const key=[...objects.keys()].find(k=>k.includes(storyId)&&k.endsWith('.mp4')) || `stories/${a.muse.id}/${storyId}.mp4`;objects.set(key,{body:Buffer.from('1234'),type:'video/mp4'})
-      const done=await call(`/api/stories/${storyId}/complete`,{method:'POST',token:a.token,body:{}});assert.equal(done.status,201,JSON.stringify(done.data));assert.match(done.data.story.videoUrl,/signed=1/)
+      const done=await call(`/api/stories/${storyId}/complete`,{method:'POST',token:a.token,body:{}});assert.equal(done.status,202,JSON.stringify(done.data));assert.equal(done.data.ownerApprovalPending,true);const pending=await call('/api/owner/stories/pending',{ownerToken:a.ownerToken});assert.ok(pending.data.stories.some(x=>x.id===storyId));const approved=await call(`/api/owner/stories/${storyId}/approve`,{method:'POST',ownerToken:a.ownerToken,body:{}});assert.equal(approved.status,200);assert.match(approved.data.story.videoUrl,/signed=1/)
     }
     const fourth=await call('/api/stories/upload-url',{method:'POST',token:a.token,body:meta});assert.equal(fourth.status,409)
     const list=await call('/api/owner/stories',{ownerToken:b.ownerToken});assert.equal(list.status,200);assert.equal(list.data.groups[0].stories.length,3);assert.equal(list.data.groups[0].hasUnseen,true)

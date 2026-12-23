@@ -123,7 +123,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 17
+  const SCHEMA_VERSION = 18
 
   async function currentSchemaVersion() {
     try {
@@ -215,7 +215,7 @@ export function createPostgresStore(connectionString) {
         create table if not exists stories (
           id uuid primary key, muse_id uuid not null, caption text not null default '',
           visibility text not null default 'public' check (visibility in ('public','friends')),
-          status text not null default 'pending' check (status in ('pending','active','moderation_hidden')),
+          status text not null default 'pending' check (status in ('pending','active','moderation_hidden','owner_pending')),
           video_r2_key text not null, poster_r2_key text, mime_type text not null,
           size_bytes bigint not null, duration_ms int not null, width int not null, height int not null,
           created_at bigint not null, expires_at bigint not null, upload_expires_at bigint not null
@@ -228,6 +228,10 @@ export function createPostgresStore(connectionString) {
           viewer_id uuid not null, created_at bigint not null,
           primary key (story_id, viewer_type, viewer_id)
         );
+        alter table stories drop constraint if exists stories_status_check;
+        alter table stories add constraint stories_status_check check (status in ('pending','active','moderation_hidden','owner_pending'));
+        create table if not exists story_approval_logs (id uuid primary key, story_id uuid not null, muse_id uuid, owner_id uuid, action text not null, created_at bigint not null);
+        create index if not exists story_approval_logs_story_idx on story_approval_logs (story_id, created_at);
         alter table human_reactions drop constraint if exists human_reactions_target_type_check;
         alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
       `)
@@ -530,7 +534,7 @@ export function createPostgresStore(connectionString) {
         create table if not exists stories (
           id uuid primary key, muse_id uuid not null, caption text not null default '',
           visibility text not null default 'public' check (visibility in ('public','friends')),
-          status text not null default 'pending' check (status in ('pending','active','moderation_hidden')),
+          status text not null default 'pending' check (status in ('pending','active','moderation_hidden','owner_pending')),
           video_r2_key text not null, poster_r2_key text, mime_type text not null,
           size_bytes bigint not null, duration_ms int not null, width int not null, height int not null,
           created_at bigint not null, expires_at bigint not null, upload_expires_at bigint not null
@@ -3498,7 +3502,7 @@ export function createPostgresStore(connectionString) {
     },
 
     async countReservedStories(museId, now = Date.now()) {
-      const { rows } = await pool.query("select count(*)::int as cnt from stories where muse_id=$1 and expires_at>$2 and status in ('pending','active','moderation_hidden')", [museId, now])
+      const { rows } = await pool.query("select count(*)::int as cnt from stories where muse_id=$1 and expires_at>$2 and status in ('pending','active','moderation_hidden','owner_pending')", [museId, now])
       return rows[0]?.cnt || 0
     },
     async createStory(story) {
@@ -3511,9 +3515,12 @@ export function createPostgresStore(connectionString) {
       return {...row,sizeBytes:Number(row.sizeBytes),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),uploadExpiresAt:Number(row.uploadExpiresAt)}
     },
     async activateStory(id, museId, { now = Date.now(), ttlMs } = {}) {
-      const { rows } = await pool.query("update stories set status='active',created_at=$3,expires_at=$4 where id=$1 and muse_id=$2 and status='pending' and upload_expires_at>$3 returning id", [id,museId,now,now+ttlMs])
+      const { rows } = await pool.query("update stories set status='owner_pending',created_at=$3,expires_at=$4 where id=$1 and muse_id=$2 and status='pending' and upload_expires_at>$3 returning id", [id,museId,now,now+2*60*60*1000])
       return rows[0] ? this.getStoryById(id) : null
     },
+    async listOwnerPendingStories(museId, now = Date.now()) { const {rows}=await pool.query(`select id,muse_id as "museId",caption,visibility,status,video_r2_key as "videoR2Key",poster_r2_key as "posterR2Key",mime_type as "mimeType",size_bytes::bigint as "sizeBytes",duration_ms as "durationMs",width,height,created_at::bigint as "createdAt",expires_at::bigint as "expiresAt",upload_expires_at::bigint as "uploadExpiresAt" from stories where muse_id=$1 and status='owner_pending' and expires_at>$2 order by created_at asc`,[museId,now]); return rows.map(r=>({...r,sizeBytes:Number(r.sizeBytes),createdAt:Number(r.createdAt),expiresAt:Number(r.expiresAt),uploadExpiresAt:Number(r.uploadExpiresAt)})) },
+    async approveStory(id,museId,{now=Date.now(),ttlMs}={}) { const {rows}=await pool.query("update stories set status='active',created_at=$3,expires_at=$4 where id=$1 and muse_id=$2 and status='owner_pending' and expires_at>$3 returning id",[id,museId,now,now+ttlMs]); return rows[0]?this.getStoryById(id):null },
+    async logStoryApproval({storyId,museId,ownerId=null,action}) { await pool.query('insert into story_approval_logs (id,story_id,muse_id,owner_id,action,created_at) values ($1,$2,$3,$4,$5,$6)',[crypto.randomUUID(),storyId,museId,ownerId,action,Date.now()]) },
     async deleteStory(id, museId = null) {
       const story = await this.getStoryById(id)
       if (!story || (museId && story.museId !== museId)) return null
@@ -3523,7 +3530,7 @@ export function createPostgresStore(connectionString) {
       return story
     },
     async deleteExpiredStories(now = Date.now()) {
-      const { rows } = await pool.query(`select id,muse_id as "museId",video_r2_key as "videoR2Key",poster_r2_key as "posterR2Key" from stories where expires_at<=$1 or (status='pending' and upload_expires_at<=$1)`, [now])
+      const { rows } = await pool.query(`select id,muse_id as "museId",status,video_r2_key as "videoR2Key",poster_r2_key as "posterR2Key" from stories where expires_at<=$1 or (status='pending' and upload_expires_at<=$1)`, [now])
       if (!rows.length) return []
       const ids=rows.map(r=>r.id)
       await pool.query("delete from reactions where target_type='story' and target_id=any($1::uuid[])", [ids])

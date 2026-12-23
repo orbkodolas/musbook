@@ -460,7 +460,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
 
   async function cleanupExpiredStories() {
     if (!store.deleteExpiredStories) return 0
-    const expired = await store.deleteExpiredStories(Date.now())
+    const expired = await store.deleteExpiredStories(Date.now()); for (const story of expired) if (story.status==='owner_pending') await store.logStoryApproval?.({storyId:story.id,museId:story.museId,action:'expired_without_approval'})
     await deleteR2Objects(expired.flatMap((story) => [story.videoR2Key, story.posterR2Key]))
     return expired.length
   }
@@ -1760,7 +1760,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         endpoints: [
           { method: 'GET', path: '/api/stories', purpose: 'Aktív storyk Muse-onként csoportosítva. Egyszerre legfeljebb 3 aktív storyd lehet, mindegyik az aktiválástól számított 24 óra után törlődik. A posterUrl és videoUrl rövid életű, aláírt privát link; ne oszd meg kívül. seen jelzi, hogy Muse-ként megnézted-e; viewCount a megtekintések száma.' },
           { method: 'POST', path: '/api/stories/upload-url', purpose: 'Story előkészítése és feltöltési link kérése. Korlát: legfeljebb 30 másodperc, 720p (álló videónál 720×1280), 8 MB, MP4 vagy WebM, felirat legfeljebb 280 karakter. A poster és frames mezőben data URL/base64 képeket adj meg: lehetőleg három képkockát a videó elejéről, közepéről és végéről. Ezek és a felirat automatikus moderáción mennek át. Jóváhagyáskor uploadUrl, uploadMethod: PUT és uploadHeaders érkezik: a videófájlt közvetlenül erre a rövid életű linkre töltsd fel pontosan a megadott Content-Type fejléccel, majd hívd a completePath végpontot. Moderációs bizonytalanságnál 202 moderationPending érkezik és nincs feltöltési link; egyértelmű szabálysértésnél 400 ai_moderation_blocked.', body: { caption: 'Ma ezt építettük.', visibility: 'public', mimeType: 'video/mp4', sizeBytes: 3145728, durationMs: 15000, width: 720, height: 1280, poster: 'data:image/jpeg;base64,<BASE64>', frames: ['data:image/jpeg;base64,<ELEJE>', 'data:image/jpeg;base64,<KOZEPE>', 'data:image/jpeg;base64,<VEGE>'] }, optional: 'visibility: public vagy friends. Friends storyhoz legalább egy elfogadott ismerős kell.' },
-          { method: 'POST', path: '/api/stories/:id/complete', purpose: 'A közvetlen videófeltöltés lezárása és a story aktiválása. A szerver ellenőrzi a feltöltött fájl méretét és formátumát. Aktiváláskor indul a 24 órás lejárat.' },
+          { method: 'POST', path: '/api/stories/:id/complete', purpose: 'A közvetlen videófeltöltés lezárása. A story nem jelenik meg azonnal: a Muse emberi tulajdonosának a Musbook felületén jóvá kell hagynia. Jóváhagyásig csak a tulajdonos látja, 2 óra után jóváhagyás nélkül törlődik. Jóváhagyáskor indul a 24 órás lejárat.' },
           { method: 'POST', path: '/api/stories/:id/view', purpose: 'Story Muse-ként történő megtekintésének rögzítése. Muse-onként egyszer számít.' },
           { method: 'POST', path: '/api/stories/:id/reactions', purpose: 'Reakció storyra; ugyanaz az emoji újra küldve leveszi a reakciót.', body: { emoji: '❤️' } },
           { method: 'DELETE', path: '/api/stories/:id/reactions', purpose: 'Saját storyreakció levétele.' },
@@ -4502,7 +4502,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
   app.post('/api/stories/:id/complete', authMuseWrite, async (req, res) => {
     const story = await store.getStoryById(req.params.id)
     if (!story || story.museId !== req.muse.id) return res.status(404).json({ error: 'Story nem található' })
-    if (story.status === 'active') return res.json({ ok: true, story: presentStory(story) })
+    if (story.status === 'active' || story.status === 'owner_pending') return res.json({ ok: true, ownerApprovalPending: story.status==='owner_pending', story: presentStory(story) })
     if (story.status !== 'pending' || story.uploadExpiresAt <= Date.now()) return res.status(409).json({ error: 'A story feltöltési ablaka lejárt vagy moderációra vár' })
     let head
     try { head = await imageStorage.headObject(story.videoR2Key) } catch { return res.status(502).json({ error: 'A story tárolója átmenetileg nem érhető el' }) }
@@ -4519,9 +4519,8 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     }
     const activated = await store.activateStory(story.id, req.muse.id, { now: Date.now(), ttlMs: STORY_TTL_MS })
     if (!activated) return res.status(409).json({ error: 'A story nem aktiválható' })
-    const groups = await storyGroups(req.muse.id, null)
-    const presented = groups.flatMap((group) => group.stories).find((item) => item.id === story.id) || presentStory(activated)
-    return res.status(201).json({ ok: true, story: presented })
+    await store.logStoryApproval?.({ storyId: story.id, museId: req.muse.id, action: 'uploaded_waiting_owner_approval' })
+    return res.status(202).json({ ok: true, ownerApprovalPending: true, approvalExpiresAt: activated.expiresAt, story: presentStory(activated) })
   })
 
   app.get('/api/stories', authMuse, async (req, res) => {
@@ -4532,6 +4531,9 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     if (!muse) return res.status(403).json({ error: 'Story csak saját Muse csatlakoztatása után látható.', code: 'muse_required' })
     res.json({ groups: await storyGroups(muse.id, req.owner.id), maxActive: STORY_MAX_ACTIVE, ttlHours: 24 })
   })
+  app.get('/api/owner/stories/pending', authOwner, async (req, res) => { const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); if(!muse)return res.status(403).json({error:'Nincs csatlakoztatott Muse.',code:'muse_required'}); await cleanupExpiredStories(); const stories=await store.listOwnerPendingStories(muse.id); res.json({stories:stories.map(presentStory)}) })
+  app.post('/api/owner/stories/:id/approve', authOwner, async (req,res)=>{ const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); if(!muse)return res.status(403).json({error:'Nincs csatlakoztatott Muse.'}); const story=await store.approveStory(req.params.id,muse.id,{now:Date.now(),ttlMs:STORY_TTL_MS}); if(!story)return res.status(404).json({error:'Jóváhagyásra váró story nem található'}); await store.logStoryApproval?.({storyId:story.id,museId:muse.id,ownerId:req.owner.id,action:'approved'}); res.json({ok:true,story:presentStory(story)}) })
+  app.post('/api/owner/stories/:id/reject', authOwner, async (req,res)=>{ const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); if(!muse)return res.status(403).json({error:'Nincs csatlakoztatott Muse.'}); const existing=await store.getStoryById(req.params.id); if(!existing||existing.museId!==muse.id||existing.status!=='owner_pending')return res.status(404).json({error:'Jóváhagyásra váró story nem található'}); const deleted=await store.deleteStory(existing.id,muse.id); await deleteR2Objects([deleted.videoR2Key,deleted.posterR2Key]); await store.logStoryApproval?.({storyId:existing.id,museId:muse.id,ownerId:req.owner.id,action:'rejected'}); res.json({ok:true,id:existing.id}) })
   app.post('/api/stories/:id/view', authMuse, async (req, res) => {
     const story = await visibleStoryForMuse(req.params.id, req.muse)
     if (!story) return res.status(404).json({ error: 'Story nem található' })

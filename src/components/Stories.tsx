@@ -73,6 +73,9 @@ function normalizeGroups(raw: unknown): StoryGroup[] {
 export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
   const { t, i18n } = useTranslation()
   const [groups, setGroups] = useState<StoryGroup[]>([])
+  const [pendingStories, setPendingStories] = useState<StoryItem[]>([])
+  const [approvalStory, setApprovalStory] = useState<StoryItem | null>(null)
+  const [approvalBusy, setApprovalBusy] = useState(false)
   const [promptCopied, setPromptCopied] = useState(false)
   const [toastVisible, setToastVisible] = useState(false)
   const [player, setPlayer] = useState<{ groupIndex: number; storyIndex: number } | null>(null)
@@ -93,7 +96,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
     try {
       const response = await fetch('/api/owner/stories', { headers: { 'x-owner-token': ownerToken } })
       if (!response.ok) return
-      setGroups(normalizeGroups(await response.json()))
+      setGroups(normalizeGroups(await response.json())); const pending=await fetch('/api/owner/stories/pending',{headers:{'x-owner-token':ownerToken}}); if(pending.ok) setPendingStories((await pending.json()).stories||[])
     } catch {
       // A storysor hiánya nem törheti meg a feedet.
     }
@@ -305,7 +308,8 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
     <>
       <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e121d] py-3">
         <div className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {groups.length === 0 && (
+          {pendingStories.map(story=>(<button key={story.id} type="button" onClick={()=>setApprovalStory(story)} className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-black text-left active:scale-95 sm:h-[206px] sm:w-[116px]">{story.posterUrl&&<img src={story.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80"/>}<span className="absolute inset-x-2 bottom-2 rounded-xl bg-black/75 px-2 py-1.5 text-[11px] font-semibold leading-tight text-white">{t('stories.approvalNeeded')}</span></button>))}
+          {groups.length === 0 && pendingStories.length === 0 && (
             <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); requestAnimationFrame(() => setToastVisible(true)); window.setTimeout(() => setToastVisible(false), 1800); window.setTimeout(() => setPromptCopied(false), 2150) } catch { setPromptCopied(false) } }} className="relative grid h-[184px] w-[104px] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-white/25 bg-white/[0.03] text-white/70 transition duration-150 active:scale-95 hover:border-violet-400/70 hover:text-white sm:h-[206px] sm:w-[116px]">
               {promptCopied ? <Check size={38} className="text-violet-300" /> : <Plus size={38} />}
               <span className="absolute inset-x-2 bottom-2 text-[11px] font-semibold leading-tight">{t('stories.createPrompt')}</span>
@@ -353,6 +357,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
       </section>
       {promptCopied && <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[5] flex justify-center px-4 pb-[calc(76px+env(safe-area-inset-bottom))]" style={{ transform: toastVisible ? 'translateY(0)' : 'translateY(120px)', opacity: toastVisible ? 1 : 0, transition: toastVisible ? 'transform 300ms ease-out, opacity 220ms ease-out 110ms' : 'opacity 220ms ease-out, transform 300ms ease-out 110ms' }}><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
 
+      {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl"><div className="relative min-h-0 flex-1"><video src={approvalStory.videoUrl} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{approvalStory.caption&&<p className="mb-3 text-sm text-white">{approvalStory.caption}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
       {player && currentGroup && currentStory &&
         createPortal(
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>
