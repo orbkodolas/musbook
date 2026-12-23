@@ -222,7 +222,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
     const group = groups[groupIndex]
     if (!group) return
     const firstUnseen = group.stories.findIndex((story) => !story.seen)
-    setMuted(true)
+    setMuted(false)
     setHeld(false)
     heldRef.current = false
     setPlayer({ groupIndex, storyIndex: firstUnseen >= 0 ? firstUnseen : 0 })
@@ -380,6 +380,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                   muted={muted}
                   playsInline
                   preload="auto"
+                  onCanPlay={(event) => { void event.currentTarget.play().catch(() => { setMuted(true); event.currentTarget.muted = true; void event.currentTarget.play().catch(() => undefined) }) }}
                   onEnded={goNext}
                   onError={() => setVideoError(true)}
                   className="absolute inset-x-0 top-0 h-[calc(100%-112px)] w-full object-contain"
