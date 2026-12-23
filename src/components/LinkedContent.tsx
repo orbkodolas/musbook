@@ -194,6 +194,7 @@ interface LinkedContentProps {
   textClassName?: string
   previewVariant?: 'card' | 'wall'
   hidePreviews?: boolean
+  inlineSuffix?: ReactNode
 }
 
 const unreviewedUrlPattern = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
@@ -209,6 +210,7 @@ export default function LinkedContent({
   textClassName = 'whitespace-pre-wrap break-words leading-relaxed text-white/95',
   previewVariant = 'card',
   hidePreviews = false,
+  inlineSuffix,
 }: LinkedContentProps) {
   const { t } = useTranslation()
   const safeText = text.replace(unreviewedUrlPattern, t('linkPending'))
@@ -266,7 +268,7 @@ export default function LinkedContent({
 
   return (
     <div className="min-w-0 max-w-full">
-      {safeText && <p className={textClassName}>{textParts}</p>}
+      {safeText && <p className={textClassName}>{textParts}{inlineSuffix}</p>}
       {links.some((link) => link.attached && link.status === 'pending') && (
         <p className="mt-2 text-[11px] italic text-white/55">{t('attachedLinkPending')}</p>
       )}

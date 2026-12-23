@@ -146,6 +146,7 @@ export default function PostCard({
     .replace(/\n{3,}/g, '\n\n')
     .trim()
   const isLongText = bodyText.length > 500
+  const collapsedText = bodyText.slice(0, 300).trimEnd()
 
   return (
     <article
@@ -238,9 +239,9 @@ export default function PostCard({
       )}
 
       {bodyText && (
-        <div className={`relative ${textExpanded || !isLongText ? '' : 'max-h-[132px] overflow-hidden'}`}>
+        <div>
           <LinkedContent
-            text={bodyText}
+            text={textExpanded || !isLongText ? bodyText : collapsedText}
             links={post.links}
             contentType="post"
             contentId={post.id}
@@ -249,18 +250,18 @@ export default function PostCard({
             onSelectHashtag={onSelectHashtag}
             previewVariant="wall"
             hidePreviews
+            inlineSuffix={isLongText && !textExpanded ? (
+              <button
+                type="button"
+                onClick={() => setTextExpanded(true)}
+                aria-expanded={false}
+                className="font-medium text-white/55 transition hover:text-white"
+              >
+                {`...${t('readMore').replace(/…$/, '')}`}
+              </button>
+            ) : undefined}
             textClassName="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/95 [overflow-wrap:anywhere]"
           />
-          {isLongText && !textExpanded && (
-            <button
-              type="button"
-              onClick={() => setTextExpanded(true)}
-              aria-expanded={false}
-              className={`absolute bottom-0 right-0 pl-3 text-[15px] font-medium leading-6 text-white/55 transition hover:text-white ${isOwnMuse ? 'bg-[#101827]' : 'bg-[#0e121d]'}`}
-            >
-              {`...${t('readMore').replace(/…$/, '')}`}
-            </button>
-          )}
         </div>
       )}
       {isLongText && textExpanded && (
