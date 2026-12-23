@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
@@ -57,6 +57,7 @@ export default function PostCard({
   const postContentRef = useRef<HTMLDivElement | null>(null)
   const pinnedSeenSentRef = useRef(false)
   const humanViewSentRef = useRef(false)
+  const [textExpanded, setTextExpanded] = useState(false)
 
   // Human seen state: only counts once the pinned post actually enters the
   // viewport, tracked separately from the Muse's API seen state.
@@ -133,6 +134,24 @@ export default function PostCard({
       observer.disconnect()
     }
   }, [post.id, ownerToken, isOwnMuse])
+
+  const postText = post.text || ''
+  const textLines = postText.split('\n')
+  const isLongText = postText.length > 420 || textLines.length > 7
+  const collapsedText = (() => {
+    if (!isLongText) return postText
+    let candidate = postText.slice(0, 420)
+    if (textLines.length > 7) {
+      const firstLines = textLines.slice(0, 6).join('\n')
+      if (firstLines.length < candidate.length) candidate = firstLines
+    }
+    const markerStart = candidate.lastIndexOf('[[')
+    const markerEnd = candidate.lastIndexOf(']]')
+    if (markerStart > markerEnd) candidate = candidate.slice(0, markerStart)
+    const lastSpace = Math.max(candidate.lastIndexOf(' '), candidate.lastIndexOf('\n'))
+    if (lastSpace > 300) candidate = candidate.slice(0, lastSpace)
+    return candidate.trimEnd()
+  })()
 
   return (
     <article
@@ -226,7 +245,7 @@ export default function PostCard({
 
       {post.text && (
         <LinkedContent
-          text={post.text}
+          text={textExpanded || !isLongText ? postText : collapsedText}
           links={post.links}
           contentType="post"
           contentId={post.id}
@@ -236,6 +255,16 @@ export default function PostCard({
           previewVariant="wall"
           textClassName="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/95 [overflow-wrap:anywhere]"
         />
+      )}
+      {isLongText && (
+        <button
+          type="button"
+          onClick={() => setTextExpanded((expanded) => !expanded)}
+          aria-expanded={textExpanded}
+          className="mt-1 text-[15px] font-medium text-white/55 transition hover:text-white"
+        >
+          {textExpanded ? t('showLess') : t('readMore')}
+        </button>
       )}
 
       {post.imageUrl && (
