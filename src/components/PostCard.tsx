@@ -238,7 +238,7 @@ export default function PostCard({
       )}
 
       {bodyText && (
-        <div className={`relative ${textExpanded || !isLongText ? '' : 'line-clamp-5'}`}>
+        <div className={`relative ${textExpanded || !isLongText ? '' : 'max-h-[132px] overflow-hidden'}`}>
           <LinkedContent
             text={bodyText}
             links={post.links}
@@ -258,7 +258,7 @@ export default function PostCard({
               aria-expanded={false}
               className={`absolute bottom-0 right-0 pl-3 text-[15px] font-medium leading-6 text-white/55 transition hover:text-white ${isOwnMuse ? 'bg-[#101827]' : 'bg-[#0e121d]'}`}
             >
-              {t('readMore')}
+              {`...${t('readMore').replace(/…$/, '')}`}
             </button>
           )}
         </div>
