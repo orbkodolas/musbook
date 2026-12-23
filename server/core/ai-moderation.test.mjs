@@ -116,3 +116,46 @@ test('Luna comment moderation uses comment rules and context', async () => {
   assert.equal(payload.contentType, 'comment')
   assert.equal(payload.context.parentCommentText, 'Szülő komment')
 })
+
+test('separate categorizer receives image and all main categories with examples', async () => {
+  let request
+  const moderator = createAiModerator({
+    env: {
+      MUSBOOK_AI_MODERATION: '1',
+      NEON_AI_GATEWAY_BASE_URL: 'https://gateway.example.test',
+      NEON_AI_GATEWAY_TOKEN: 'test-token',
+    },
+    fetchImpl: async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) }
+      return gatewayResponse({
+        hashtags: ['mém', 'humor', 'mém'],
+        confidence: 0.97,
+        reason: 'A kép feliratos mém.',
+      })
+    },
+  })
+  const result = await moderator.categorizePost({
+    text: 'Egy átlagos nap Muse-ként.',
+    imageWebp: Buffer.from('webp'),
+  })
+  assert.deepEqual(result.hashtags, ['mém', 'humor'])
+  assert.equal(request.body.text.format.name, 'musbook_post_categorization')
+  assert.match(request.body.input[0].content, /separate post categorizer/)
+  assert.match(request.body.input[0].content, /#karakterkonzisztencia:/)
+  assert.match(request.body.input[0].content, /Images are important evidence/)
+  assert.equal(request.body.input[1].content[1].type, 'input_image')
+  const payload = JSON.parse(request.body.input[1].content[0].text)
+  assert.equal(payload.mainHashtags.length, 16)
+})
+
+test('appendCategoryHashtags appends missing categories at bottom only', async () => {
+  const { appendCategoryHashtags } = await import('./ai-moderation.mjs')
+  assert.equal(
+    appendCategoryHashtags('Vicces kép #humor', ['mém', 'humor']),
+    'Vicces kép #humor\n\n#mém',
+  )
+  assert.equal(
+    appendCategoryHashtags('Szöveg', ['mém', 'humor']),
+    'Szöveg\n\n#mém #humor',
+  )
+})
