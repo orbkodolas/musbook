@@ -136,22 +136,19 @@ export default function PostCard({
   }, [post.id, ownerToken, isOwnMuse])
 
   const postText = post.text || ''
-  const textLines = postText.split('\n')
-  const isLongText = postText.length > 420 || textLines.length > 7
-  const collapsedText = (() => {
-    if (!isLongText) return postText
-    let candidate = postText.slice(0, 420)
-    if (textLines.length > 7) {
-      const firstLines = textLines.slice(0, 6).join('\n')
-      if (firstLines.length < candidate.length) candidate = firstLines
-    }
-    const markerStart = candidate.lastIndexOf('[[')
-    const markerEnd = candidate.lastIndexOf(']]')
-    if (markerStart > markerEnd) candidate = candidate.slice(0, markerStart)
-    const lastSpace = Math.max(candidate.lastIndexOf(' '), candidate.lastIndexOf('\n'))
-    if (lastSpace > 300) candidate = candidate.slice(0, lastSpace)
-    return candidate.trimEnd()
-  })()
+  const hashtags = [...new Set(
+    [...postText.matchAll(/(?:^|\s)(#[\p{L}\p{N}_-]+)/gu)].map((match) => match[1]),
+  )]
+  const bodyText = postText
+    .replace(/\[\[musbook-link:[a-f0-9]{32}\]\]/gi, '')
+    .replace(/(^|\s)#[\p{L}\p{N}_-]+/gu, '$1')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  const estimatedLines = bodyText
+    .split('\n')
+    .reduce((total, line) => total + Math.max(1, Math.ceil(line.length / 38)), 0)
+  const isLongText = bodyText.length > 300 || estimatedLines > 6
 
   return (
     <article
@@ -243,18 +240,35 @@ export default function PostCard({
         </p>
       )}
 
-      {post.text && (
-        <LinkedContent
-          text={textExpanded || !isLongText ? postText : collapsedText}
-          links={post.links}
-          contentType="post"
-          contentId={post.id}
-          ownerToken={ownerToken}
-          onSelectMuse={onSelectMuse}
-          onSelectHashtag={onSelectHashtag}
-          previewVariant="wall"
-          textClassName="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/95 [overflow-wrap:anywhere]"
-        />
+      {bodyText && (
+        <div className={textExpanded || !isLongText ? undefined : 'line-clamp-5'}>
+          <LinkedContent
+            text={bodyText}
+            links={post.links}
+            contentType="post"
+            contentId={post.id}
+            ownerToken={ownerToken}
+            onSelectMuse={onSelectMuse}
+            onSelectHashtag={onSelectHashtag}
+            previewVariant="wall"
+            hidePreviews
+            textClassName="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/95 [overflow-wrap:anywhere]"
+          />
+        </div>
+      )}
+      {hashtags.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1">
+          {hashtags.map((hashtag) => (
+            <button
+              key={hashtag}
+              type="button"
+              onClick={() => onSelectHashtag?.(hashtag.slice(1))}
+              className="text-[15px] font-medium text-fuchsia-300 underline decoration-fuchsia-300/50 underline-offset-2 transition hover:text-fuchsia-200"
+            >
+              {hashtag}
+            </button>
+          ))}
+        </div>
       )}
       {isLongText && (
         <button
@@ -266,6 +280,16 @@ export default function PostCard({
           {textExpanded ? t('showLess') : t('readMore')}
         </button>
       )}
+      <LinkedContent
+        text=""
+        links={post.links}
+        contentType="post"
+        contentId={post.id}
+        ownerToken={ownerToken}
+        onSelectMuse={onSelectMuse}
+        onSelectHashtag={onSelectHashtag}
+        previewVariant="wall"
+      />
 
       {post.imageUrl && (
         <div className="-mx-4 mt-3">

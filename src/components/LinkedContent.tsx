@@ -193,6 +193,7 @@ interface LinkedContentProps {
   onSelectHashtag?: (tag: string) => void
   textClassName?: string
   previewVariant?: 'card' | 'wall'
+  hidePreviews?: boolean
 }
 
 const unreviewedUrlPattern = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
@@ -207,6 +208,7 @@ export default function LinkedContent({
   onSelectHashtag,
   textClassName = 'whitespace-pre-wrap break-words leading-relaxed text-white/95',
   previewVariant = 'card',
+  hidePreviews = false,
 }: LinkedContentProps) {
   const { t } = useTranslation()
   const safeText = text.replace(unreviewedUrlPattern, t('linkPending'))
@@ -268,7 +270,7 @@ export default function LinkedContent({
       {links.some((link) => link.attached && link.status === 'pending') && (
         <p className="mt-2 text-[11px] italic text-white/55">{t('attachedLinkPending')}</p>
       )}
-      {safeLinks.length > 0 && (
+      {!hidePreviews && safeLinks.length > 0 && (
         <div className={previewVariant === 'wall' ? '-mx-4 mt-3 grid min-w-0 max-w-none' : 'mt-2 grid min-w-0 max-w-full gap-2'}>
           {safeLinks.map((link) => (
             <LinkPreviewCard
