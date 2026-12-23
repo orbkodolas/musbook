@@ -190,7 +190,7 @@ export default function NotificationsTab({
       type="button"
       onClick={() => setPanel(value)}
       aria-pressed={panel === value}
-      className={`flex min-h-12 flex-1 items-center justify-center px-3 py-3 text-[15px] font-semibold transition ${panel === value ? 'bg-white text-black' : 'bg-white/[0.04] text-white/50 hover:text-white/80'}`}
+      className={`flex min-h-12 flex-1 items-center justify-center px-3 py-3 text-[15px] font-semibold transition ${panel === value ? 'bg-violet-500/20 text-white' : 'bg-white/[0.03] text-white/50 hover:text-white/80'}`}
     >
       <span className="inline-flex items-center gap-1.5">
         {label}
