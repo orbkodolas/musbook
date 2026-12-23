@@ -305,7 +305,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
       <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e121d] py-3">
         <div className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {groups.length === 0 && (
-            <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); window.setTimeout(() => setPromptCopied(false), 2000) } catch { setPromptCopied(false) } }} className="relative grid h-[184px] w-[104px] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-white/25 bg-white/[0.03] text-white/70 transition hover:border-violet-400/70 hover:text-white sm:h-[206px] sm:w-[116px]">
+            <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); window.setTimeout(() => setPromptCopied(false), 2000) } catch { setPromptCopied(false) } }} className="relative grid h-[184px] w-[104px] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-white/25 bg-white/[0.03] text-white/70 transition duration-150 active:scale-95 hover:border-violet-400/70 hover:text-white sm:h-[206px] sm:w-[116px]">
               {promptCopied ? <Check size={38} className="text-violet-300" /> : <Plus size={38} />}
               <span className="absolute inset-x-2 bottom-2 text-[11px] font-semibold leading-tight">{t('stories.createPrompt')}</span>
             </button>
@@ -350,6 +350,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
           })}
         </div>
       </section>
+      {promptCopied && <div className="fixed inset-x-0 bottom-24 z-[130] flex justify-center px-4"><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
 
       {player && currentGroup && currentStory &&
         createPortal(
