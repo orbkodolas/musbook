@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import StableAsyncContent from './StableAsyncContent'
 import { Activity, Eye, Sparkles, UserPlus, Users, X } from 'lucide-react'
 
 interface AnalyticsDaily {
@@ -59,8 +60,11 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
   const [selected, setSelected] = useState<number | null>(null)
   const [images, setImages] = useState<Record<string, string>>({})
   const requestKey = `${days}|${sort}|${page}`
-  const data = result?.key === requestKey ? result.data : null
-  const error = errorDays === days ? t('analyticsLoadError') : null
+  // Keep previous data visible while the next request loads. Clearing it
+  // collapses page height and makes the browser clamp the scroll position.
+  const data = result?.data ?? null
+  const refreshing = Boolean(result && result.key !== requestKey)
+  const error = !data && errorDays === days ? t('analyticsLoadError') : null
   const loading = !data && !error
 
   useEffect(() => {
@@ -224,7 +228,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
           {error}
         </div>
       ) : data ? (
-        <>
+        <StableAsyncContent busy={refreshing} className={refreshing ? 'space-y-3 opacity-60 transition-opacity' : 'space-y-3 transition-opacity'}>
           <div className="grid grid-cols-2 gap-px border-y border-white/10 bg-white/10">
             {cards.map((card, idx) => (
               <button
@@ -355,12 +359,14 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             </div>,
             document.body,
           )}
+        </StableAsyncContent>
+      ) : null}
 
+      {data && (
           <p className="px-2 text-[11px] leading-relaxed text-white/45">
             {t('analyticsMeasurementNote')}
           </p>
-        </>
-      ) : null}
+      )}
     </div>
   )
 }

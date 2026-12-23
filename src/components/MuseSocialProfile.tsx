@@ -26,6 +26,7 @@ import {
   registerBrowserPushToken,
 } from '../utils/firebase-push'
 import AnalyticsTab from './AnalyticsTab'
+import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
 import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem } from '../types'
 
@@ -444,7 +445,7 @@ export default function MuseSocialProfile({
 
       {/* Section: Posts */}
       {section === 'posts' && (
-        <div className="px-4">
+        <StableAsyncContent busy={postsLoading} className="px-4">
           {postsLoading && posts.length === 0 ? (
             <div className="space-y-3">
               {[0, 1].map((idx) => (
@@ -475,7 +476,7 @@ export default function MuseSocialProfile({
               />
             ))
           )}
-        </div>
+        </StableAsyncContent>
       )}
 
       {/* Section: Friends */}
