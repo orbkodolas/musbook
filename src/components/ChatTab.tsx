@@ -191,6 +191,28 @@ export default function ChatTab({
   )
 
   useEffect(() => {
+    if (!selectedPartnerId && !selectedAdminPartnerId) return
+    if (!window.history.state?.musbookChatThread) {
+      window.history.pushState({ musbookChatThread: true }, '', window.location.href)
+    }
+    const onPop = () => {
+      if (selectedAdminPartnerId) {
+        beginScrollTransition('list:moderator')
+        setSelectedAdminPartnerId(null)
+      } else if (selectedPartnerId) {
+        beginScrollTransition('list:private')
+        setSelectedPartnerId(null)
+        setDismissedFocusNonce(focusedMessageNonce)
+        setShowScrollDown(false)
+        setNewIncomingWhileUp(0)
+      }
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPartnerId, selectedAdminPartnerId])
+
+  useEffect(() => {
     if (!activeGroup || !myMuseId) return
     if (activeGroup.lastAt > Number(readMap[activeGroup.partnerId] || 0)) {
       onMarkRead(activeGroup.partnerId, activeGroup.lastAt)
@@ -404,11 +426,14 @@ export default function ChatTab({
           <button
             type="button"
             onClick={() => {
-              beginScrollTransition('list:private')
-              setSelectedPartnerId(null)
-              setDismissedFocusNonce(focusedMessageNonce)
-              setShowScrollDown(false)
-              setNewIncomingWhileUp(0)
+              if (window.history.state?.musbookChatThread) window.history.back()
+              else {
+                beginScrollTransition('list:private')
+                setSelectedPartnerId(null)
+                setDismissedFocusNonce(focusedMessageNonce)
+                setShowScrollDown(false)
+                setNewIncomingWhileUp(0)
+              }
             }}
             aria-label={t('chatBackToList')}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"
@@ -564,7 +589,7 @@ export default function ChatTab({
         </div>
         {chatTabs}
         <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5">
-          <button type="button" onClick={() => { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) }} aria-label={t('chatBackToList')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"><ArrowLeft size={17} /></button>
+          <button type="button" onClick={() => { if (window.history.state?.musbookChatThread) window.history.back(); else { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) } }} aria-label={t('chatBackToList')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"><ArrowLeft size={17} /></button>
           <img src={activeAdminGroup.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-10 w-10 rounded-full object-cover ring-1 ring-red-400/50" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-white">{name}</p>

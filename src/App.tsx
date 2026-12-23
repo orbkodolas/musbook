@@ -110,7 +110,11 @@ export default function App() {
   })
   const [feedSortMenuOpen, setFeedSortMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [exitToastVisible, setExitToastVisible] = useState(false)
+  const lastRootBackRef = useRef(0)
+  const tabRef = useRef<TabId>('feed')
   const [searchDraft, setSearchDraft] = useState('')
+  useEffect(() => { tabRef.current = tab }, [tab])
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
       const parsed = JSON.parse(window.localStorage.getItem('musbook-recent-searches') || '[]')
@@ -229,6 +233,19 @@ export default function App() {
   const hasOwnerSession = Boolean(ownerSession)
   const hasMuse = Boolean(ownerSession?.muse)
 
+  useEffect(() => {
+    if (!searchOpen && !selectedMuseId) return
+    if (!window.history.state?.musbookOverlay) {
+      window.history.pushState({ musbookOverlay: true }, '', window.location.href)
+    }
+    const onPop = () => {
+      if (selectedMuseId) setSelectedMuseId(null)
+      else setSearchOpen(false)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [searchOpen, selectedMuseId])
+
   const legalKind =
     pathname === '/terms' ? 'terms' : pathname === '/privacy' ? 'privacy' : null
 
@@ -246,6 +263,7 @@ export default function App() {
     // conversation's bottom scroll to the conversation list.
     pendingTabScrollRef.current =
       nextTab === 'chat' && ownerSession ? null : tabScrollRef.current[nextTab] ?? 0
+    window.history.pushState({ musbookTab: nextTab }, '', window.location.href)
     setTab(nextTab)
   }, [tab, ownerSession])
 
@@ -258,6 +276,43 @@ export default function App() {
     const timer = window.setTimeout(restore, 120)
     return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer) }
   }, [tab])
+
+  useEffect(() => {
+    if (!window.history.state?.musbookTab && !window.history.state?.musbookRoot) {
+      window.history.replaceState({ musbookRoot: true }, '', window.location.href)
+      window.history.pushState({ musbookRoot: true }, '', window.location.href)
+    }
+    const onPop = (event: PopStateEvent) => {
+      const state = event.state || {}
+      if (state.musbookPostModal || state.musbookChatThread || state.musbookOverlay) return
+      if (state.musbookTab) {
+        setSearchOpen(false)
+        setSelectedMuseId(null)
+        tabScrollRef.current[tabRef.current] = window.scrollY
+        pendingTabScrollRef.current = state.musbookTab === 'chat' ? null : tabScrollRef.current[state.musbookTab as TabId] ?? 0
+        setTab(state.musbookTab as TabId)
+        return
+      }
+      if (tabRef.current !== 'feed') {
+        tabScrollRef.current[tabRef.current] = window.scrollY
+        pendingTabScrollRef.current = tabScrollRef.current.feed ?? 0
+        setTab('feed')
+        window.history.pushState({ musbookRoot: true }, '', window.location.href)
+        return
+      }
+      const now = Date.now()
+      if (now - lastRootBackRef.current < 2000) {
+        window.history.back()
+        return
+      }
+      lastRootBackRef.current = now
+      setExitToastVisible(true)
+      window.setTimeout(() => setExitToastVisible(false), 2000)
+      window.history.pushState({ musbookRoot: true }, '', window.location.href)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   const changeFeedSort = useCallback((nextSort: 'personal' | 'priority' | 'recent') => {
     if (nextSort === feedSort) return
@@ -1608,6 +1663,12 @@ export default function App() {
               />
             )}
           </div>
+        </div>
+      )}
+
+      {exitToastVisible && (
+        <div className="fixed bottom-24 left-1/2 z-[80] -translate-x-1/2 whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">
+          {t('pressBackAgainToExit')}
         </div>
       )}
 
