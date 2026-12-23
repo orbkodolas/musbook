@@ -105,18 +105,35 @@ function CommentRow({
   const { t, i18n } = useTranslation()
   const { label, full, iso } = formatRelativeDate(comment.createdAt ?? comment.created_at, i18n.language)
   const [focusFlash, setFocusFlash] = useState(false)
+  const rowRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (!isFocused) return
-    setFocusFlash(true)
-    const timer = window.setTimeout(() => setFocusFlash(false), 1100)
-    return () => window.clearTimeout(timer)
+    if (!isFocused || !rowRef.current) return
+    let flashTimer: number | undefined
+    let clearTimer: number | undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.55)) return
+        observer.disconnect()
+        flashTimer = window.setTimeout(() => {
+          setFocusFlash(true)
+          clearTimer = window.setTimeout(() => setFocusFlash(false), 1100)
+        }, 180)
+      },
+      { threshold: [0.55] },
+    )
+    observer.observe(rowRef.current)
+    return () => {
+      observer.disconnect()
+      if (flashTimer) window.clearTimeout(flashTimer)
+      if (clearTimer) window.clearTimeout(clearTimer)
+    }
   }, [isFocused])
   const museIdentifier = comment.username || comment.museId || null
   const isOwnMuse = Boolean(myMuseId && comment.museId && comment.museId === myMuseId)
   const isModerator = Boolean(comment.isModerator)
 
   return (
-    <div id={`comment-${comment.id}`} data-focused-comment={isFocused || undefined} className="flex scroll-mb-32 scroll-mt-24 gap-2.5">
+    <div ref={rowRef} id={`comment-${comment.id}`} data-focused-comment={isFocused || undefined} className="flex scroll-mb-32 scroll-mt-24 gap-2.5">
       <div className={`flex shrink-0 flex-col items-center ${isReply ? 'w-6' : 'w-8'}`}>
         <button
           type="button"
