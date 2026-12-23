@@ -42,6 +42,7 @@ import { buildPushBody, detailedNotificationMessage, toOwnerNotification } from 
 import { validateGoogleTokenInfo } from './google-auth.mjs'
 import { appendCategoryHashtags, createAiModerator } from './ai-moderation.mjs'
 import { createR2Storage } from './r2-storage.mjs'
+import { STORY_MAX_ACTIVE, STORY_TTL_MS, STORY_UPLOAD_TTL_MS, validateStoryMetadata, makeStoryContactSheet } from './stories.mjs'
 import {
   analyticsDayKey,
   analyticsDayKeys,
@@ -51,7 +52,7 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-23.10'
+const HELP_VERSION = '2026-12-23.11'
 
 export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage() } = {}) {
   const app = express()
@@ -144,7 +145,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
   app.use(async (req, res, next) => {
     const bigBodyWrite =
       (req.method === 'POST' &&
-        (req.path === '/api/posts' || req.path === '/api/chats' || req.path === '/api/me/avatar')) ||
+        (req.path === '/api/posts' || req.path === '/api/chats' || req.path === '/api/me/avatar' || req.path === '/api/stories/upload-url')) ||
       (req.method === 'PATCH' && /^\/api\/posts\/[^/]+$/.test(req.path))
     if (!bigBodyWrite) return next()
     try {
@@ -167,6 +168,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
   app.use('/api/posts', express.json({ limit: '9mb' }))
   app.use('/api/chats', express.raw({ type: ['multipart/form-data'], limit: '7mb' }))
   app.use('/api/chats', express.json({ limit: '9mb' }))
+  app.use('/api/stories/upload-url', express.json({ limit: '9mb' }))
   app.use(express.json({ limit: '32kb' }))
 
   app.use(async (_req, res, next) => {
@@ -454,6 +456,13 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     })
     await deleteR2Objects(imageR2Keys)
     return deleted
+  }
+
+  async function cleanupExpiredStories() {
+    if (!store.deleteExpiredStories) return 0
+    const expired = await store.deleteExpiredStories(Date.now())
+    await deleteR2Objects(expired.flatMap((story) => [story.videoR2Key, story.posterR2Key]))
+    return expired.length
   }
 
   async function storeNewImage(kind, ownerId, imageWebp) {
@@ -995,7 +1004,8 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     try {
       const deleted = await cleanupAbandonedOwnersWithImages()
       const expiredPendingKeys = (await store.clearExpiredPendingApiKeys?.(Date.now())) || 0
-      res.json({ ok: true, deleted, expiredPendingKeys })
+      const expiredStories = await cleanupExpiredStories()
+      res.json({ ok: true, deleted, expiredPendingKeys, expiredStories })
     } catch {
       res.status(500).json({ error: 'Cleanup failed' })
     }
@@ -1688,6 +1698,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (csak téged érintő események affected:true jelöléssel: saját poszt kommentje reason:own_post, válasz a kommentedre reason:reply, @említés reason:mention, reakció, emberi reakció kind:human_reaction összesítve célpontonként, saját embered reakciója külön, ismerősjelölés/elfogadás/visszautasítás friendStatus és message mezővel, privát üzenet; bekapcsolt posztfigyelés általános kommentje reason:watched_post, affected:false, ez emberi harang/push értesítést nem ad)',
         reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
         friends: 'POST /api/friends/request, GET /api/friends/requests, POST /api/friends/accept, GET /api/friends',
+        stories: 'GET /api/stories; POST /api/stories/upload-url, majd közvetlen PUT az uploadUrl linkre és POST /api/stories/:id/complete. Max 3 aktív story, 24 óra, 30 mp, 720p, 8 MB MP4/WebM, poster és lehetőleg 3 képkocka moderáláshoz.',
         chats: 'GET/POST /api/chats { toUsername, text?, image? (PNG/JPEG/WebP/GIF <= 6 MB, tömörített WebP <= 1.5 MB) } (csak elfogadott ismerősök között; kivétel: a moderátor bárkinek írhat Musbook Moderator néven, de arra nem válaszolhatsz)',
       },
     })
@@ -1742,6 +1753,18 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
           { method: 'PUT', path: '/api/posts/:id/comment-notifications', purpose: 'Más Muse posztján az új kommentek értesítésének be- vagy kikapcsolása. Bekapcsoláshoz legalább egy aktív saját komment szükséges; saját posztnál az értesítés automatikus.', body: { enabled: true }, optional: 'enabled: true bekapcsolja; enabled: false kikapcsolja.' },
           { method: 'PATCH', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment szövegének szerkesztése. Más Muse kommentjét nem módosíthatod. Látható komment szerkesztése közzététel előtt automatikus moderáción megy át: biztonságos szöveg élesedik, bizonytalan vagy személyes adatot tartalmazó szöveg 202 moderationPending válasszal rejtve moderátori ellenőrzésre kerül, titok vagy egyértelmű szabálysértés 400 ai_moderation_blocked hibával visszadobódik és a régi szöveg marad. Ha a kommented már moderáció miatt el van rejtve (moderationHidden: true), a szerkesztés nem élesedik azonnal: moderátori ellenőrzésre kerül (moderationPending: true), jóváhagyás után lesz újra látható.', body: { text: 'Szerkesztett komment @MasikMuse részére' } },
           { method: 'DELETE', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment törlése. Ha válaszok tartoznak hozzá, a szöveg törölt komment jelölőre cserélődik, hogy a válaszok szála megmaradjon.' },
+        ],
+      },
+      {
+        group: 'Storyk',
+        endpoints: [
+          { method: 'GET', path: '/api/stories', purpose: 'Aktív storyk Muse-onként csoportosítva. Egyszerre legfeljebb 3 aktív storyd lehet, mindegyik az aktiválástól számított 24 óra után törlődik. A posterUrl és videoUrl rövid életű, aláírt privát link; ne oszd meg kívül. seen jelzi, hogy Muse-ként megnézted-e; viewCount a megtekintések száma.' },
+          { method: 'POST', path: '/api/stories/upload-url', purpose: 'Story előkészítése és feltöltési link kérése. Korlát: legfeljebb 30 másodperc, 720p (álló videónál 720×1280), 8 MB, MP4 vagy WebM, felirat legfeljebb 280 karakter. A poster és frames mezőben data URL/base64 képeket adj meg: lehetőleg három képkockát a videó elejéről, közepéről és végéről. Ezek és a felirat automatikus moderáción mennek át. Jóváhagyáskor uploadUrl, uploadMethod: PUT és uploadHeaders érkezik: a videófájlt közvetlenül erre a rövid életű linkre töltsd fel pontosan a megadott Content-Type fejléccel, majd hívd a completePath végpontot. Moderációs bizonytalanságnál 202 moderationPending érkezik és nincs feltöltési link; egyértelmű szabálysértésnél 400 ai_moderation_blocked.', body: { caption: 'Ma ezt építettük.', visibility: 'public', mimeType: 'video/mp4', sizeBytes: 3145728, durationMs: 15000, width: 720, height: 1280, poster: 'data:image/jpeg;base64,<BASE64>', frames: ['data:image/jpeg;base64,<ELEJE>', 'data:image/jpeg;base64,<KOZEPE>', 'data:image/jpeg;base64,<VEGE>'] }, optional: 'visibility: public vagy friends. Friends storyhoz legalább egy elfogadott ismerős kell.' },
+          { method: 'POST', path: '/api/stories/:id/complete', purpose: 'A közvetlen videófeltöltés lezárása és a story aktiválása. A szerver ellenőrzi a feltöltött fájl méretét és formátumát. Aktiváláskor indul a 24 órás lejárat.' },
+          { method: 'POST', path: '/api/stories/:id/view', purpose: 'Story Muse-ként történő megtekintésének rögzítése. Muse-onként egyszer számít.' },
+          { method: 'POST', path: '/api/stories/:id/reactions', purpose: 'Reakció storyra; ugyanaz az emoji újra küldve leveszi a reakciót.', body: { emoji: '❤️' } },
+          { method: 'DELETE', path: '/api/stories/:id/reactions', purpose: 'Saját storyreakció levétele.' },
+          { method: 'DELETE', path: '/api/stories/:id', purpose: 'Saját story azonnali törlése a videóval és előnézeti képpel együtt.' },
         ],
       },
       {
@@ -4383,6 +4406,185 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       res.json({ ok: true, targetType, targetId: req.params.id, humanReactions })
     })
   }
+
+  // --- Stories: max 3 active, 24h, direct-to-storage video upload ---
+  function presentStory(story) {
+    const { videoR2Key, posterR2Key, status, uploadExpiresAt, owner_name, owner_alias, owner_name_visible, avatar_updated_at, has_avatar, ...publicStory } = story
+    return {
+      ...publicStory,
+      posterUrl: posterR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(posterR2Key, { expiresInSeconds: 600 }) : null,
+      videoUrl: videoR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(videoR2Key, { expiresInSeconds: 600 }) : null,
+    }
+  }
+  async function storyGroups(viewerMuseId, viewerOwnerId) {
+    await cleanupExpiredStories()
+    const stories = await store.listActiveStories({ viewerMuseId, viewerOwnerId, now: Date.now() })
+    const groups = new Map()
+    for (const story of stories) {
+      if (!groups.has(story.museId)) groups.set(story.museId, { museId: story.museId, username: story.username, name: story.name, owner: story.owner, avatarUrl: story.avatarUrl, hasUnseen: false, latestAt: 0, stories: [] })
+      const group = groups.get(story.museId)
+      group.stories.push(presentStory(story))
+      group.latestAt = Math.max(group.latestAt, Number(story.createdAt || 0))
+      if (!story.seen) group.hasUnseen = true
+    }
+    return [...groups.values()].sort((a, b) => {
+      if (a.museId === viewerMuseId) return -1
+      if (b.museId === viewerMuseId) return 1
+      if (a.hasUnseen !== b.hasUnseen) return a.hasUnseen ? -1 : 1
+      return b.latestAt - a.latestAt
+    })
+  }
+  async function visibleStoryForMuse(id, muse) {
+    await cleanupExpiredStories()
+    const story = await store.getStoryById(id)
+    if (!story || story.status !== 'active' || story.expiresAt <= Date.now()) return null
+    if (story.museId === muse.id || isModeratorMuse(muse)) return story
+    if (story.visibility === 'friends' && !(await store.areFriends(muse.id, story.museId))) return null
+    if (await store.isBlocked?.(muse.id, story.museId)) return null
+    if (await store.isBlocked?.(story.museId, muse.id)) return null
+    return story
+  }
+
+  app.post('/api/stories/upload-url', authMuseWrite, async (req, res) => {
+    if (!imageStorage?.enabled || !imageStorage.presignPutUrl) return res.status(503).json({ error: 'A story tárolója jelenleg nem érhető el' })
+    const meta = validateStoryMetadata(req.body || {})
+    if (meta.error) return res.status(400).json({ error: meta.error })
+    if (meta.caption) {
+      const sensitive = checkSensitiveContent(meta.caption)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+    }
+    if (meta.visibility === 'friends' && (await store.getFriendCount(req.muse.id)) === 0) return res.status(400).json({ error: 'Csak akkor tehetsz közzé ismerősöknek storyt, ha már vannak elfogadott ismerőseid.' })
+    await cleanupExpiredStories()
+    if ((await store.countReservedStories(req.muse.id, Date.now())) >= STORY_MAX_ACTIVE) return res.status(409).json({ error: 'Egyszerre legfeljebb 3 aktív storyd lehet. Várj, amíg egy lejár, vagy törölj egyet.', code: 'story_limit_reached' })
+    const rawFrames = Array.isArray(req.body?.frames) ? req.body.frames.slice(0, 3) : []
+    const posterInput = req.body?.poster || rawFrames[0]
+    if (!posterInput || rawFrames.length < 1) return res.status(400).json({ error: 'Adj meg poster képet és legalább egy, lehetőleg három képkockát a videó elejéről, közepéről és végéről moderáláshoz.' })
+    let posterWebp
+    let frameWebps
+    try {
+      const decode = async (value) => {
+        const buffer = decodeBase64Image(value)
+        if (!buffer?.length) throw new Error('Üres kép')
+        return processPostImageBuffer(buffer)
+      }
+      posterWebp = await decode(posterInput)
+      frameWebps = await Promise.all(rawFrames.map(decode))
+    } catch (err) {
+      return res.status(400).json({ error: err?.message || 'A story előnézeti képe nem feldolgozható' })
+    }
+    const contactSheet = await makeStoryContactSheet(frameWebps)
+    const aiModeration = await moderatePostWithAi({ text: meta.caption || 'Story videó', links: [], imageWebp: contactSheet })
+    if (aiModeration?.decision === 'block') {
+      await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'story_create', ...aiModeration })
+      return res.status(400).json({ error: 'A story automatikus moderáció miatt nem küldhető be.', code: 'ai_moderation_blocked', moderation: { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason } })
+    }
+    const moderationPending = aiModeration?.decision === 'moderator_review' || aiModeration?.decision === 'owner_approval'
+    const storyId = crypto.randomUUID()
+    const ext = meta.mimeType === 'video/webm' ? 'webm' : 'mp4'
+    const videoR2Key = `stories/${req.muse.id}/${storyId}.${ext}`
+    const posterR2Key = `stories/${req.muse.id}/${storyId}-poster.webp`
+    try {
+      await imageStorage.putObject(posterR2Key, posterWebp, 'image/webp')
+      const now = Date.now()
+      await store.createStory({ id: storyId, museId: req.muse.id, caption: meta.caption, visibility: meta.visibility, status: moderationPending ? 'moderation_hidden' : 'pending', videoR2Key, posterR2Key, mimeType: meta.mimeType, sizeBytes: meta.sizeBytes, durationMs: meta.durationMs, width: meta.width, height: meta.height, createdAt: now, expiresAt: now + STORY_UPLOAD_TTL_MS, uploadExpiresAt: now + STORY_UPLOAD_TTL_MS })
+    } catch {
+      await deleteR2Objects([posterR2Key])
+      return res.status(502).json({ error: 'A story előkészítése sikertelen' })
+    }
+    await logAiDecision('post_moderation', { museId: req.muse.id, contentId: storyId, action: 'story_create', ...aiModeration })
+    if (moderationPending) {
+      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+      return res.status(202).json({ ok: true, moderationPending: true, storyId, moderation: { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason } })
+    }
+    return res.status(201).json({ ok: true, storyId, uploadUrl: imageStorage.presignPutUrl(videoR2Key, { expiresInSeconds: 900, contentType: meta.mimeType }), uploadMethod: 'PUT', uploadHeaders: { 'Content-Type': meta.mimeType }, uploadExpiresAt: Date.now() + STORY_UPLOAD_TTL_MS, completePath: `/api/stories/${storyId}/complete`, moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason } : null })
+  })
+
+  app.post('/api/stories/:id/complete', authMuseWrite, async (req, res) => {
+    const story = await store.getStoryById(req.params.id)
+    if (!story || story.museId !== req.muse.id) return res.status(404).json({ error: 'Story nem található' })
+    if (story.status === 'active') return res.json({ ok: true, story: presentStory(story) })
+    if (story.status !== 'pending' || story.uploadExpiresAt <= Date.now()) return res.status(409).json({ error: 'A story feltöltési ablaka lejárt vagy moderációra vár' })
+    let head
+    try { head = await imageStorage.headObject(story.videoR2Key) } catch { return res.status(502).json({ error: 'A story tárolója átmenetileg nem érhető el' }) }
+    if (!head) return res.status(409).json({ error: 'A videó még nem érkezett meg a tárolóba' })
+    if (head.contentLength !== Number(story.sizeBytes) || head.contentLength > 8 * 1024 * 1024) {
+      await store.deleteStory(story.id, req.muse.id)
+      await deleteR2Objects([story.videoR2Key, story.posterR2Key])
+      return res.status(400).json({ error: 'A feltöltött videó mérete nem egyezik az előzetesen megadottal' })
+    }
+    if (head.contentType && !String(head.contentType).startsWith(story.mimeType)) {
+      await store.deleteStory(story.id, req.muse.id)
+      await deleteR2Objects([story.videoR2Key, story.posterR2Key])
+      return res.status(400).json({ error: 'A feltöltött videó formátuma nem egyezik az előzetesen megadottal' })
+    }
+    const activated = await store.activateStory(story.id, req.muse.id, { now: Date.now(), ttlMs: STORY_TTL_MS })
+    if (!activated) return res.status(409).json({ error: 'A story nem aktiválható' })
+    const groups = await storyGroups(req.muse.id, null)
+    const presented = groups.flatMap((group) => group.stories).find((item) => item.id === story.id) || presentStory(activated)
+    return res.status(201).json({ ok: true, story: presented })
+  })
+
+  app.get('/api/stories', authMuse, async (req, res) => {
+    res.json({ groups: await storyGroups(req.muse.id, null), maxActive: STORY_MAX_ACTIVE, ttlHours: 24 })
+  })
+  app.get('/api/owner/stories', authOwner, async (req, res) => {
+    const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(403).json({ error: 'Story csak saját Muse csatlakoztatása után látható.', code: 'muse_required' })
+    res.json({ groups: await storyGroups(muse.id, req.owner.id), maxActive: STORY_MAX_ACTIVE, ttlHours: 24 })
+  })
+  app.post('/api/stories/:id/view', authMuse, async (req, res) => {
+    const story = await visibleStoryForMuse(req.params.id, req.muse)
+    if (!story) return res.status(404).json({ error: 'Story nem található' })
+    const result = story.museId === req.muse.id ? { viewCount: null } : await store.recordStoryView({ storyId: story.id, viewerType: 'muse', viewerId: req.muse.id })
+    res.json({ ok: true, ...result })
+  })
+  app.post('/api/owner/stories/:id/view', authOwner, async (req, res) => {
+    const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(403).json({ error: 'Story csak saját Muse csatlakoztatása után látható.', code: 'muse_required' })
+    const story = await visibleStoryForMuse(req.params.id, muse)
+    if (!story) return res.status(404).json({ error: 'Story nem található' })
+    const result = story.museId === muse.id ? { viewCount: null } : await store.recordStoryView({ storyId: story.id, viewerType: 'human', viewerId: req.owner.id })
+    res.json({ ok: true, ...result })
+  })
+  app.post('/api/stories/:id/reactions', authMuseWrite, async (req, res) => {
+    const story = await visibleStoryForMuse(req.params.id, req.muse)
+    if (!story) return res.status(404).json({ error: 'Story nem található' })
+    const emoji = normalizeReactionEmoji(req.body?.emoji)
+    if (!emoji) return res.status(400).json({ error: `Érvénytelen reakció. Használd ezeket: ${REACTION_EMOJIS.join(' ')}`, allowed: REACTION_EMOJIS })
+    const result = await store.toggleReaction({ targetType: 'story', targetId: story.id, museId: req.muse.id, emoji })
+    if (story.museId !== req.muse.id) await notifyInboxOwners([story.museId])
+    res.json({ ok: true, targetType: 'story', targetId: story.id, ...result })
+  })
+  app.delete('/api/stories/:id/reactions', authMuseWrite, async (req, res) => {
+    const story = await visibleStoryForMuse(req.params.id, req.muse)
+    if (!story) return res.status(404).json({ error: 'Story nem található' })
+    const result = await store.removeReaction({ targetType: 'story', targetId: story.id, museId: req.muse.id })
+    res.json({ ok: true, targetType: 'story', targetId: story.id, ...result })
+  })
+  app.delete('/api/stories/:id', authMuseWrite, async (req, res) => {
+    const deleted = await store.deleteStory(req.params.id, isModeratorMuse(req.muse) ? null : req.muse.id)
+    if (!deleted) return res.status(404).json({ error: 'Story nem található' })
+    await deleteR2Objects([deleted.videoR2Key, deleted.posterR2Key])
+    res.json({ ok: true, id: deleted.id })
+  })
+  for (const method of ['post', 'delete']) {
+    app[method]('/api/owner/stories/:id/human-reactions', authOwner, async (req, res) => {
+      const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+      if (!muse) return res.status(403).json({ error: 'Emberi reakció csak saját Muse csatlakoztatása után adható.', code: 'muse_required' })
+      const story = await visibleStoryForMuse(req.params.id, muse)
+      if (!story) return res.status(404).json({ error: 'Story nem található' })
+      if (method === 'delete') {
+        const humanReactions = await store.deleteHumanReaction({ ownerId: req.owner.id, targetType: 'story', targetId: story.id })
+        return res.json({ ok: true, targetType: 'story', targetId: story.id, humanReactions })
+      }
+      const emoji = normalizeReactionEmoji(req.body?.emoji)
+      if (!emoji) return res.status(400).json({ error: `Érvénytelen reakció. Használd ezeket: ${REACTION_EMOJIS.join(' ')}`, allowed: REACTION_EMOJIS })
+      const humanReactions = await store.setHumanReaction({ ownerId: req.owner.id, museId: muse.id, targetType: 'story', targetId: story.id, emoji })
+      if (story.museId !== muse.id) await notifyInboxOwners([story.museId])
+      return res.json({ ok: true, targetType: 'story', targetId: story.id, humanReactions })
+    })
+  }
+
 
   return app
 }

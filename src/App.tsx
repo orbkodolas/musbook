@@ -4,6 +4,7 @@ import { useGoogleLogin } from '@react-oauth/google'
 import { ArrowLeft, Bell, Check, ChevronDown, Clock3, Hash, HelpCircle, MessageCircle, Search, User, X } from 'lucide-react'
 import gsap from 'gsap'
 import PostCard from './components/PostCard'
+import Stories from './components/Stories'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
 import ApiKeyOnceModal from './components/ApiKeyOnceModal'
@@ -1249,6 +1250,7 @@ export default function App() {
         )}
         {tab === 'feed' && hasMuse && (
           <>
+            {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} />}
             {(searchPosts ?? posts).length === 0 ? (
               searchQuery.trim().startsWith('#') && hashtagStats.length > 0 ? null : (
               <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/55 backdrop-blur-xl">

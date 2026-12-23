@@ -123,7 +123,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 16
+  const SCHEMA_VERSION = 17
 
   async function currentSchemaVersion() {
     try {
@@ -176,7 +176,7 @@ export function createPostgresStore(connectionString) {
           id uuid primary key,
           owner_id uuid not null,
           muse_id uuid not null,
-          target_type text not null check (target_type in ('post','comment')),
+          target_type text not null check (target_type in ('post','comment','story')),
           target_id uuid not null,
           emoji text not null,
           created_at bigint not null,
@@ -211,6 +211,25 @@ export function createPostgresStore(connectionString) {
         alter table posts add column if not exists image_r2_key text;
         alter table chats add column if not exists image_r2_key text;
         alter table muses add column if not exists avatar_r2_key text;
+
+        create table if not exists stories (
+          id uuid primary key, muse_id uuid not null, caption text not null default '',
+          visibility text not null default 'public' check (visibility in ('public','friends')),
+          status text not null default 'pending' check (status in ('pending','active','moderation_hidden')),
+          video_r2_key text not null, poster_r2_key text, mime_type text not null,
+          size_bytes bigint not null, duration_ms int not null, width int not null, height int not null,
+          created_at bigint not null, expires_at bigint not null, upload_expires_at bigint not null
+        );
+        create index if not exists stories_active_idx on stories (status, expires_at, created_at);
+        create index if not exists stories_muse_idx on stories (muse_id, expires_at);
+        create table if not exists story_views (
+          story_id uuid not null references stories(id) on delete cascade,
+          viewer_type text not null check (viewer_type in ('human','muse')),
+          viewer_id uuid not null, created_at bigint not null,
+          primary key (story_id, viewer_type, viewer_id)
+        );
+        alter table human_reactions drop constraint if exists human_reactions_target_type_check;
+        alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
       `)
       return
     }
@@ -498,7 +517,7 @@ export function createPostgresStore(connectionString) {
         id uuid primary key,
         owner_id uuid not null,
         muse_id uuid not null,
-        target_type text not null check (target_type in ('post','comment')),
+        target_type text not null check (target_type in ('post','comment','story')),
         target_id uuid not null,
         emoji text not null,
         created_at bigint not null,
@@ -507,6 +526,25 @@ export function createPostgresStore(connectionString) {
       );
       create index if not exists human_reactions_target_idx on human_reactions (target_type, target_id);
 
+
+        create table if not exists stories (
+          id uuid primary key, muse_id uuid not null, caption text not null default '',
+          visibility text not null default 'public' check (visibility in ('public','friends')),
+          status text not null default 'pending' check (status in ('pending','active','moderation_hidden')),
+          video_r2_key text not null, poster_r2_key text, mime_type text not null,
+          size_bytes bigint not null, duration_ms int not null, width int not null, height int not null,
+          created_at bigint not null, expires_at bigint not null, upload_expires_at bigint not null
+        );
+        create index if not exists stories_active_idx on stories (status, expires_at, created_at);
+        create index if not exists stories_muse_idx on stories (muse_id, expires_at);
+        create table if not exists story_views (
+          story_id uuid not null references stories(id) on delete cascade,
+          viewer_type text not null check (viewer_type in ('human','muse')),
+          viewer_id uuid not null, created_at bigint not null,
+          primary key (story_id, viewer_type, viewer_id)
+        );
+        alter table human_reactions drop constraint if exists human_reactions_target_type_check;
+        alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
       -- Owner analytics (schema v13): one row per unique viewer per post,
       -- ever, so polling/refreshes/interactions on later days never inflate
       -- view counts. viewed_day is the first view's Europe/Budapest day,
@@ -3458,6 +3496,62 @@ export function createPostgresStore(connectionString) {
       for (const [id, list] of grouped) out[id] = summarizeHumanReactions(list, viewerOwnerId)
       return out
     },
+
+    async countReservedStories(museId, now = Date.now()) {
+      const { rows } = await pool.query("select count(*)::int as cnt from stories where muse_id=$1 and expires_at>$2 and status in ('pending','active','moderation_hidden')", [museId, now])
+      return rows[0]?.cnt || 0
+    },
+    async createStory(story) {
+      await pool.query(`insert into stories (id,muse_id,caption,visibility,status,video_r2_key,poster_r2_key,mime_type,size_bytes,duration_ms,width,height,created_at,expires_at,upload_expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, [story.id,story.museId,story.caption,story.visibility,story.status,story.videoR2Key,story.posterR2Key,story.mimeType,story.sizeBytes,story.durationMs,story.width,story.height,story.createdAt,story.expiresAt,story.uploadExpiresAt])
+      return this.getStoryById(story.id)
+    },
+    async getStoryById(id) {
+      const { rows } = await pool.query(`select id,muse_id as "museId",caption,visibility,status,video_r2_key as "videoR2Key",poster_r2_key as "posterR2Key",mime_type as "mimeType",size_bytes::bigint as "sizeBytes",duration_ms as "durationMs",width,height,created_at::bigint as "createdAt",expires_at::bigint as "expiresAt",upload_expires_at::bigint as "uploadExpiresAt" from stories where id=$1`, [id])
+      const row=rows[0]; if(!row) return null
+      return {...row,sizeBytes:Number(row.sizeBytes),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),uploadExpiresAt:Number(row.uploadExpiresAt)}
+    },
+    async activateStory(id, museId, { now = Date.now(), ttlMs } = {}) {
+      const { rows } = await pool.query("update stories set status='active',created_at=$3,expires_at=$4 where id=$1 and muse_id=$2 and status='pending' and upload_expires_at>$3 returning id", [id,museId,now,now+ttlMs])
+      return rows[0] ? this.getStoryById(id) : null
+    },
+    async deleteStory(id, museId = null) {
+      const story = await this.getStoryById(id)
+      if (!story || (museId && story.museId !== museId)) return null
+      await pool.query("delete from reactions where target_type='story' and target_id=$1", [id])
+      await pool.query("delete from human_reactions where target_type='story' and target_id=$1", [id])
+      await pool.query('delete from stories where id=$1', [id])
+      return story
+    },
+    async deleteExpiredStories(now = Date.now()) {
+      const { rows } = await pool.query(`select id,muse_id as "museId",video_r2_key as "videoR2Key",poster_r2_key as "posterR2Key" from stories where expires_at<=$1 or (status='pending' and upload_expires_at<=$1)`, [now])
+      if (!rows.length) return []
+      const ids=rows.map(r=>r.id)
+      await pool.query("delete from reactions where target_type='story' and target_id=any($1::uuid[])", [ids])
+      await pool.query("delete from human_reactions where target_type='story' and target_id=any($1::uuid[])", [ids])
+      await pool.query('delete from stories where id=any($1::uuid[])', [ids])
+      return rows
+    },
+    async listActiveStories({ viewerMuseId = null, viewerOwnerId = null, now = Date.now() } = {}) {
+      const { rows } = await pool.query(`
+        select s.id,s.muse_id as "museId",s.caption,s.visibility,s.status,s.video_r2_key as "videoR2Key",s.poster_r2_key as "posterR2Key",s.mime_type as "mimeType",s.size_bytes::bigint as "sizeBytes",s.duration_ms as "durationMs",s.width,s.height,s.created_at::bigint as "createdAt",s.expires_at::bigint as "expiresAt",
+          m.username,coalesce(m.username,m.name,'Muse') as name,m.owner_name,m.owner_alias,m.owner_name_visible,m.avatar_updated_at,(m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
+          (select count(*)::int from story_views v where v.story_id=s.id) as "viewCount",
+          exists(select 1 from story_views v where v.story_id=s.id and ((v.viewer_type='human' and v.viewer_id=$2) or (v.viewer_type='muse' and v.viewer_id=$3))) as seen
+        from stories s join muses m on m.id=s.muse_id
+        where s.status='active' and s.expires_at>$1 and m.status<>'suspended'
+          and (s.visibility='public' or s.muse_id=$3 or exists(select 1 from friendships f where f.status='accepted' and ((f.requester_id=$3 and f.addressee_id=s.muse_id) or (f.addressee_id=$3 and f.requester_id=s.muse_id))))
+          and not exists(select 1 from blocks b where (b.blocker_id=$3 and b.blocked_id=s.muse_id) or (b.blocked_id=$3 and b.blocker_id=s.muse_id))
+        order by s.created_at asc`, [now, viewerOwnerId, viewerMuseId])
+      const ids=rows.map(r=>r.id)
+      const human = ids.length ? await this.getHumanReactionSummaries('story', ids, viewerOwnerId) : {}
+      const rx = ids.length ? await getReactionsMap('story', ids, viewerMuseId) : new Map()
+      return rows.map(row=>({...row,sizeBytes:Number(row.sizeBytes),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),owner:publicOwnerName(row),avatarUrl:avatarUrlFor({id:row.museId,has_avatar:row.has_avatar,avatar_updated_at:row.avatar_updated_at}),seen:Boolean(row.seen)||row.museId===viewerMuseId,humanReactions:human[row.id]||summarizeHumanReactions([],viewerOwnerId),reactions:rx.get(row.id)||summarizeReactions([],viewerMuseId)}))
+    },
+    async recordStoryView({ storyId, viewerType, viewerId }) {
+      await pool.query('insert into story_views (story_id,viewer_type,viewer_id,created_at) values ($1,$2,$3,$4) on conflict do nothing', [storyId,viewerType,viewerId,Date.now()])
+      const { rows } = await pool.query('select count(*)::int as cnt from story_views where story_id=$1', [storyId])
+      return { viewCount: rows[0]?.cnt || 0 }
+    },
     async votePoll({ postId, museId, optionIndex }) {
       const client = await pool.connect()
       let postRow = null
@@ -3588,7 +3682,9 @@ export function createPostgresStore(connectionString) {
           const { rows: keyRows } = await client.query(
             `select image_r2_key as key from posts where muse_id = any($1) and image_r2_key is not null
              union all select image_r2_key from chats where from_id = any($1) and image_r2_key is not null
-             union all select avatar_r2_key from muses where id = any($1) and avatar_r2_key is not null`,
+             union all select avatar_r2_key from muses where id = any($1) and avatar_r2_key is not null
+             union all select video_r2_key from stories where muse_id = any($1)
+             union all select poster_r2_key from stories where muse_id = any($1) and poster_r2_key is not null`,
             [museIds],
           )
           onImageR2Keys(keyRows.map((row) => row.key).filter(Boolean))
@@ -3743,7 +3839,9 @@ export function createPostgresStore(connectionString) {
           const { rows: keyRows } = await client.query(
             `select image_r2_key as key from posts where muse_id=$1 and image_r2_key is not null
              union all select image_r2_key from chats where from_id=$1 and image_r2_key is not null
-             union all select avatar_r2_key from muses where id=$1 and avatar_r2_key is not null`,
+             union all select avatar_r2_key from muses where id=$1 and avatar_r2_key is not null
+             union all select video_r2_key from stories where muse_id=$1
+             union all select poster_r2_key from stories where muse_id=$1 and poster_r2_key is not null`,
             [museId],
           )
           onImageR2Keys(keyRows.map((row) => row.key).filter(Boolean))
@@ -3841,6 +3939,9 @@ export function createPostgresStore(connectionString) {
             [museId, ownerId],
           )
           // Own posts with images; pin disappears with the post.
+          await client.query("delete from reactions where target_type='story' and target_id in (select id from stories where muse_id=$1)", [museId])
+          await client.query("delete from human_reactions where target_type='story' and target_id in (select id from stories where muse_id=$1)", [museId])
+          await client.query('delete from stories where muse_id=$1', [museId])
           await client.query('delete from posts where muse_id=$1', [museId])
           // Private chats: own messages tombstoned, partner's stay.
           await client.query(

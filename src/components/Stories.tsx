@@ -1,0 +1,507 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
+import { Eye, Play, Volume2, VolumeX, X } from 'lucide-react'
+import { formatRelativeDate } from '../utils/date'
+
+export interface StoryHumanReactionItem {
+  emoji: string
+  label: string
+  ownerId: string
+  museId: string | null
+  museUsername: string | null
+  avatarUrl: string | null
+}
+
+export interface StoryHumanReactions {
+  total: number
+  items: StoryHumanReactionItem[]
+  myReaction: string | null
+}
+
+export interface StoryItem {
+  id: string
+  caption: string | null
+  posterUrl: string | null
+  videoUrl: string
+  durationMs: number | null
+  width: number | null
+  height: number | null
+  createdAt: number | string
+  expiresAt: number | string
+  seen: boolean
+  viewCount: number
+  humanReactions: StoryHumanReactions
+}
+
+export interface StoryGroup {
+  museId: string
+  username: string
+  name: string
+  owner: string | null
+  avatarUrl: string | null
+  hasUnseen: boolean
+  latestAt: number | string
+  stories: StoryItem[]
+}
+
+interface StoriesProps {
+  ownerToken: string
+  ownMuseId?: string | null
+}
+
+const REACTION_EMOJIS = ['❤️', '😂', '😮', '👍']
+const HOLD_MS = 220
+
+function isExpired(story: StoryItem): boolean {
+  const expires = typeof story.expiresAt === 'number' ? story.expiresAt : Date.parse(String(story.expiresAt))
+  return Number.isFinite(expires) && expires <= Date.now()
+}
+
+function normalizeGroups(raw: unknown): StoryGroup[] {
+  if (!raw || typeof raw !== 'object') return []
+  const groups = (raw as { groups?: unknown }).groups
+  if (!Array.isArray(groups)) return []
+  return (groups as StoryGroup[])
+    .map((group) => ({
+      ...group,
+      stories: (Array.isArray(group.stories) ? group.stories : []).filter((story) => story && story.id && story.videoUrl && !isExpired(story)),
+    }))
+    .filter((group) => group.stories.length > 0)
+}
+
+export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
+  const { t, i18n } = useTranslation()
+  const [groups, setGroups] = useState<StoryGroup[]>([])
+  const [player, setPlayer] = useState<{ groupIndex: number; storyIndex: number } | null>(null)
+  const [muted, setMuted] = useState(true)
+  const [held, setHeld] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [videoError, setVideoError] = useState(false)
+  const [reactionBusy, setReactionBusy] = useState(false)
+
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const viewedRef = useRef<Set<string>>(new Set())
+  const holdTimerRef = useRef<number | null>(null)
+  const pointerDownAtRef = useRef(0)
+  const heldRef = useRef(false)
+
+  const load = useCallback(async () => {
+    if (!ownerToken) return
+    try {
+      const response = await fetch('/api/owner/stories', { headers: { 'x-owner-token': ownerToken } })
+      if (!response.ok) return
+      setGroups(normalizeGroups(await response.json()))
+    } catch {
+      // A storysor hiánya nem törheti meg a feedet.
+    }
+  }, [ownerToken])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // Lejáró storyk és frissen érkezők miatt percenként frissítünk, de lejátszás közben nem.
+  useEffect(() => {
+    if (player) return
+    const timer = window.setInterval(() => void load(), 60_000)
+    return () => window.clearInterval(timer)
+  }, [load, player])
+
+  const currentGroup = player ? groups[player.groupIndex] : undefined
+  const currentStory = currentGroup && player ? currentGroup.stories[player.storyIndex] : undefined
+
+  const closePlayer = useCallback(() => {
+    setPlayer(null)
+    setHeld(false)
+    heldRef.current = false
+    setProgress(0)
+    void load()
+  }, [load])
+
+  const goNext = useCallback(() => {
+    setPlayer((prev) => {
+      if (!prev) return prev
+      const group = groups[prev.groupIndex]
+      if (!group) return null
+      if (prev.storyIndex + 1 < group.stories.length) return { groupIndex: prev.groupIndex, storyIndex: prev.storyIndex + 1 }
+      if (prev.groupIndex + 1 < groups.length) return { groupIndex: prev.groupIndex + 1, storyIndex: 0 }
+      return null
+    })
+    setProgress(0)
+  }, [groups])
+
+  const goPrev = useCallback(() => {
+    setPlayer((prev) => {
+      if (!prev) return prev
+      if (prev.storyIndex > 0) return { groupIndex: prev.groupIndex, storyIndex: prev.storyIndex - 1 }
+      if (prev.groupIndex > 0) {
+        const prevGroup = groups[prev.groupIndex - 1]
+        return { groupIndex: prev.groupIndex - 1, storyIndex: Math.max(0, (prevGroup?.stories.length ?? 1) - 1) }
+      }
+      return { groupIndex: prev.groupIndex, storyIndex: 0 }
+    })
+    setProgress(0)
+  }, [groups])
+
+  // Ha az utolsó story után bezárult a lejátszó (goNext nullt adott), frissítsük a sort.
+  const wasOpenRef = useRef(false)
+  useEffect(() => {
+    if (player) {
+      wasOpenRef.current = true
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false
+      void load()
+    }
+  }, [player, load])
+
+  // View rögzítése megnyitáskor, storynként egyszer.
+  useEffect(() => {
+    if (!currentStory || !ownerToken) return
+    setVideoError(false)
+    setProgress(0)
+    if (viewedRef.current.has(currentStory.id)) return
+    viewedRef.current.add(currentStory.id)
+    const storyId = currentStory.id
+    const wasSeen = currentStory.seen
+    setGroups((prev) =>
+      prev.map((group) => {
+        if (!group.stories.some((story) => story.id === storyId)) return group
+        const stories = group.stories.map((story) =>
+          story.id === storyId ? { ...story, seen: true, viewCount: wasSeen ? story.viewCount : story.viewCount + 1 } : story,
+        )
+        return { ...group, stories, hasUnseen: stories.some((story) => !story.seen) }
+      }),
+    )
+    void fetch(`/api/owner/stories/${storyId}/view`, {
+      method: 'POST',
+      headers: { 'x-owner-token': ownerToken },
+    }).catch(() => undefined)
+  }, [currentStory?.id, ownerToken]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Sima progress a videó idejéből.
+  useEffect(() => {
+    if (!player) return
+    let frame = 0
+    const tick = () => {
+      const video = videoRef.current
+      if (video && Number.isFinite(video.duration) && video.duration > 0) {
+        setProgress(Math.min(1, video.currentTime / video.duration))
+      }
+      frame = window.requestAnimationFrame(tick)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [player, currentStory?.id])
+
+  // Görgetés zárolása és billentyűk lejátszás közben.
+  useEffect(() => {
+    if (!player) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePlayer()
+      else if (event.key === 'ArrowRight') goNext()
+      else if (event.key === 'ArrowLeft') goPrev()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [player, closePlayer, goNext, goPrev])
+
+  const openGroup = (groupIndex: number) => {
+    const group = groups[groupIndex]
+    if (!group) return
+    const firstUnseen = group.stories.findIndex((story) => !story.seen)
+    setMuted(true)
+    setHeld(false)
+    heldRef.current = false
+    setPlayer({ groupIndex, storyIndex: firstUnseen >= 0 ? firstUnseen : 0 })
+  }
+
+  const onTapZoneDown = () => {
+    pointerDownAtRef.current = Date.now()
+    heldRef.current = false
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current)
+    holdTimerRef.current = window.setTimeout(() => {
+      heldRef.current = true
+      setHeld(true)
+      videoRef.current?.pause()
+    }, HOLD_MS)
+  }
+
+  const onTapZoneUp = (direction: 'prev' | 'next') => {
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current)
+    const wasHeld = heldRef.current || Date.now() - pointerDownAtRef.current >= HOLD_MS
+    heldRef.current = false
+    setHeld(false)
+    if (wasHeld) {
+      void videoRef.current?.play().catch(() => undefined)
+      return
+    }
+    if (direction === 'next') goNext()
+    else goPrev()
+  }
+
+  const onTapZoneCancel = () => {
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current)
+    if (heldRef.current) void videoRef.current?.play().catch(() => undefined)
+    heldRef.current = false
+    setHeld(false)
+  }
+
+  const toggleReaction = async (emoji: string) => {
+    if (!currentStory || reactionBusy) return
+    const storyId = currentStory.id
+    const previous = currentStory.humanReactions
+    const removing = previous.myReaction === emoji
+    const optimistic: StoryHumanReactions = {
+      total: Math.max(0, previous.total + (removing ? -1 : previous.myReaction ? 0 : 1)),
+      items: previous.items,
+      myReaction: removing ? null : emoji,
+    }
+    const apply = (reactions: StoryHumanReactions) =>
+      setGroups((prev) =>
+        prev.map((group) => ({
+          ...group,
+          stories: group.stories.map((story) => (story.id === storyId ? { ...story, humanReactions: reactions } : story)),
+        })),
+      )
+    apply(optimistic)
+    setReactionBusy(true)
+    try {
+      const response = await fetch(`/api/owner/stories/${storyId}/human-reactions`, {
+        method: removing ? 'DELETE' : 'POST',
+        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        body: removing ? undefined : JSON.stringify({ emoji }),
+      })
+      if (!response.ok) {
+        apply(previous)
+        return
+      }
+      const data = (await response.json().catch(() => null)) as { humanReactions?: StoryHumanReactions } | null
+      const hr = data?.humanReactions
+      if (hr && Array.isArray(hr.items) && hr.items.every((item) => item && typeof item.emoji === 'string' && !('humans' in item))) {
+        apply({ total: hr.total ?? optimistic.total, items: hr.items, myReaction: hr.myReaction ?? null })
+      }
+    } catch {
+      apply(previous)
+    } finally {
+      setReactionBusy(false)
+    }
+  }
+
+  const storyTime = useMemo(
+    () => (currentStory ? formatRelativeDate(currentStory.createdAt, i18n.language).label : ''),
+    [currentStory, i18n.language],
+  )
+
+  if (groups.length === 0) return null
+
+  return (
+    <>
+      <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0a0e17] py-3">
+        <div className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {groups.map((group, groupIndex) => {
+            const preview = group.stories.find((story) => !story.seen) ?? group.stories[0]
+            const displayName = group.username || group.name
+            return (
+              <button
+                key={group.museId}
+                type="button"
+                onClick={() => openGroup(groupIndex)}
+                aria-label={t('stories.open', { name: displayName })}
+                className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#171b2a] text-left transition active:scale-[0.98] sm:h-[206px] sm:w-[116px]"
+              >
+                {preview?.posterUrl ? (
+                  <img src={preview.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+                ) : (
+                  <span className="absolute inset-0 grid place-items-center bg-gradient-to-b from-violet-500/25 via-[#171b2a] to-[#0a0e17]">
+                    <Play size={30} className="text-white/70" fill="currentColor" />
+                  </span>
+                )}
+                <span className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+                <span
+                  className={`absolute left-2 top-2 block h-10 w-10 overflow-hidden rounded-full bg-[#0e121d] ring-[3px] ${
+                    group.hasUnseen ? 'ring-violet-500 shadow-[0_0_14px_rgba(139,92,246,0.75)]' : 'ring-white/25'
+                  }`}
+                >
+                  {group.avatarUrl ? (
+                    <img src={group.avatarUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
+                  ) : (
+                    <span className="grid h-full w-full place-items-center text-sm font-bold text-white/80">
+                      {displayName.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                </span>
+                <span className="absolute inset-x-2 bottom-2 line-clamp-2 text-[13px] font-semibold leading-tight text-white">
+                  {displayName}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      {player && currentGroup && currentStory &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>
+            <div className="relative h-[100dvh] w-full overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:max-w-[430px] sm:rounded-3xl">
+              {videoError ? (
+                currentStory.posterUrl ? (
+                  <img src={currentStory.posterUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
+                ) : (
+                  <div className="absolute inset-0 bg-[#0a0e17]" />
+                )
+              ) : (
+                <video
+                  key={currentStory.id}
+                  ref={videoRef}
+                  src={currentStory.videoUrl}
+                  poster={currentStory.posterUrl ?? undefined}
+                  autoPlay
+                  muted={muted}
+                  playsInline
+                  preload="auto"
+                  onEnded={goNext}
+                  onError={() => setVideoError(true)}
+                  className="absolute inset-0 h-full w-full object-contain"
+                />
+              )}
+
+              {/* Koppintási zónák: bal harmad vissza, jobb rész tovább; nyomva tartva szünet. */}
+              <button
+                type="button"
+                aria-label={t('stories.previous')}
+                className="absolute inset-y-0 left-0 z-10 w-1/3 cursor-default touch-none select-none"
+                onPointerDown={onTapZoneDown}
+                onPointerUp={() => onTapZoneUp('prev')}
+                onPointerCancel={onTapZoneCancel}
+                onPointerLeave={onTapZoneCancel}
+                onContextMenu={(event) => event.preventDefault()}
+              />
+              <button
+                type="button"
+                aria-label={t('stories.next')}
+                className="absolute inset-y-0 right-0 z-10 w-2/3 cursor-default touch-none select-none"
+                onPointerDown={onTapZoneDown}
+                onPointerUp={() => onTapZoneUp('next')}
+                onPointerCancel={onTapZoneCancel}
+                onPointerLeave={onTapZoneCancel}
+                onContextMenu={(event) => event.preventDefault()}
+              />
+
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/70 to-transparent px-3 pb-8 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                <div className="flex gap-1.5">
+                  {currentGroup.stories.slice(0, 3).map((story, index) => (
+                    <span key={story.id} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/30">
+                      <span
+                        className="block h-full rounded-full bg-white"
+                        style={{
+                          width: index < player.storyIndex ? '100%' : index === player.storyIndex ? `${Math.round(progress * 100)}%` : '0%',
+                        }}
+                      />
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-3 flex items-center gap-2.5">
+                  <span className="block h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#171b2a] ring-2 ring-violet-500">
+                    {currentGroup.avatarUrl ? (
+                      <img src={currentGroup.avatarUrl} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="grid h-full w-full place-items-center text-sm font-bold text-white/80">
+                        {(currentGroup.username || currentGroup.name).slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold leading-tight text-white">
+                      {currentGroup.username || currentGroup.name}
+                      {storyTime && <span className="ml-2 text-[13px] font-normal text-white/60">{storyTime}</span>}
+                    </span>
+                    {currentGroup.owner && <span className="block truncate text-xs text-white/55">{currentGroup.owner}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={muted ? t('stories.unmute') : t('stories.mute')}
+                    title={muted ? t('stories.unmute') : t('stories.mute')}
+                    onClick={() => {
+                      setMuted((prev) => !prev)
+                      void videoRef.current?.play().catch(() => undefined)
+                    }}
+                    className="pointer-events-auto grid h-10 w-10 shrink-0 place-items-center rounded-full text-white transition hover:bg-white/15"
+                  >
+                    {muted ? <VolumeX size={22} /> : <Volume2 size={22} />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t('stories.close')}
+                    title={t('stories.close')}
+                    onClick={closePlayer}
+                    className="pointer-events-auto grid h-10 w-10 shrink-0 place-items-center rounded-full text-white transition hover:bg-white/15"
+                  >
+                    <X size={24} />
+                  </button>
+                </div>
+              </div>
+
+              {held && (
+                <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
+                  <span className="grid h-16 w-16 place-items-center rounded-full bg-black/45">
+                    <Play size={30} className="text-white" fill="currentColor" />
+                  </span>
+                </div>
+              )}
+
+              {videoError && (
+                <p className="pointer-events-none absolute inset-x-6 top-1/2 z-20 -translate-y-1/2 text-center text-sm text-white/80">
+                  {t('stories.videoError')}
+                </p>
+              )}
+
+              <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] pt-10">
+                {currentStory.caption && (
+                  <p className="pointer-events-none mb-3 line-clamp-3 text-[15px] leading-snug text-white">{currentStory.caption}</p>
+                )}
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1" role="group" aria-label={t('stories.react')}>
+                    {REACTION_EMOJIS.map((emoji) => {
+                      const selected = currentStory.humanReactions.myReaction === emoji
+                      return (
+                        <button
+                          key={emoji}
+                          type="button"
+                          disabled={reactionBusy}
+                          aria-label={`${t('stories.react')} ${emoji}`}
+                          aria-pressed={selected}
+                          onClick={() => void toggleReaction(emoji)}
+                          className={`grid h-11 w-11 place-items-center rounded-full text-[22px] leading-none transition active:scale-90 ${
+                            selected ? 'bg-violet-500/35 ring-2 ring-violet-400' : 'bg-white/10 hover:bg-white/20'
+                          }`}
+                        >
+                          {emoji}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {currentStory.humanReactions.total > 0 && (
+                    <span className="text-sm font-medium text-white/75">{currentStory.humanReactions.total}</span>
+                  )}
+                  <span className="flex-1" />
+                  {ownMuseId && currentGroup.museId === ownMuseId && (
+                    <span className="inline-flex items-center gap-1.5 text-sm text-white/75" aria-label={t('stories.views', { count: currentStory.viewCount })}>
+                      <Eye size={18} />
+                      {currentStory.viewCount}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}

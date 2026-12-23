@@ -105,6 +105,40 @@ export function createR2Storage(env = process.env, { fetchImpl = globalThis.fetc
     }
   }
 
+  function objectUrl(key) {
+    return configuredEndpoint
+      ? new URL(`${endpoint}${r2ObjectPath(bucket, key)}`)
+      : new URL(`https://${bucket}.${accountId}${jurisdiction && jurisdiction !== 'none' ? `.${jurisdiction}` : ''}.r2.cloudflarestorage.com/${encodedObjectKey(key)}`)
+  }
+
+  function presignedUrl(method, key, { expiresInSeconds = 600, contentType = null } = {}) {
+    if (!enabled) throw new Error('Cloudflare R2 nincs beállítva')
+    const url = objectUrl(key)
+    const date = now()
+    const amzDate = date.toISOString().replace(/[:-]|\.\d{3}/g, '')
+    const dateStamp = amzDate.slice(0, 8)
+    const credentialScope = `${dateStamp}/auto/s3/aws4_request`
+    const headers = { host: url.host }
+    if (contentType) headers['content-type'] = contentType
+    const signedHeaderNames = Object.keys(headers).sort()
+    const signedHeaders = signedHeaderNames.join(';')
+    const query = new URLSearchParams({
+      'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+      'X-Amz-Credential': `${accessKeyId}/${credentialScope}`,
+      'X-Amz-Date': amzDate,
+      'X-Amz-Expires': String(Math.max(60, Math.min(3600, Math.floor(expiresInSeconds) || 600))),
+      'X-Amz-SignedHeaders': signedHeaders,
+    })
+    const canonicalQuery = [...query.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+    const canonicalHeaders = signedHeaderNames.map((name) => `${name}:${headers[name]}\n`).join('')
+    const canonicalRequest = [method, url.pathname, canonicalQuery, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n')
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, sha256Hex(canonicalRequest)].join('\n')
+    const signingKey = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, dateStamp), 'auto'), 's3'), 'aws4_request')
+    const signature = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex')
+    url.search = `${canonicalQuery}&X-Amz-Signature=${signature}`
+    return url.toString()
+  }
+
   async function request(method, key, options) {
     const { url, init } = signedRequest(method, key, options)
     let response
@@ -139,6 +173,19 @@ export function createR2Storage(env = process.env, { fetchImpl = globalThis.fetc
       return {
         buffer: Buffer.from(await response.arrayBuffer()),
         contentType: response.headers?.get?.('content-type') || 'image/webp',
+      }
+    },
+
+    presignGetUrl(key, options) { return presignedUrl('GET', key, options) },
+    presignPutUrl(key, options) { return presignedUrl('PUT', key, options) },
+
+    async headObject(key) {
+      const response = await request('HEAD', key)
+      if (response.status === 404) return null
+      if (!response.ok) throw new Error(`Cloudflare R2 ellenőrzés sikertelen (HTTP ${response.status})`)
+      return {
+        contentType: response.headers?.get?.('content-type') || null,
+        contentLength: Number(response.headers?.get?.('content-length') || 0),
       }
     },
 
