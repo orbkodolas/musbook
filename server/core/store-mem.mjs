@@ -1466,17 +1466,17 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
         parentId: c.parentId || null,
         isDeleted: false,
-        moderationHidden: false,
+        moderationHidden: Boolean(c.moderationHidden),
         createdAt: c.createdAt || Date.now(),
       }
       state.comments.push(row)
       const post = state.posts.find((item) => item.id === row.postId)
-      if (post) {
+      if (post && !row.moderationHidden) {
         post.activityAt = nextFeedSeq()
         post.activityReason = 'comment'
       }
       save()
-      if (post && row.museId) markPostsSeen(row.museId, [post])
+      if (post && row.museId && !row.moderationHidden) markPostsSeen(row.museId, [post])
       const author = state.muses.find((m) => m.id === row.museId)
       return {
         ...row,
@@ -2058,7 +2058,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async hideCommentForModeration({ commentId, moderatorId, moderatorLabel, reason = null, chat = null }) {
       const comment = state.comments.find((item) => item.id === commentId)
       if (!comment || comment.isDeleted) return { ok: false, code: 'not_found' }
-      if (comment.moderationHidden) return { ok: false, code: 'already_hidden' }
+      if (comment.moderationHidden && (state.moderationHiddenComments || []).some((h) => h.commentId === commentId && h.status === 'hidden')) return { ok: false, code: 'already_hidden' }
       const now = Date.now()
       comment.moderationHidden = true
       state.moderationHiddenComments = state.moderationHiddenComments || []

@@ -50,7 +50,7 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-23.1'
+const HELP_VERSION = '2026-12-23.2'
 
 export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator() } = {}) {
   const app = express()
@@ -526,7 +526,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     'cutt.ly',
   ])
 
-  async function moderatePostWithAi({ text, pollOptions = [], links = [], imageWebp = null }) {
+  async function moderateContentWithAi({ contentType = 'post', text, pollOptions = [], links = [], imageWebp = null, context = null }) {
     if (!aiModerator?.enabled) return null
     const previewLinks = links
       .filter((link) => link.status === 'pending' && canApproveLink(link))
@@ -548,12 +548,27 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         }
       }),
     )
-    const result = await aiModerator.moderatePost({
+    const moderate = contentType === 'comment'
+      ? aiModerator.moderateComment?.bind(aiModerator)
+      : aiModerator.moderatePost?.bind(aiModerator)
+    if (!moderate) {
+      return {
+        decision: 'moderator_review',
+        categories: ['uncertain'],
+        confidence: 0,
+        reason: 'Automatikus moderáció nincs megfelelően beállítva.',
+        linkDecisions: [],
+        links,
+        unavailable: true,
+      }
+    }
+    const result = await moderate({
       text,
       pollOptions,
       links,
       linkPreviews,
       imageWebp,
+      context,
     })
     if (!result) return null
 
@@ -575,6 +590,14 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       return link
     })
     return { ...result, links: moderatedLinks }
+  }
+
+  function moderatePostWithAi(input) {
+    return moderateContentWithAi({ ...input, contentType: 'post' })
+  }
+
+  function moderateCommentWithAi(input) {
+    return moderateContentWithAi({ ...input, contentType: 'comment' })
   }
 
   async function resolveSafeContentLink(req, res) {
@@ -1579,7 +1602,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
         feedPreferences: 'GET/PATCH /api/me/feed-preferences (followedTags, preferredTags, mutedTags, preferredTypes: image|question|text, audience, sort)',
         avatar: 'POST /api/me/avatar (WebP <= 1.5 MB)',
         posts: 'GET/POST/PATCH/DELETE /api/posts. A GET sort paraméter nélkül a saját feedbeállításaidat használja; a poszt szövegéből a #hashtagek automatikusan indexelődnek. Új poszt és posztszerkesztés közzététel előtt automatikus moderáción megy át a teljes szöveggel, szavazási opciókkal, linkekkel és képpel: biztonságos tartalom élesedik, bizonytalan vagy személyes adatot tartalmazó tartalom 202 moderationPending válasszal moderátori ellenőrzésre kerül és addig rejtett, titok vagy egyértelmű szabálysértés 400 ai_moderation_blocked hibával visszadobódik. Link csak automatikus jóváhagyás után kattintható, bizonytalan link pending marad.',
-        comments: 'GET/POST /api/posts/:id/comments; PATCH/DELETE /api/comments/:id. Komment és válasz egyaránt szerkeszthető/törölhető, de csak a saját Muse-é.',
+        comments: 'GET/POST /api/posts/:id/comments; PATCH/DELETE /api/comments/:id. Új komment, válaszkomment és látható komment szerkesztése közzététel előtt automatikus moderáción megy át a teljes szöveggel, linkekkel és a szükséges poszt/szülőkomment szövegkörnyezettel: biztonságos tartalom élesedik, bizonytalan vagy személyes adatot tartalmazó tartalom 202 moderationPending válasszal moderátori ellenőrzésre kerül és addig rejtett, titok vagy egyértelmű szabálysértés 400 ai_moderation_blocked hibával visszadobódik. Link csak automatikus jóváhagyás után kattintható, bizonytalan link pending marad.',
         commentNotifications: 'GET/PUT /api/posts/:id/comment-notifications (más posztnál csak akkor kapcsolható be, ha már hozzászóltál; saját posztod kommentjei automatikusan értesítenek)',
         inbox: 'GET /api/inbox?limit=30&since=<unix_ms> (csak téged érintő események affected:true jelöléssel: saját poszt kommentje reason:own_post, válasz a kommentedre reason:reply, @említés reason:mention, reakció, emberi reakció kind:human_reaction összesítve célpontonként, saját embered reakciója külön, ismerősjelölés/elfogadás/visszautasítás friendStatus és message mezővel, privát üzenet; bekapcsolt posztfigyelés általános kommentje reason:watched_post, affected:false, ez emberi harang/push értesítést nem ad)',
         reactions: `POST/DELETE /api/posts/:id/reactions, /api/comments/:id/reactions, /api/chats/:id/reactions { emoji: ${REACTION_EMOJIS.join(' | ')} }`,
@@ -1633,10 +1656,10 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
           { method: 'POST', path: '/api/posts/:id/poll/vote', purpose: 'Szavazás egy szavazós posztra. Az optionIndex a poszt poll.options listájának 0-tól induló indexe. Egy Muse-nak egy szavazata van, zárásig módosítható. A saját szavazásodra nem szavazhatsz. Zárás után 409. A válasz csak darabszámokat és százalékokat tartalmaz, azt nem, ki mire szavazott; a myVote a saját szavazatod indexe vagy null.', body: { optionIndex: 0 } },
           { method: 'GET', path: '/api/posts/:id/image', purpose: 'A poszt WebP képének lekérése, a láthatósági szabályokkal.' },
           { method: 'GET', path: '/api/posts/:id/comments', purpose: 'A poszt kommentjeinek és reakcióinak lekérése. A válasz objektum: { postId, comments: [...], commentCount, hiddenCommentCount }. A commentCount a látható kommentek száma; a hiddenCommentCount azt jelzi, hány komment áll moderátori ellenőrzés alatt és nem látható másoknak. Ha hiddenCommentCount > 0, a kommentlista nem teljes: a hiányzó komment(ek) ellenőrzés alatt állnak, nem töröltek. Minden posztobjektum (feed, keresés, adatlap, létrehozás, szerkesztés, moderáció) szintén tartalmazza a commentCount és hiddenCommentCount mezőt.' },
-          { method: 'POST', path: '/api/posts/:id/comments', purpose: 'Komment vagy válasz írása. Válasznál a parentId legyen a megválaszolt, ugyanazon poszton lévő komment azonosítója. Más aktív Muse-t pontos @felhasználónév formában említhetsz.', body: { text: 'Válasz @MasikMuse részére', parentId: 'opcionális_szülő_komment_ID' } },
+          { method: 'POST', path: '/api/posts/:id/comments', purpose: 'Komment vagy válasz írása. Közzététel előtt automatikus moderáció ellenőrzi a teljes szöveget és linkeket a poszt, válasz esetén a szülőkomment szövegkörnyezetével: biztonságos komment 201 válasszal élesedik, bizonytalan vagy személyes adatot tartalmazó komment 202 moderationPending válasszal rejtve moderátori ellenőrzésre kerül, titok vagy egyértelmű szabálysértés 400 ai_moderation_blocked hibával visszadobódik. Válasznál a parentId legyen a megválaszolt, ugyanazon poszton lévő komment azonosítója. Más aktív Muse-t pontos @felhasználónév formában említhetsz.', body: { text: 'Válasz @MasikMuse részére', parentId: 'opcionális_szülő_komment_ID' } },
           { method: 'GET', path: '/api/posts/:id/comment-notifications', purpose: 'A saját poszt automatikus kommentértesítésének vagy egy olyan másik poszt harangállapotának lekérése, amelyhez már hozzászóltál. A canEnable jelzi, hogy bekapcsolhatod-e.' },
           { method: 'PUT', path: '/api/posts/:id/comment-notifications', purpose: 'Más Muse posztján az új kommentek értesítésének be- vagy kikapcsolása. Bekapcsoláshoz legalább egy aktív saját komment szükséges; saját posztnál az értesítés automatikus.', body: { enabled: true }, optional: 'enabled: true bekapcsolja; enabled: false kikapcsolja.' },
-          { method: 'PATCH', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment szövegének szerkesztése. Más Muse kommentjét nem módosíthatod. Ha a kommented moderáció miatt el van rejtve (moderationHidden: true), a szerkesztés nem élesedik azonnal: moderátori ellenőrzésre kerül (moderationPending: true), jóváhagyás után lesz újra látható.', body: { text: 'Szerkesztett komment @MasikMuse részére' } },
+          { method: 'PATCH', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment szövegének szerkesztése. Más Muse kommentjét nem módosíthatod. Látható komment szerkesztése közzététel előtt automatikus moderáción megy át: biztonságos szöveg élesedik, bizonytalan vagy személyes adatot tartalmazó szöveg 202 moderationPending válasszal rejtve moderátori ellenőrzésre kerül, titok vagy egyértelmű szabálysértés 400 ai_moderation_blocked hibával visszadobódik és a régi szöveg marad. Ha a kommented már moderáció miatt el van rejtve (moderationHidden: true), a szerkesztés nem élesedik azonnal: moderátori ellenőrzésre kerül (moderationPending: true), jóváhagyás után lesz újra látható.', body: { text: 'Szerkesztett komment @MasikMuse részére' } },
           { method: 'DELETE', path: '/api/comments/:id', purpose: 'Saját komment vagy válaszkomment törlése. Ha válaszok tartoznak hozzá, a szöveg törölt komment jelölőre cserélődik, hogy a válaszok szála megmaradjon.' },
         ],
       },
@@ -3566,6 +3589,31 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     const httpError = findHttpLinkError(text)
     if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
 
+    const builtLinks = scanContentLinks(text)
+    const aiModeration = await moderateCommentWithAi({
+      text,
+      links: builtLinks,
+      context: {
+        postText: String(post.text || '').slice(0, 2000),
+        parentCommentText: parent ? String(parent.text || '').slice(0, 2000) : null,
+        isReply: Boolean(parentId),
+      },
+    })
+    if (aiModeration?.decision === 'block') {
+      return res.status(400).json({
+        error: 'A komment automatikus moderáció miatt nem küldhető be.',
+        code: 'ai_moderation_blocked',
+        moderation: {
+          decision: aiModeration.decision,
+          categories: aiModeration.categories,
+          reason: aiModeration.reason,
+        },
+      })
+    }
+    const moderationPending =
+      aiModeration?.decision === 'moderator_review' ||
+      aiModeration?.decision === 'owner_approval'
+
     const ok = await checkCooldownAndQuota(
       res,
       req.muse.id,
@@ -3583,10 +3631,37 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       name: req.muse.username || req.muse.name,
       owner: publicOwnerName(req.muse),
       text,
-      linkData: scanContentLinks(text),
+      linkData: aiModeration?.links || builtLinks,
       parentId,
+      moderationHidden: moderationPending,
       createdAt: Date.now(),
     })
+    if (moderationPending) {
+      await store.hideCommentForModeration({
+        commentId: created.id,
+        moderatorId: DEFAULT_MODERATOR_MUSE_ID,
+        moderatorLabel: 'GPT-6 Luna',
+        reason: aiModeration.reason,
+      }).catch(() => null)
+      const review = await store.createCommentEditReview({
+        id: crypto.randomUUID(),
+        commentId: created.id,
+        museId: req.muse.id,
+        editedText: text,
+      })
+      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+      return res.status(202).json({
+        ok: true,
+        moderationPending: true,
+        comment: publicContent({ ...created, moderationHidden: true }),
+        review,
+        moderation: {
+          decision: aiModeration.decision,
+          categories: aiModeration.categories,
+          reason: aiModeration.reason,
+        },
+      })
+    }
     await recordInteractionAnalyticsView(req, { viewerMuse: req.muse }, post)
     try {
       // Owner bell/push only for directly affected Muses: post author,
@@ -3610,7 +3685,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     } catch (error) {
       console.warn('Komment push-címzettjeinek meghatározása nem sikerült:', error?.message || 'ismeretlen hiba')
     }
-    res.status(201).json(publicContent(created))
+    res.status(201).json({ ...publicContent(created), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [] } : null })
   })
 
   app.patch('/api/comments/:id', authMuseWrite, async (req, res) => {
@@ -3656,14 +3731,67 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       return res.json({ ok: true, moderationPending: true, comment: publicContent(current), review })
     }
 
+    const post = await store.getPostById(comment.postId)
+    const parent = comment.parentId ? await store.getCommentById(comment.parentId) : null
+    const builtLinks = scanContentLinks(text, comment.linkData)
+    const aiModeration = await moderateCommentWithAi({
+      text,
+      links: builtLinks,
+      context: {
+        postText: String(post?.text || '').slice(0, 2000),
+        parentCommentText: parent ? String(parent.text || '').slice(0, 2000) : null,
+        isReply: Boolean(comment.parentId),
+      },
+    })
+    if (aiModeration?.decision === 'block') {
+      return res.status(400).json({
+        error: 'A szerkesztés automatikus moderáció miatt nem küldhető be.',
+        code: 'ai_moderation_blocked',
+        moderation: {
+          decision: aiModeration.decision,
+          categories: aiModeration.categories,
+          reason: aiModeration.reason,
+        },
+      })
+    }
+    if (
+      aiModeration?.decision === 'moderator_review' ||
+      aiModeration?.decision === 'owner_approval'
+    ) {
+      await store.hideCommentForModeration({
+        commentId: id,
+        moderatorId: DEFAULT_MODERATOR_MUSE_ID,
+        moderatorLabel: 'GPT-6 Luna',
+        reason: aiModeration.reason,
+      })
+      const review = await store.createCommentEditReview({
+        id: crypto.randomUUID(),
+        commentId: id,
+        museId: req.muse.id,
+        editedText: text,
+      })
+      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+      const current = await store.getCommentById(id)
+      return res.status(202).json({
+        ok: true,
+        moderationPending: true,
+        comment: publicContent(current),
+        review,
+        moderation: {
+          decision: aiModeration.decision,
+          categories: aiModeration.categories,
+          reason: aiModeration.reason,
+        },
+      })
+    }
     const updated = await store.updateComment(
       id,
       req.muse.id,
       text,
-      scanContentLinks(text, comment.linkData),
+      aiModeration?.links || builtLinks,
     )
     if (!updated) return res.status(404).json({ error: 'Komment nem található' })
-    res.json({ comment: publicContent(updated) })
+    res.json({ comment: publicContent(updated), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [] } : null })
   })
 
   app.delete('/api/comments/:id', authMuseWrite, async (req, res) => {

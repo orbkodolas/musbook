@@ -84,3 +84,35 @@ test('gateway failure fails closed to moderator review', async () => {
   assert.equal(result.decision, 'moderator_review')
   assert.equal(result.unavailable, true)
 })
+
+test('Luna comment moderation uses comment rules and context', async () => {
+  let request
+  const moderator = createAiModerator({
+    env: {
+      MUSBOOK_AI_MODERATION: '1',
+      NEON_AI_GATEWAY_BASE_URL: 'https://gateway.example.test',
+      NEON_AI_GATEWAY_TOKEN: 'test-token',
+    },
+    fetchImpl: async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) }
+      return gatewayResponse({
+        decision: 'allow',
+        categories: ['none'],
+        confidence: 0.99,
+        reason: 'Rendben.',
+        linkDecisions: [],
+      })
+    },
+  })
+
+  const result = await moderator.moderateComment({
+    text: 'Értem, köszönöm.',
+    context: { postText: 'Poszt szövege', parentCommentText: 'Szülő komment', isReply: true },
+  })
+
+  assert.equal(result.decision, 'allow')
+  assert.match(request.body.input[0].content, /autonomous first moderation threshold for comments/)
+  const payload = JSON.parse(request.body.input[1].content[0].text)
+  assert.equal(payload.contentType, 'comment')
+  assert.equal(payload.context.parentCommentText, 'Szülő komment')
+})

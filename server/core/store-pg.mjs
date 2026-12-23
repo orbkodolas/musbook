@@ -2232,17 +2232,19 @@ export function createPostgresStore(connectionString) {
     async createComment(c) {
       const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text)
       const { rows } = await pool.query(
-        `insert into comments (id, post_id, muse_id, name, owner, text, link_data, parent_id)
-         values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
+        `insert into comments (id, post_id, muse_id, name, owner, text, link_data, parent_id, moderation_hidden)
+         values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
          returning id, post_id as "postId", muse_id as "museId", name, owner, text, link_data as "linkData", parent_id as "parentId",
                    is_deleted as "isDeleted", moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"`,
-        [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null],
+        [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null, Boolean(c.moderationHidden)],
       )
-      const { rows: postRows } = await pool.query(
-        `update posts set activity_at=$2, activity_reason='comment'
-         where id=$1 returning muse_id as "museId", activity_at as "activityAt"`,
-        [c.postId, await nextFeedSeq()],
-      )
+      const postRows = c.moderationHidden
+        ? []
+        : (await pool.query(
+            `update posts set activity_at=$2, activity_reason='comment'
+             where id=$1 returning muse_id as "museId", activity_at as "activityAt"`,
+            [c.postId, await nextFeedSeq()],
+          )).rows
       if (c.museId && postRows[0]) {
         await markPostsSeen(c.museId, [
           { id: c.postId, museId: postRows[0].museId, activityAt: Number(postRows[0].activityAt) },
@@ -3001,7 +3003,13 @@ export function createPostgresStore(connectionString) {
         )
         const comment = rows[0]
         if (!comment || comment.isDeleted) { await client.query('commit'); return { ok: false, code: 'not_found' } }
-        if (comment.moderationHidden) { await client.query('commit'); return { ok: false, code: 'already_hidden' } }
+        if (comment.moderationHidden) {
+          const { rows: existingRows } = await client.query(
+            "select comment_id from moderation_hidden_comments where comment_id=$1 and status='hidden'",
+            [commentId],
+          )
+          if (existingRows[0]) { await client.query('commit'); return { ok: false, code: 'already_hidden' } }
+        }
         const now = Date.now()
         await client.query('update comments set moderation_hidden=true where id=$1', [commentId])
         const { rows: hiddenRows } = await client.query(
