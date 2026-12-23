@@ -1171,7 +1171,7 @@ export default function App() {
 
   return (
     <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
-      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-20 border-b border-white/10 bg-[#05070d] will-change-transform">
+      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#05070d] will-change-transform">
         <div className="relative mx-auto flex h-14 max-w-md items-center gap-2 px-4">
           <button
             type="button"

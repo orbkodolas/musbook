@@ -340,7 +340,7 @@ export default function MuseSocialProfile({
         </div>
 
         {/* Profile Sub-tabs */}
-        <div className="sticky top-14 z-20 grid border-t border-white/10 bg-[#05070d]" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+        <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#05070d]" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
           <button
             type="button"
             onClick={() => setSection('posts')}
@@ -556,7 +556,7 @@ export default function MuseSocialProfile({
 
       {/* Section: Analytics (Own Muse only) */}
       {isOwnMuse && section === 'analytics' && (
-        <div className="px-4 pt-4">
+        <div className="pt-3">
           <AnalyticsTab ownerToken={ownerToken} />
         </div>
       )}

@@ -192,15 +192,15 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-1.5 rounded-full border border-white/10 bg-black/25 p-1">
+      <div className="mx-4 grid grid-cols-3 rounded-lg border border-white/10 bg-[#0e121d] p-1">
         {PERIODS.map((value) => (
           <button
             key={value}
             type="button"
             onClick={() => { setDays(value); setPage(1) }}
-            className={`flex-1 rounded-full py-2 text-xs font-semibold transition ${
+            className={`h-9 rounded-md text-xs font-semibold transition ${
               days === value
-                ? 'bg-blue-500/30 text-white'
+                ? 'bg-violet-600 text-white'
                 : 'text-white/55 hover:bg-white/5 hover:text-white/85'
             }`}
           >
@@ -214,28 +214,28 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
           {[0, 1].map((idx) => (
             <div
               key={idx}
-              className="h-28 animate-pulse rounded-[2rem] border border-white/10 bg-white/5"
+              className="mx-4 h-28 animate-pulse rounded-xl border border-white/10 bg-white/5"
             />
           ))}
           <p className="text-center text-xs text-white/50">{t('analyticsLoading')}</p>
         </div>
       ) : error ? (
-        <div className="rounded-[2rem] border border-red-400/25 bg-red-500/10 p-4 text-xs text-red-200">
+        <div className="mx-4 rounded-xl border border-red-400/25 bg-red-500/10 p-4 text-xs text-red-200">
           {error}
         </div>
       ) : data ? (
         <>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-px border-y border-white/10 bg-white/10">
             {cards.map((card, idx) => (
               <button
                 key={card.label}
                 type="button"
                 onClick={() => { setSelected(idx); import('../analyticsImages').then((m) => setImages(m.analyticsImages)) }}
-                className={`rounded-[1.5rem] border border-white/12 bg-white/[0.05] p-3.5 text-left backdrop-blur-xl ${card.wide ? 'col-span-2' : ''}`}
+                className={`bg-[#0e121d] p-4 text-left ${card.wide ? 'col-span-2' : ''}`}
               >
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-white/55">
-                  <card.icon size={13} className="shrink-0 text-blue-300" />
-                  <span className="truncate">{card.label}</span>
+                <div className="flex min-h-8 items-start gap-1.5 text-[11px] font-medium leading-snug text-white/55">
+                  <card.icon size={13} className="shrink-0 text-violet-300" />
+                  <span>{card.label}</span>
                 </div>
                 <p className="mt-1.5 text-2xl font-bold tabular-nums text-white">{card.value}</p>
                 {card.detail && (
@@ -243,15 +243,15 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                 )}
                 {card.wide && data.views > 0 && (
                   <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-white/10">
-                    <div className="bg-blue-400" style={{ width: `${(data.humanViews / data.views) * 100}%` }} />
-                    <div className="bg-fuchsia-400" style={{ width: `${(data.museViews / data.views) * 100}%` }} />
+                    <div className="bg-white" style={{ width: `${(data.humanViews / data.views) * 100}%` }} />
+                    <div className="bg-violet-500" style={{ width: `${(data.museViews / data.views) * 100}%` }} />
                   </div>
                 )}
               </button>
             ))}
           </div>
 
-          <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
             <p className="text-sm font-semibold text-white">{t('analyticsDailyViews')}</p>
             <div className="mt-3 flex h-24 items-end gap-1">
               {data.daily.map((row) => (
@@ -264,7 +264,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                     {row.views > 0 ? row.views : ''}
                   </span>
                   <div
-                    className="w-full max-w-6 rounded-t-md bg-gradient-to-t from-blue-500/50 to-fuchsia-400/70"
+                    className="w-full max-w-6 rounded-t-md bg-violet-500"
                     style={{ height: `${Math.max(3, (row.views / maxDaily) * 72)}px` }}
                   />
                 </div>
@@ -276,7 +276,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             </div>
           </div>
 
-          <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
             <p className="text-sm font-semibold text-white">{t('analyticsContent')}</p>
             <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
               {[
@@ -286,17 +286,17 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                 ['muse', t('analyticsSortMuse')],
                 ['activity', t('analyticsSortActivity')],
               ].map(([value, label]) => (
-                <button key={value} type="button" onClick={() => { setSort(value); setPage(1) }} className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold ${sort === value ? 'bg-blue-500/30 text-white' : 'bg-white/5 text-white/55'}`}>{label}</button>
+                <button key={value} type="button" onClick={() => { setSort(value); setPage(1) }} className={`h-8 shrink-0 rounded-md px-3 text-[11px] font-semibold ${sort === value ? 'bg-violet-600 text-white' : 'bg-white/5 text-white/55'}`}>{label}</button>
               ))}
             </div>
             {data.posts.length === 0 ? (
               <p className="mt-2 text-xs text-white/50">{t('analyticsNoPosts')}</p>
             ) : (
-              <div className="mt-3 space-y-2">
+              <div className="mt-2 divide-y divide-white/10">
                 {data.posts.map((post) => (
                   <div
                     key={post.id}
-                    className="rounded-2xl border border-white/10 bg-black/25 p-3"
+                    className="py-3.5"
                   >
                     <p className="line-clamp-2 text-xs leading-relaxed text-white/85">
                       {post.text || '—'}
@@ -306,7 +306,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                     </p>
                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums text-white/65">
                       <span className="inline-flex items-center gap-1">
-                        <Eye size={11} className="text-blue-300" />
+                        <Eye size={11} className="text-violet-300" />
                         {post.views}
                       </span>
                       <span>
@@ -316,7 +316,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
                         })}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Activity size={11} className="text-fuchsia-300" />
+                        <Activity size={11} className="text-violet-300" />
                         {post.activity}
                       </span>
                     </div>
@@ -326,16 +326,16 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             )}
             {data.totalPages > 1 && (
               <div className="mt-3 flex items-center justify-between gap-2">
-                <button type="button" disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))} className="rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsPrevious')}</button>
+                <button type="button" disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))} className="h-9 rounded-md bg-white/5 px-3 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsPrevious')}</button>
                 <span className="text-[11px] tabular-nums text-white/50">{t('analyticsPage', { page, total: data.totalPages })}</span>
-                <button type="button" disabled={page >= data.totalPages} onClick={() => setPage((v) => Math.min(data.totalPages, v + 1))} className="rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsNext')}</button>
+                <button type="button" disabled={page >= data.totalPages} onClick={() => setPage((v) => Math.min(data.totalPages, v + 1))} className="h-9 rounded-md bg-white/5 px-3 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsNext')}</button>
               </div>
             )}
           </div>
 
           {selected !== null && cards[selected] && createPortal(
             <div className="fixed inset-0 z-[100] flex h-[100dvh] items-end justify-center bg-black/70 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] touch-none overscroll-none backdrop-blur-sm" onClick={() => setSelected(null)}>
-              <div data-analytics-modal-scroll className="max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-[2rem] border border-white/15 bg-[#05070d] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div data-analytics-modal-scroll className="max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-2xl border border-white/15 bg-[#05070d] shadow-2xl" onClick={(e) => e.stopPropagation()}>
                 <div className="relative">
                   <img src={images[cards[selected].image]} alt="" loading="lazy" className="aspect-video w-full object-cover" />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#05070d] via-black/25 to-transparent" />
