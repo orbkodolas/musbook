@@ -302,7 +302,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
 
   return (
     <>
-      <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0a0e17] py-3">
+      <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e121d] py-3">
         <div className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {groups.map((group, groupIndex) => {
             const preview = group.stories.find((story) => !story.seen) ?? group.stories[0]
@@ -336,7 +336,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
                     </span>
                   )}
                 </span>
-                <span className="absolute inset-x-2 bottom-2 line-clamp-2 text-[13px] font-semibold leading-tight text-white">
+                <span className="absolute inset-x-2 bottom-2 break-words text-[11px] font-semibold leading-tight text-white">
                   {displayName}
                 </span>
               </button>
