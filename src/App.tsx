@@ -1166,7 +1166,7 @@ export default function App() {
         </div>
       </header>
 
-      <section className="relative mx-auto max-w-md px-4 pb-28 pt-[68px]">
+      <section className="relative mx-auto max-w-md px-4 pb-28 pt-14">
         {tab === 'feed' && !hasMuse && (
           <div className="relative overflow-hidden rounded-[2rem] border border-white/15 bg-white/5 p-5 backdrop-blur-xl">
             <div aria-hidden="true" className="space-y-3 blur-md select-none">
