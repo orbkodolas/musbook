@@ -132,7 +132,8 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
       if (!group) return null
       if (prev.storyIndex + 1 < group.stories.length) return { groupIndex: prev.groupIndex, storyIndex: prev.storyIndex + 1 }
       if (prev.groupIndex + 1 < groups.length) return { groupIndex: prev.groupIndex + 1, storyIndex: 0 }
-      return null
+      // Last story: tapping/ending must not close. Only X (or profile) closes.
+      return prev
     })
     if (progressRef.current) progressRef.current.style.width = '0%'
   }, [groups])
@@ -150,7 +151,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
     if (progressRef.current) progressRef.current.style.width = '0%'
   }, [groups])
 
-  // Ha az utolsó story után bezárult a lejátszó (goNext nullt adott), frissítsük a sort.
+  // Lejátszó bezárásakor frissítsük a sort.
   const wasOpenRef = useRef(false)
   useEffect(() => {
     if (player) {
