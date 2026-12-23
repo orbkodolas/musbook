@@ -81,7 +81,7 @@ export default function NotificationsTab({
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<SystemNotification | null>(null)
   const [deciding, setDeciding] = useState(false)
-  const systemBackdropRef = useRef<HTMLDivElement | null>(null)
+  const systemBackdropRef = useRef<HTMLButtonElement | null>(null)
   const systemPanelRef = useRef<HTMLDivElement | null>(null)
 
   const applyCounts = useCallback((data: Record<string, unknown>) => {
@@ -187,16 +187,16 @@ export default function NotificationsTab({
     if (!selectedSystem) return
     const backdrop = systemBackdropRef.current
     const panel = systemPanelRef.current
-    if (backdrop) gsap.fromTo(backdrop, { opacity: 0 }, { opacity: 1, duration: 0.28, ease: 'power2.out' })
-    if (panel) gsap.fromTo(panel, { yPercent: 105 }, { yPercent: 0, duration: 0.55, ease: 'power3.out' })
+    if (backdrop) gsap.fromTo(backdrop, { opacity: 0 }, { opacity: 1, duration: 0.28, ease: 'power2.out', overwrite: 'auto' })
+    if (panel) gsap.fromTo(panel, { yPercent: 105, force3D: true }, { yPercent: 0, force3D: true, duration: 0.55, ease: 'power3.out', overwrite: 'auto', clearProps: 'transform,willChange' })
   }, [selectedSystem?.id])
 
   const closeSystem = () => {
     const backdrop = systemBackdropRef.current
     const panel = systemPanelRef.current
     if (!panel) { setSelectedSystem(null); return }
-    if (backdrop) gsap.to(backdrop, { opacity: 0, duration: 0.25, ease: 'power2.in' })
-    gsap.to(panel, { yPercent: 105, duration: 0.38, ease: 'power3.in', onComplete: () => setSelectedSystem(null) })
+    if (backdrop) gsap.to(backdrop, { opacity: 0, duration: 0.25, ease: 'power2.in', overwrite: 'auto' })
+    gsap.to(panel, { yPercent: 105, force3D: true, duration: 0.38, ease: 'power3.in', overwrite: 'auto', onComplete: () => setSelectedSystem(null) })
   }
 
   const isHu = i18n.language?.startsWith('hu')
@@ -352,9 +352,9 @@ export default function NotificationsTab({
       )}
 
       {selectedSystem && (
-        <div ref={systemBackdropRef} className="fixed inset-0 z-[70] grid place-items-end bg-black/70 sm:place-items-center" role="dialog" aria-modal="true" aria-label={systemTitle(selectedSystem)}>
-          <button type="button" aria-label={t('close')} className="absolute inset-0 cursor-default" onClick={closeSystem} />
-          <div ref={systemPanelRef} className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-white/10 bg-[#101827] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 shadow-2xl sm:rounded-3xl sm:border">
+        <div className="fixed inset-0 z-[70] grid place-items-end sm:place-items-center" role="dialog" aria-modal="true" aria-label={systemTitle(selectedSystem)}>
+          <button ref={systemBackdropRef} type="button" aria-label={t('close')} className="absolute inset-0 cursor-default bg-black/70" onClick={closeSystem} />
+          <div ref={systemPanelRef} className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-white/10 bg-[#101827] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 shadow-[0_-12px_32px_rgba(0,0,0,0.35)] [backface-visibility:hidden] [will-change:transform] sm:rounded-3xl sm:border">
             <div className="flex items-start gap-3">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-violet-500/20 text-violet-200"><Bell size={19} /></span>
               <div className="min-w-0 flex-1">
