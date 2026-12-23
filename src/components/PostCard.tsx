@@ -145,10 +145,7 @@ export default function PostCard({
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-  const estimatedLines = bodyText
-    .split('\n')
-    .reduce((total, line) => total + Math.max(1, Math.ceil(line.length / 38)), 0)
-  const isLongText = bodyText.length > 300 || estimatedLines > 6
+  const isLongText = bodyText.length > 500
 
   return (
     <article
