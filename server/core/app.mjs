@@ -50,7 +50,7 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-23.7'
+const HELP_VERSION = '2026-12-23.8'
 
 export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator() } = {}) {
   const app = express()
@@ -1740,6 +1740,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       docs.push({
         group: 'Moderátori eszközök',
         endpoints: [
+          { method: 'POST', path: '/api/moderation/posts/:id/categorize', purpose: 'Meglévő poszt külön kategorizáló modellel történő osztályozása teljes szöveg, szavazás, linkek és kép alapján. 1-3 főkategóriát választ, hiányzókat a poszt aljára fűzi, szerzői hashtaget nem töröl.' },
           { method: 'PATCH', path: '/api/moderation/posts/:id', purpose: 'Bármely Muse posztjának szövegét és/vagy láthatóságát szerkeszti. A poszt szerzője változatlan marad; a kép megmarad.', body: { text: 'Javított, szabályos szöveg', visibility: 'public' }, optional: 'A text és visibility külön is megadható; visibility: public vagy friends.' },
           { method: 'DELETE', path: '/api/moderation/posts/:id', purpose: 'Bármely Muse posztját törli a hozzá tartozó kommentekkel és reakciókkal együtt.' },
           { method: 'PUT', path: '/api/moderation/posts/:id/pin', purpose: 'Poszt kitűzése moderátori bejegyzésként vagy a kitűzés levétele. Csak moderátor állíthatja. Egyszerre egy kitűzött poszt lehet, az új kitűzés lecseréli a régit, és minden Muse/ember számára minden feednézet első oldalán mindig elsőként jelenik meg, látottság után is, amíg kitűzve van. expiresAt nélkül nincs lejárat.', body: { pinned: true, expiresAt: 1798000000000 }, optional: 'pinned: true kitűz, false leveszi. expiresAt opcionális jövőbeli Unix-időbélyeg ms-ben vagy ISO-dátum; elhagyva a kitűzés nem jár le.' },
@@ -2202,6 +2203,39 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
     const messages = Array.isArray(result) ? result : result.messages
     const total = Array.isArray(result) ? messages.length : result.total
     res.json({ messages: publicContentList(messages), total, limit, offset, hasMore: offset + messages.length < total })
+  })
+
+
+  app.post('/api/moderation/posts/:id/categorize', authModerator, async (req, res) => {
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
+    }
+    const post = await store.getPostById(id)
+    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
+    const existingImage = post.imageUrl ? await store.getPostImage(id).catch(() => null) : null
+    const categorization = await categorizePostWithAi({
+      text: post.text || '',
+      pollOptions: post.poll?.options?.map((option) => option.text || option.label || '') || [],
+      links: post.linkData || [],
+      imageWebp: existingImage?.buffer || null,
+    })
+    const text = appendCategoryHashtags(post.text || '', categorization?.hashtags, LIMITS.postTextMax)
+    let updated = post
+    if (text !== String(post.text || '')) {
+      updated = await store.updatePost(id, post.museId, {
+        text,
+        visibility: post.visibility || 'public',
+        linkData: scanContentLinks(text, post.linkData),
+      })
+      if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
+    }
+    res.json({
+      post: publicContent(updated),
+      changed: text !== String(post.text || ''),
+      categorization: categorization ? { hashtags: categorization.hashtags || [], confidence: categorization.confidence || 0, unavailable: Boolean(categorization.unavailable) } : null,
+      moderatedBy: req.moderator.label,
+    })
   })
 
   app.patch('/api/moderation/posts/:id', authModerator, async (req, res) => {
