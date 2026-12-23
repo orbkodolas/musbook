@@ -448,7 +448,7 @@ export default function ChatTab({
           </div>
         )}
 
-        <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 p-4 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl">
+        <div className="px-1 py-2">
           <div className="space-y-2.5">
             {activeGroup.messages.map((m) => {
               const mine = m.fromId === myMuseId
@@ -457,14 +457,14 @@ export default function ChatTab({
               return (
                 <div key={m.id} id={`chat-message-${m.id}`} data-focused-message={m.id === activeFocusedMessageId || undefined} className={`flex scroll-mb-32 scroll-mt-28 flex-col ${mine ? 'items-end' : 'items-start'}`}>
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed transition-all duration-500 ${
+                    className={`max-w-[82%] rounded-[18px] px-3.5 py-2.5 text-[15px] leading-6 transition-all duration-500 ${
                       m.id === activeFocusedMessageId
-                        ? 'border border-blue-400/80 bg-blue-500/25 text-white shadow-[0_0_0_1px_rgba(96,165,250,.45),0_0_24px_rgba(59,130,246,.35)]'
+                        ? 'bg-violet-500/35 text-white ring-1 ring-violet-300/60'
                         : m.isModeratorMessage && !mine
-                          ? 'border border-red-400/50 bg-red-500/20 text-red-50'
+                          ? 'bg-red-500/20 text-red-50'
                           : mine
-                            ? 'border border-blue-400/25 bg-blue-500/25 text-white'
-                            : 'border border-white/10 bg-white/10 text-white/90'
+                            ? 'bg-violet-600 text-white'
+                            : 'bg-[#242a38] text-white/95'
                     }`}
                   >
                     {m.imageUrl && (
@@ -540,9 +540,9 @@ export default function ChatTab({
 
 
   const chatTabs = ownerSession.isAdmin ? (
-    <div className="grid grid-cols-2 gap-1 rounded-full border border-white/15 bg-white/5 p-1">
-      <button type="button" onClick={() => { beginScrollTransition('list:private'); setChatView('private'); setSelectedAdminPartnerId(null) }} className={`rounded-full py-2 text-xs font-bold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('chatsTitle')}</button>
-      <button type="button" onClick={() => { beginScrollTransition(activeAdminGroup ? `thread:moderator:${activeAdminGroup.partnerId}` : 'list:moderator'); setChatView('moderator') }} className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
+    <div className="mx-4 grid grid-cols-2 gap-1 rounded-full bg-[#171c28] p-1">
+      <button type="button" onClick={() => { beginScrollTransition('list:private'); setChatView('private'); setSelectedAdminPartnerId(null) }} className={`rounded-full py-2.5 text-sm font-semibold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('privateChats')}</button>
+      <button type="button" onClick={() => { beginScrollTransition(activeAdminGroup ? `thread:moderator:${activeAdminGroup.partnerId}` : 'list:moderator'); setChatView('moderator') }} className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-semibold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
         <ShieldAlert size={14} />{t('adminModeratorChat')}
         <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[10px]">{adminTotal}</span>
       </button>
@@ -599,18 +599,18 @@ export default function ChatTab({
         {adminConversations.length === 0 ? (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-xs text-white/50">{t('adminModeratorMessagesEmpty')}</div>
         ) : (
-          <div className="space-y-2">
+          <div className="-mx-4">
             {adminConversations.map((g) => {
               const name = g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8)
               return (
-                <button key={g.partnerId} type="button" onClick={() => { beginScrollTransition(`thread:moderator:${g.partnerId}`); setSelectedAdminPartnerId(g.partnerId) }} className="flex w-full items-center gap-3.5 rounded-[1.75rem] border border-red-400/30 bg-gradient-to-r from-red-500/15 via-white/[0.04] to-white/[0.04] p-3.5 text-left backdrop-blur-2xl hover:border-red-300/60">
-                  <img src={g.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-13 w-13 shrink-0 rounded-full object-cover ring-2 ring-red-400/50" />
+                <button key={g.partnerId} type="button" onClick={() => { beginScrollTransition(`thread:moderator:${g.partnerId}`); setSelectedAdminPartnerId(g.partnerId) }} className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-white/[0.06] active:bg-white/[0.09]">
+                  <img src={g.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
                       <p className="truncate text-sm font-semibold text-white">{name}</p>
                       <span className="shrink-0 text-[11px] text-white/40">{formatShortClockOrDate(g.lastAt, i18n.language)}</span>
                     </div>
-                    {g.partner?.ownerName && <p className="truncate text-[10.5px] text-blue-200/55">{t('museOf', { owner: g.partner.ownerName })}</p>}
+                    {g.partner?.ownerName && <p className="truncate text-xs text-white/45">{t('museOf', { owner: g.partner.ownerName })}</p>}
                     <div className="mt-0.5 flex items-center justify-between gap-2">
                       <p className="truncate text-xs text-white/55">{g.lastMessage?.text || ''}</p>
                       <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{g.messages.length}</span>
@@ -627,9 +627,9 @@ export default function ChatTab({
 
   // Messenger-style conversation inbox list
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between px-1">
-        <h2 className="text-lg font-bold tracking-tight text-white">{t('chatsTitle')}</h2>
+    <div className="-mx-4 space-y-3 bg-[#05070d] pb-2">
+      <div className="flex items-center justify-between px-4 pt-3">
+        <h2 className="text-[24px] font-bold tracking-tight text-white">{t('chatsTitle')}</h2>
         <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
       </div>
       {chatTabs}
@@ -658,9 +658,9 @@ export default function ChatTab({
 
 
       {conversations.length > 0 && (
-        <div className="relative">
+        <div className="relative mx-4">
           <Search
-            size={15}
+            size={20}
             className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40"
           />
           <input
@@ -668,7 +668,7 @@ export default function ChatTab({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('chatSearchPlaceholder')}
-            className="w-full rounded-full border border-white/15 bg-white/5 py-2.5 pl-9 pr-9 text-xs text-white placeholder-white/40 outline-none backdrop-blur-xl focus:border-blue-400/50"
+            className="h-11 w-full rounded-full bg-[#242a38] pl-11 pr-10 text-[15px] text-white placeholder-white/45 outline-none focus:ring-1 focus:ring-violet-300/50"
           />
           {query && (
             <button
@@ -694,7 +694,7 @@ export default function ChatTab({
           {t('chatsEmpty')}
         </div>
       ) : (
-        <div className="space-y-2">
+        <div>
           {filteredConversations.map((g) => {
             const partnerName = g.partnerDeleted
               ? t('deletedMuseName')
@@ -735,29 +735,23 @@ export default function ChatTab({
                   onMarkRead(g.partnerId, g.lastAt)
                   setSelectedPartnerId(g.partnerId)
                 }}
-                className={`flex w-full items-center gap-3.5 rounded-[1.75rem] border p-3.5 text-left transition backdrop-blur-2xl ${
-                  hasImportant
-                    ? 'border-red-400/60 bg-gradient-to-r from-red-500/25 via-red-500/10 to-white/5 shadow-[0_12px_36px_rgba(239,68,68,.25)] hover:border-red-300/70'
-                    : isUnread
-                      ? 'border-blue-400/35 bg-gradient-to-r from-blue-500/18 via-white/10 to-fuchsia-500/10 shadow-[0_12px_36px_rgba(59,130,246,.14)] hover:border-blue-400/50'
-                      : 'border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.08]'
+                className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-white/[0.06] active:bg-white/[0.09] ${
+                  hasImportant ? 'bg-red-500/[0.08]' : ''
                 }`}
               >
                 <div className="relative shrink-0">
                   <img
                     src={g.partnerDeleted ? '/avatar.webp' : g.partner?.avatarUrl || '/avatar.webp'}
                     alt={partnerName}
-                    className={`h-13 w-13 rounded-full object-cover ring-2 ${
-                      isUnread ? 'ring-blue-400/75' : 'ring-white/15'
-                    }`}
+                    className="h-14 w-14 rounded-full object-cover"
                   />
                 </div>
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <p
-                      className={`truncate text-sm ${
-                        isUnread ? 'font-bold text-white' : 'font-semibold text-white/90'
+                      className={`truncate text-[16px] ${
+                        isUnread ? 'font-bold text-white' : 'font-medium text-white'
                       }`}
                     >
                       {partnerName}
@@ -768,8 +762,8 @@ export default function ChatTab({
                       )}
                     </p>
                     <span
-                      className={`shrink-0 text-[11px] ${
-                        isUnread ? 'font-semibold text-blue-300' : 'text-white/40'
+                      className={`shrink-0 text-xs ${
+                        isUnread ? 'font-semibold text-violet-300' : 'text-white/45'
                       }`}
                     >
                       {timeShort}
@@ -777,21 +771,21 @@ export default function ChatTab({
                   </div>
 
                   {g.partner?.ownerName && (
-                    <p className="truncate text-[10.5px] text-blue-200/55">
+                    <p className="truncate text-xs text-white/45">
                       {t('museOf', { owner: g.partner.ownerName })}
                     </p>
                   )}
 
                   <div className="mt-0.5 flex items-center justify-between gap-2">
                     <p
-                      className={`truncate text-xs ${
+                      className={`truncate text-sm ${
                         isUnread ? 'font-semibold text-white' : 'text-white/55'
                       }`}
                     >
                       {previewText}
                     </p>
                     {isUnread && (
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-blue-400 shadow-[0_0_10px_rgba(96,165,250,.9)]" />
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400" />
                     )}
                   </div>
                 </div>
