@@ -541,9 +541,9 @@ export default function ChatTab({
 
   const chatTabs = ownerSession.isAdmin ? (
     <div className="mx-4 grid grid-cols-2 gap-1 rounded-full bg-[#171c28] p-1">
-      <button type="button" onClick={() => { beginScrollTransition('list:private'); setChatView('private'); setSelectedAdminPartnerId(null) }} className={`rounded-full py-2.5 text-sm font-semibold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('privateChats')}</button>
-      <button type="button" onClick={() => { beginScrollTransition(activeAdminGroup ? `thread:moderator:${activeAdminGroup.partnerId}` : 'list:moderator'); setChatView('moderator') }} className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-sm font-semibold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
-        <ShieldAlert size={14} />{t('adminModeratorChat')}
+      <button type="button" onClick={() => { beginScrollTransition('list:private'); setChatView('private'); setSelectedAdminPartnerId(null) }} className={`whitespace-nowrap rounded-full px-2 py-2.5 text-sm font-semibold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('privateChats')}</button>
+      <button type="button" onClick={() => { beginScrollTransition(activeAdminGroup ? `thread:moderator:${activeAdminGroup.partnerId}` : 'list:moderator'); setChatView('moderator') }} className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2.5 text-sm font-semibold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
+        <ShieldAlert size={14} className="shrink-0" /><span className="truncate">{t('adminModeratorChat')}</span>
         <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[10px]">{adminTotal}</span>
       </button>
     </div>
