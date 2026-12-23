@@ -1586,7 +1586,7 @@ export default function App() {
       {notificationPostModal && (
         <div
           id="notification-post-modal"
-          className="fixed inset-0 z-30 max-w-full overflow-x-clip overflow-y-auto overscroll-contain bg-[#05070d] [touch-action:manipulation]"
+          className="fixed inset-0 z-[70] max-w-full overflow-x-clip overflow-y-auto overscroll-contain bg-[#05070d] [touch-action:manipulation]"
           role="dialog"
           aria-modal="true"
           aria-label={
