@@ -182,6 +182,10 @@ export default function App() {
     gsap.set(nav, { yPercent: 0 })
     if (header) gsap.set(header, { yPercent: 0 })
 
+    // Header and bottom navigation hide on scroll only in the feed.
+    // Every other screen keeps both bars visible.
+    if (tab !== 'feed') return
+
     const onScroll = () => {
       const y = Math.max(0, window.scrollY)
       if (window.performance.now() < ignoreScrollUntil) {
