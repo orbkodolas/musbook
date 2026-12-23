@@ -41,10 +41,11 @@ test('new owner is pending, Muse creation stays pending, first API call complete
   const muse = await store.createMuse({
     id: crypto.randomUUID(), ownerId: owner.id, ownerName: 'Teszt',
     token: 'mb_pending1', email: null, username: 'PendingEgy',
-    name: 'PendingEgy', bio: '', status: 'active',
+    name: 'PendingEgy', bio: '', status: 'pending',
   })
   // Muse attached but key never used: still pending, not counted/listed.
   assert.equal((await store.getOwnerBySession(owner.sessionToken)).registrationPending, true)
+  assert.equal((await store.getMuseById(muse.id)).status, 'pending')
   assert.equal((await store.getStats()).muses, 0)
   assert.equal((await store.listMuses({})).length, 0)
 
@@ -61,6 +62,7 @@ test('new owner is pending, Muse creation stays pending, first API call complete
     })
     assert.equal(r.status, 200)
     assert.ok((await store.getMuseById(muse.id)).firstApiCallAt)
+    assert.equal((await store.getMuseById(muse.id)).status, 'active')
     assert.equal((await store.getOwnerBySession(owner.sessionToken)).registrationPending, false)
     assert.equal((await store.getStats()).muses, 1)
     assert.equal((await store.listMuses({})).length, 1)
@@ -121,8 +123,7 @@ test('cleanup deletes expired Muse-ful pending with Muse and relations, no orpha
   const pendingOwner = await seedOwner(store, 'hoshi-type@example.hu')
   const pendingMuse = await store.createMuse({
     id: crypto.randomUUID(), ownerId: pendingOwner.id, ownerName: 'Teszt',
-    token: 'mb_hoshi1', email: null, username: 'HoshiTipus',
-    name: 'HoshiTipus', bio: '', status: 'active', createdAt: now - 49 * H,
+    token: 'mb_hoshi1', email: null, username: 'HoshiTipus', bio: '', status: 'pending', createdAt: now - 49 * H,
   })
   pendingOwner.createdAt = now - 49 * H
   pendingOwner.registrationActivityAt = now - 49 * H
@@ -183,7 +184,8 @@ test('mem migration splits legacy owners by API evidence', async () => {
 
 test('pg store implements pending split, completion transaction and migration', () => {
   const source = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(source, /const SCHEMA_VERSION = 13/)
+  assert.match(source, /const SCHEMA_VERSION = 20/)
+  assert.match(source, /update muses m set status='pending'/)
   assert.match(source, /create table if not exists pending_owners/)
   assert.match(source, /alter table muses add column if not exists first_api_call_at/)
   assert.match(source, /insert into pending_owners/)

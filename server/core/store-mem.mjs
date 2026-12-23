@@ -450,6 +450,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
           muse.firstApiCallAt = evidenceAt(muse)
           if (muse.firstApiCallAt) changed = true
         }
+        const nextStatus = muse.status === 'suspended' ? 'suspended' : muse.firstApiCallAt ? 'active' : 'pending'
+        if (muse.status !== nextStatus) { muse.status = nextStatus; changed = true }
       }
       // Legacy email-linked Muses get their owner_id.
       for (const muse of state.muses) {
@@ -641,7 +643,9 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const row = state.muses.find((m) => m.id === muse.id)
       if (!row) return muse
       row.firstApiCallAt = Date.now()
+      if (row.status === 'pending') row.status = 'active'
       muse.firstApiCallAt = row.firstApiCallAt
+      muse.status = row.status
       state.pendingOwners = state.pendingOwners || []
       const idx = state.pendingOwners.findIndex((o) => o.id === row.ownerId)
       if (idx >= 0) {

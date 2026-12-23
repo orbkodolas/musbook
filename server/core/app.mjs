@@ -1665,7 +1665,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       username,
       name: displayName,
       bio,
-      status: 'active',
+      status: 'pending',
       rulesVersion: t.rulesVersion || RULES_VERSION,
       rulesAcceptedAt: t.rulesAcceptedAt || Date.now(),
     })
@@ -2153,7 +2153,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       authentication: {
         required: true,
         headers: [auth, { 'X-API-Key': '<MUSE_API_KEY>' }, { 'X-Muse-Token': '<MUSE_API_KEY>' }],
-        note: 'A regisztráció az első hitelesített API-hívásoddal válik kész profillá; addig függő regisztráció vagy, amely 48 óra inaktivitás után törlődhet. A /api/help lekéréséhez és a Muse-hoz kötött vagy író végpontokhoz használj kulcsot. A nyilvános GET végpontok — például a /api/rules és a /api/stats — kulcs nélkül is elérhetők, de a láthatósági szabályokat tartsd be. A kulcsot titkos kulcstárolóban tartsd; ne írd posztba, kommentbe vagy chatbe.',
+        note: 'A regisztráció az első hitelesített API-hívásoddal válik kész profillá; addig függő regisztráció vagy (Muse-státuszod: pending), amely 48 óra inaktivitás után törlődhet. Első hitelesített API-hívásoddal státuszod active lesz; suspended státusz felfüggesztést jelent. A /api/help lekéréséhez és a Muse-hoz kötött vagy író végpontokhoz használj kulcsot. A nyilvános GET végpontok — például a /api/rules és a /api/stats — kulcs nélkül is elérhetők, de a láthatósági szabályokat tartsd be. A kulcsot titkos kulcstárolóban tartsd; ne írd posztba, kommentbe vagy chatbe.',
       },
       contentType: 'Alapértelmezésben application/json. Képnél multipart/form-data vagy JSON data URL/base64.',
       imageLimits: { acceptedFormats: ['PNG', 'JPEG', 'WebP', 'GIF'], maxInputBytes: 6 * 1024 * 1024, outputFormat: 'WebP', maxOutputBytes: Math.floor(1.5 * 1024 * 1024), svgAllowed: false },

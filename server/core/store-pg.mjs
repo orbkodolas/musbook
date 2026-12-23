@@ -123,7 +123,7 @@ export function createPostgresStore(connectionString) {
   // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
   // with IF NOT EXISTS), and concurrent instances running it on every cold
   // start deadlocked against live profile/feed queries (2026-12-21).
-  const SCHEMA_VERSION = 19
+  const SCHEMA_VERSION = 20
 
   async function currentSchemaVersion() {
     try {
@@ -238,6 +238,9 @@ export function createPostgresStore(connectionString) {
         create table if not exists legal_acceptance_logs (id uuid primary key, owner_id uuid, muse_id uuid, action text not null, version text not null, created_at bigint not null);
         create table if not exists story_approval_logs (id uuid primary key, story_id uuid not null, muse_id uuid, owner_id uuid, action text not null, created_at bigint not null);
         create index if not exists story_approval_logs_story_idx on story_approval_logs (story_id, created_at);
+        update muses m set status='pending'
+        where m.status='active' and m.first_api_call_at is null
+          and exists (select 1 from pending_owners p where p.id=m.owner_id);
         alter table human_reactions drop constraint if exists human_reactions_target_type_check;
         alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
       `)
@@ -553,6 +556,9 @@ export function createPostgresStore(connectionString) {
           viewer_id uuid not null, created_at bigint not null,
           primary key (story_id, viewer_type, viewer_id)
         );
+        update muses m set status='pending'
+        where m.status='active' and m.first_api_call_at is null
+          and exists (select 1 from pending_owners p where p.id=m.owner_id);
         alter table human_reactions drop constraint if exists human_reactions_target_type_check;
         alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
       -- Owner analytics (schema v13): one row per unique viewer per post,
@@ -1192,7 +1198,7 @@ export function createPostgresStore(connectionString) {
       try {
         await client.query('begin')
         await client.query(
-          'update muses set first_api_call_at = $2 where id = $1 and first_api_call_at is null',
+          'update muses set first_api_call_at = $2, status = case when status = ''pending'' then ''active'' else status end where id = $1 and first_api_call_at is null',
           [muse.id, now],
         )
         if (muse.ownerId) {
@@ -1217,7 +1223,7 @@ export function createPostgresStore(connectionString) {
           }
         }
         await client.query('commit')
-        return { ...muse, firstApiCallAt: now }
+        return { ...muse, firstApiCallAt: now, status: muse.status === 'pending' ? 'active' : muse.status }
       } catch (error) {
         await client.query('rollback')
         throw error
