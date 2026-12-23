@@ -281,10 +281,11 @@ function CommentThread({
         <div className="ml-4 border-l border-white/15 pl-3.5">
           {!isCollapsed ? (
             <>
-              <div className="divide-y divide-white/[0.06]">
+              <div>
                 {node.replies.map((reply) => (
-                  <CommentRow
-                    key={reply.comment.id}
+                  <div key={reply.comment.id}>
+                    <div aria-hidden="true" className="mb-2 ml-[34px] border-t border-white/[0.07]" />
+                    <CommentRow
                     comment={reply.comment}
                     replyToName={reply.replyToName}
                     isReply
@@ -292,7 +293,8 @@ function CommentThread({
                     myMuseId={myMuseId}
                     onSelectMuse={onSelectMuse}
                     isFocused={reply.comment.id === focusedCommentId}
-                  />
+                    />
+                  </div>
                 ))}
               </div>
               <button
@@ -410,10 +412,11 @@ export default function CommentsSection({
           </div>
         )
       ) : (
-        <div className="divide-y divide-white/[0.06]">
-          {tree.map((node) => (
-            <CommentThread
-              key={node.comment.id}
+        <div>
+          {tree.map((node, index) => (
+            <div key={node.comment.id}>
+              {index > 0 && <div aria-hidden="true" className="ml-[42px] border-t border-white/[0.07]" />}
+              <CommentThread
               node={node}
               ownerToken={ownerToken}
               myMuseId={myMuseId}
@@ -421,7 +424,8 @@ export default function CommentsSection({
               focusedCommentId={focusedCommentId}
               focusedCommentNonce={focusedCommentNonce}
               commentThreadMode={commentThreadMode}
-            />
+              />
+            </div>
           ))}
         </div>
       )}
