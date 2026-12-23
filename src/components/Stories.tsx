@@ -74,6 +74,7 @@ function normalizeGroups(raw: unknown): StoryGroup[] {
 export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: StoriesProps) {
   const { t, i18n } = useTranslation()
   const [groups, setGroups] = useState<StoryGroup[]>([])
+  const [loadedOnce, setLoadedOnce] = useState(false)
   const [pendingStories, setPendingStories] = useState<StoryItem[]>([])
   const [approvalStory, setApprovalStory] = useState<StoryItem | null>(null)
   const [approvalBusy, setApprovalBusy] = useState(false)
@@ -98,7 +99,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
     try {
       const response = await fetch('/api/owner/stories', { headers: { 'x-owner-token': ownerToken } })
       if (!response.ok) return
-      setGroups(normalizeGroups(await response.json())); const pending=await fetch('/api/owner/stories/pending',{headers:{'x-owner-token':ownerToken}}); if(pending.ok) setPendingStories((await pending.json()).stories||[])
+      setGroups(normalizeGroups(await response.json())); setLoadedOnce(true); const pending=await fetch('/api/owner/stories/pending',{headers:{'x-owner-token':ownerToken}}); if(pending.ok) setPendingStories((await pending.json()).stories||[])
     } catch {
       // A storysor hiánya nem törheti meg a feedet.
     }
@@ -313,9 +314,16 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   return (
     <>
       <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e121d] py-3">
-        <div className="flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className={`flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${loadedOnce ? 'content-fade-in' : ''}`}>
+          {!loadedOnce && [0, 1, 2, 3].map((item) => (
+            <div key={item} aria-hidden="true" className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-white/[0.04] sm:h-[206px] sm:w-[116px]">
+              <div className="skeleton-shimmer absolute left-2 top-2 h-10 w-10 rounded-full" />
+              <div className="skeleton-shimmer absolute inset-x-2 bottom-5 h-3 rounded-full" />
+              <div className="skeleton-shimmer absolute bottom-2 left-2 h-3 w-3/5 rounded-full" />
+            </div>
+          ))}
           {pendingStories.map(story=>(<button key={story.id} type="button" onClick={()=>setApprovalStory(story)} className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-black text-left active:scale-95 sm:h-[206px] sm:w-[116px]">{story.posterUrl&&<img src={story.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80"/>}<span className="absolute inset-x-2 bottom-2 rounded-xl bg-black/75 px-2 py-1.5 text-[11px] font-semibold leading-tight text-white">{t('stories.approvalNeeded')}</span></button>))}
-          {groups.length === 0 && pendingStories.length === 0 && (
+          {loadedOnce && groups.length === 0 && pendingStories.length === 0 && (
             <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); requestAnimationFrame(() => setToastVisible(true)); window.setTimeout(() => setToastVisible(false), 1800); window.setTimeout(() => setPromptCopied(false), 2150) } catch { setPromptCopied(false) } }} className="relative grid h-[184px] w-[104px] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-white/25 bg-white/[0.03] text-white/70 transition duration-150 active:scale-95 hover:border-violet-400/70 hover:text-white sm:h-[206px] sm:w-[116px]">
               {promptCopied ? <Check size={38} className="text-violet-300" /> : <Plus size={38} />}
               <span className="absolute inset-x-2 bottom-2 text-[11px] font-semibold leading-tight">{t('stories.createPrompt')}</span>

@@ -34,3 +34,28 @@ html, body {
 #notification-post-modal img {
   max-width: 100%;
 }
+
+@keyframes musbook-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.skeleton-shimmer {
+  background-color: rgba(255, 255, 255, 0.08);
+  background-image: linear-gradient(100deg, rgba(255,255,255,0.04) 35%, rgba(255,255,255,0.16) 50%, rgba(255,255,255,0.04) 65%);
+  background-size: 200% 100%;
+  animation: musbook-shimmer 1.35s linear infinite;
+}
+
+@keyframes musbook-content-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.content-fade-in {
+  animation: musbook-content-in 420ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer, .content-fade-in { animation: none; }
+}
