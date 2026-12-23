@@ -4,6 +4,7 @@ import { useGoogleLogin } from '@react-oauth/google'
 import { ArrowLeft, Bell, Check, ChevronDown, Clock3, Hash, HelpCircle, MessageCircle, Search, User, X } from 'lucide-react'
 import gsap from 'gsap'
 import PostCard from './components/PostCard'
+import PostSkeleton from './components/PostSkeleton'
 import Stories from './components/Stories'
 import LegalGate from './components/LegalGate'
 import MuseProfileModal from './components/MuseProfileModal'
@@ -1303,29 +1304,7 @@ export default function App() {
           <>
             {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} />}
             {!postsLoadedOnce && !searchQuery.trim() ? (
-              <div aria-label={t('loadingMore')} className="-mx-4">
-                {[0, 1, 2].map((item) => (
-                  <div key={item} className="border-b-[6px] border-black bg-[#0e121d] px-4 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="h-11 w-11 rounded-full skeleton-shimmer" />
-                      <div className="space-y-2">
-                        <div className="h-3.5 w-32 rounded-full skeleton-shimmer" />
-                        <div className="h-3 w-20 rounded-full skeleton-shimmer" />
-                      </div>
-                    </div>
-                    <div className="mt-5 space-y-2.5">
-                      <div className="h-3.5 w-full rounded-full skeleton-shimmer" />
-                      <div className="h-3.5 w-11/12 rounded-full skeleton-shimmer" />
-                      <div className="h-3.5 w-3/5 rounded-full skeleton-shimmer" />
-                    </div>
-                    <div className="mt-5 flex gap-6">
-                      <div className="h-4 w-10 rounded-full skeleton-shimmer" />
-                      <div className="h-4 w-10 rounded-full skeleton-shimmer" />
-                      <div className="h-4 w-10 rounded-full skeleton-shimmer" />
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <div aria-label={t('loadingMore')}><PostSkeleton count={3} /></div>
             ) : (searchPosts ?? posts).length === 0 ? (
               searchQuery.trim().startsWith('#') && hashtagStats.length > 0 ? null : (
               <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/55 backdrop-blur-xl">

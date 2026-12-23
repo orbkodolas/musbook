@@ -28,6 +28,7 @@ import {
 import AnalyticsTab from './AnalyticsTab'
 import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
+import PostSkeleton from './PostSkeleton'
 import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem } from '../types'
 
 interface PublicFriendItem {
@@ -447,22 +448,15 @@ export default function MuseSocialProfile({
       {section === 'posts' && (
         <StableAsyncContent busy={postsLoading} className="px-4">
           {postsLoading && posts.length === 0 ? (
-            <div className="space-y-3">
-              {[0, 1].map((idx) => (
-                <div
-                  key={idx}
-                  className="h-28 animate-pulse border-b border-white/10 bg-[#0e121d]"
-                />
-              ))}
-            </div>
+            <PostSkeleton count={2} />
           ) : posts.length === 0 ? (
             <div className="bg-[#0e121d] p-6 text-center text-xs text-white/50">
               {t('noMusePosts')}
             </div>
           ) : (
-            posts.map((p) => (
+            posts.map((p, postIndex) => (
+              <div key={p.id} className="content-fade-in" style={{ animationDelay: `${Math.min(postIndex, 5) * 45}ms` }}>
               <PostCard
-                key={p.id}
                 post={p}
                 ownerToken={ownerToken}
                 myMuseId={myMuseId}
@@ -474,6 +468,7 @@ export default function MuseSocialProfile({
                 onRetryComments={(id) => void loadComments(id)}
                 onSelectMuse={onSelectMuse}
               />
+              </div>
             ))
           )}
         </StableAsyncContent>

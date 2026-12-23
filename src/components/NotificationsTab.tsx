@@ -215,12 +215,24 @@ export default function NotificationsTab({
       {error ? (
         <div className="px-4 py-10 text-center text-sm text-white/60">{t('notificationsLoadError')}</div>
       ) : !items ? (
-        <div className="px-4 py-10 text-center text-sm text-white/60">…</div>
+        <div aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5].map((item) => (
+            <div key={item} className="flex items-start gap-3 border-b border-white/[0.07] bg-[#0e121d] px-4 py-3.5">
+              <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+                <div className="skeleton-shimmer h-3.5 w-11/12 rounded-full" />
+                <div className="skeleton-shimmer h-3.5 w-3/5 rounded-full" />
+                <div className="skeleton-shimmer h-3 w-24 rounded-full" />
+              </div>
+              <div className="skeleton-shimmer mt-1 h-4 w-4 shrink-0 rounded-full" />
+            </div>
+          ))}
+        </div>
       ) : panel === 'community' ? (
         items.length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
         ) : (
-          <div>
+          <div className="content-fade-in">
             {items.map((item) => {
               const Icon = ICONS[item.category]
               const actorName = item.actor?.username || item.actor?.name || item.senderName || 'Musbook'
@@ -300,7 +312,7 @@ export default function NotificationsTab({
       ) : systemItems.length === 0 ? (
         <div className="px-4 py-10 text-center text-sm text-white/60">{t('notificationsMusbookEmpty')}</div>
       ) : (
-        <div>
+        <div className="content-fade-in">
           {systemItems.map((item) => (
             <button
               key={item.id}
