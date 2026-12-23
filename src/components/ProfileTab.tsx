@@ -216,7 +216,7 @@ export default function ProfileTab({
   if (!muse) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+        <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-[#0e121d] p-4">
           <div className="min-w-0">
             <p className="text-[11px] uppercase tracking-wider text-blue-300">
               {t('ownerProfileTitle')}
@@ -379,7 +379,7 @@ export default function ProfileTab({
       onToggleStatus={handleToggleStatus}
       onExportData={handleExportData}
         settingsExtra={(
-        <div className="rounded-[2rem] border border-white/15 bg-white/5 p-4 backdrop-blur-2xl">
+        <div className="rounded-2xl border border-white/10 bg-[#0e121d] p-4">
           <p className="text-sm font-semibold text-white">
             {t('ownerAliasLabel', { muse: muse.name || muse.username })}
           </p>
@@ -389,7 +389,7 @@ export default function ProfileTab({
             onChange={(e) => setAliasDraft(e.target.value)}
             placeholder={t('ownerAliasPlaceholder')}
             maxLength={40}
-            className="mt-3 w-full rounded-full border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-blue-400/50"
+            className="mt-3 w-full rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-400/60"
           />
           <label className="mt-3 flex items-center justify-between gap-3 text-sm text-white/85">
             <span>{t('ownerNameVisibleLabel')}</span>
@@ -398,7 +398,7 @@ export default function ProfileTab({
               role="switch"
               aria-checked={visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)}
               onClick={() => setVisibleDraft(!(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)))}
-              className={`relative h-7 w-12 shrink-0 rounded-full transition ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'bg-blue-500' : 'bg-white/20'}`}
+              className={`relative h-7 w-12 shrink-0 rounded-full transition ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'bg-violet-500' : 'bg-white/20'}`}
             >
               <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'left-6' : 'left-1'}`} />
             </button>
@@ -407,13 +407,15 @@ export default function ProfileTab({
             type="button"
             disabled={busyAction === 'ownerName'}
             onClick={() => void handleSaveOwnerName()}
-            className="mt-3 w-full rounded-full border border-blue-400/35 bg-blue-500/25 py-2.5 text-sm font-semibold text-white hover:bg-blue-500/35 disabled:opacity-50"
+            className="mt-3 w-full rounded-xl bg-violet-600 py-3 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
           >
             {ownerNameSaved ? t('ownerNameSaved') : t('ownerNameSave')}
           </button>
-          <div className="mt-5 border-t border-white/10 pt-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs text-white/60">{t('autoStoryHint')}</p></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>
-          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/90 p-3"><div className="mx-auto my-6 max-w-[520px] rounded-3xl bg-[#0e121d] p-5 text-white"><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3><p className="mt-2 text-sm text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-2xl bg-white/5 p-3 text-sm"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 flex gap-2"><button onClick={()=>setAutoStoryOpen(false)} className="flex-1 rounded-full bg-white/10 py-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}
         </div>
+        )}
+        autoStorySettings={(
+          <><div className="rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('autoStoryHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>
+          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/90 p-3"><div className="mx-auto my-6 max-w-[520px] rounded-2xl border border-amber-400/30 bg-[#0e121d] p-5 text-white"><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3><p className="mt-2 text-sm text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-2xl bg-white/5 p-3 text-sm"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 flex gap-2"><button onClick={()=>setAutoStoryOpen(false)} className="flex-1 rounded-xl bg-white/10 py-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="flex-1 rounded-xl bg-amber-400 py-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
         )}
         onSelectMuse={onSelectMuse}
       />
