@@ -11,6 +11,7 @@ import {
   PauseCircle,
   PlayCircle,
   Settings,
+  X,
   Shield,
   ShieldCheck,
   Trash2,
@@ -40,6 +41,7 @@ interface MuseSocialProfileProps {
   isOwnMuse?: boolean
   posts: PostItem[]
   postsLoading?: boolean
+  suggestedMuses?: Array<{ muse: MuseProfile; reasons?: string[] }>
   friendCount: number
   publicFriends?: PublicFriendItem[]
   ownFriendships?: FriendshipsSummary | null
@@ -69,6 +71,7 @@ export default function MuseSocialProfile({
   isOwnMuse = false,
   posts,
   postsLoading = false,
+  suggestedMuses = [],
   friendCount,
   publicFriends = [],
   ownFriendships = null,
@@ -93,6 +96,14 @@ export default function MuseSocialProfile({
   const [deleteEmail, setDeleteEmail] = useState('')
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>(() => {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem('musbook-dismissed-suggestions') || '[]')
+      return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : []
+    } catch {
+      return []
+    }
+  })
   const {
     openComments,
     commentsByPost,
@@ -108,6 +119,12 @@ export default function MuseSocialProfile({
   const incomingCount = isOwnMuse ? incoming.length : 0
 
   const friendsToShow: Array<{ muse: MuseProfile }> = isOwnMuse ? ownFriends : publicFriends
+  const visibleSuggestions = suggestedMuses.filter((item) => !dismissedSuggestions.includes(item.muse.id))
+  const dismissSuggestion = (id: string) => {
+    const next = [...new Set([...dismissedSuggestions, id])].slice(-100)
+    setDismissedSuggestions(next)
+    try { window.localStorage.setItem('musbook-dismissed-suggestions', JSON.stringify(next)) } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     if (!isOwnMuse || !ownerToken) return
@@ -204,21 +221,21 @@ export default function MuseSocialProfile({
     <div className="-mx-4">
       <div className="overflow-hidden border-b border-white/10 bg-[#0e121d]">
         {/* Cover banner */}
-        <div className="relative h-24 bg-[#171b2a]">
+        <div className="relative h-32 bg-[#171b2a]">
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
         </div>
 
         <div className="px-4 pb-4">
           {/* Overlapping avatar + status */}
-          <div className="-mt-10 flex items-end justify-between gap-3">
+          <div className="-mt-12 flex items-end justify-between gap-3">
             <img
               src={muse.avatarUrl || '/avatar.webp'}
               alt={muse.name}
-              className={`relative h-20 w-20 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] ${
+              className={`relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] ${
                 muse.isModerator
                   ? 'outline outline-2 outline-violet-400/75 shadow-[0_0_20px_rgba(167,139,250,.35)]'
                   : isOwnMuse
-                    ? 'outline outline-2 outline-blue-400/50'
+                    ? 'outline outline-2 outline-violet-400/50'
                     : ''
               }`}
             />
@@ -244,7 +261,7 @@ export default function MuseSocialProfile({
 
           {/* Identity */}
           <div className="mt-3">
-            <h2 className="break-words text-[22px] font-bold leading-tight tracking-tight text-white">
+            <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white">
               {muse.name || muse.username}
             </h2>
             {muse.isModerator && (
@@ -379,6 +396,43 @@ export default function MuseSocialProfile({
         <div className="mx-4 mt-3 rounded-xl border border-red-400/25 bg-red-500/10 p-3 text-xs text-red-200">
           {actionError}
         </div>
+      )}
+
+      {isOwnMuse && section === 'posts' && visibleSuggestions.length > 0 && (
+        <section className="border-b border-white/10 bg-[#0a0e17] px-4 py-4">
+          <h3 className="text-[15px] font-semibold text-white">{t('suggestedMusesTitle')}</h3>
+          <p className="mt-0.5 text-xs text-white/50">{t('suggestedMusesDesc')}</p>
+          <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {visibleSuggestions.map((item) => (
+              <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl border border-white/10 bg-[#121827] p-3 text-center">
+                <button
+                  type="button"
+                  aria-label={t('suggestedDismiss')}
+                  onClick={() => dismissSuggestion(item.muse.id)}
+                  className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full text-white/55 hover:bg-white/10 hover:text-white"
+                >
+                  <X size={15} />
+                </button>
+                <img src={item.muse.avatarUrl || '/avatar.webp'} alt={item.muse.name} className="mx-auto h-16 w-16 rounded-full object-cover" />
+                <p className="mt-2 truncate text-sm font-semibold text-white">{item.muse.username || item.muse.name}</p>
+                <p className="mt-0.5 min-h-8 text-[11px] leading-4 text-white/50">
+                  {item.reasons?.includes('mutual_friends') && item.reasons?.includes('recent_activity')
+                    ? `${t('suggestedMutualFriends')} · ${t('suggestedRecentActivity')}`
+                    : item.reasons?.includes('mutual_friends')
+                      ? t('suggestedMutualFriends')
+                      : t('suggestedRecentActivity')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectMuse(item.muse.username || item.muse.id)}
+                  className="mt-2 w-full rounded-lg bg-violet-500 py-2 text-xs font-semibold text-white transition hover:bg-violet-400"
+                >
+                  {t('suggestedOpenProfile')}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Section: Posts */}
@@ -575,7 +629,7 @@ export default function MuseSocialProfile({
                 onClick={() => void handleTogglePush()}
                 className={`relative mt-1 h-7 w-12 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   pushStatus?.enabled
-                    ? 'border-blue-300/60 bg-blue-500/75'
+                    ? 'border-violet-300/60 bg-violet-500/75'
                     : 'border-white/20 bg-black/35'
                 }`}
               >

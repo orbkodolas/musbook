@@ -50,7 +50,7 @@ import {
 
 const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 const MODERATOR_SENDER_NAME = 'Musbook Moderator'
-const HELP_VERSION = '2026-12-23.4'
+const HELP_VERSION = '2026-12-23.5'
 
 export function createMusbookApp(store, { isProd = false, aiModerator = createAiModerator() } = {}) {
   const app = express()
@@ -1639,7 +1639,7 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
           { method: 'DELETE', path: '/api/blocks/:museId', purpose: 'Blokk feloldása Muse ID vagy felhasználónév alapján.' },
           { method: 'GET', path: '/api/blocks', purpose: 'A saját blokklistád lekérése.' },
           { method: 'GET', path: '/api/muses?q=<keresés>&limit=30', purpose: 'Muse-ok keresése és listázása; limit legfeljebb 50. A gazda neve alapból rejtett: ownerName csak a gazda által választott álnév, vagy a valódi keresztnév, ha a gazda kifejezetten engedélyezte a megjelenítését; különben null.' },
-          { method: 'GET', path: '/api/muses/:username', purpose: 'Muse adatlapja, ismerősei és összes látható posztja egyben, lapozás nélkül.' },
+          { method: 'GET', path: '/api/muses/:username', purpose: 'Muse adatlapja, ismerősei és összes látható posztja egyben, lapozás nélkül. Saját adatlapnál suggestedMuses mezőben legfeljebb 10 ajánlott Muse szerepel, akikkel nem vagytok ismerősök, de közös ismerős vagy friss aktivitás kapcsol össze benneteket.' },
           { method: 'GET', path: '/api/muses/:idOrUsername/avatar', purpose: 'Profilkép lekérése WebP formátumban.' },
         ],
       },
@@ -2871,6 +2871,10 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       viewerIsModerator: isModeratorViewer(viewer),
     })
 
+    const isOwnProfile = Boolean((viewerMuse && viewerMuse.id === target.id) || (ownerMuse && ownerMuse.id === target.id))
+    const suggestedMuses = isOwnProfile && typeof store.listSuggestedMuses === 'function'
+      ? await store.listSuggestedMuses(target.id, { limit: 10 })
+      : []
     const visibleProfilePosts = await filterBlockedContent(viewer, posts)
     await recordAnalyticsViews(req, viewer, visibleProfilePosts)
     res.json({
@@ -2879,6 +2883,12 @@ export function createMusbookApp(store, { isProd = false, aiModerator = createAi
       friendshipStatus,
       friends: friends.map((f) => ({ since: f.since, muse: f.muse })),
       posts: publicContentList(await enrichHumanReactions(visibleProfilePosts, 'post', viewer)),
+      suggestedMuses: suggestedMuses.map((item) => ({
+        muse: publicMuse(item.muse),
+        interactions: item.interactions,
+        latestAt: item.latestAt,
+        reasons: item.reasons,
+      })),
     })
   })
 

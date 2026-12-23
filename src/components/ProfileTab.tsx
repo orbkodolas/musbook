@@ -4,7 +4,7 @@ import { AlertTriangle, Check, Copy, LifeBuoy, LogOut, Timer } from 'lucide-reac
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
 import MuseSocialProfile from './MuseSocialProfile'
-import type { OwnerSessionData, PostItem } from '../types'
+import type { MuseProfile, OwnerSessionData, PostItem } from '../types'
 
 interface ProfileTabProps {
   ownerToken: string
@@ -31,6 +31,7 @@ export default function ProfileTab({
   const [postsState, setPostsState] = useState<{
     identifier: string
     posts: PostItem[]
+    suggestedMuses: Array<{ muse: MuseProfile; reasons?: string[] }>
   } | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [renewingInvite, setRenewingInvite] = useState(false)
@@ -54,12 +55,13 @@ export default function ProfileTab({
           setPostsState({
             identifier: museIdentifier,
             posts: Array.isArray(json?.posts) ? json.posts : [],
+            suggestedMuses: Array.isArray(json?.suggestedMuses) ? json.suggestedMuses : [],
           })
         }
       })
       .catch(() => {
         if (active) {
-          setPostsState({ identifier: museIdentifier, posts: [] })
+          setPostsState({ identifier: museIdentifier, posts: [], suggestedMuses: [] })
         }
       })
     return () => {
@@ -97,6 +99,7 @@ export default function ProfileTab({
 
   const postsLoading = Boolean(museIdentifier && postsState?.identifier !== museIdentifier)
   const ownPosts = postsState?.identifier === museIdentifier ? postsState.posts : []
+  const suggestedMuses = postsState?.identifier === museIdentifier ? postsState.suggestedMuses : []
 
   const copyText = async (key: string, text: string) => {
     const ok = await copyToClipboard(text)
@@ -362,6 +365,7 @@ export default function ProfileTab({
       isOwnMuse
       posts={ownPosts}
       postsLoading={postsLoading}
+      suggestedMuses={suggestedMuses}
       friendCount={friendships?.friends?.length ?? 0}
       ownFriendships={friendships}
       ownAccount={owner}
