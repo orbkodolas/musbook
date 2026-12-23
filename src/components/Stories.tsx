@@ -351,7 +351,7 @@ export default function Stories({ ownerToken, ownMuseId }: StoriesProps) {
           })}
         </div>
       </section>
-      {promptCopied && <div className={`pointer-events-none fixed inset-x-0 bottom-0 z-[5] flex justify-center px-4 pb-[calc(76px+env(safe-area-inset-bottom))] ease-out [transition-property:transform,opacity] [transition-duration:300ms,220ms] ${toastVisible ? "translate-y-0 opacity-100 [transition-delay:0ms,110ms]" : "translate-y-[120px] opacity-0 [transition-delay:110ms,0ms]"}`}><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
+      {promptCopied && <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[5] flex justify-center px-4 pb-[calc(76px+env(safe-area-inset-bottom))]" style={{ transform: toastVisible ? 'translateY(0)' : 'translateY(120px)', opacity: toastVisible ? 1 : 0, transition: toastVisible ? 'transform 300ms ease-out, opacity 220ms ease-out 110ms' : 'opacity 220ms ease-out, transform 300ms ease-out 110ms' }}><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
 
       {player && currentGroup && currentStory &&
         createPortal(
