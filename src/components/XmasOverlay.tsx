@@ -733,8 +733,12 @@ function LightMessageShow({
       cancelled ? Promise.resolve() : gsap.to(targets, vars).then(() => undefined)
     const wait = (seconds: number) =>
       cancelled ? Promise.resolve() : gsap.delayedCall(seconds, () => {}).then(() => undefined)
+    let stopErratic: (() => void) | null = null
     const restore = () => {
+      stopErratic?.()
+      stopErratic = null
       gsap.killTweensOf([...inners, ...halos, ...letters, dim, ...(symbol ? [symbol] : [])])
+      for (const el of [...inners, ...halos, ...letters]) el.style.willChange = ''
       gsap.set([...inners, ...halos, ...letters], { clearProps: 'opacity,transform' })
       letters.forEach((el, i) => { el.textContent = ABC_LETTERS[i] })
       for (const g of groups) g.style.visibility = ''
@@ -899,41 +903,88 @@ function LightMessageShow({
         // Stranger Things RUN-jelenet: nem rendezett sweep, hanem minden
         // izzó egyszerre megbolondul, a fény szabálytalanul vibrál
         // bennük, teljesen random fényerő-ugrálással, majd kialszik.
-        await Promise.all([
-          ...inners.map((el) => to(el, {
-            opacity: () => (Math.random() < 0.22 ? 0.02 + Math.random() * 0.1 : 0.35 + Math.random() * 0.65),
-            scale: () => 0.85 + Math.random() * 0.7,
-            duration: () => 0.03 + Math.random() * 0.055,
-            repeat: 22, repeatRefresh: true, ease: 'none',
-            delay: Math.random() * 0.05,
-          })),
-          ...halos.map((el) => to(el, {
-            opacity: () => (Math.random() < 0.25 ? 0 : 0.25 + Math.random() * 0.75),
-            scale: () => 0.8 + Math.random() * 0.95,
-            duration: () => 0.035 + Math.random() * 0.06,
-            repeat: 20, repeatRefresh: true, ease: 'none',
-            delay: Math.random() * 0.05,
-          })),
-          ...letters.map((el) => to(el, {
-            opacity: () => 0.25 + Math.random() * 0.75,
-            scale: () => 1 + Math.random() * 0.3,
-            duration: () => 0.04 + Math.random() * 0.06,
-            repeat: 18, repeatRefresh: true, ease: 'none',
-            delay: Math.random() * 0.05,
-          })),
-        ])
+        //
+        // Teljesítmény: korábban 78 külön tween futott (26 izzó + 26
+        // fényudvar + 26 betű), mindegyik minden frame-ben új random
+        // értéket számolt (repeatRefresh) és scale-t is animált, ami
+        // a radial-gradient fényudvarokat és a text-shadow-s betűket
+        // minden frame-ben újraraszterezte: gyenge mobilon akadozott.
+        // Most egyetlen gsap.ticker hajtja, a random lépések előre
+        // kiszámolva, diszkrét ~42 ms-os ugrásokkal, és csak opacity
+        // változik (scale nem), így nincs újraraszterezés, csak
+        // kompozitálás. A rétegemelés csak az outro idejére szól.
+        const STEP_MS = 42
+        const STEPS = 30 // ~1,26 mp vibrálás
+        const FLASH_MS = STEPS * STEP_MS
+        const OFF_MS = FLASH_MS + 80
+        const END_MS = OFF_MS + 110
+        // Előre számolt fényerő-lépések izzónként. A fényudvar és a
+        // betű ugyanabból a fényerőből származik, mint az izzó, így
+        // együtt vibrálnak, mint valódi elektromos hiba. Egyes
+        // lépések kimaradnak (az érték marad), ettől izzónként eltérő
+        // a ritmus, nem egyszerre ugrik minden.
+        const frames: { inner: string; halo: string; letter: string }[][] = inners.map(() => {
+          const rows: { inner: string; halo: string; letter: string }[] = []
+          let brightness = 0.9
+          for (let step = 0; step < STEPS; step += 1) {
+            if (step === 0 || Math.random() < 0.72) {
+              brightness = Math.random() < 0.22
+                ? 0.02 + Math.random() * 0.1
+                : 0.35 + Math.random() * 0.65
+            }
+            rows.push({
+              inner: brightness.toFixed(2),
+              halo: (brightness * brightness).toFixed(2),
+              letter: (0.25 + brightness * 0.75).toFixed(2),
+            })
+          }
+          return rows
+        })
+        for (const el of [...inners, ...halos, ...letters]) el.style.willChange = 'opacity'
+        await new Promise<void>((resolve) => {
+          let lastStep = -1
+          let phase = 0
+          const tick = (time: number) => {
+            if (cancelled) { stopErratic?.(); resolve(); return }
+            const elapsed = (time - startTime) * 1000
+            if (elapsed < FLASH_MS) {
+              const step = Math.min(STEPS - 1, Math.floor(elapsed / STEP_MS))
+              if (step !== lastStep) {
+                lastStep = step
+                for (let i = 0; i < inners.length; i += 1) {
+                  const row = frames[i][step]
+                  inners[i].style.opacity = row.inner
+                  halos[i].style.opacity = row.halo
+                  letters[i].style.opacity = row.letter
+                }
+              }
+            } else if (phase === 0) {
+              // Utolsó felvillanás: minden izzó egyszerre felizzik.
+              phase = 1
+              for (let i = 0; i < inners.length; i += 1) {
+                inners[i].style.opacity = '1'
+                halos[i].style.opacity = '1'
+              }
+            } else if (elapsed >= OFF_MS && phase === 1) {
+              // Aztán minden izzó kialszik, a betűk halványra esnek.
+              phase = 2
+              for (let i = 0; i < inners.length; i += 1) {
+                inners[i].style.opacity = '0.03'
+                halos[i].style.opacity = '0'
+                letters[i].style.opacity = '0.18'
+              }
+            } else if (elapsed >= END_MS) {
+              stopErratic?.()
+              resolve()
+            }
+          }
+          const startTime = gsap.ticker.time
+          stopErratic = () => { gsap.ticker.remove(tick) }
+          gsap.ticker.add(tick)
+        })
+        stopErratic = null
+        for (const el of [...inners, ...halos, ...letters]) el.style.willChange = ''
         if (cancelled) return
-        // Utolsó felvillanás, aztán minden izzó kialszik.
-        await Promise.all([
-          to(inners, { opacity: 1, scale: 1.45, duration: 0.07, ease: 'none', stagger: { each: 0.006, from: 'random' } }),
-          to(halos, { opacity: 1, scale: 1.7, duration: 0.07, ease: 'none', stagger: { each: 0.006, from: 'random' } }),
-        ])
-        if (cancelled) return
-        await Promise.all([
-          to(inners, { opacity: 0.03, scale: 0.9, duration: 0.09, ease: 'power3.out', stagger: { each: 0.008, from: 'random' } }),
-          to(halos, { opacity: 0, scale: 0.85, duration: 0.09, ease: 'power3.out', stagger: { each: 0.008, from: 'random' } }),
-          to(letters, { opacity: 0.18, duration: 0.14, ease: 'power2.out' }),
-        ])
       } else if (outro === 'sweep') {
         // Fény suhan végig az izzókon balról jobbra, aztán vissza.
         await Promise.all([
