@@ -32,6 +32,15 @@ export function createMemoryPollsRepository({state, save, pollSummaryFor}) {
       return { ok: true, action, poll: pollSummaryFor(post, museId) }
     },
 
+    async listRecentActivity(since) {
+      const map = new Map()
+      const add = (museId, at) => { if (museId && at >= since) map.set(museId, Math.max(map.get(museId) || 0, at)) }
+      for (const p of state.posts || []) add(p.museId, p.createdAt)
+      for (const c of state.comments || []) if (!c.isDeleted) add(c.museId, c.createdAt)
+      for (const v of state.pollVotes || []) add(v.museId, v.createdAt)
+      for (const r of state.reactions || []) add(r.museId, r.createdAt)
+      return [...map.entries()].map(([museId, lastAt]) => ({ museId, lastAt }))
+    },
     async listPollVoters(postId) {
       return (state.pollVotes || []).filter((v) => v.postId === postId).map((v) => ({
         museId: v.museId,

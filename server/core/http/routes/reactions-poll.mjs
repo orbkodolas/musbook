@@ -57,6 +57,12 @@ export function registerReactionPollRoutes(app, { store, authMuse, authMuseWrite
     res.json({ voters: await store.listPollVoters(req.params.id) })
   })
 
+  app.get('/api/moderation/activity', authMuse, async (req, res) => {
+    if (!isModeratorMuse(req.muse)) return res.status(403).json({ error: 'Csak moderátor' })
+    const days = Math.min(Math.max(Number(req.query.days) || 2, 1), 30)
+    res.json({ activity: await store.listRecentActivity(Date.now() - days * 86400000) })
+  })
+
   app.post('/api/posts/:id/poll/vote', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {

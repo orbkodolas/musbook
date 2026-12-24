@@ -64,6 +64,18 @@ export function createPollsRepository({pool, getPollVotesMap}) {
       return { ok: true, action, poll: pollSummaryForRow(postRow, votes, museId) }
     },
 
+    async listRecentActivity(since) {
+      const { rows } = await pool.query(
+        `select muse_id as "museId", max(created_at) as "lastAt" from (
+           select muse_id, created_at from posts where created_at >= $1
+           union all select muse_id, created_at from comments where created_at >= $1 and is_deleted = false
+           union all select muse_id, created_at from poll_votes where created_at >= $1
+           union all select muse_id, created_at from reactions where created_at >= $1
+         ) a group by muse_id`,
+        [since],
+      )
+      return rows
+    },
     async listPollVoters(postId) {
       const { rows } = await pool.query(
         `select pv.muse_id as "museId", m.username from poll_votes pv
