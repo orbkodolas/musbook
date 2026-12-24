@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { useXmasMode } from '../utils/xmasSettings'
 
@@ -200,6 +200,8 @@ const BULB_COLORS = [
   { core: '#f7f0ff', light: '#d3b3ff', mid: '#8b46ff', edge: 'rgba(80,25,160,0.9)', rgb: '155,95,255' },
 ]
 
+const ABC_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
 function buildFairyLights(seed = 20261224, colorOffset = 0) {
     const rand = rng(seed)
     // Rögzítési pontok szabálytalan távolságban és magasságban.
@@ -218,26 +220,28 @@ function buildFairyLights(seed = 20261224, colorOffset = 0) {
       const midX = ((a.x + b.x) / 2) * 10
       const midY = Math.max(a.y, b.y) + a.sag * 2
       d += ` Q${midX.toFixed(1)},${midY.toFixed(1)} ${(b.x * 10).toFixed(1)},${b.y.toFixed(1)}`
-      // Izzók az ív mentén, szabálytalan közökkel (parabola-közelítés).
-      const n = 3 + Math.floor(rand() * 2)
-      for (let k = 0; k < n; k += 1) {
-        const t = Math.min(0.96, Math.max(0.04, (k + 0.5 + (rand() - 0.5) * 0.62) / n))
-        const x = a.x + (b.x - a.x) * t
-        const y =
-          (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * (Math.max(a.y, b.y) + a.sag * 2) + t * t * b.y
-        const slope =
-          2 * (1 - t) * (Math.max(a.y, b.y) + a.sag * 2 - a.y) +
-          2 * t * (b.y - Math.max(a.y, b.y) - a.sag * 2)
-        list.push({
-          x,
-          y,
-          tilt: Math.max(-20, Math.min(20, slope * 0.55)) + (rand() - 0.5) * 11,
-          scale: 0.78 + rand() * 0.5,
-          halo: 0.8 + rand() * 0.45,
-          // Szomszédos izzók sosem azonos színűek: sorban halad a paletta.
-          color: (list.length + colorOffset) % BULB_COLORS.length,
-        })
+    }
+    // Egyetlen égősor, minden izzó egy ABC-betű: pontosan 26 izzó
+    // balról jobbra A-tól Z-ig, a vezeték belógását követve.
+    // Oldalsó térköz, hogy a szélső betű se lógjon ki.
+    for (let i = 0; i < ABC_LETTERS.length; i += 1) {
+      const x = 3.4 + (i / (ABC_LETTERS.length - 1)) * 93.2
+      let seg = anchors.length - 2
+      for (let j = 0; j < anchors.length - 1; j += 1) {
+        if (x >= anchors[j].x && x <= anchors[j + 1].x) { seg = j; break }
       }
+      const a = anchors[seg]
+      const b = anchors[seg + 1]
+      const t = Math.min(1, Math.max(0, (x - a.x) / Math.max(0.001, b.x - a.x)))
+      const y = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * (Math.max(a.y, b.y) + a.sag * 2) + t * t * b.y
+      const slope = 2 * (1 - t) * (Math.max(a.y, b.y) + a.sag * 2 - a.y) + 2 * t * (b.y - Math.max(a.y, b.y) - a.sag * 2)
+      list.push({
+        x, y,
+        tilt: Math.max(-16, Math.min(16, slope * 0.45)) + (rand() - 0.5) * 8,
+        scale: 0.62 + rand() * 0.22,
+        halo: 0.8 + rand() * 0.4,
+        color: (i + colorOffset) % BULB_COLORS.length,
+      })
     }
     return { wire: d, wireHi: d, bulbs: list }
 }
@@ -290,7 +294,7 @@ function FairyLights({
       ref={rootRef}
       data-xmas-top
       aria-hidden="true"
-      className={`pointer-events-none fixed inset-x-0 z-[56] h-9 ${className}`}
+      className={`pointer-events-none fixed inset-x-0 z-[56] h-[54px] ${className}`}
       style={{
         transform: 'translateZ(0)',
         contain: 'layout style',
@@ -417,6 +421,34 @@ function FairyLights({
           </span>
         </span>
         </span>
+        )
+      })}
+      {/* ABC-betűk az izzók alatt: alapból láthatatlanok, csak az
+          égősor-üzenet lejátszásakor konferálódnak fel animálva, és
+          az üzenet betűje gyullad ki a saját izzója alatt. */}
+      {bulbs.map((b, i) => {
+        const c = BULB_COLORS[b.color]
+        const rand = rng(0xabc123 + i * 7919)
+        return (
+          <span
+            key={`letter-${i}`}
+            data-xmas-letter={i}
+            className="absolute block w-4 text-center opacity-0"
+            style={{
+              left: `clamp(10px, ${b.x}%, calc(100% - 10px))`,
+              marginLeft: -8,
+              top: b.y + 15,
+              fontFamily: "'Caveat', 'Segoe Script', cursive",
+              fontSize: 17 + rand() * 3,
+              fontWeight: 700,
+              lineHeight: 1,
+              color: c.light,
+              textShadow: `1px 1px 0 rgba(0,0,0,0.7), 0 0 3px rgba(${c.rgb},0.95), 0 0 9px rgba(${c.rgb},0.65), 0 0 18px rgba(${c.rgb},0.35)`,
+              transform: `rotate(${((rand() - 0.5) * 10).toFixed(1)}deg)`,
+            }}
+          >
+            {ABC_LETTERS[i]}
+          </span>
         )
       })}
     </div>
@@ -621,43 +653,20 @@ const LIGHT_MESSAGE_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 type LightMessage = { id: string; text: string }
 
 /**
- * ABC-fal, Stranger Things mintájára: minden izzó egy betű.
- * Három sor festett betűkkel, minden betű fölött a saját izzója:
- *   A B C D E F G H
- *   I J K L M N O P Q
- *   R S T U V W X Y Z
- * A fal csak az üzenet lejátszásakor jelenik meg halványan, így a
- * hétköznapi karácsonyi dizájn változatlan marad, és a funkció titka
- * sem lepleződik le előre. Az üzenet betűje mindig a saját ABC-
- * pozíciójában villan fel, nem véletlen helyen.
+ * Egyetlen égősor, minden izzó egy betű (A-Z balról jobbra).
+ * Nincs extra fénysor és nincs állandó fal: a betűk csak az üzenet
+ * lejátszásakor konferálódnak fel animálva az izzók alatt, halványan,
+ * és az üzenet betűje gyullad ki a saját izzója alatt. Így a
+ * hétköznapi karácsonyi dizájn hangulata változatlan marad, és a
+ * funkció titka sem lepleződik le előre.
  * Magyar ékezetes betű az alapbetű izzóját kapja (Á az A alatt jelenik
- * meg Á-ként, Ő az O alatt, Ű az U alatt), így minden magyar betű
- * elküldhető anélkül, hogy külön izzó kellene hozzá.
+ * meg Á-ként, Ő az O alatt, Ű az U alatt).
  */
-const ABC_ROWS = ['ABCDEFGH', 'IJKLMNOPQ', 'RSTUVWXYZ']
-const ABC_COLS = 9
-const ABC_SLOTS = ABC_ROWS.flatMap((rowLetters, row) =>
-  [...rowLetters].map((letter, col) => {
-    const offset = (ABC_COLS - rowLetters.length) / 2
-    return {
-      letter,
-      row,
-      // Oldalsó térköz: a szélső betű közepe is legalább ~5,5%-ra van a
-      // képernyő szélétől, a betű dőléssel és ragyogással együtt is
-      // teljes egészében látható, nem lóg ki.
-      x: ((col + offset + 0.5) / ABC_COLS) * 100,
-      color: (col + row * 3) % BULB_COLORS.length,
-    }
-  }),
-)
-const ABC_SLOT_BY_LETTER = new Map(ABC_SLOTS.map((slot, i) => [slot.letter, i]))
-
-/** Üzenetkarakter -> ABC-izzó és megjelenítendő betűkép. */
 function lightSlotForChar(ch: string): { slotIdx: number; glyph: string } | null {
   const glyph = ch.toLocaleUpperCase('hu-HU')
   const base = glyph.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  const slotIdx = ABC_SLOT_BY_LETTER.get(base)
-  return slotIdx === undefined ? null : { slotIdx, glyph }
+  const slotIdx = ABC_LETTERS.indexOf(base)
+  return slotIdx < 0 ? null : { slotIdx, glyph }
 }
 
 function LightMessageShow({
@@ -670,126 +679,123 @@ function LightMessageShow({
   onDone: () => void
 }) {
   const dimRef = useRef<HTMLDivElement | null>(null)
-  const wallRef = useRef<HTMLDivElement | null>(null)
+  const symbolRef = useRef<HTMLSpanElement | null>(null)
   const doneRef = useRef(onDone)
   useEffect(() => { doneRef.current = onDone }, [onDone])
   const chars = useMemo(() => [...message.text], [message.text])
 
   useEffect(() => {
     const dim = dimRef.current
-    const wall = wallRef.current
-    if (!dim || !wall) return
-    // A felső égősor izzói (káosz-jelenet) és az ABC-fal izzói külön
-    // jelölést kapnak, hogy a két rendszer ne keveredjen.
+    const symbol = symbolRef.current
+    if (!dim) return
     const inners = [...document.querySelectorAll<HTMLElement>('[data-xmas-bulb-inner]')]
     const halos = [...document.querySelectorAll<HTMLElement>('[data-xmas-bulb-halo]')]
+    const letters = [...document.querySelectorAll<HTMLElement>('[data-xmas-letter]')]
     const groups = [...document.querySelectorAll<HTMLElement>('[data-halo-group]')]
-    const wallInners = [...wall.querySelectorAll<HTMLElement>('[data-wall-bulb-inner]')]
-    const wallHalos = [...wall.querySelectorAll<HTMLElement>('[data-wall-halo]')]
-    const wallGlows = [...wall.querySelectorAll<HTMLElement>('[data-wall-letter-glow]')]
-    const wallBases = [...wall.querySelectorAll<HTMLElement>('[data-wall-letter-base]')]
-    const symbol = wall.querySelector<HTMLElement>('[data-wall-symbol]')
-    if (!inners.length || wallInners.length !== ABC_SLOTS.length) { doneRef.current(); return }
+    if (inners.length !== ABC_LETTERS.length || letters.length !== ABC_LETTERS.length) {
+      doneRef.current(); return
+    }
     let cancelled = false
     const speed = chars.length > 40 ? 0.5 : chars.length > 24 ? 0.68 : 1
     const to = (targets: gsap.TweenTarget, vars: gsap.TweenVars) =>
       cancelled ? Promise.resolve() : gsap.to(targets, vars).then(() => undefined)
     const wait = (seconds: number) =>
       cancelled ? Promise.resolve() : gsap.delayedCall(seconds, () => {}).then(() => undefined)
-
     const restore = () => {
-      gsap.killTweensOf([...inners, ...halos, ...wallInners, ...wallHalos, ...wallGlows, dim, wall])
-      gsap.set([...inners, ...halos], { clearProps: 'opacity,transform' })
+      gsap.killTweensOf([...inners, ...halos, ...letters, dim, ...(symbol ? [symbol] : [])])
+      gsap.set([...inners, ...halos, ...letters], { clearProps: 'opacity,transform' })
+      letters.forEach((el, i) => { el.textContent = ABC_LETTERS[i] })
       for (const g of groups) g.style.visibility = ''
     }
-
     const play = async () => {
       if (prefersReducedMotion()) {
-        gsap.set(dim, { opacity: 0.45 })
-        gsap.set(wall, { opacity: 1 })
+        gsap.set(dim, { opacity: 0.78 })
+        gsap.set(letters, { opacity: 0.35 })
         for (const ch of chars) {
           const hit = lightSlotForChar(ch)
           if (!hit) continue
-          wallBases[hit.slotIdx].textContent = hit.glyph
-          wallGlows[hit.slotIdx].textContent = hit.glyph
-          gsap.set(wallGlows[hit.slotIdx], { opacity: 1 })
-          gsap.set(wallInners[hit.slotIdx], { opacity: 1 })
-          gsap.set(wallHalos[hit.slotIdx], { opacity: 0.55 })
+          letters[hit.slotIdx].textContent = hit.glyph
+          gsap.set(letters[hit.slotIdx], { opacity: 1 })
+          gsap.set(halos[hit.slotIdx], { opacity: 0.55 })
         }
         await wait(7)
         if (!cancelled) doneRef.current()
         return
       }
       for (const g of groups) g.style.visibility = 'hidden'
-      // 1) Furcsa viselkedés: a felső égősor random pislákol, a
-      // képernyő elsötétül (az izzók nem), ez vonzza oda a figyelmet.
-      void to(dim, { opacity: 0.58, duration: 1.6, ease: 'power1.inOut' })
+      // 1) Az egyetlen égősor random pislákol, a képernyő erősen
+      // elsötétül (kevésbé áttetsző, az izzók nem sötétülnek).
+      void to(dim, { opacity: 0.78, duration: 1.6, ease: 'power1.inOut' })
       await Promise.all([
-        ...inners.map((el) =>
-          to(el, {
-            opacity: () => 0.1 + Math.random() * 0.9,
-            duration: 0.07,
-            repeat: 25,
-            repeatRefresh: true,
-            ease: 'none',
-            delay: Math.random() * 0.25,
-          }),
-        ),
-        ...halos.map((el) =>
-          to(el, {
-            opacity: () => Math.random() * 0.95,
-            scale: () => 0.75 + Math.random() * 0.55,
-            duration: 0.09,
-            repeat: 19,
-            repeatRefresh: true,
-            ease: 'none',
-            delay: Math.random() * 0.25,
-          }),
-        ),
+        ...inners.map((el) => to(el, {
+          opacity: () => 0.1 + Math.random() * 0.9, duration: 0.07,
+          repeat: 25, repeatRefresh: true, ease: 'none', delay: Math.random() * 0.25,
+        })),
+        ...halos.map((el) => to(el, {
+          opacity: () => Math.random() * 0.95,
+          scale: () => 0.75 + Math.random() * 0.55, duration: 0.09,
+          repeat: 19, repeatRefresh: true, ease: 'none', delay: Math.random() * 0.25,
+        })),
       ])
       if (cancelled) return
-      // Egyre erősebben izzanak.
       await Promise.all([
-        to(inners, { opacity: 1, scale: 1.22, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
-        to(halos, { opacity: 1, scale: 1.5, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
+        to(inners, { opacity: 1, scale: 1.25, duration: 0.75, ease: 'power2.in', stagger: { each: 0.018, from: 'random' } }),
+        to(halos, { opacity: 1, scale: 1.5, duration: 0.75, ease: 'power2.in', stagger: { each: 0.018, from: 'random' } }),
       ])
       if (cancelled) return
-      // 2) Minden izzó kikapcsol, és a sötétben előtűnik az ABC-fal:
-      // halványan festett betűk, fölöttük sötét izzók.
+      // 2) Minden izzó kikapcsol.
       await Promise.all([
-        to(inners, { opacity: 0.06, scale: 1, duration: 0.4, ease: 'power2.out' }),
+        to(inners, { opacity: 0.08, scale: 1, duration: 0.4, ease: 'power2.out' }),
         to(halos, { opacity: 0, scale: 1, duration: 0.4, ease: 'power2.out' }),
       ])
-      await to(wall, { opacity: 1, duration: 0.9, ease: 'power1.inOut' })
-      await wait(0.45)
-      // 3) Betűnként: a betű saját ABC-izzója pislákol, felizzik, a
-      // festett betű az izzó színében kigyullad alatta, és égve marad.
-      // Ismételt betűnél ugyanaz az izzó villan újra, így a sorrend
-      // akkor is követhető, ha a betű már világít.
+      if (cancelled) return
+      // 3) Animált felkonferálás: a betűk balról jobbra, hullámban
+      // tűnnek elő az izzók alatt, minden izzó röviden felrebben,
+      // ahogy a betűje megérkezik. A betűk halványan égve maradnak.
+      gsap.set(letters, { opacity: 0, y: -7, scale: 0.7 })
+      await Promise.all([
+        to(letters, {
+          opacity: 0.38, y: 0, scale: 1, duration: 0.55, ease: 'back.out(2.2)',
+          stagger: { each: 0.045, from: 'start' },
+        }),
+        to(inners, {
+          opacity: 0.85, duration: 0.16, ease: 'sine.out', yoyo: true, repeat: 1,
+          stagger: { each: 0.045, from: 'start' },
+        }),
+        to(halos, {
+          opacity: 0.5, duration: 0.16, ease: 'sine.out', yoyo: true, repeat: 1,
+          stagger: { each: 0.045, from: 'start' },
+        }),
+      ])
+      await Promise.all([
+        to(inners, { opacity: 0.22, duration: 0.35, ease: 'sine.out' }),
+        to(halos, { opacity: 0, duration: 0.35, ease: 'sine.out' }),
+      ])
+      await wait(0.35)
+      // 4) Betűnként: a betű saját izzója pislákol, felizzik, a betű
+      // az izzó színében kigyullad alatta és égve marad. Ismételt
+      // betűnél ugyanaz az izzó villan újra.
       for (let i = 0; i < chars.length; i += 1) {
         if (cancelled) return
         const ch = chars[i]
         if (ch === ' ') {
-          // Szóköz: rövid szünet, a fal izzói halkan megrebbennek.
           await Promise.all([
-            to(wallHalos, { opacity: 0.16, duration: 0.22 * speed, ease: 'sine.out' }),
+            to(halos, { opacity: 0.14, duration: 0.22 * speed, ease: 'sine.out', yoyo: true, repeat: 1 }),
             wait(0.42 * speed),
           ])
           continue
         }
         const hit = lightSlotForChar(ch)
         if (!hit) {
-          // Szám vagy írásjel: nincs saját izzója a falon, ezért a fal
-          // alatt, középen villan fel, miközben minden izzó megrebben.
           if (symbol) {
             symbol.textContent = ch
             await Promise.all([
-              to(wallInners, { opacity: 0.75, duration: 0.09, ease: 'none', stagger: { each: 0.012, from: 'random' } }),
-              to(symbol, { opacity: 1, duration: 0.18 * speed, ease: 'power2.out' }),
+              to(inners, { opacity: 0.8, duration: 0.09, ease: 'none', stagger: { each: 0.01, from: 'random' } }),
+              to(symbol, { opacity: 1, y: 0, duration: 0.18 * speed, ease: 'power2.out' }),
             ])
             await Promise.all([
-              to(wallInners, { opacity: 0.2, duration: 0.3 * speed, ease: 'sine.out' }),
-              to(symbol, { opacity: 0.85, duration: 0.3 * speed, ease: 'sine.out' }),
+              to(inners, { opacity: 0.22, duration: 0.3 * speed, ease: 'sine.out' }),
+              to(symbol, { opacity: 0.9, duration: 0.3 * speed, ease: 'sine.out' }),
             ])
           } else {
             await wait(0.4 * speed)
@@ -797,54 +803,44 @@ function LightMessageShow({
           continue
         }
         const { slotIdx, glyph } = hit
-        wallBases[slotIdx].textContent = glyph
-        wallGlows[slotIdx].textContent = glyph
-        const inner = wallInners[slotIdx]
-        const halo = wallHalos[slotIdx]
-        const glow = wallGlows[slotIdx]
-        const flicker = [0.95, 0.1, 1, 0.18, 0.9, 0.32, 1]
-        for (const value of flicker) {
+        letters[slotIdx].textContent = glyph
+        const inner = inners[slotIdx]
+        const halo = halos[slotIdx]
+        const letter = letters[slotIdx]
+        for (const value of [0.95, 0.1, 1, 0.18, 0.9, 0.32, 1]) {
           if (cancelled) return
           await Promise.all([
-            to(inner, { opacity: 0.18 + value * 0.82, scale: 1 + value * 0.14, duration: 0.055 * speed, ease: 'none' }),
+            to(inner, { opacity: 0.18 + value * 0.82, scale: 1 + value * 0.18, duration: 0.055 * speed, ease: 'none' }),
             to(halo, { opacity: value, scale: 1.15, duration: 0.055 * speed, ease: 'none' }),
-            to(glow, { opacity: value, duration: 0.055 * speed, ease: 'none' }),
+            to(letter, { opacity: 0.3 + value * 0.7, scale: 1 + value * 0.22, duration: 0.055 * speed, ease: 'none' }),
           ])
         }
-        // Felizzás és a betű beállása az izzás erejével együtt, majd
-        // az izzó visszaáll nyugodt égésre, a betű égve marad.
         await Promise.all([
-          to(inner, { opacity: 1, scale: 1.18, duration: 0.45 * speed, ease: 'power2.out' }),
+          to(inner, { opacity: 1, scale: 1.22, duration: 0.45 * speed, ease: 'power2.out' }),
           to(halo, { opacity: 1, scale: 1.45, duration: 0.45 * speed, ease: 'power2.out' }),
-          to(glow, { opacity: 1, duration: 0.45 * speed, ease: 'power2.out' }),
+          to(letter, { opacity: 1, scale: 1.28, duration: 0.45 * speed, ease: 'power2.out' }),
         ])
         await Promise.all([
-          to(inner, { opacity: 0.95, scale: 1.05, duration: 0.3 * speed, ease: 'sine.out' }),
+          to(inner, { opacity: 0.95, scale: 1.06, duration: 0.3 * speed, ease: 'sine.out' }),
           to(halo, { opacity: 0.45, scale: 1.1, duration: 0.3 * speed, ease: 'sine.out' }),
+          to(letter, { opacity: 1, scale: 1.18, duration: 0.3 * speed, ease: 'sine.out' }),
         ])
       }
       if (cancelled) return
-      // 4) A kigyulladt betűk és a felső égősor együtt olvasható
-      // marad, majd minden visszaáll.
-      await Promise.all([
-        to(inners, { opacity: 1, duration: 0.8, ease: 'sine.out' }),
-        to(halos, { opacity: 0.7, scale: 1.25, duration: 0.8, ease: 'sine.out' }),
-      ])
+      // 5) Olvasható marad, majd minden visszaáll.
       await wait(6)
       if (cancelled) return
       await Promise.all([
         to(dim, { opacity: 0, duration: 1.2, ease: 'power1.inOut' }),
-        to(wall, { opacity: 0, duration: 1.2, ease: 'power1.inOut' }),
+        to(letters, { opacity: 0, y: -5, duration: 1, ease: 'power1.inOut', stagger: { each: 0.02, from: 'end' } }),
         to(halos, { opacity: 0, scale: 1, duration: 1.2, ease: 'power1.inOut' }),
         to(inners, { opacity: 1, scale: 1, duration: 1.2, ease: 'power1.inOut' }),
+        ...(symbol ? [to(symbol, { opacity: 0, duration: 1, ease: 'power1.inOut' })] : []),
       ])
       if (!cancelled) doneRef.current()
     }
     void play()
-    return () => {
-      cancelled = true
-      restore()
-    }
+    return () => { cancelled = true; restore() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [message.id])
 
@@ -856,162 +852,17 @@ function LightMessageShow({
         className="pointer-events-none fixed inset-0 z-[53] bg-black opacity-0"
         style={{ transform: 'translateZ(0)' }}
       />
-      {/* ABC-fal: csak lejátszáskor tűnik elő a sötétből. Minden betű
-          fölött a saját izzója lóg, a betűk halványan, kézzel festve
-          állnak a falon, amíg az izzójuk ki nem gyújtja őket. */}
-      <div
-        ref={wallRef}
+      {/* Szám/írásjel helye az égősor alatt, középen. */}
+      <span
+        ref={symbolRef}
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-x-0 z-[57] opacity-0 ${chrome ? 'top-[104px] lg:left-[248px]' : 'top-[52px]'}`}
-        style={{ transform: 'translateZ(0)', height: ABC_ROWS.length * 62 + 44 }}
-      >
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse 96% 92% at 50% 46%, rgba(8,10,16,0.55), rgba(8,10,16,0) 78%)',
-          }}
-        />
-        {ABC_ROWS.map((rowLetters, row) => (
-          <svg
-            key={row}
-            className="absolute inset-x-0 h-[16px] w-full"
-            style={{ top: row * 62 }}
-            viewBox="0 0 1000 16"
-            preserveAspectRatio="none"
-          >
-            <path
-              d={`M0,2 ${Array.from({ length: 8 }, (_, i) => `Q${((i + 0.5) * 125).toFixed(0)},${11 + ((i + row) % 3) * 2} ${((i + 1) * 125).toFixed(0)},2`).join(' ')}`}
-              fill="none"
-              stroke="#16281d"
-              strokeWidth="2"
-              vectorEffect="non-scaling-stroke"
-            />
-            <path
-              d={`M0,1.2 ${Array.from({ length: 8 }, (_, i) => `Q${((i + 0.5) * 125).toFixed(0)},${10 + ((i + row) % 3) * 2} ${((i + 1) * 125).toFixed(0)},1.2`).join(' ')}`}
-              fill="none"
-              stroke="rgba(190,220,190,0.22)"
-              strokeWidth="0.7"
-              vectorEffect="non-scaling-stroke"
-            />
-            <title>{rowLetters}</title>
-          </svg>
-        ))}
-        {ABC_SLOTS.map((slot, slotIdx) => {
-          const c = BULB_COLORS[slot.color]
-          // Kézzel festett jelleg: betűnként eltérő dőlés, méret és
-          // magasság, determinisztikusan, hogy ne ugráljon.
-          const rand = rng(0xabc123 + slotIdx * 7919)
-          const rotate = (rand() - 0.5) * 11
-          const fontSize = 31 + rand() * 7
-          const dy = (rand() - 0.5) * 5
-          const letterStyle: CSSProperties = {
-            fontFamily: "'Caveat', 'Segoe Script', cursive",
-            fontSize,
-            fontWeight: 700,
-            lineHeight: 1,
-            transform: `rotate(${rotate.toFixed(1)}deg)`,
-          }
-          return (
-            <span
-              key={slot.letter}
-              className="absolute block w-10 text-center"
-              style={{
-                left: `clamp(24px, ${slot.x}%, calc(100% - 24px))`,
-                top: slot.row * 62 + dy,
-                transform: 'translateX(-50%)',
-              }}
-            >
-              {/* Az izzó fényudvara a magjából szóródik. */}
-              <span
-                data-wall-halo={slotIdx}
-                className="absolute block h-11 w-11 rounded-full opacity-0"
-                style={{
-                  // GSAP scale animálja: centírozás left/top-pal, nem
-                  // transformmal, különben a scale felülírná.
-                  left: 'calc(50% - 22px)',
-                  top: -9,
-                  background: `radial-gradient(circle at 50% 50%, rgba(${c.rgb},0.9) 0%, rgba(${c.rgb},0.48) 15%, rgba(${c.rgb},0.19) 35%, rgba(${c.rgb},0.05) 64%, rgba(${c.rgb},0) 100%)`,
-                }}
-              />
-              <span data-wall-bulb-inner={slotIdx} className="relative mx-auto block h-[24px] w-0 opacity-20">
-                <span
-                  className="absolute"
-                  style={{
-                    left: -2.4,
-                    top: 1,
-                    width: 4.8,
-                    height: 5.4,
-                    borderRadius: '1px 1px 2px 2px',
-                    background: 'linear-gradient(90deg,#0d1a12,#2a4232 45%,#0d1a12)',
-                  }}
-                />
-                <span
-                  className="absolute"
-                  style={{
-                    left: -4,
-                    top: 5.8,
-                    width: 8,
-                    height: 11.6,
-                    borderRadius: '46% 46% 50% 50% / 34% 34% 66% 66%',
-                    background: `radial-gradient(circle at 50% 62%, ${c.core} 0%, ${c.light} 34%, ${c.mid} 68%, ${c.edge} 100%)`,
-                    boxShadow: `inset -1px -2px 3px rgba(0,0,0,0.35), inset 1px 2px 2px rgba(255,255,255,0.75), 0 0 4px 0 rgba(${c.rgb},0.5)`,
-                  }}
-                >
-                  <span
-                    className="absolute"
-                    style={{
-                      left: '50%',
-                      top: 2.2,
-                      width: 1.5,
-                      height: 5,
-                      marginLeft: -0.75,
-                      borderRadius: 2,
-                      background: 'rgba(255,255,255,0.95)',
-                      boxShadow: `0 0 3px 1px rgba(${c.rgb},0.9)`,
-                    }}
-                  />
-                </span>
-              </span>
-              {/* Festett betű halványan, fölötte a kigyulladó másolata. */}
-              <span className="relative block h-[38px]">
-                <span
-                  data-wall-letter-base={slotIdx}
-                  className="absolute inset-0 block"
-                  style={{ ...letterStyle, color: 'rgba(238,232,218,0.34)', textShadow: '1px 1px 0 rgba(0,0,0,0.5)' }}
-                >
-                  {slot.letter}
-                </span>
-                <span
-                  data-wall-letter-glow={slotIdx}
-                  className="absolute inset-0 block opacity-0"
-                  style={{
-                    ...letterStyle,
-                    color: c.light,
-                    textShadow: `1px 1px 0 rgba(0,0,0,0.55), 0 0 3px rgba(${c.rgb},0.95), 0 0 10px rgba(${c.rgb},0.6), 0 0 20px rgba(${c.rgb},0.3)`,
-                  }}
-                >
-                  {slot.letter}
-                </span>
-              </span>
-            </span>
-          )
-        })}
-        {/* Szám/írásjel helye a fal alatt, középen. */}
-        <span
-          data-wall-symbol
-          className="absolute left-1/2 block -translate-x-1/2 text-center opacity-0"
-          style={{
-            top: ABC_ROWS.length * 62 + 2,
-            fontFamily: "'Caveat', 'Segoe Script', cursive",
-            fontSize: 36,
-            fontWeight: 700,
-            lineHeight: 1,
-            color: '#fff3d6',
-            textShadow: '1px 1px 0 rgba(0,0,0,0.55), 0 0 10px rgba(255,205,110,0.75), 0 0 22px rgba(255,205,110,0.35)',
-          }}
-        />
-      </div>
+        className={`pointer-events-none fixed left-1/2 z-[57] block -translate-x-1/2 text-center opacity-0 ${chrome ? 'top-[128px] lg:left-[calc(248px+(100%-248px)/2)]' : 'top-[74px]'}`}
+        style={{
+          fontFamily: "'Caveat', 'Segoe Script', cursive",
+          fontSize: 34, fontWeight: 700, lineHeight: 1, color: '#fff3d6',
+          textShadow: '1px 1px 0 rgba(0,0,0,0.7), 0 0 10px rgba(255,205,110,0.8), 0 0 22px rgba(255,205,110,0.4)',
+        }}
+      />
     </>
   )
 }
