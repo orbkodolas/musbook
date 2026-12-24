@@ -1,0 +1,527 @@
+import { useEffect, useMemo, useRef } from 'react'
+import gsap from 'gsap'
+
+/**
+ * Finom karácsonyi réteg az emberi felület fölött: GSAP tickerrel hajtott
+ * canvas hóesés, felső színes fényfüzér és fenyőágak a sarkokban.
+ * 2027-01-02 végéig aktív, utána automatikusan kikapcsol.
+ * Kézi felülírás teszteléshez: ?xmas=1 (bekapcsol), ?xmas=0 (kikapcsol).
+ * Minden elem pointer-events-none, az elrendezés és a funkció változatlan.
+ */
+const XMAS_END = new Date(2027, 0, 2, 23, 59, 59, 999).getTime()
+
+export function isXmasActive(now = Date.now()): boolean {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('xmas')
+    if (param === '1') return true
+    if (param === '0') return false
+  }
+  return now <= XMAS_END
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
+/* ---------------- Hóesés (canvas, GSAP ticker) ---------------- */
+
+type Flake = {
+  x: number
+  y: number
+  r: number
+  speed: number
+  swayAmp: number
+  swaySpeed: number
+  phase: number
+  opacity: number
+}
+
+function SnowCanvas() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const reduced = prefersReducedMotion()
+    let width = 0
+    let height = 0
+    let flakes: Flake[] = []
+
+    const seed = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+      width = window.innerWidth
+      height = window.innerHeight
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      canvas.style.width = `${width}px`
+      canvas.style.height = `${height}px`
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      // Korlátozott részecskeszám: mobilon ~65, széles képernyőn is max 90.
+      const count = Math.max(36, Math.min(90, Math.round(width / 6)))
+      flakes = Array.from({ length: count }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: 0.8 + Math.random() * 1.9,
+        speed: 14 + Math.random() * 26, // px / másodperc
+        swayAmp: 6 + Math.random() * 16,
+        swaySpeed: 0.4 + Math.random() * 0.9,
+        phase: Math.random() * Math.PI * 2,
+        opacity: 0.35 + Math.random() * 0.55,
+      }))
+    }
+
+    const draw = (time: number, deltaMs: number) => {
+      const dt = Math.min(deltaMs, 50) / 1000
+      ctx.clearRect(0, 0, width, height)
+      ctx.fillStyle = '#ffffff'
+      for (const f of flakes) {
+        f.y += f.speed * dt
+        if (f.y > height + 4) {
+          f.y = -4
+          f.x = Math.random() * width
+        }
+        const swayX = Math.sin(time * f.swaySpeed + f.phase) * f.swayAmp
+        ctx.globalAlpha = f.opacity
+        ctx.beginPath()
+        ctx.arc(f.x + swayX, f.y, f.r, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+    }
+
+    seed()
+    if (reduced) {
+      // Csökkentett mozgás: egyetlen statikus hómező, nincs animáció.
+      draw(0, 0)
+      const onResizeStatic = () => { seed(); draw(0, 0) }
+      window.addEventListener('resize', onResizeStatic)
+      return () => window.removeEventListener('resize', onResizeStatic)
+    }
+
+    let running = true
+    const tick = (time: number, deltaMs: number) => draw(time, deltaMs)
+    gsap.ticker.add(tick)
+
+    const onVisibility = () => {
+      if (document.hidden && running) {
+        gsap.ticker.remove(tick)
+        running = false
+      } else if (!document.hidden && !running) {
+        gsap.ticker.add(tick)
+        running = true
+      }
+    }
+    const onResize = () => seed()
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('resize', onResize)
+    return () => {
+      gsap.ticker.remove(tick)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-[55]"
+    />
+  )
+}
+
+/* ---------------- Segéd: determinisztikus véletlen ---------------- */
+
+function rng(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/* ---------------- Fényfüzér ----------------
+   Valódi fényfüzér mintájára: a vezeték rögzítési pontok között
+   láncgörbe-szerűen belóg, az izzók kis foglalattal lógnak rajta,
+   üvegtestük csepp alakú, körülöttük lágy, szabálytalan fényudvar. */
+
+type Bulb = { x: number; y: number; tilt: number; scale: number; color: number }
+
+/**
+ * Klasszikus színes fényfüzér: minden izzó más színben ég.
+ * core = fehér-hot izzószál környéke, light/mid/edge = üvegtest,
+ * rgb = a lágy fényudvar és a külső ragyogás színe.
+ */
+const BULB_COLORS = [
+  { core: '#fff7f2', light: '#ffc4b3', mid: '#ff4b33', edge: 'rgba(150,20,10,0.9)', rgb: '255,70,45' },
+  { core: '#fffdf4', light: '#ffe9b0', mid: '#ffb84d', edge: 'rgba(180,105,20,0.9)', rgb: '255,185,80' },
+  { core: '#f4fff6', light: '#b8ffc9', mid: '#22c55e', edge: 'rgba(10,95,45,0.9)', rgb: '60,220,110' },
+  { core: '#f0f7ff', light: '#a9d6ff', mid: '#2f7bff', edge: 'rgba(15,55,150,0.9)', rgb: '70,140,255' },
+  { core: '#fff0f8', light: '#ffb3dd', mid: '#ff3d9a', edge: 'rgba(155,15,90,0.9)', rgb: '255,80,165' },
+  { core: '#f2feff', light: '#a5f3fc', mid: '#22c3d6', edge: 'rgba(10,105,125,0.9)', rgb: '60,205,225' },
+  { core: '#f7f0ff', light: '#d3b3ff', mid: '#8b46ff', edge: 'rgba(80,25,160,0.9)', rgb: '155,95,255' },
+]
+
+function FairyLights({
+  className,
+  seed = 20261224,
+  colorOffset = 0,
+}: {
+  className: string
+  seed?: number
+  colorOffset?: number
+}) {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+
+  const { wire, wireHi, bulbs } = useMemo(() => {
+    const rand = rng(seed)
+    // Rögzítési pontok szabálytalan távolságban és magasságban.
+    const anchors = [0, 15.5, 33, 50.5, 68, 85.5, 100].map((x, i) => ({
+      x,
+      y: i === 0 || i === 6 ? 1 : 1 + rand() * 2.5,
+      sag: 11 + rand() * 7,
+    }))
+    let d = `M0,${anchors[0].y}`
+    const list: Bulb[] = []
+    for (let i = 0; i < anchors.length - 1; i += 1) {
+      const a = anchors[i]
+      const b = anchors[i + 1]
+      const midX = ((a.x + b.x) / 2) * 10
+      const midY = Math.max(a.y, b.y) + a.sag * 2
+      d += ` Q${midX.toFixed(1)},${midY.toFixed(1)} ${(b.x * 10).toFixed(1)},${b.y.toFixed(1)}`
+      // Izzók az ív mentén, szabálytalan közökkel (parabola-közelítés).
+      const n = 3 + Math.floor(rand() * 2)
+      for (let k = 0; k < n; k += 1) {
+        const t = (k + 0.5 + (rand() - 0.5) * 0.35) / n
+        const x = a.x + (b.x - a.x) * t
+        const y =
+          (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * (Math.max(a.y, b.y) + a.sag * 2) + t * t * b.y
+        const slope =
+          2 * (1 - t) * (Math.max(a.y, b.y) + a.sag * 2 - a.y) +
+          2 * t * (b.y - Math.max(a.y, b.y) - a.sag * 2)
+        list.push({
+          x,
+          y,
+          tilt: Math.max(-16, Math.min(16, slope * 0.55)) + (rand() - 0.5) * 7,
+          scale: 0.85 + rand() * 0.35,
+          // Szomszédos izzók sosem azonos színűek: sorban halad a paletta.
+          color: (list.length + colorOffset) % BULB_COLORS.length,
+        })
+      }
+    }
+    return { wire: d, wireHi: d, bulbs: list }
+  }, [seed, colorOffset])
+
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root || prefersReducedMotion()) return
+    const halos = root.querySelectorAll<HTMLElement>('[data-halo]')
+    const tween = gsap.to(halos, {
+      opacity: 0.55,
+      duration: 1.6,
+      ease: 'sine.inOut',
+      yoyo: true,
+      repeat: -1,
+      stagger: { each: 0.13, from: 'random' },
+      force3D: true,
+    })
+    const onVisibility = () => {
+      if (document.hidden) tween.pause()
+      else tween.resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      tween.kill()
+    }
+  }, [])
+
+  return (
+    <div
+      ref={rootRef}
+      aria-hidden="true"
+      className={`pointer-events-none fixed inset-x-0 z-[56] h-9 ${className}`}
+    >
+      <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1000 36" preserveAspectRatio="none">
+        {/* Sötétzöld vezeték, enyhe fénnyel a felső élén */}
+        <path d={wire} fill="none" stroke="#12241a" strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+        <path d={wireHi} fill="none" stroke="rgba(190,220,190,0.28)" strokeWidth="0.7" transform="translate(0,-0.8)" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {bulbs.map((b, i) => {
+        const c = BULB_COLORS[b.color]
+        return (
+        <span
+          key={i}
+          className="absolute"
+          style={{
+            left: `${b.x}%`,
+            top: b.y,
+            transform: `translateX(-50%) rotate(${b.tilt}deg) scale(${b.scale})`,
+            transformOrigin: '50% 0%',
+          }}
+        >
+          {/* Lágy fényudvar: az izzó többszöröse, körvonal nélkül */}
+          <span
+            data-halo
+            className="absolute rounded-full will-change-[opacity]"
+            style={{
+              left: -15,
+              top: -6,
+              width: 30,
+              height: 30,
+              background: `radial-gradient(circle, rgba(${c.rgb},0.5) 0%, rgba(${c.rgb},0.22) 42%, rgba(${c.rgb},0) 72%)`,
+              filter: 'blur(2px)',
+            }}
+          />
+          {/* Foglalat */}
+          <span
+            className="absolute"
+            style={{
+              left: -2.2,
+              top: 0,
+              width: 4.4,
+              height: 5,
+              borderRadius: '1px 1px 2px 2px',
+              background: 'linear-gradient(90deg,#0d1a12,#2a4232 45%,#0d1a12)',
+            }}
+          />
+          {/* Csepp alakú üvegtest, izzószállal */}
+          <span
+            className="absolute"
+            style={{
+              left: -3.6,
+              top: 4.4,
+              width: 7.2,
+              height: 10.5,
+              borderRadius: '46% 46% 50% 50% / 34% 34% 66% 66%',
+              background: `radial-gradient(circle at 50% 62%, ${c.core} 0%, ${c.light} 34%, ${c.mid} 68%, ${c.edge} 100%)`,
+              boxShadow: `inset -1px -2px 3px rgba(0,0,0,0.35), inset 1px 2px 2px rgba(255,255,255,0.75), 0 0 6px 1px rgba(${c.rgb},0.55)`,
+            }}
+          >
+            <span
+              className="absolute"
+              style={{
+                left: '50%',
+                top: 2,
+                width: 1.4,
+                height: 4.6,
+                marginLeft: -0.7,
+                borderRadius: 2,
+                background: 'rgba(255,255,255,0.95)',
+                boxShadow: `0 0 3px 1px rgba(${c.rgb},0.9)`,
+              }}
+            />
+          </span>
+        </span>
+        )
+      })}
+    </div>
+  )
+}
+
+/* ---------------- Fenyőág ----------------
+   Valódi ág mintájára: barna, ívelt főágak, csomókból sugárzó,
+   enyhén lehajló tűlevelek több rétegben (hátsó réteg életlenebb és
+   sötétebb), fényes bogyók csillanással, kevés dér a leveleken. */
+
+type Needle = { d: string; c: string; w: number; o: number }
+
+function buildSprig(seed: number) {
+  const rand = rng(seed)
+  const layers: { needles: Needle[]; stems: string[] }[] = [
+    { needles: [], stems: [] },
+    { needles: [], stems: [] },
+    { needles: [], stems: [] },
+  ]
+  const palettes = [
+    ['#12291b', '#173322', '#1b3d28'],
+    ['#1d4630', '#24543a', '#2a6142', '#1a3f2b'],
+    ['#2f7050', '#3a8260', '#478f6a', '#2a6142', '#5a9a74'],
+  ]
+  const branches = [
+    { angle: 30, len: 138, bend: 16 },
+    { angle: 52, len: 112, bend: 20 },
+    { angle: 12, len: 104, bend: 10 },
+    { angle: 68, len: 84, bend: 22 },
+  ]
+  branches.forEach((br, bi) => {
+    const rad = (br.angle * Math.PI) / 180
+    const ex = Math.cos(rad) * br.len
+    const ey = Math.sin(rad) * br.len
+    const cx = ex * 0.5 - Math.sin(rad) * br.bend * 0.3
+    const cy = ey * 0.5 + br.bend
+    const point = (t: number) => ({
+      x: 2 * (1 - t) * t * cx + t * t * ex,
+      y: 2 * (1 - t) * t * cy + t * t * ey,
+    })
+    // Ág rétegenként eltolt másolatai adják a mélységet.
+    for (let layer = 0; layer < 3; layer += 1) {
+      const off = (layer - 1) * 3.2
+      layers[layer].stems.push(
+        `M${off},${off * 0.6} Q${(cx + off).toFixed(1)},${(cy + off).toFixed(1)} ${(ex + off).toFixed(1)},${(ey + off * 0.7).toFixed(1)}`,
+      )
+      const steps = 26
+      for (let sIdx = 2; sIdx <= steps; sIdx += 1) {
+        const t = sIdx / steps
+        const p = point(t)
+        const cluster = layer === 2 ? 5 : 4
+        for (let k = 0; k < cluster; k += 1) {
+          const dir = k % 2 === 0 ? -1 : 1
+          const spread = 0.55 + rand() * 0.75
+          const a = rad + dir * spread + (rand() - 0.5) * 0.35
+          const nl = (30 - t * 13) * (0.72 + rand() * 0.55) * (layer === 0 ? 1.12 : 1)
+          const nx = p.x + off + Math.cos(a) * nl
+          const ny = p.y + off * 0.7 + Math.sin(a) * nl + nl * 0.16 // enyhe lehajlás
+          const mx = p.x + off + Math.cos(a) * nl * 0.55
+          const my = p.y + off * 0.7 + Math.sin(a) * nl * 0.55 + nl * 0.05
+          const pal = palettes[layer]
+          layers[layer].needles.push({
+            d: `M${(p.x + off).toFixed(1)},${(p.y + off * 0.7).toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${nx.toFixed(1)},${ny.toFixed(1)}`,
+            c: pal[Math.floor(rand() * pal.length)],
+            w: layer === 2 ? 1.25 + rand() * 0.6 : 1.5 + rand() * 0.7,
+            o: 0.72 + rand() * 0.28,
+          })
+        }
+      }
+      void bi
+    }
+  })
+  // Dérpöttyök a felső rétegen.
+  const frost = Array.from({ length: 26 }, () => ({
+    x: 8 + rand() * 118,
+    y: 6 + rand() * 92,
+    r: 0.7 + rand() * 1.3,
+    o: 0.25 + rand() * 0.5,
+  }))
+  return { layers, frost }
+}
+
+function PineSprig({ className, flipX = false, flipY = false }: { className: string; flipX?: boolean; flipY?: boolean }) {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const { layers, frost } = useMemo(() => buildSprig(1124), [])
+
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root || prefersReducedMotion()) return
+    const tween = gsap.to(root, {
+      rotation: 0.9,
+      duration: 3.8,
+      ease: 'sine.inOut',
+      yoyo: true,
+      repeat: -1,
+      transformOrigin: '0% 0%',
+      force3D: true,
+    })
+    const onVisibility = () => {
+      if (document.hidden) tween.pause()
+      else tween.resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      tween.kill()
+    }
+  }, [])
+
+  const berries = [
+    { x: 30, y: 34, r: 4.6 },
+    { x: 41, y: 25, r: 3.8 },
+    { x: 34, y: 45, r: 3.5 },
+    { x: 58, y: 52, r: 4 },
+    { x: 69, y: 43, r: 3.2 },
+    { x: 52, y: 63, r: 3 },
+  ]
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none fixed ${className}`}
+      style={{ transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})` }}
+    >
+      <div ref={rootRef} className="h-full w-full will-change-transform">
+        <svg viewBox="0 0 150 125" className="h-full w-full overflow-visible">
+          <defs>
+            <radialGradient id="xmas-berry" cx="35%" cy="30%" r="75%">
+              <stop offset="0%" stopColor="#ff9a8a" />
+              <stop offset="28%" stopColor="#e33b2e" />
+              <stop offset="72%" stopColor="#a31616" />
+              <stop offset="100%" stopColor="#5f0d0d" />
+            </radialGradient>
+            <radialGradient id="xmas-bauble" cx="34%" cy="28%" r="78%">
+              <stop offset="0%" stopColor="#fff6d8" />
+              <stop offset="35%" stopColor="#f2cd7e" />
+              <stop offset="75%" stopColor="#c8912f" />
+              <stop offset="100%" stopColor="#7a5410" />
+            </radialGradient>
+            <filter id="xmas-soft" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="1.15" />
+            </filter>
+          </defs>
+          {layers.map((layer, li) => (
+            <g key={li} filter={li === 0 ? 'url(#xmas-soft)' : undefined} opacity={li === 0 ? 0.62 : 1}>
+              {layer.stems.map((d, i) => (
+                <path key={`s${i}`} d={d} fill="none" stroke={li === 2 ? '#5a3d26' : '#3d2a1a'} strokeWidth={li === 2 ? 2.6 : 3.2} strokeLinecap="round" />
+              ))}
+              {layer.needles.map((n, i) => (
+                <path key={i} d={n.d} fill="none" stroke={n.c} strokeWidth={n.w} strokeLinecap="round" opacity={n.o} />
+              ))}
+            </g>
+          ))}
+          {frost.map((f, i) => (
+            <circle key={`f${i}`} cx={f.x} cy={f.y} r={f.r} fill="#eaf4ff" opacity={f.o} />
+          ))}
+          {/* Fényes bogyók csillanással és árnyékkal */}
+          {berries.map((b, i) => (
+            <g key={i}>
+              <ellipse cx={b.x + 1.2} cy={b.y + b.r * 0.85} rx={b.r * 0.9} ry={b.r * 0.42} fill="rgba(0,0,0,0.4)" />
+              <circle cx={b.x} cy={b.y} r={b.r} fill="url(#xmas-berry)" />
+              <circle cx={b.x - b.r * 0.36} cy={b.y - b.r * 0.4} r={b.r * 0.24} fill="rgba(255,255,255,0.92)" />
+            </g>
+          ))}
+          {/* Arany gömbdísz */}
+          <g>
+            <ellipse cx="83" cy="76" rx="4.4" ry="2" fill="rgba(0,0,0,0.4)" />
+            <rect x="79.6" y="63.4" width="4.8" height="3.4" rx="1" fill="#8a6a24" />
+            <circle cx="82" cy="72" r="5.2" fill="url(#xmas-bauble)" />
+            <circle cx="80.1" cy="69.9" r="1.25" fill="rgba(255,255,255,0.95)" />
+          </g>
+        </svg>
+      </div>
+    </div>
+  )
+}
+
+/* ---------------- Réteg ---------------- */
+
+export default function XmasOverlay({ variant = 'chrome' }: { variant?: 'chrome' | 'plain' }) {
+  if (!isXmasActive()) return null
+  const chrome = variant === 'chrome'
+  return (
+    <>
+      {/* Meleg ragyogás csak fent */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[54] h-40"
+        style={{
+          background:
+            'radial-gradient(ellipse 90% 100% at 50% -30%, rgba(255,190,85,0.13), transparent 70%)',
+        }}
+      />
+      <SnowCanvas />
+
+      {/* Csak felső fényfüzér a fejléc alatt (h-14 = 56px), színes izzókkal. */}
+      <FairyLights className={chrome ? 'top-[54px] lg:left-[248px]' : 'top-0'} />
+
+      {/* Csak felső fenyőágak, alul tiszta marad, navbar érintetlen. */}
+      <PineSprig className="-left-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
+      <PineSprig flipX className="-right-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
+    </>
+  )
+}

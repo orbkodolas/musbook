@@ -13,6 +13,7 @@ import LegalPage from './components/LegalPage'
 import StartScreen from './components/StartScreen'
 import AuthTokenPage from './components/AuthTokenPage'
 import AppHeader from './components/AppHeader'
+import XmasOverlay from './components/XmasOverlay'
 import FeedTab from './components/FeedTab'
 import SearchOverlay from './components/SearchOverlay'
 import BottomNav from './components/BottomNav'
@@ -219,6 +220,8 @@ export default function App() {
 
   if (legalKind) {
     return (
+      <>
+      <XmasOverlay variant="plain" />
       <LegalPage
         kind={legalKind}
         onBack={() => {
@@ -227,18 +230,22 @@ export default function App() {
         }}
         onOpen={(kind) => navigateTo(kind === 'terms' ? '/terms' : '/privacy')}
       />
+      </>
     )
   }
 
   const authTokenMatch = /^\/(verify-email|reset-password)\/([^/]+)/.exec(pathname)
   if (authTokenMatch) {
     return (
+      <>
+      <XmasOverlay variant="plain" />
       <AuthTokenPage
         kind={authTokenMatch[1] === 'verify-email' ? 'verify' : 'reset'}
         token={decodeURIComponent(authTokenMatch[2])}
         onLoginResult={applyOwnerLoginResult}
         onGoHome={() => navigateTo('/')}
       />
+      </>
     )
   }
 
@@ -249,6 +256,8 @@ export default function App() {
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
     const initialCode = params?.get('code') || ''
     return (
+      <>
+      <XmasOverlay variant="plain" />
       <JoinWizard
         initialTicket={initialTicket}
         initialCode={initialCode}
@@ -257,12 +266,14 @@ export default function App() {
           setPathname('/')
         }}
       />
+      </>
     )
   }
 
   if (checkingSession) {
     return (
       <main className="grid min-h-[100dvh] place-items-center bg-[#05070d] text-white">
+        <XmasOverlay variant="plain" />
         <div className="text-center">
           <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" />
           <p className="mt-3 text-xs text-white/60">{t('sessionChecking')}</p>
@@ -274,6 +285,7 @@ export default function App() {
   if (ownerSession?.legalRequired && ownerToken) {
     return (
       <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
+        <XmasOverlay variant="plain" />
         <LegalGate ownerToken={ownerToken} registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession(ownerToken)} />
       </main>
     )
@@ -281,6 +293,8 @@ export default function App() {
 
   if ((!ownerToken || !ownerSession) && !readerMode) {
     return (
+      <>
+      <XmasOverlay variant="plain" />
       <StartScreen
         communityStats={communityStats}
         sandboxToken={sandboxToken}
@@ -296,6 +310,7 @@ export default function App() {
         handleDevOwnerLogin={handleDevOwnerLogin}
         navigateTo={navigateTo}
       />
+      </>
     )
   }
 
@@ -317,6 +332,7 @@ export default function App() {
 
   return (
     <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white lg:pl-[248px]">
+      <XmasOverlay />
       <DesktopSidebar
         tab={tab}
         switchTab={switchTab}
