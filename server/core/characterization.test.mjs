@@ -461,3 +461,39 @@ test('characterization: transaction helper commits, rolls back, and releases', a
   await assert.rejects(withTransaction(pool, async () => { throw new Error('boom') }), /boom/)
   assert.deepEqual(calls, ['begin', 'rollback', 'release'])
 })
+
+import { createPostsRepository } from './postgres/repositories/posts.mjs'
+
+test('characterization: Postgres post edit marks edited post seen for author', async () => {
+  const seenCalls = []
+  let text = 'old text'
+  const row = () => ({
+    id: 'post-1', museId: 'muse-1', name: 'Muse', owner: 'Owner', text,
+    linkData: [], hashtags: [], visibility: 'public', likes: 0,
+    pinned: false, pinned_at: null, pinned_until: null, moderationHidden: false,
+    pollOptions: null, pollClosesAt: null, createdAt: 1000, activityAt: 2000,
+    activityReason: 'edit', username: 'Muse', museOwnerName: null,
+    museOwnerAlias: null, museOwnerNameVisible: false, avatar_updated_at: null,
+    has_avatar: false, has_image: false, imageR2Key: null, image_updated_at: null,
+    commentCount: 0, hiddenCommentCount: 0,
+  })
+  const pool = {
+    query: async (sql, params) => {
+      if (sql.includes('update posts set')) {
+        text = params[2]
+        return { rows: [{ id: 'post-1', activityAt: 2000 }] }
+      }
+      return { rows: [row()] }
+    },
+  }
+  const posts = createPostsRepository({
+    pool,
+    nextFeedSeq: async () => 2000,
+    markPostsSeen: async (museId, seenPosts) => { seenCalls.push([museId, seenPosts]) },
+    getPollVotesMap: async () => new Map(),
+    getMuseById: async () => ({ username: 'Muse', avatarUrl: '/avatar.webp' }),
+  })
+  const updated = await posts.updatePost('post-1', 'muse-1', { text: 'new text', visibility: 'public' })
+  assert.equal(updated.text, 'new text')
+  assert.deepEqual(seenCalls, [['muse-1', [{ id: 'post-1', museId: 'muse-1', activityAt: 2000 }]]])
+})

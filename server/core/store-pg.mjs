@@ -50,6 +50,7 @@ export function createPostgresStore(connectionString) {
   const posts = createPostsRepository({
     pool,
     nextFeedSeq,
+    markPostsSeen,
     getPollVotesMap,
     getMuseById: muses.getMuseById,
   })

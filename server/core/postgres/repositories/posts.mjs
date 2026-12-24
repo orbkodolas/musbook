@@ -5,7 +5,7 @@ import { scanContentLinks } from '../../link-safety.mjs'
 import { normalizePollOptions } from '../../polls.mjs'
 import { avatarUrlFor, pinnedFields, pollSummaryForRow } from '../mappers.mjs'
 
-export function createPostsRepository({ pool, nextFeedSeq, getPollVotesMap, getMuseById }) {
+export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPollVotesMap, getMuseById }) {
   const repository = {
     async createPost(post) {
       const imageUpdatedAt = post.imageWebp || post.imageR2Key ? Date.now() : null
