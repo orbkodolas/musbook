@@ -190,6 +190,16 @@ function isRearrangedMatch(username, protectedName) {
       if (nameSimilarity(window.split('').sort().join(''), sortedRight) >= 0.9) return true
     }
   }
+  for (let len = 8; len <= Math.min(left.length, right.length); len++) {
+    for (let start = 0; start + len <= left.length; start++) {
+      const window = left.slice(start, start + len)
+      for (let pStart = 0; pStart + len <= right.length; pStart++) {
+        const protectedWindow = right.slice(pStart, pStart + len)
+        if (nameSimilarity(window, protectedWindow) >= 0.9) return true
+        if (nameSimilarity(window.split('').sort().join(''), protectedWindow.split('').sort().join('')) >= 0.95) return true
+      }
+    }
+  }
   if (Math.abs(left.length - right.length) <= 2 && nameSimilarity(sortedLetters(username), sortedLetters(protectedName)) >= 0.9) return true
   return false
 }
