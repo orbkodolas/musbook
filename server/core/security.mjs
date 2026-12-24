@@ -131,6 +131,40 @@ export function isReservedName(raw) {
   return RESERVED_NAMES.has(normalized)
 }
 
+export function normalizeNameForComparison(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+}
+
+export function nameSimilarity(a, b) {
+  const left = normalizeNameForComparison(a)
+  const right = normalizeNameForComparison(b)
+  if (!left || !right) return 0
+  if (left === right) return 1
+  const rows = left.length + 1
+  const cols = right.length + 1
+  const dist = Array.from({ length: rows }, (_, i) => [i, ...Array(cols - 1).fill(0)])
+  for (let j = 0; j < cols; j++) dist[0][j] = j
+  for (let i = 1; i < rows; i++) {
+    for (let j = 1; j < cols; j++) {
+      dist[i][j] = Math.min(
+        dist[i - 1][j] + 1,
+        dist[i][j - 1] + 1,
+        dist[i - 1][j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1),
+      )
+    }
+  }
+  return 1 - dist[left.length][right.length] / Math.max(left.length, right.length)
+}
+
+export function isTooSimilarToProtectedName(username, protectedNames = []) {
+  const names = ['musbook', ...protectedNames].filter(Boolean)
+  return names.some((name) => nameSimilarity(username, name) >= 0.8)
+}
+
 export function validateUsername(raw) {
   if (typeof raw !== 'string') return { ok: false, error: 'A felhasználónév kötelező' }
   const username = raw.trim()

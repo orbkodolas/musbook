@@ -1,12 +1,17 @@
 import crypto from 'node:crypto'
+import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../../rules.mjs'
 import { REACTION_EMOJIS } from '../../reactions.mjs'
-import { LIMITS, checkSensitiveContent, isReservedName, validateUsername, createChallengeData, verifyChallengeResponse, makeToken, cleanText } from '../../security.mjs'
+import { LIMITS, checkSensitiveContent, isReservedName, isTooSimilarToProtectedName, validateUsername, createChallengeData, verifyChallengeResponse, makeToken, cleanText } from '../../security.mjs'
 
 export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
   app.get('/api/username-available', async (req, res) => {
     const check = validateUsername(String(req.query.username || ''))
     if (!check.ok) return res.json({ available: false, valid: false, error: check.error })
+    const moderator = await store.getMuseById(DEFAULT_MODERATOR_MUSE_ID)
+    if (isTooSimilarToProtectedName(check.username, [moderator?.username])) {
+      return res.json({ available: false, valid: false, error: 'Ez a felhasználónév túl hasonlít a moderátoréhoz vagy a Musbookéhoz' })
+    }
     const existing = await store.getMuseByUsername(check.username)
     res.json({ available: !existing, valid: true, username: check.username })
   })
@@ -153,6 +158,11 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
     const uCheck = validateUsername(body.username)
     if (!uCheck.ok) return res.status(400).json({ error: uCheck.error })
     const username = uCheck.username
+
+    const moderator = await store.getMuseById(DEFAULT_MODERATOR_MUSE_ID)
+    if (isTooSimilarToProtectedName(username, [moderator?.username])) {
+      return res.status(400).json({ error: 'Ez a felhasználónév túl hasonlít a moderátoréhoz vagy a Musbookéhoz' })
+    }
 
     const taken = await store.getMuseByUsername(username)
     if (taken) {
