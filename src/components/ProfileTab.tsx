@@ -204,7 +204,7 @@ export default function ProfileTab({
           </div>
           <div className="px-4 pb-4 lg:px-8 lg:pb-7">
             <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
-              <img src="/muse-icon.png" alt="" className="relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] lg:h-36 lg:w-36" />
+              <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] lg:h-36 lg:w-36" />
               <button
                 type="button"
                 onClick={onLogout}
