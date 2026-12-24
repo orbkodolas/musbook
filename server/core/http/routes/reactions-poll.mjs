@@ -1,7 +1,7 @@
 import { REACTION_EMOJIS, normalizeReactionEmoji } from '../../reactions.mjs'
 import { LIMITS } from '../../security.mjs'
 
-export function registerReactionPollRoutes(app, { store, authMuseWrite, authOwner, canSeeModerationHidden, checkCooldownAndQuota, isModeratorMuse, notifyInboxOwners, recordInteractionAnalyticsView }) {
+export function registerReactionPollRoutes(app, { store, authMuse, authMuseWrite, authOwner, canSeeModerationHidden, checkCooldownAndQuota, isModeratorMuse, notifyInboxOwners, recordInteractionAnalyticsView }) {
   async function authorizeReactionTarget(targetType, targetId, muse) {
     if (targetType === 'post') {
       const post = await store.getPostById(targetId)
@@ -51,6 +51,11 @@ export function registerReactionPollRoutes(app, { store, authMuseWrite, authOwne
     }
     return { ok: true }
   }
+
+  app.get('/api/moderation/posts/:id/poll-voters', authMuse, async (req, res) => {
+    if (!isModeratorMuse(req.muse)) return res.status(403).json({ error: 'Csak moderátor' })
+    res.json({ voters: await store.listPollVoters(req.params.id) })
+  })
 
   app.post('/api/posts/:id/poll/vote', authMuseWrite, async (req, res) => {
     const id = String(req.params.id || '')

@@ -32,6 +32,12 @@ export function createMemoryPollsRepository({state, save, pollSummaryFor}) {
       return { ok: true, action, poll: pollSummaryFor(post, museId) }
     },
 
+    async listPollVoters(postId) {
+      return (state.pollVotes || []).filter((v) => v.postId === postId).map((v) => ({
+        museId: v.museId,
+        username: state.muses.find((m) => m.id === v.museId)?.username || null,
+      }))
+    },
   }
   return repository
 }

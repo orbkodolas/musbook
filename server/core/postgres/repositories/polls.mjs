@@ -64,6 +64,14 @@ export function createPollsRepository({pool, getPollVotesMap}) {
       return { ok: true, action, poll: pollSummaryForRow(postRow, votes, museId) }
     },
 
+    async listPollVoters(postId) {
+      const { rows } = await pool.query(
+        `select pv.muse_id as "museId", m.username from poll_votes pv
+         left join muses m on m.id=pv.muse_id where pv.post_id=$1`,
+        [postId],
+      )
+      return rows
+    },
   }
   return repository
 }
