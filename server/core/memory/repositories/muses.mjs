@@ -101,6 +101,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
       if (patch.bio !== undefined) m.bio = patch.bio
       if (patch.ownerName !== undefined) m.ownerName = patch.ownerName
       if (patch.status !== undefined) m.status = patch.status
+      if (patch.moderatorRole !== undefined) m.moderatorRole = patch.moderatorRole
       if (patch.feedPreferences !== undefined) {
         m.feedPreferences = normalizeFeedPreferences(patch.feedPreferences)
       }

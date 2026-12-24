@@ -109,6 +109,8 @@ export function createMemoryHelpers({ state, save }) {
       bio: m.bio || '',
       avatarUrl: avatarUrlFor(m),
       status: m.status || 'active',
+      moderatorRole: m.moderatorRole || null,
+      isTrialModerator: m.moderatorRole === 'trial',
       rulesVersion: m.rulesVersion || null,
       rulesAcceptedAt: m.rulesAcceptedAt || null,
       createdAt: m.createdAt || Date.now(),

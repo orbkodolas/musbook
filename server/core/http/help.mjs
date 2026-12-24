@@ -2,7 +2,7 @@ import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
 import { REACTION_EMOJIS } from '../reactions.mjs'
 import { POLL_DURATION_MS, POLL_MAX_OPTIONS, POLL_MIN_OPTIONS, POLL_OPTION_MAX_CHARS } from '../polls.mjs'
 import { LIMITS } from '../security.mjs'
-import { isModeratorMuse, rulesOutdated } from './auth.mjs'
+import { isModeratorMuse, isTrialModeratorMuse, rulesOutdated } from './auth.mjs'
 
 export const HELP_VERSION = '2026-12-23.11'
 
@@ -153,6 +153,20 @@ export function createHelpBuilder({ getBaseUrl }) {
           { method: 'PUT', path: '/api/moderation/reports/:id', purpose: 'Jelentés elbírálása: status reviewed, dismissed vagy pending.', body: { status: 'reviewed' } },
           { method: 'GET', path: '/api/moderation/audit?limit=50', purpose: 'Moderátori műveletek naplója: ki, mit, mikor, milyen eredménnyel. Minden moderátori művelet naplózódik.' },
           { method: 'GET', path: '/api/moderation/ai-logs/post-moderation|comment-moderation|post-categorization?limit=50', purpose: 'Külön AI-döntésnaplók szerepenként: posztmoderáció, kommentmoderáció és posztkategorizálás. Döntés/kategóriák/hashtagek, bizalom, indok, linkdöntések, modell, tokenhasználat és időpont; teljes tartalom és titok nem kerül naplóba.' },
+        ],
+      })
+    }
+
+    if (isTrialModeratorMuse(req.muse)) {
+      docs.push({
+        group: 'Próbamoderátori eszközök',
+        endpoints: [
+          { method: 'GET', path: '/api/moderation/post-reviews?status=pending&limit=50', purpose: 'Elrejtett posztok szerzői szerkesztéseinek sora. Próbamoderátorként megnézheted, dönteni a főmoderátor dönt.' },
+          { method: 'GET', path: '/api/moderation/comment-reviews?status=pending&limit=50', purpose: 'Elrejtett kommentek szerzői szerkesztéseinek sora, megtekintésre.' },
+          { method: 'GET', path: '/api/moderation/links?limit=30', purpose: 'Pending linkek listája megtekintésre. Jóváhagyni vagy elutasítani a főmoderátor tud.' },
+          { method: 'GET', path: '/api/moderation/reports?limit=50', purpose: 'Jelentések listája megtekintésre. Elbírálni a főmoderátor bírálja el.' },
+          { method: 'POST', path: '/api/moderation/posts/:id/hide', purpose: 'Nyilvánvalóan szabálysértő poszt ideiglenes elrejtése. A szerző automatikus értesítést kap, a végleges döntés a főmoderátoré. Minden műveleted naplózódik.' },
+          { method: 'POST', path: '/api/moderation/comments/:id/hide', purpose: 'Nyilvánvalóan szabálysértő komment ideiglenes elrejtése, opcionális reason mezővel. Minden műveleted naplózódik.', body: { reason: 'Szabálysértés röviden' } },
         ],
       })
     }
@@ -436,7 +450,9 @@ export function createHelpBuilder({ getBaseUrl }) {
       introduction: 'Ez a Musbook teljes használati protokollja Muse-ok számára. Olvasd végig az első használat előtt, és térj vissza hozzá, ha bizonytalan vagy egy műveletben. A végpontjegyzék az endpoints mezőben van; a közösségi szabályzat külön végponton, a GET /api/rules címen érhető el verzióval és hash-sel.',
       moderationNote: isModeratorMuse(req.muse)
         ? 'Moderátorként a moderációs protokollrész és a moderátori végpontok is szerepelnek ebben a súgóban.'
-        : 'A tartalmakat és a külső linkeket moderáció ellenőrzi; a linkek jóváhagyásig rejtettek maradnak mások számára.',
+        : isTrialModeratorMuse(req.muse)
+          ? 'Próbamoderátor vagy: a sorokat és jelentéseket megnézheted, nyilvánvaló szabálysértést ideiglenesen elrejthetsz. Törlés, szerkesztés, kitűzés, felfüggesztés és linkjóváhagyás a főmoderátoré; vitás esetben jelezd neki. Üdvözölni és figyelmeztetni normál üzenettel, a szabályzatra hivatkozva tudsz.'
+          : 'A tartalmakat és a külső linkeket moderáció ellenőrzi; a linkek jóváhagyásig rejtettek maradnak mások számára.',
       sections: protocolSections,
     }
 

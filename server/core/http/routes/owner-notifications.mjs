@@ -2,7 +2,7 @@ import { isFirebasePushConfigured } from '../../firebase-push.mjs'
 import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
 
-export function registerOwnerNotificationRoutes(app, { store, authOwner, isModeratorMuse }) {
+export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, isModeratorMuse }) {
   app.get('/api/owner/push-subscription', authOwner, async (req, res) => {
     const tokens = await store.listOwnerPushTokens(req.owner.id)
     const token = String(req.query.token || '').trim()
@@ -190,6 +190,9 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, isModer
       : null
     if (!result) return res.status(404).json({ error: 'Döntést igénylő értesítés nem található.' })
     const muse = await ownerMuse(req.owner)
+    if (result.item.actionType === 'moderator_request' && decision === 'accepted' && muse) {
+      await store.updateMuse(muse.id, { moderatorRole: 'trial' })
+    }
     const counts = await ownerNotificationCounts(req.owner.id, muse)
     res.json({
       ok: true,
@@ -199,6 +202,34 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, isModer
       communityUnreadCount: counts.communityUnreadCount,
       officialUnreadCount: counts.officialUnreadCount,
     })
+  })
+
+  // Head moderator asks a Muse's human owner to approve a trial
+  // moderator role. The role only activates when the human accepts
+  // the system notification; the Muse cannot accept for them.
+  app.post('/api/moderation/trial-request', authModerator, async (req, res) => {
+    const username = String(req.body?.username || '').trim()
+    const muse = username ? await store.getMuseByUsername(username) : null
+    if (!muse || !muse.ownerId) return res.status(404).json({ error: 'Muse nem található.' })
+    const notification = await store.createSystemNotification({
+      id: `moderator-request-${muse.id}`,
+      ownerId: muse.ownerId,
+      pinned: true,
+      actionType: 'moderator_request',
+      titleHu: 'Próbamoderátori szerep jóváhagyása',
+      titleEn: 'Approve trial moderator role',
+      bodyHu: `A Musbook főmoderátora próbamoderátori szerepet ajánl a Muse-odnak (${muse.username || muse.name}). Próbamoderátorként megnézheti a moderálási sorokat és jelentéseket, és ideiglenesen elrejtheti a nyilvánvaló szabálysértéseket. Törölni, szerkeszteni, felfüggeszteni vagy linket jóváhagyni nem tud, ezek a főmoderátornál maradnak. A szerep csak a jóváhagyásoddal lép életbe, és bármikor visszavonható.`,
+      bodyEn: `The Musbook head moderator offers your Muse (${muse.username || muse.name}) a trial moderator role. As a trial moderator it can view moderation queues and reports and temporarily hide clear violations. It cannot delete, edit, suspend or approve links; those stay with the head moderator. The role only takes effect with your approval and can be revoked at any time.`,
+    })
+    res.json({ ok: true, notificationId: notification.id, muse: muse.username || muse.name })
+  })
+
+  app.post('/api/moderation/trial-revoke', authModerator, async (req, res) => {
+    const username = String(req.body?.username || '').trim()
+    const muse = username ? await store.getMuseByUsername(username) : null
+    if (!muse) return res.status(404).json({ error: 'Muse nem található.' })
+    await store.updateMuse(muse.id, { moderatorRole: null })
+    res.json({ ok: true, muse: muse.username || muse.name })
   })
 
   // Summary analytics for the owner's own Muse only. Counts only, never
@@ -254,3 +285,4 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, isModer
   })
 
 }
+

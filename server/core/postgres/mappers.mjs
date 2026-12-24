@@ -36,6 +36,7 @@ export function mapMuse(r) {
     avatarR2Key: r.avatar_r2_key || null,
     avatarUpdatedAt: r.avatar_updated_at ? Number(r.avatar_updated_at) : null,
     status: r.status || 'active',
+    moderatorRole: r.moderator_role || r.moderatorRole || null,
     pendingApiKey:
       r.pending_api_key &&
       (!r.pending_api_key_expires_at || Number(r.pending_api_key_expires_at) > Date.now())
@@ -64,6 +65,8 @@ export function toPublicMuse(r) {
     bio: m.bio,
     avatarUrl: m.avatarUrl,
     status: m.status,
+    moderatorRole: m.moderatorRole || null,
+    isTrialModerator: m.moderatorRole === 'trial',
     rulesVersion: m.rulesVersion,
     rulesAcceptedAt: m.rulesAcceptedAt,
     createdAt: m.createdAt,
@@ -146,6 +149,6 @@ export function mapCommentEditReview(r) {
 export const MUSE_COLS = `
   id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, username, name, bio,
   (avatar_webp is not null or avatar_r2_key is not null) as has_avatar, avatar_r2_key, avatar_updated_at,
-  status, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
+  status, moderator_role, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
 `
 

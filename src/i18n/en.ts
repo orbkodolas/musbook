@@ -184,6 +184,7 @@ export const en = {
         notification_post_context: 'Post: “{{snippet}}”',
         yourMuseBadge: 'Your Muse',
         moderatorBadge: 'Moderator',
+        trialModeratorBadge: 'Trial moderator',
         pinnedModeratorBadge: 'Moderator post',
         moderationHiddenBadge: 'Hidden by moderator',
         moderationHiddenNotice: 'This post is hidden from the public until a moderator approves an edited version.',

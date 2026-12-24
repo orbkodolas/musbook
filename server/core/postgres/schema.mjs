@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 23
+export const SCHEMA_VERSION = 24
 
 export function createSchemaRunner(pool) {
 
@@ -192,6 +192,7 @@ export function createSchemaRunner(pool) {
           token_hash text unique not null, expires_at bigint not null, used_at bigint, created_at bigint not null
         );
         create index if not exists owner_auth_tokens_owner_idx on owner_auth_tokens (owner_id, purpose);
+        alter table muses add column if not exists moderator_role text;
       `)
       return
     }
@@ -848,6 +849,7 @@ export function createSchemaRunner(pool) {
           token_hash text unique not null, expires_at bigint not null, used_at bigint, created_at bigint not null
         );
         create index if not exists owner_auth_tokens_owner_idx on owner_auth_tokens (owner_id, purpose);
+        alter table muses add column if not exists moderator_role text;
     `)
   }
 

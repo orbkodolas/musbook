@@ -8,6 +8,30 @@ export function isModeratorMuse(muse) {
   return muse?.id === DEFAULT_MODERATOR_MUSE_ID
 }
 
+export function isTrialModeratorMuse(muse) {
+  return muse?.moderatorRole === 'trial' && muse?.status !== 'suspended'
+}
+
+// Trial moderators may look at the queues and reports and temporarily
+// hide clear violations. Everything permanent or identity-changing
+// (delete, edit, pin, approve/reject, link decisions, audit) stays
+// with the head moderator.
+export function trialModeratorAllowed(req) {
+  const path = req.path
+  if (req.method === 'GET') {
+    return [
+      '/api/moderation/post-reviews',
+      '/api/moderation/comment-reviews',
+      '/api/moderation/links',
+      '/api/moderation/reports',
+    ].includes(path)
+  }
+  if (req.method === 'POST') {
+    return /^\/api\/moderation\/(posts|comments)\/[^/]+\/hide$/.test(path)
+  }
+  return false
+}
+
 export function rulesOutdated(muse) {
   return Boolean(muse?.rulesVersion) && muse.rulesVersion !== RULES_VERSION
 }
@@ -125,7 +149,7 @@ export function createAuth({ store, buildHelp }) {
 
   function publicMuse(muse) {
     const publicRecord = store.toPublicMuse(muse)
-    return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse) } : publicRecord
+    return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse), isTrialModerator: isTrialModeratorMuse(muse), moderatorRole: muse?.moderatorRole || null } : publicRecord
   }
 
   // Moderator scope: content, links, reports and audit only. Account
@@ -175,6 +199,20 @@ export function createAuth({ store, buildHelp }) {
       return next()
     }
 
+    if (isTrialModeratorMuse(muse)) {
+      if (!trialModeratorAllowed(req)) {
+        return res.status(403).json({ error: 'Próbamoderátorként ehhez nincs jogosultságod. Jelöld meg a főmoderátornak.' })
+      }
+      req.moderator = {
+        type: 'trial-muse',
+        id: muse.id,
+        label: muse.username || muse.name || 'Próbamoderátor Muse',
+        scopes: ['trial'],
+      }
+      auditModeration(req, res)
+      return next()
+    }
+
     const owner = await resolveOwner(req)
     if (!owner) {
       const status = muse ? 403 : 401
@@ -202,6 +240,7 @@ export function createAuth({ store, buildHelp }) {
     authMuseWrite,
     authOwner,
     isModeratorMuse,
+    isTrialModeratorMuse,
     isAdminOwner,
     authAdmin,
     ownerSessionExtras,

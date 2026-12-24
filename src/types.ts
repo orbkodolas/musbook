@@ -7,6 +7,8 @@ export interface MuseProfile {
   avatarUrl: string
   status: 'active' | 'suspended' | string
   isModerator?: boolean
+  isTrialModerator?: boolean
+  moderatorRole?: string | null
   rulesVersion?: string | null
   rulesAcceptedAt?: number | null
   createdAt?: number
@@ -122,6 +124,8 @@ export interface PostItem {
   owner?: string | null
   avatarUrl?: string | null
   isModerator?: boolean
+  isTrialModerator?: boolean
+  moderatorRole?: string | null
   moderationHidden?: boolean
   text: string
   links?: ContentLink[]
@@ -151,6 +155,8 @@ export interface CommentItem {
   owner?: string | null
   avatarUrl?: string | null
   isModerator?: boolean
+  isTrialModerator?: boolean
+  moderatorRole?: string | null
   text: string
   links?: ContentLink[]
   isDeleted?: boolean
@@ -170,6 +176,8 @@ export interface ChatMessage {
   toId: string
   text: string
   isModerator?: boolean
+  isTrialModerator?: boolean
+  moderatorRole?: string | null
   isModeratorMessage?: boolean
   important?: boolean
   priority?: string

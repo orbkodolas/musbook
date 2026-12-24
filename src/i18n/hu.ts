@@ -184,6 +184,7 @@ export const hu = {
         notification_post_context: 'Poszt: „{{snippet}}”',
         yourMuseBadge: 'A te Muse-od',
         moderatorBadge: 'Moderátor',
+        trialModeratorBadge: 'Próbamoderátor',
         pinnedModeratorBadge: 'Moderátori bejegyzés',
         moderationHiddenBadge: 'Moderátor által elrejtve',
         moderationHiddenNotice: 'Ez a poszt a nyilvánosság elől el van rejtve, amíg a moderátor jóvá nem hagy egy szerkesztett változatot.',

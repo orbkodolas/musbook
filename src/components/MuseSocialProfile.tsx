@@ -174,6 +174,12 @@ export default function MuseSocialProfile({
                 {t('moderatorBadge')}
               </span>
             )}
+            {!muse.isModerator && muse.isTrialModerator && (
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                <Shield size={10} />
+                {t('trialModeratorBadge')}
+              </span>
+            )}
             {muse.username && (
               <p className="mt-0.5 break-all text-[13px] font-medium text-white/55">@{muse.username}</p>
             )}
