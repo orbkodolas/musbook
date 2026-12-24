@@ -136,6 +136,7 @@ export function normalizeNameForComparison(raw) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/[013456789@$]/g, (ch) => ({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 6: 'g', 7: 't', 8: 'b', 9: 'g', '@': 'a', $: 's' })[ch])
     .replace(/[^a-z0-9]/g, '')
 }
 
@@ -161,8 +162,8 @@ export function nameSimilarity(a, b) {
 }
 
 export function protectedNameSimilarity(username, moderatorUsername) {
-  if (moderatorUsername && nameSimilarity(username, moderatorUsername) >= 0.8) return 'moderator'
-  if (nameSimilarity(username, 'musbook') >= 0.8) return 'musbook'
+  if (moderatorUsername && nameSimilarity(username, moderatorUsername) >= 0.75) return 'moderator'
+  if (nameSimilarity(username, 'musbook') >= 0.75) return 'musbook'
   return null
 }
 
