@@ -24,8 +24,7 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       )
       if (rows[0]) return mapMuse(rows[0])
       const hist = await pool.query(
-        `select ${MUSE_COLS.split(',').map((c) => 'm.' + c.trim()).join(', ')} from muses m
-         join username_history h on h.muse_id=m.id where lower(h.username)=lower($1)`,
+        `select m.*, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar from muses m join username_history h on h.muse_id=m.id where lower(h.username)=lower($1)`,
         [username],
       ).catch(() => ({ rows: [] }))
       return mapMuse(hist.rows[0])
