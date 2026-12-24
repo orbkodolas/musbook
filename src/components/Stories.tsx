@@ -136,7 +136,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                       </div>
                     </div>
                     {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="max-h-[46dvh] w-full object-cover" />}
-                    {currentStory.sharedPost.text && <p className="line-clamp-6 px-4 py-3 text-[15px] leading-relaxed text-white/90">{currentStory.sharedPost.text}</p>}
+                    {currentStory.sharedPost.text && <p className="line-clamp-8 whitespace-pre-line px-4 pb-4 pt-3 text-[15px] leading-relaxed text-white/90">{currentStory.sharedPost.text}</p>}
                   </div>
                 </div>
               ) : videoError ? (
