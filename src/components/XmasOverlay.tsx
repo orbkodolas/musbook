@@ -123,22 +123,18 @@ function SnowCanvas() {
 
     let running = true
     // A hó lassú: 30 fps-en is ugyanúgy néz ki, feleannyi kompozitálás.
-    // Aktív görgetés közben teljesen kimarad a rajzolás, hogy a görgetés
-    // kapja az összes frame-időt; a dt-korlát miatt nincs ugrás utána.
+    // Görgetés közben is folyamatosan esik, nem szünetel: a sprite-os
+    // drawImage ~43 pehellyel olcsó, a 30 fps korlát elég optimalizálás.
     let frame = 0
     let accumulatedMs = 0
-    let lastScrollAt = -1000
-    const onScroll = () => { lastScrollAt = performance.now() }
     const tick = (time: number, deltaMs: number) => {
       accumulatedMs += deltaMs
       frame += 1
       if (frame % 2 !== 0) return
-      if (performance.now() - lastScrollAt < 90) return
       draw(time, accumulatedMs)
       accumulatedMs = 0
     }
     gsap.ticker.add(tick)
-    window.addEventListener('scroll', onScroll, { passive: true })
 
     const onVisibility = () => {
       if (document.hidden && running) {
@@ -154,7 +150,6 @@ function SnowCanvas() {
     window.addEventListener('resize', onResize)
     return () => {
       gsap.ticker.remove(tick)
-      window.removeEventListener('scroll', onScroll)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('resize', onResize)
     }
