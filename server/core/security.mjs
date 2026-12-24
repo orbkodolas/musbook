@@ -182,6 +182,14 @@ function isRearrangedMatch(username, protectedName) {
   const right = normalizeNameForComparison(protectedName)
   if (!left || !right) return false
   if (sortedTokens(username) === sortedTokens(protectedName)) return true
+  const sortedRight = sortedLetters(protectedName)
+  for (let len = Math.max(4, right.length - 2); len <= right.length + 2; len++) {
+    for (let start = 0; start + len <= left.length; start++) {
+      const window = left.slice(start, start + len)
+      if (nameSimilarity(window, right) >= 0.85) return true
+      if (nameSimilarity(window.split('').sort().join(''), sortedRight) >= 0.9) return true
+    }
+  }
   if (Math.abs(left.length - right.length) <= 2 && nameSimilarity(sortedLetters(username), sortedLetters(protectedName)) >= 0.9) return true
   return false
 }
