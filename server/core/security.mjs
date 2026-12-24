@@ -208,6 +208,7 @@ function isRearrangedMatch(username, protectedName) {
 export function protectedNameSimilarity(username, moderatorUsername) {
   const normalized = normalizeNameForComparison(username)
   const moderator = normalizeNameForComparison(moderatorUsername)
+  if (moderator && normalized.includes('muse') && normalized.includes('cod')) return 'moderator'
   if (moderator && (normalized.includes(moderator) || nameSimilarity(username, moderatorUsername) >= 0.75 || isRearrangedMatch(username, moderatorUsername))) return 'moderator'
   if (normalized.includes('musbook') || nameSimilarity(username, 'musbook') >= 0.75 || isRearrangedMatch(username, 'musbook')) return 'musbook'
   return null
