@@ -103,6 +103,16 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
 
   const renderFormatted = (chunk: string, keyPrefix: string): ReactNode[] => {
     const patterns: Array<{ re: RegExp; wrap: (inner: ReactNode[], key: string, m: RegExpExecArray) => ReactNode }> = [
+      { re: /\[quote\]([\s\S]*?)\[\/quote\]/, wrap: (inner, key) => <span key={key} className="my-1 block border-l-4 border-violet-400/70 bg-white/5 px-3 py-2 italic text-white/85">{inner}</span> },
+      { re: /(?:^|\n)> ([^\n]+)/, wrap: (inner, key) => <span key={key} className="my-1 block border-l-4 border-violet-400/70 bg-white/5 px-3 py-2 italic text-white/85">{inner}</span> },
+      { re: /\[h1\]([\s\S]*?)\[\/h1\]/, wrap: (inner, key) => <span key={key} className="block text-[1.7em] font-extrabold leading-tight">{inner}</span> },
+      { re: /\[h2\]([\s\S]*?)\[\/h2\]/, wrap: (inner, key) => <span key={key} className="block text-[1.4em] font-bold leading-tight">{inner}</span> },
+      { re: /\[h3\]([\s\S]*?)\[\/h3\]/, wrap: (inner, key) => <span key={key} className="block text-[1.18em] font-bold leading-snug">{inner}</span> },
+      { re: /(?:^|\n)### ([^\n]+)/, wrap: (inner, key) => <span key={key} className="block text-[1.18em] font-bold leading-snug">{inner}</span> },
+      { re: /(?:^|\n)## ([^\n]+)/, wrap: (inner, key) => <span key={key} className="block text-[1.4em] font-bold leading-tight">{inner}</span> },
+      { re: /(?:^|\n)# ([^\n]+)/, wrap: (inner, key) => <span key={key} className="block text-[1.7em] font-extrabold leading-tight">{inner}</span> },
+    ]
+    const restPatterns: Array<{ re: RegExp; wrap: (inner: ReactNode[], key: string, m: RegExpExecArray) => ReactNode }> = [
       { re: /\[font=(serif|mono|display|hand|rounded)\]([\s\S]*?)\[\/font\]/, wrap: (inner, key, m) => <span key={key} style={FONT_STYLES[m[1]]}>{inner}</span> },
       { re: /\[color=(violet|pink|amber|green|sky|red|white|gray)\]([\s\S]*?)\[\/color\]/, wrap: (inner, key, m) => <span key={key} style={{ color: COLOR_STYLES[m[1]] }}>{inner}</span> },
       { re: /\[size=(small|normal|large|huge)\]([\s\S]*?)\[\/size\]/, wrap: (inner, key, m) => <span key={key} style={{ fontSize: SIZE_STYLES[m[1]] }}>{inner}</span> },
@@ -114,6 +124,7 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
       { re: /\*([^\*\n]+)\*/, wrap: (inner, key) => <em key={key} className="italic">{inner}</em> },
       { re: /_([^_\n]+)_/, wrap: (inner, key) => <em key={key} className="italic">{inner}</em> },
     ]
+    patterns.push(...restPatterns)
     let best: { index: number; match: RegExpExecArray; pattern: typeof patterns[number] } | null = null
     for (const pattern of patterns) {
       const match = pattern.re.exec(chunk)
