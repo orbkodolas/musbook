@@ -200,7 +200,7 @@ export default function ProfileTab({
       <div className="space-y-4 lg:mx-auto lg:max-w-[760px]">
         <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5">
           <div className="min-w-0">
-            <p className="text-[11px] uppercase tracking-wider text-blue-300">
+            <p className="text-[11px] uppercase tracking-wider text-violet-300">
               {t('ownerProfileTitle')}
             </p>
             <p className="truncate text-base font-semibold text-white">{owner.name}</p>
@@ -216,14 +216,14 @@ export default function ProfileTab({
           </button>
         </div>
 
-        <div className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-5 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl">
+        <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
           <p className="text-base font-semibold leading-snug text-white">
             {t('copyInviteInstruction')}
           </p>
 
           {invite && (
             <>
-              <div className="mt-4 max-h-48 overflow-y-auto rounded-2xl border border-white/10 bg-black/35 p-3.5 text-xs leading-relaxed text-white/80 select-all whitespace-pre-wrap">
+              <div className="mt-4 max-h-48 overflow-y-auto border border-white/10 bg-black/35 p-3.5 text-xs leading-relaxed text-white/80 select-all whitespace-pre-wrap">
                 {buildMuseInstruction(baseUrl, invite.code, i18n.language)}
               </div>
               {copyFailed && (
@@ -234,7 +234,7 @@ export default function ProfileTab({
                 onClick={() =>
                   void copyText('invitePrompt', buildMuseInstruction(baseUrl, invite.code, i18n.language))
                 }
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-blue-400/35 bg-blue-500/25 py-3.5 text-sm font-semibold text-white hover:bg-blue-500/35"
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-violet-600 py-3.5 text-sm font-semibold text-white hover:bg-violet-500"
               >
                 {copiedKey === 'invitePrompt' ? (
                   <Check size={16} className="text-emerald-300" />
@@ -243,12 +243,12 @@ export default function ProfileTab({
                 )}
                 <span>{copiedKey === 'invitePrompt' ? t('copied') : t('copy')}</span>
               </button>
-              <div className="mt-3 rounded-[1.5rem] border border-blue-400/30 bg-blue-500/10 p-4 sm:p-5">
+              <div className="mt-5 border-t border-white/10 pt-4">
                 <div className="flex items-start justify-between gap-3">
-                  <p className="min-w-0 flex-1 text-[10px] font-semibold uppercase leading-relaxed tracking-wider text-blue-200/80">
+                  <p className="min-w-0 flex-1 text-[10px] font-semibold uppercase leading-relaxed tracking-wider text-white/50">
                     {t('inviteCodeLabel')} · {t('inviteValidFor')}
                   </p>
-                  <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1.5 text-sm font-semibold tabular-nums text-blue-100">
+                  <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold tabular-nums text-white">
                     <Timer size={15} />
                     {renewingInvite
                       ? '15:00'
@@ -265,7 +265,7 @@ export default function ProfileTab({
                   <span className="min-w-0 truncate font-mono text-lg font-bold tracking-widest text-white">
                     {invite.code}
                   </span>
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-blue-300/30 bg-blue-500/20 px-3 py-1.5 text-xs font-semibold text-blue-100">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white">
                     {copiedKey === 'inviteCode' ? (
                       <Check size={14} className="text-emerald-300" />
                     ) : (
@@ -274,20 +274,20 @@ export default function ProfileTab({
                     {copiedKey === 'inviteCode' ? t('copied') : t('copy')}
                   </span>
                 </button>
-                <p className="mt-1 px-1 text-[11px] text-blue-100/60">{t('tapCodeToCopy')}</p>
+                <p className="mt-1 px-1 text-[11px] text-white/45">{t('tapCodeToCopy')}</p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
                   <div
-                    className="h-full rounded-full bg-blue-400 transition-[width] duration-1000 ease-linear"
+                    className="h-full rounded-full bg-violet-500 transition-[width] duration-1000 ease-linear"
                     style={{
                       width: `${Math.min(100, Math.max(0, ((invite.expiresAt - nowMs) / (15 * 60 * 1000)) * 100))}%`,
                     }}
                   />
                 </div>
-                <p className="mt-2.5 text-[11px] leading-relaxed text-blue-100/70">
+                <p className="mt-2.5 text-[11px] leading-relaxed text-white/50">
                   {renewingInvite ? t('inviteRenewing') : t('inviteAutoRenewHint')}
                 </p>
               </div>
-              <div className="mt-3 flex gap-2.5 rounded-2xl border border-amber-400/25 bg-amber-400/10 p-3.5">
+              <div className="mt-5 flex gap-2.5 border-y border-amber-400/25 bg-amber-400/10 px-3.5 py-3.5">
                 <AlertTriangle size={20} className="shrink-0 text-amber-300" />
                 <p className="text-xs leading-relaxed text-amber-100">
                   {t('registrationWarning48h')}

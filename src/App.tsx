@@ -267,6 +267,14 @@ export default function App() {
     )
   }
 
+  if (ownerSession?.legalRequired && ownerToken) {
+    return (
+      <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
+        <LegalGate ownerToken={ownerToken} registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession(ownerToken)} />
+      </main>
+    )
+  }
+
   if ((!ownerToken || !ownerSession) && !readerMode) {
     return (
       <StartScreen
@@ -472,7 +480,6 @@ export default function App() {
         />
       )}
 
-      {ownerSession?.legalRequired && ownerToken && <LegalGate ownerToken={ownerToken} registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={()=>void refreshOwnerSession(ownerToken)} />}
       {exitToastVisible && (
         <div className="fixed bottom-24 left-1/2 z-[80] -translate-x-1/2 whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">
           {t('pressBackAgainToExit')}

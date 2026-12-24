@@ -175,6 +175,9 @@ export function useOwnerSession({
     registrationPending?: boolean
     ownerNameSettings?: OwnerSessionData['ownerNameSettings']
     rulesOutdated?: boolean
+    legalRequired?: boolean
+    legalVersion?: string | null
+    autoStoryApproved?: boolean
     currentRulesVersion?: string
   }) => {
     localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
@@ -191,6 +194,9 @@ export function useOwnerSession({
       friendships: d.friendships || null,
       ownerNameSettings: d.ownerNameSettings,
       rulesOutdated: Boolean(d.rulesOutdated),
+      legalRequired: Boolean(d.legalRequired),
+      legalVersion: d.legalVersion || null,
+      autoStoryApproved: Boolean(d.autoStoryApproved),
       currentRulesVersion: d.currentRulesVersion,
     })
     onLogin(Boolean(d.muse))
