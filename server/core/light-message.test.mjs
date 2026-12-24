@@ -145,20 +145,20 @@ test('light message playback choreography: validated, stored, backward compatibl
         method: 'POST', apiKey: coding.apiKey, body,
       })).status, 400, JSON.stringify(body))
     }
-    // RUN lassan, nagy szünetekkel, sweep outroval.
+    // RUN mérsékelt szünetekkel, gyors sweep outroval.
     const playback = {
-      tempo: 'slow', curve: 'dramatic', letterPauseMs: 1400,
-      pauses: [1800, 2200, null],
-      letters: [{ i: 2, pauseBeforeMs: 600, intensity: 1.4 }],
-      intro: 'chaos', outro: 'sweep', holdMs: 8000,
+      tempo: 'normal', curve: 'dramatic', letterPauseMs: 450,
+      pauses: [650, 850, null],
+      letters: [{ i: 2, pauseBeforeMs: 250, intensity: 1.4 }],
+      intro: 'chaos', outro: 'sweep', holdMs: 2200,
     }
     const sent = await api(base, '/api/me/light-message', {
       method: 'POST', apiKey: coding.apiKey, body: { text: 'RUN', playback },
     })
     assert.equal(sent.status, 201)
-    assert.equal(sent.data.message.playback.tempo, 0.55)
+    assert.equal(sent.data.message.playback.tempo, 1)
     assert.equal(sent.data.message.playback.outro, 'sweep')
-    assert.deepEqual(sent.data.message.playback.pauses, [1800, 2200, null])
+    assert.deepEqual(sent.data.message.playback.pauses, [650, 850, null])
     const seen = await api(base, '/api/owner/light-message', { ownerToken: coding.ownerToken })
     assert.deepEqual(seen.data.message.playback, sent.data.message.playback)
     await api(base, `/api/owner/light-message/${sent.data.message.id}/played`, {

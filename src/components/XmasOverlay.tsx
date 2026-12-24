@@ -713,15 +713,18 @@ function LightMessageShow({
     // Betű utáni szünet: explicit pauses[i] mindent felülír, különben
     // letterPauseMs az időzítési görbe szerint torzítva.
     const pauseAfterSeconds = (i: number) => {
+      // Az utolsó karakter után nincs betűszünet: rögtön a rövid hold
+      // és a záróeffekt következik, nem halmozódik a várakozás.
+      if (i >= chars.length - 1) return 0
       const explicit = pb.pauses?.[i]
       if (explicit != null) return explicit / 1000
-      const base = pb.letterPauseMs ?? (pb.curve || pb.pauses ? 600 : 0)
+      const base = pb.letterPauseMs ?? (pb.curve || pb.pauses ? 320 : 0)
       if (!base) return 0
       const progress = chars.length > 1 ? i / (chars.length - 1) : 0
       const factor =
         pb.curve === 'accelerate' ? 1.7 - progress * 1.3
         : pb.curve === 'decelerate' ? 0.4 + progress * 1.3
-        : pb.curve === 'dramatic' ? 0.7 + progress * progress * 2.4
+        : pb.curve === 'dramatic' ? 0.75 + progress * progress * 1.15
         : pb.curve === 'heartbeat' ? (i % 2 === 0 ? 0.45 : 1.6)
         : 1
       return (base * factor) / 1000
@@ -747,50 +750,50 @@ function LightMessageShow({
           gsap.set(letters[hit.slotIdx], { opacity: 1 })
           gsap.set(halos[hit.slotIdx], { opacity: 0.55 })
         }
-        await wait(7)
+        await wait(3.5)
         if (!cancelled) doneRef.current()
         return
       }
       for (const g of groups) g.style.visibility = 'hidden'
       // 1) Intro effekt a Muse választása szerint, képernyő elsötétül.
       const intro = pb.intro ?? 'chaos'
-      void to(dim, { opacity: 0.93, duration: intro === 'none' ? 0.5 : 1.6, ease: 'power1.inOut' })
+      void to(dim, { opacity: 0.93, duration: intro === 'none' ? 0.4 : 0.9, ease: 'power2.out' })
       if (intro === 'chaos' || intro === 'flicker') {
-        const repeats = intro === 'flicker' ? 8 : 25
+        const repeats = intro === 'flicker' ? 6 : 14
         await Promise.all([
           ...inners.map((el) => to(el, {
-            opacity: () => 0.1 + Math.random() * 0.9, duration: 0.07,
-            repeat: repeats, repeatRefresh: true, ease: 'none', delay: Math.random() * 0.25,
+            opacity: () => 0.05 + Math.random() * 0.95, duration: 0.045,
+            repeat: repeats, repeatRefresh: true, ease: 'none', delay: Math.random() * 0.1,
           })),
           ...halos.map((el) => to(el, {
             opacity: () => Math.random() * 0.95,
-            scale: () => 0.75 + Math.random() * 0.55, duration: 0.09,
-            repeat: Math.round(repeats * 0.76), repeatRefresh: true, ease: 'none', delay: Math.random() * 0.25,
+            scale: () => 0.7 + Math.random() * 0.65, duration: 0.055,
+            repeat: Math.round(repeats * 0.8), repeatRefresh: true, ease: 'none', delay: Math.random() * 0.1,
           })),
         ])
         if (cancelled) return
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.25, duration: 0.75, ease: 'power2.in', stagger: { each: 0.018, from: 'random' } }),
-          to(halos, { opacity: 1, scale: 1.5, duration: 0.75, ease: 'power2.in', stagger: { each: 0.018, from: 'random' } }),
+          to(inners, { opacity: 1, scale: 1.3, duration: 0.38, ease: 'power3.in', stagger: { each: 0.008, from: 'random' } }),
+          to(halos, { opacity: 1, scale: 1.55, duration: 0.38, ease: 'power3.in', stagger: { each: 0.008, from: 'random' } }),
         ])
       } else if (intro === 'wave') {
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.3, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 3, stagger: { each: 0.05, from: 'start' } }),
-          to(halos, { opacity: 0.9, scale: 1.45, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 3, stagger: { each: 0.05, from: 'start' } }),
+          to(inners, { opacity: 1, scale: 1.3, duration: 0.26, ease: 'sine.inOut', yoyo: true, repeat: 3, stagger: { each: 0.028, from: 'start' } }),
+          to(halos, { opacity: 0.9, scale: 1.45, duration: 0.26, ease: 'sine.inOut', yoyo: true, repeat: 3, stagger: { each: 0.028, from: 'start' } }),
         ])
       } else if (intro === 'pulse') {
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.35, duration: 0.5, ease: 'sine.inOut', yoyo: true, repeat: 5 }),
-          to(halos, { opacity: 1, scale: 1.6, duration: 0.5, ease: 'sine.inOut', yoyo: true, repeat: 5 }),
+          to(inners, { opacity: 1, scale: 1.35, duration: 0.28, ease: 'sine.inOut', yoyo: true, repeat: 5 }),
+          to(halos, { opacity: 1, scale: 1.6, duration: 0.28, ease: 'sine.inOut', yoyo: true, repeat: 5 }),
         ])
       } else if (intro === 'sweep') {
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.4, duration: 0.3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.055, from: 'start' } }),
-          to(halos, { opacity: 1, scale: 1.6, duration: 0.3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.055, from: 'start' } }),
+          to(inners, { opacity: 1, scale: 1.4, duration: 0.12, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.018, from: 'start' } }),
+          to(halos, { opacity: 1, scale: 1.6, duration: 0.12, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.018, from: 'start' } }),
         ])
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.4, duration: 0.3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.055, from: 'end' } }),
-          to(halos, { opacity: 1, scale: 1.6, duration: 0.3, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.055, from: 'end' } }),
+          to(inners, { opacity: 1, scale: 1.4, duration: 0.12, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.018, from: 'end' } }),
+          to(halos, { opacity: 1, scale: 1.6, duration: 0.12, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.018, from: 'end' } }),
         ])
       } else {
         await wait(0.6)
@@ -798,8 +801,8 @@ function LightMessageShow({
       if (cancelled) return
       // 2) Minden izzó kikapcsol.
       await Promise.all([
-        to(inners, { opacity: 0.08, scale: 1, duration: 0.4, ease: 'power2.out' }),
-        to(halos, { opacity: 0, scale: 1, duration: 0.4, ease: 'power2.out' }),
+        to(inners, { opacity: 0.08, scale: 1, duration: 0.18, ease: 'power3.out' }),
+        to(halos, { opacity: 0, scale: 1, duration: 0.18, ease: 'power3.out' }),
       ])
       if (cancelled) return
       // 3) Animált felkonferálás: a betűk balról jobbra, hullámban
@@ -808,23 +811,23 @@ function LightMessageShow({
       gsap.set(letters, { opacity: 0, y: -7, scale: 0.7 })
       await Promise.all([
         to(letters, {
-          opacity: 0.38, y: 0, scale: 1, duration: 0.55, ease: 'back.out(2.2)',
-          stagger: { each: 0.045, from: 'start' },
+          opacity: 0.38, y: 0, scale: 1, duration: 0.34, ease: 'back.out(2.2)',
+          stagger: { each: 0.026, from: 'start' },
         }),
         to(inners, {
-          opacity: 0.85, duration: 0.16, ease: 'sine.out', yoyo: true, repeat: 1,
-          stagger: { each: 0.045, from: 'start' },
+          opacity: 0.85, duration: 0.1, ease: 'sine.out', yoyo: true, repeat: 1,
+          stagger: { each: 0.026, from: 'start' },
         }),
         to(halos, {
-          opacity: 0.5, duration: 0.16, ease: 'sine.out', yoyo: true, repeat: 1,
-          stagger: { each: 0.045, from: 'start' },
+          opacity: 0.5, duration: 0.1, ease: 'sine.out', yoyo: true, repeat: 1,
+          stagger: { each: 0.026, from: 'start' },
         }),
       ])
       await Promise.all([
-        to(inners, { opacity: 0.22, duration: 0.35, ease: 'sine.out' }),
-        to(halos, { opacity: 0, duration: 0.35, ease: 'sine.out' }),
+        to(inners, { opacity: 0.22, duration: 0.2, ease: 'sine.out' }),
+        to(halos, { opacity: 0, duration: 0.2, ease: 'sine.out' }),
       ])
-      await wait(0.35)
+      await wait(0.15)
       // 4) Betűnként: a betű saját izzója pislákol, felizzik, a betű
       // az izzó színében kigyullad alatta és égve marad. Ismételt
       // betűnél ugyanaz az izzó villan újra.
@@ -851,8 +854,8 @@ function LightMessageShow({
               to(symbol, { opacity: 1, y: 0, duration: 0.18 * speed, ease: 'power2.out' }),
             ])
             await Promise.all([
-              to(inners, { opacity: 0.22, duration: 0.3 * speed, ease: 'sine.out' }),
-              to(symbol, { opacity: 0.9, duration: 0.3 * speed, ease: 'sine.out' }),
+              to(inners, { opacity: 0.22, duration: 0.16 * speed, ease: 'sine.out' }),
+              to(symbol, { opacity: 0.9, duration: 0.16 * speed, ease: 'sine.out' }),
             ])
           } else {
             await wait(0.4 * speed)
@@ -875,46 +878,46 @@ function LightMessageShow({
         }
         const intensity = override?.intensity ?? 1
         await Promise.all([
-          to(inner, { opacity: 1, scale: 1 + 0.22 * intensity, duration: 0.45 * speed, ease: 'power2.out' }),
-          to(halo, { opacity: Math.min(1, intensity), scale: 1 + 0.45 * intensity, duration: 0.45 * speed, ease: 'power2.out' }),
-          to(letter, { opacity: 1, scale: 1 + 0.28 * intensity, duration: 0.45 * speed, ease: 'power2.out' }),
+          to(inner, { opacity: 1, scale: 1 + 0.22 * intensity, duration: 0.3 * speed, ease: 'power3.out' }),
+          to(halo, { opacity: Math.min(1, intensity), scale: 1 + 0.45 * intensity, duration: 0.3 * speed, ease: 'power3.out' }),
+          to(letter, { opacity: 1, scale: 1 + 0.28 * intensity, duration: 0.3 * speed, ease: 'power3.out' }),
         ])
         if (override?.holdMs) await wait(override.holdMs / 1000)
         await Promise.all([
-          to(inner, { opacity: 0.95, scale: 1.06, duration: 0.3 * speed, ease: 'sine.out' }),
-          to(halo, { opacity: 0.45, scale: 1.1, duration: 0.3 * speed, ease: 'sine.out' }),
-          to(letter, { opacity: 1, scale: 1.18, duration: 0.3 * speed, ease: 'sine.out' }),
+          to(inner, { opacity: 0.95, scale: 1.06, duration: 0.16 * speed, ease: 'sine.out' }),
+          to(halo, { opacity: 0.45, scale: 1.1, duration: 0.16 * speed, ease: 'sine.out' }),
+          to(letter, { opacity: 1, scale: 1.18, duration: 0.16 * speed, ease: 'sine.out' }),
         ])
         await wait(pauseAfterSeconds(i))
       }
       if (cancelled) return
       // 5) Olvasható marad (holdMs), outro effekt, majd minden visszaáll.
-      await wait((pb.holdMs ?? 6000) / 1000)
+      await wait((pb.holdMs ?? 2200) / 1000)
       if (cancelled) return
       const outro = pb.outro ?? 'fade'
       if (outro === 'sweep') {
         // Fény suhan végig az izzókon balról jobbra, aztán vissza.
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.45, duration: 0.28, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.06, from: 'start' } }),
-          to(halos, { opacity: 1, scale: 1.7, duration: 0.28, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.06, from: 'start' } }),
+          to(inners, { opacity: 1, scale: 1.5, duration: 0.1, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.016, from: 'start' } }),
+          to(halos, { opacity: 1, scale: 1.75, duration: 0.1, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.016, from: 'start' } }),
         ])
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.45, duration: 0.28, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.06, from: 'end' } }),
-          to(halos, { opacity: 1, scale: 1.7, duration: 0.28, ease: 'power2.out', yoyo: true, repeat: 1, stagger: { each: 0.06, from: 'end' } }),
+          to(inners, { opacity: 1, scale: 1.5, duration: 0.1, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.016, from: 'end' } }),
+          to(halos, { opacity: 1, scale: 1.75, duration: 0.1, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.016, from: 'end' } }),
         ])
       } else if (outro === 'pulse') {
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.35, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 3 }),
-          to(halos, { opacity: 1, scale: 1.6, duration: 0.45, ease: 'sine.inOut', yoyo: true, repeat: 3 }),
+          to(inners, { opacity: 1, scale: 1.35, duration: 0.24, ease: 'sine.inOut', yoyo: true, repeat: 3 }),
+          to(halos, { opacity: 1, scale: 1.6, duration: 0.24, ease: 'sine.inOut', yoyo: true, repeat: 3 }),
         ])
       } else if (outro === 'wave') {
         await Promise.all([
-          to(inners, { opacity: 1, scale: 1.3, duration: 0.4, ease: 'sine.inOut', yoyo: true, repeat: 1, stagger: { each: 0.05, from: 'center' } }),
-          to(halos, { opacity: 0.9, scale: 1.5, duration: 0.4, ease: 'sine.inOut', yoyo: true, repeat: 1, stagger: { each: 0.05, from: 'center' } }),
+          to(inners, { opacity: 1, scale: 1.3, duration: 0.22, ease: 'sine.inOut', yoyo: true, repeat: 1, stagger: { each: 0.028, from: 'center' } }),
+          to(halos, { opacity: 0.9, scale: 1.5, duration: 0.22, ease: 'sine.inOut', yoyo: true, repeat: 1, stagger: { each: 0.028, from: 'center' } }),
         ])
       }
       if (cancelled) return
-      const fadeDuration = outro === 'none' ? 0.35 : 1.2
+      const fadeDuration = outro === 'none' ? 0.3 : 0.65
       await Promise.all([
         to(dim, { opacity: 0, duration: fadeDuration, ease: 'power1.inOut' }),
         to(letters, { opacity: 0, y: -5, duration: fadeDuration * 0.85, ease: 'power1.inOut', stagger: { each: 0.02, from: 'end' } }),
