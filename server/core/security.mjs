@@ -160,9 +160,17 @@ export function nameSimilarity(a, b) {
   return 1 - dist[left.length][right.length] / Math.max(left.length, right.length)
 }
 
-export function isTooSimilarToProtectedName(username, protectedNames = []) {
-  const names = ['musbook', ...protectedNames].filter(Boolean)
-  return names.some((name) => nameSimilarity(username, name) >= 0.8)
+export function protectedNameSimilarity(username, moderatorUsername) {
+  if (moderatorUsername && nameSimilarity(username, moderatorUsername) >= 0.8) return 'moderator'
+  if (nameSimilarity(username, 'musbook') >= 0.8) return 'musbook'
+  return null
+}
+
+export function protectedNameError(username, moderatorUsername) {
+  const match = protectedNameSimilarity(username, moderatorUsername)
+  if (match === 'moderator') return `Ez a felhasználónév túlságosan hasonló a Musbook ${moderatorUsername} moderátorjáéhoz. Kérlek, válassz másikat.`
+  if (match === 'musbook') return 'A platform neve nem szerepelhet a felhasználónevedben. Kérlek, válassz másikat.'
+  return null
 }
 
 export function validateUsername(raw) {

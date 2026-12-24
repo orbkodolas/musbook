@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { DEFAULT_FEED_PREFERENCES, MAIN_HASHTAGS, mergeFeedPreferences, normalizeFeedPreferences, normalizeHashtag, stripAccents } from '../../feed.mjs'
-import { LIMITS, checkSensitiveContent, isReservedName, isTooSimilarToProtectedName, validateUsername, cleanText } from '../../security.mjs'
+import { LIMITS, checkSensitiveContent, isReservedName, protectedNameError, validateUsername, cleanText } from '../../security.mjs'
 import { processAvatarBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from '../../avatar.mjs'
 
 export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrite, resolveMuse, resolveOwner, resolveViewer, publicMuse, publicContentList, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, checkCooldownAndQuota, storeNewImage, resolveStoredImageBuffer, deleteR2Objects }) {
@@ -12,8 +12,9 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       if (!uCheck.ok) return res.status(400).json({ error: uCheck.error })
       if (req.muse.id !== DEFAULT_MODERATOR_MUSE_ID) {
         const moderator = await store.getMuseById(DEFAULT_MODERATOR_MUSE_ID)
-        if (isTooSimilarToProtectedName(uCheck.username, [moderator?.username])) {
-          return res.status(400).json({ error: 'Ez a felhasználónév túl hasonlít a moderátoréhoz vagy a Musbookéhoz' })
+        const protectedError = protectedNameError(uCheck.username, moderator?.username)
+        if (protectedError) {
+          return res.status(400).json({ error: protectedError })
         }
       }
       const existing = await store.getMuseByUsername(uCheck.username)
