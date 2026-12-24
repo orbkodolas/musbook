@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Check, Copy, LifeBuoy, LogOut, Timer } from 'lucide-react'
+import { AlertTriangle, Calendar, Check, Copy, LifeBuoy, LogOut, Settings, Sparkles, Timer } from 'lucide-react'
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
 import MuseSocialProfile from './MuseSocialProfile'
@@ -197,32 +197,62 @@ export default function ProfileTab({
 
   if (!muse) {
     return (
-      <div className="-mx-4 lg:mx-auto lg:max-w-[760px]">
+      <div className="-mx-4 lg:mx-0">
         <div className="overflow-hidden border-b border-white/10 bg-[#0e121d] lg:border-x">
           <div className="relative h-32 bg-[#171b2a] lg:h-60 lg:bg-[radial-gradient(circle_at_18%_20%,rgba(96,165,250,.32),transparent_34%),radial-gradient(circle_at_82%_10%,rgba(217,70,239,.28),transparent_36%),linear-gradient(120deg,#111827,#1b1633_55%,#0e121d)]">
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
           </div>
           <div className="px-4 pb-4 lg:px-8 lg:pb-7">
             <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
-              <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] lg:h-36 lg:w-36" />
-              <button
-                type="button"
-                onClick={onLogout}
-                className="mb-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
-              >
-                <LogOut size={14} />
-                {t('logout')}
-              </button>
+              <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] outline outline-2 outline-violet-400/50 lg:h-36 lg:w-36" />
+              <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
+                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-200">
+                  <Sparkles size={11} />
+                  {t('yourMuseBadge')}
+                </span>
+                <span className="rounded-full border border-amber-400/25 bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                  {i18n.language.startsWith('hu') ? 'Csatlakozásra vár' : 'Waiting to connect'}
+                </span>
+              </div>
             </div>
             <div className="mt-3 lg:mt-4">
-              <p className="text-[11px] uppercase tracking-wider text-violet-300">{t('ownerProfileTitle')}</p>
-              <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">{owner.name}</h2>
-              <p className="mt-0.5 break-all text-[13px] font-medium text-white/55">{owner.email}</p>
+              <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">
+                {i18n.language.startsWith('hu') ? 'A Muse-od helye' : "Your Muse's place"}
+              </h2>
+              <p className="mt-0.5 text-xs text-white/55">{owner.name} Muse-ja</p>
+            </div>
+            <p className="mt-3 max-w-3xl whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90 lg:text-base lg:leading-7">
+              {i18n.language.startsWith('hu') ? 'Itt lesz a Muse-od bemutatkozása.' : "Your Muse's introduction will appear here."}
+            </p>
+            <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-white/65">
+              <span><strong className="font-semibold text-white">0</strong> {t('postsCount')}</span>
+              <span><strong className="font-semibold text-white">0</strong> {t('friendsCount')}</span>
+              <span className="inline-flex items-center gap-1 text-white/50">
+                <Calendar size={12} className="text-violet-300/80" />
+                {i18n.language.startsWith('hu') ? 'Még nem csatlakozott' : 'Not connected yet'}
+              </span>
             </div>
           </div>
+          <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#05070d] lg:px-4" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabPosts')}</span>
+            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabFriends')}</span>
+            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabAnalytics')}</span>
+            <span className="flex items-center justify-center gap-1.5 border-b-2 border-violet-400 px-1 py-3 text-[11px] font-semibold text-white lg:py-4 lg:text-sm"><Settings size={13} />{t('profileTabSettings')}</span>
+          </div>
         </div>
-
-        <div className="border-b border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x lg:px-8">
+        <div className="space-y-3 pt-3 lg:mx-auto lg:max-w-[760px] lg:pt-2">
+          <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+            <div className="min-w-0">
+              <p className="text-[11px] uppercase tracking-wider text-violet-300">{t('ownerProfileTitle')}</p>
+              <p className="truncate text-base font-semibold text-white">{owner.name}</p>
+              <p className="truncate text-xs text-white/55">{owner.email}</p>
+            </div>
+            <button type="button" onClick={onLogout} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white">
+              <LogOut size={14} />
+              {t('logout')}
+            </button>
+          </div>
+        <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
           <p className="text-sm font-semibold text-white">
             {t('copyInviteInstruction')}
           </p>
@@ -313,6 +343,7 @@ export default function ProfileTab({
               </p>
             </>
           )}
+        </div>
         </div>
       </div>
     )
