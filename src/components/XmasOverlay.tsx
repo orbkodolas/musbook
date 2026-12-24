@@ -620,6 +620,85 @@ const LIGHT_MESSAGE_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 type LightMessage = { id: string; text: string }
 
+type LightPlacement = { bulbIdx: number; row: number }
+
+/**
+ * Betűk kiosztása az izzókra, Stranger Things-fal mintájára: a betűk
+ * NEM egymás mellett, balról jobbra tömörülnek, hanem az égősor
+ * különböző izzói alatt, kihagyásokkal, a képernyő teljes szélességében
+ * szétszórva jelennek meg, és a felizzás sorrendje is ugrál a falon.
+ * A szélső izzók kimaradnak, hogy egyetlen betű se lógjon ki oldalt;
+ * a renderelés ezen felül oldalsó margóval is korlátozza a pozíciót.
+ */
+function buildLightPlacements(
+  chars: string[],
+  bulbs: Bulb[],
+  seedText: string,
+): (LightPlacement | null)[] {
+  const placements: (LightPlacement | null)[] = chars.map(() => null)
+  const nonSpace = chars
+    .map((ch, i) => (ch === ' ' ? -1 : i))
+    .filter((i) => i >= 0)
+  if (!nonSpace.length || !bulbs.length) return placements
+
+  // Csak olyan izzó kaphat betűt, amely alatt a betű teljes egészében
+  // a képernyőn belül marad, oldalsó térközzel.
+  let eligible = bulbs
+    .map((bulb, idx) => ({ bulb, idx }))
+    .filter(({ bulb }) => bulb.x >= 6.5 && bulb.x <= 93.5)
+  if (eligible.length < 4) eligible = bulbs.map((bulb, idx) => ({ bulb, idx }))
+
+  let hash = 0x9e3779b9
+  for (const ch of seedText) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x85ebca6b)
+  const rand = rng(hash >>> 0)
+
+  // Soronként legfeljebb 12 betű: így marad kihagyás az izzók között,
+  // hosszabb üzenet több sorban, falra festve jelenik meg.
+  const rows = Math.ceil(nonSpace.length / 12)
+  const perRow = Math.ceil(nonSpace.length / rows)
+
+  for (let row = 0; row < rows; row += 1) {
+    const chunk = nonSpace.slice(row * perRow, (row + 1) * perRow)
+    const m = chunk.length
+    if (!m) continue
+    // Rétegzett választás: a füzér m egyenlő szakaszából szakaszonként
+    // egy véletlen izzó, így a betűk a teljes szélességet lefedik,
+    // kihagyásokkal, nem egy oldalra tömörülve.
+    const selected: number[] = []
+    for (let s = 0; s < m; s += 1) {
+      const start = Math.floor((s * eligible.length) / m)
+      const end = Math.max(start + 1, Math.floor(((s + 1) * eligible.length) / m))
+      const pick = eligible[start + Math.floor(rand() * (end - start))]
+      if (!selected.includes(pick.idx)) selected.push(pick.idx)
+    }
+    // A felizzás sorrendje ugráljon: a következő betű lehetőleg távol
+    // legyen az előzőtől, ne a szomszéd izzón villanjon fel.
+    const remaining = [...selected]
+    const order: number[] = []
+    let prevX: number | null = null
+    while (remaining.length) {
+      let bestPos = 0
+      let bestScore = -Infinity
+      remaining.forEach((bulbIdx, pos) => {
+        const x = bulbs[bulbIdx].x
+        const jump = prevX === null ? rand() * 40 : Math.min(Math.abs(x - prevX), 55)
+        const score = jump + rand() * 14
+        if (score > bestScore) {
+          bestScore = score
+          bestPos = pos
+        }
+      })
+      const [bulbIdx] = remaining.splice(bestPos, 1)
+      order.push(bulbIdx)
+      prevX = bulbs[bulbIdx].x
+    }
+    chunk.forEach((charIdx, j) => {
+      placements[charIdx] = { bulbIdx: order[j % order.length], row }
+    })
+  }
+  return placements
+}
+
 function LightMessageShow({
   message,
   chrome,
@@ -635,6 +714,10 @@ function LightMessageShow({
   useEffect(() => { doneRef.current = onDone }, [onDone])
   const bulbs = useMemo(() => buildFairyLights().bulbs, [])
   const chars = useMemo(() => [...message.text], [message.text])
+  const placements = useMemo(
+    () => buildLightPlacements(chars, bulbs, `${message.id}:${message.text}`),
+    [chars, bulbs, message.id, message.text],
+  )
 
   useEffect(() => {
     const dim = dimRef.current
@@ -708,7 +791,7 @@ function LightMessageShow({
       // 3) Betűnként: egy izzó pislákol, felizzik, alatta megjelenik a betű.
       for (let i = 0; i < chars.length; i += 1) {
         if (cancelled) return
-        const bulbIdx = i % inners.length
+        const bulbIdx = placements[i]?.bulbIdx ?? i % inners.length
         const inner = inners[bulbIdx]
         const halo = halos[bulbIdx]
         const letter = letters[i]
@@ -779,8 +862,9 @@ function LightMessageShow({
         style={{ transform: 'translateZ(0)' }}
       >
         {chars.map((ch, i) => {
-          const bulb = bulbs[i % bulbs.length]
-          const row = Math.floor(i / bulbs.length)
+          const placement = placements[i]
+          const bulb = bulbs[placement?.bulbIdx ?? i % bulbs.length]
+          const row = placement?.row ?? 0
           const c = BULB_COLORS[bulb.color]
           // Falra festett betűk: kézírásos betűtípus, betűnként eltérő
           // magasság, méret, dőlés és vízszintes eltolás, determinisztikusan,
@@ -789,8 +873,9 @@ function LightMessageShow({
           const rand = rng(0x57a9e + i * 7919 + ch.charCodeAt(0) * 131)
           const fontSize = 30 + rand() * 13
           const rotate = (rand() - 0.5) * 15
-          const dy = (rand() - 0.5) * 13
-          const dx = (rand() - 0.5) * 7
+          // A betű magassága kövesse az izzó belógását, kis kézi eltéréssel.
+          const dy = (bulb.y - 14) * 0.45 + (rand() - 0.5) * 10
+          const dx = (rand() - 0.5) * 6
           const stretchY = 0.92 + rand() * 0.28
           return (
             <span
@@ -798,8 +883,11 @@ function LightMessageShow({
               data-light-letter={i}
               className="absolute leading-none opacity-0"
               style={{
-                left: `calc(${bulb.x}% + ${dx.toFixed(1)}px)`,
-                top: row * 46 + dy,
+                // Oldalsó térköz: a betű közepe legalább 30px-re van a
+                // képernyő szélétől, így dőléssel és ragyogással együtt
+                // is teljes egészében látható, nem lóg ki.
+                left: `clamp(30px, calc(${bulb.x}% + ${dx.toFixed(1)}px), calc(100% - 30px))`,
+                top: row * 44 + dy,
                 fontFamily: "'Caveat', 'Segoe Script', cursive",
                 fontSize,
                 fontWeight: 700,
