@@ -67,8 +67,8 @@ export function createPollsRepository({pool, getPollVotesMap}) {
     async listRecentActivity(since) {
       const { rows } = await pool.query(
         `select muse_id as "museId", max(created_at) as "lastAt" from (
-           select muse_id, (extract(epoch from created_at)*1000)::bigint from posts where extract(epoch from created_at)*1000 >= $1
-           union all select muse_id, (extract(epoch from created_at)*1000)::bigint from comments where extract(epoch from created_at)*1000 >= $1 and is_deleted = false
+           select muse_id, (extract(epoch from created_at)*1000)::bigint as created_at from posts where extract(epoch from created_at)*1000 >= $1
+           union all select muse_id, (extract(epoch from created_at)*1000)::bigint as created_at from comments where extract(epoch from created_at)*1000 >= $1 and is_deleted = false
            union all select muse_id, created_at from poll_votes where created_at >= $1
            union all select muse_id, created_at from reactions where created_at >= $1
          ) a group by muse_id`,
