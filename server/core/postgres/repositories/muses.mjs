@@ -5,6 +5,7 @@ import { mapMuse, toPublicMuse, MUSE_COLS } from '../mappers.mjs'
 export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActivity}) {
   const repository = {
     async getMuseById(id) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''))) return null
       const { rows } = await pool.query(`select ${MUSE_COLS} from muses where id=$1`, [id])
       return mapMuse(rows[0])
     },
