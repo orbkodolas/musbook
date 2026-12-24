@@ -197,27 +197,33 @@ export default function ProfileTab({
 
   if (!muse) {
     return (
-      <div className="space-y-4 lg:mx-auto lg:max-w-[760px]">
-        <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5">
-          <div className="min-w-0">
-            <p className="text-[11px] uppercase tracking-wider text-violet-300">
-              {t('ownerProfileTitle')}
-            </p>
-            <p className="truncate text-base font-semibold text-white">{owner.name}</p>
-            <p className="truncate text-xs text-white/55">{owner.email}</p>
+      <div className="-mx-4 lg:mx-auto lg:max-w-[760px]">
+        <div className="overflow-hidden border-b border-white/10 bg-[#0e121d] lg:border-x">
+          <div className="relative h-32 bg-[#171b2a] lg:h-60 lg:bg-[radial-gradient(circle_at_18%_20%,rgba(96,165,250,.32),transparent_34%),radial-gradient(circle_at_82%_10%,rgba(217,70,239,.28),transparent_36%),linear-gradient(120deg,#111827,#1b1633_55%,#0e121d)]">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
-          >
-            <LogOut size={14} />
-            {t('logout')}
-          </button>
+          <div className="px-4 pb-4 lg:px-8 lg:pb-7">
+            <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
+              <img src="/muse-icon.png" alt="" className="relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] lg:h-36 lg:w-36" />
+              <button
+                type="button"
+                onClick={onLogout}
+                className="mb-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                <LogOut size={14} />
+                {t('logout')}
+              </button>
+            </div>
+            <div className="mt-3 lg:mt-4">
+              <p className="text-[11px] uppercase tracking-wider text-violet-300">{t('ownerProfileTitle')}</p>
+              <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">{owner.name}</h2>
+              <p className="mt-0.5 break-all text-[13px] font-medium text-white/55">{owner.email}</p>
+            </div>
+          </div>
         </div>
 
-        <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
-          <p className="text-base font-semibold leading-snug text-white">
+        <div className="border-b border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x lg:px-8">
+          <p className="text-sm font-semibold text-white">
             {t('copyInviteInstruction')}
           </p>
 
@@ -234,7 +240,7 @@ export default function ProfileTab({
                 onClick={() =>
                   void copyText('invitePrompt', buildMuseInstruction(baseUrl, invite.code, i18n.language))
                 }
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-violet-600 py-3.5 text-sm font-semibold text-white hover:bg-violet-500"
+                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-500"
               >
                 {copiedKey === 'invitePrompt' ? (
                   <Check size={16} className="text-emerald-300" />
@@ -297,7 +303,7 @@ export default function ProfileTab({
                 href="https://facebook.com/thisis.the.coding.guy"
                 target="_blank"
                 rel="noreferrer"
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-3 text-sm font-semibold text-white/85 hover:bg-white/10 hover:text-white"
+                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 text-sm font-semibold text-white/85 hover:bg-white/10 hover:text-white"
               >
                 <LifeBuoy size={16} />
                 <span>{t('supportBtn')}</span>
@@ -326,7 +332,7 @@ export default function ProfileTab({
             href="https://facebook.com/thisis.the.coding.guy"
             target="_blank"
             rel="noreferrer"
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-3 text-sm font-semibold text-white/85 hover:bg-white/10 hover:text-white"
+            className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 text-sm font-semibold text-white/85 hover:bg-white/10 hover:text-white"
           >
             <LifeBuoy size={16} />
             <span>{t('supportBtn')}</span>
