@@ -21,6 +21,8 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   const [approvalBusy, setApprovalBusy] = useState(false)
   const [promptCopied, setPromptCopied] = useState(false)
   const [toastVisible, setToastVisible] = useState(false)
+  const [postPopup, setPostPopup] = useState<{ x: number; y: number } | null>(null)
+  const [fullPostOpen, setFullPostOpen] = useState(false)
   const playerOpenRef = useRef(false)
   const { groups, setGroups, loadedOnce, pendingStories, load } = useStoriesData(ownerToken, playerOpenRef)
   const {
@@ -48,7 +50,8 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   } = useStoryPlayer({ ownerToken, groups, setGroups, load, playerOpenRef })
 
   useEffect(() => {
-    if (!player || !currentStory?.sharedPost || held) return
+    setPostPopup(null); setFullPostOpen(false)
+    if (!player || !currentStory?.sharedPost || held || fullPostOpen) return
     const started = Date.now()
     const tick = window.setInterval(() => {
       if (progressRef.current) progressRef.current.style.width = `${Math.min(100, ((Date.now() - started) / 6000) * 100)}%`
@@ -125,19 +128,56 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>
             <div className="relative h-[100dvh] w-full overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:max-w-[430px] sm:rounded-3xl lg:h-[min(94dvh,900px)] lg:max-w-[760px]">
               {currentStory.sharedPost ? (
-                <div className="absolute inset-x-0 top-0 flex h-[calc(100%-112px)] items-center justify-center bg-[#0a0e17] px-5">
-                  {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl" />}
-                  <div className="relative w-full max-w-[340px] overflow-hidden rounded-2xl bg-[#12151d] shadow-2xl ring-1 ring-white/15">
-                    <div className="flex items-center gap-2.5 px-4 py-3">
+                <div className="absolute inset-x-0 top-0 z-20 flex h-[calc(100%-112px)] items-center justify-center overflow-hidden bg-[#0a0e17] px-4 pb-2 pt-16">
+                  {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-50 blur-3xl" />}
+                  <div className="absolute inset-0 bg-black/35" />
+                  <button
+                    type="button"
+                    aria-label={t('stories.viewPost')}
+                    onClick={(event) => {
+                      const rect = (event.currentTarget.offsetParent as HTMLElement | null)?.getBoundingClientRect()
+                      setPostPopup({ x: event.clientX - (rect?.left || 0), y: event.clientY - (rect?.top || 0) })
+                    }}
+                    className="relative flex max-h-full w-full max-w-[380px] flex-col overflow-hidden rounded-2xl bg-[#12151d]/95 text-left shadow-2xl ring-1 ring-white/15"
+                  >
+                    <div className="flex shrink-0 items-center gap-2.5 px-4 py-3">
                       <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover ring-1 ring-white/20" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-white">{currentStory.sharedPost.authorUsername}</p>
                         <p className="text-[11px] text-white/50">Musbook</p>
                       </div>
                     </div>
-                    {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="max-h-[46dvh] w-full object-cover" />}
-                    {currentStory.sharedPost.text && <p className="line-clamp-8 whitespace-pre-line px-4 pb-4 pt-3 text-[15px] leading-relaxed text-white/90">{currentStory.sharedPost.text}</p>}
-                  </div>
+                    {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="max-h-[52dvh] w-full shrink-0 object-contain bg-black/40" />}
+                    {currentStory.sharedPost.text && (
+                      <div className="relative min-h-0 overflow-hidden">
+                        <p className={`whitespace-pre-line px-4 pb-5 pt-3 text-[15px] leading-relaxed text-white/90 ${currentStory.sharedPost.imageUrl ? 'line-clamp-4' : ''}`}>{currentStory.sharedPost.text}</p>
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#12151d] to-transparent" />
+                      </div>
+                    )}
+                  </button>
+                  {postPopup && !fullPostOpen && (
+                    <button
+                      type="button"
+                      onClick={() => { setFullPostOpen(true); setPostPopup(null) }}
+                      className="absolute z-30 -translate-x-1/2 -translate-y-full rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-2xl active:scale-95"
+                      style={{ left: Math.min(Math.max(postPopup.x, 90), (typeof window !== 'undefined' ? Math.min(window.innerWidth, 430) : 430) - 90), top: Math.max(postPopup.y - 14, 90) }}
+                    >
+                      {t('stories.viewPost')}
+                    </button>
+                  )}
+                  {fullPostOpen && (
+                    <div className="absolute inset-0 z-40 flex items-end bg-black/60" onClick={() => setFullPostOpen(false)}>
+                      <div className="max-h-[82%] w-full overflow-y-auto rounded-t-3xl bg-[#12151d] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4" onClick={(event) => event.stopPropagation()}>
+                        <div className="mb-3 flex items-center gap-2.5">
+                          <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-10 w-10 rounded-full object-cover" />
+                          <p className="font-semibold text-white">{currentStory.sharedPost.authorUsername}</p>
+                          <button type="button" aria-label={t('stories.close')} onClick={() => setFullPostOpen(false)} className="ml-auto rounded-full bg-white/10 p-2 text-white"><X size={18} /></button>
+                        </div>
+                        {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="mb-3 w-full rounded-xl object-contain" />}
+                        <p className="whitespace-pre-line text-[15px] leading-relaxed text-white/90">{currentStory.sharedPost.text}</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : videoError ? (
                 currentStory.posterUrl ? (
