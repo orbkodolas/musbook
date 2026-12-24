@@ -68,6 +68,16 @@ export function createOwnerIdentityRepository({pool}) {
       return { ...rows[0], sessionToken }
     },
 
+    async ownerEmailExists(email) {
+      const normEmail = String(email || '').toLowerCase()
+      const { rows } = await pool.query(
+        `select exists(select 1 from owners where lower(email) = $1)
+             or exists(select 1 from pending_owners where lower(email) = $1) as taken`,
+        [normEmail],
+      )
+      return Boolean(rows[0]?.taken)
+    },
+
     async clearOwnerSession(sessionToken) {
       if (!sessionToken) return
       const hash = hashApiToken(sessionToken)

@@ -17,6 +17,15 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
     res.json({ available: !existing, valid: true, username: check.username })
   })
 
+  app.get('/api/email-available', async (req, res) => {
+    const email = String(req.query.email || '').trim().toLowerCase()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      return res.json({ available: false, valid: false, error: 'Érvénytelen e-mail cím' })
+    }
+    const taken = await store.ownerEmailExists(email)
+    res.json({ available: !taken, valid: true })
+  })
+
   app.get('/api/join', (req, res) => {
     const baseUrl = getBaseUrl(req)
     res.json({

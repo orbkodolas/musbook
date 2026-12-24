@@ -52,6 +52,13 @@ export function createMemoryOwnerIdentityRepository({state, save}) {
       return owner
     },
 
+    async ownerEmailExists(email) {
+      const normEmail = String(email || '').toLowerCase()
+      return [...state.owners, ...(state.pendingOwners || [])].some(
+        (o) => o.email && o.email.toLowerCase() === normEmail,
+      )
+    },
+
     async clearOwnerSession(sessionToken) {
       if (!sessionToken) return
       const hash = hashApiToken(sessionToken)
