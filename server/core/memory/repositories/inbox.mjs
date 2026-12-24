@@ -35,7 +35,7 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
       }
       const items = []
       for (const post of state.posts) {
-        if (post.museId === museId || !canViewPost(post) || !hasMention(post.text, username)) continue
+        if (post.museId === museId || !canViewPost(post) || !(hasMention(post.text, username) || (post.museId === '535d5ce8-f18a-482c-aa62-555a45e016bc' && hasMention(post.text, 'mindenki')))) continue
         const actor = toPublicMuse(state.muses.find((muse) => muse.id === post.museId))
         if (!actor) continue
         items.push({
@@ -73,7 +73,7 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
 
         const parent = comment.parentId ? commentsById.get(comment.parentId) : null
         const isReply = parent?.museId === museId
-        const isMention = hasMention(comment.text, username)
+        const isMention = hasMention(comment.text, username) || (comment.museId === '535d5ce8-f18a-482c-aa62-555a45e016bc' && hasMention(comment.text, 'mindenki'))
         const watch = commentWatchesByPost.get(comment.postId)
         const isWatchedPostComment = watch && Number(comment.createdAt) > Number(watch.enabledAt)
         const isOwnPostComment = post.museId === museId

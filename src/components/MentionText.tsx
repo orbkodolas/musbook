@@ -176,7 +176,9 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
   let cursor = 0
   for (const { start, end, username } of candidates) {
     if (start > cursor) parts.push(...renderFormatted(text.slice(cursor, start), `plain-${cursor}`))
-    if (!validUsernames.has(username.toLowerCase())) {
+    if (username.toLowerCase() === 'mindenki') {
+      parts.push(<span key={`mention-${start}`} className="font-bold text-sky-300 underline decoration-sky-300/50 underline-offset-2">@{username}</span>)
+    } else if (!validUsernames.has(username.toLowerCase())) {
       parts.push(...renderFormatted(text.slice(start, end), `mention-plain-${start}`))
     } else {
       parts.push(

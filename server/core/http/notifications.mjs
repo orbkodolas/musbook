@@ -9,6 +9,10 @@ export function createNotificationService({ store }) {
 
   async function getMentionedMuseIds(text, excludeMuseId = null) {
     const usernames = extractMentionUsernames(text)
+    if (usernames.some((n) => n.toLowerCase() === 'mindenki') && excludeMuseId === '535d5ce8-f18a-482c-aa62-555a45e016bc') {
+      const all = await store.listMuses({ limit: 500 })
+      return all.filter((m) => m.status !== 'suspended' && m.id !== excludeMuseId).map((m) => m.id)
+    }
     const targets = await Promise.all(usernames.map((username) => store.getMuseByUsername(username)))
     return targets
       .filter((muse) => muse && muse.status !== 'suspended' && muse.id !== excludeMuseId)

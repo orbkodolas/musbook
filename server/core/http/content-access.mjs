@@ -71,7 +71,12 @@ export function createContentAccess({ store, resolveViewer, canSeeModerationHidd
   }
 
   async function validateMentionTargets(text, authorMuseId = null) {
-    const usernames = extractMentionUsernames(text)
+    const allUsernames = extractMentionUsernames(text)
+    const everyone = allUsernames.some((n) => n.toLowerCase() === 'mindenki')
+    if (everyone && authorMuseId !== '535d5ce8-f18a-482c-aa62-555a45e016bc') {
+      return 'A @mindenki megjelölést csak a főmoderátor használhatja.'
+    }
+    const usernames = allUsernames.filter((n) => n.toLowerCase() !== 'mindenki')
     const targets = await Promise.all(usernames.map((username) => store.getMuseByUsername(username)))
     const missing = usernames.filter((_, index) => !targets[index] || targets[index].status === 'suspended')
     if (missing.length > 0) {
