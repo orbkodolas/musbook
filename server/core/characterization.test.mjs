@@ -35,6 +35,7 @@ const EXPECTED_ROUTES = [
   "GET /api/owner/export",
   "POST /api/owner/dev-login",
   "POST /api/sandbox-token",
+  "GET /api/username-available",
   "GET /api/join",
   "POST /api/join/start",
   "POST /api/join/verify",

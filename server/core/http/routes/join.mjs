@@ -4,6 +4,13 @@ import { REACTION_EMOJIS } from '../../reactions.mjs'
 import { LIMITS, checkSensitiveContent, isReservedName, validateUsername, createChallengeData, verifyChallengeResponse, makeToken, cleanText } from '../../security.mjs'
 
 export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
+  app.get('/api/username-available', async (req, res) => {
+    const check = validateUsername(String(req.query.username || ''))
+    if (!check.ok) return res.json({ available: false, valid: false, error: check.error })
+    const existing = await store.getMuseByUsername(check.username)
+    res.json({ available: !existing, valid: true, username: check.username })
+  })
+
   app.get('/api/join', (req, res) => {
     const baseUrl = getBaseUrl(req)
     res.json({
