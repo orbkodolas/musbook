@@ -182,7 +182,7 @@ function rng(seed: number) {
    láncgörbe-szerűen belóg, az izzók kis foglalattal lógnak rajta,
    üvegtestük csepp alakú, körülöttük lágy, szabálytalan fényudvar. */
 
-type Bulb = { x: number; y: number; tilt: number; scale: number; color: number }
+type Bulb = { x: number; y: number; tilt: number; scale: number; color: number; halo: number }
 
 /**
  * Klasszikus színes fényfüzér: minden izzó más színben ég.
@@ -202,10 +202,12 @@ const BULB_COLORS = [
 function buildFairyLights(seed = 20261224, colorOffset = 0) {
     const rand = rng(seed)
     // Rögzítési pontok szabálytalan távolságban és magasságban.
-    const anchors = [0, 15.5, 33, 50.5, 68, 85.5, 100].map((x, i) => ({
-      x,
-      y: i === 0 || i === 6 ? 1 : 1 + rand() * 2.5,
-      sag: 11 + rand() * 7,
+    // Rögzítési pontok szándékosan szabálytalanok: nem egyforma közök,
+    // nem egyforma belógás, különben gépiesen szabályos a füzér.
+    const anchors = [0, 13.5, 31, 47.5, 66, 84, 100].map((x, i) => ({
+      x: i === 0 || i === 6 ? x : x + (rand() - 0.5) * 4.5,
+      y: i === 0 || i === 6 ? 0.5 + rand() * 1.5 : 0.5 + rand() * 4,
+      sag: 8 + rand() * 11,
     }))
     let d = `M0,${anchors[0].y}`
     const list: Bulb[] = []
@@ -218,7 +220,7 @@ function buildFairyLights(seed = 20261224, colorOffset = 0) {
       // Izzók az ív mentén, szabálytalan közökkel (parabola-közelítés).
       const n = 3 + Math.floor(rand() * 2)
       for (let k = 0; k < n; k += 1) {
-        const t = (k + 0.5 + (rand() - 0.5) * 0.35) / n
+        const t = Math.min(0.96, Math.max(0.04, (k + 0.5 + (rand() - 0.5) * 0.62) / n))
         const x = a.x + (b.x - a.x) * t
         const y =
           (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * (Math.max(a.y, b.y) + a.sag * 2) + t * t * b.y
@@ -228,8 +230,9 @@ function buildFairyLights(seed = 20261224, colorOffset = 0) {
         list.push({
           x,
           y,
-          tilt: Math.max(-16, Math.min(16, slope * 0.55)) + (rand() - 0.5) * 7,
-          scale: 0.85 + rand() * 0.35,
+          tilt: Math.max(-20, Math.min(20, slope * 0.55)) + (rand() - 0.5) * 11,
+          scale: 0.78 + rand() * 0.5,
+          halo: 0.8 + rand() * 0.45,
           // Szomszédos izzók sosem azonos színűek: sorban halad a paletta.
           color: (list.length + colorOffset) % BULB_COLORS.length,
         })
@@ -305,17 +308,22 @@ function FairyLights({
           {bulbs.map((b, i) => {
             if (i % 3 !== group) return null
             const c = BULB_COLORS[b.color]
-            const size = 30 * b.scale
+            // A fény az izzószál magjából szóródik: az udvar középpontja
+            // pontosan a mag (foglalat + üvegtest közepe), a fényerő
+            // gyorsan, fordított négyzetes jelleggel esik, nem nagy
+            // egyenletes folt ül az izzó körül.
+            const size = 23 * b.scale * b.halo
+            const coreY = b.y + 8.7 * b.scale
             return (
               <span
                 key={i}
                 className="absolute rounded-full"
                 style={{
                   left: `calc(${b.x}% - ${size / 2}px)`,
-                  top: b.y - 6 * b.scale,
+                  top: coreY - size / 2,
                   width: size,
                   height: size,
-                  background: `radial-gradient(circle, rgba(${c.rgb},0.5) 0%, rgba(${c.rgb},0.22) 42%, rgba(${c.rgb},0) 72%)`,
+                  background: `radial-gradient(circle at 50% 50%, rgba(${c.rgb},0.55) 0%, rgba(${c.rgb},0.3) 16%, rgba(${c.rgb},0.13) 36%, rgba(${c.rgb},0.04) 62%, rgba(${c.rgb},0) 100%)`,
                 }}
               />
             )
@@ -326,7 +334,8 @@ function FairyLights({
           csak lejátszáskor izzanak fel izzónként. */}
       {bulbs.map((b, i) => {
         const c = BULB_COLORS[b.color]
-        const size = 52 * b.scale
+        const size = 34 * b.scale * b.halo
+        const coreY = b.y + 8.7 * b.scale
         return (
           <span
             key={`halo-${i}`}
@@ -334,10 +343,10 @@ function FairyLights({
             className="absolute rounded-full opacity-0"
             style={{
               left: `calc(${b.x}% - ${size / 2}px)`,
-              top: b.y - 14 * b.scale,
+              top: coreY - size / 2,
               width: size,
               height: size,
-              background: `radial-gradient(circle, rgba(${c.rgb},0.85) 0%, rgba(${c.rgb},0.38) 42%, rgba(${c.rgb},0) 72%)`,
+              background: `radial-gradient(circle at 50% 50%, rgba(${c.rgb},0.9) 0%, rgba(${c.rgb},0.48) 15%, rgba(${c.rgb},0.19) 35%, rgba(${c.rgb},0.05) 64%, rgba(${c.rgb},0) 100%)`,
             }}
           />
         )
@@ -379,7 +388,7 @@ function FairyLights({
               height: 10.5,
               borderRadius: '46% 46% 50% 50% / 34% 34% 66% 66%',
               background: `radial-gradient(circle at 50% 62%, ${c.core} 0%, ${c.light} 34%, ${c.mid} 68%, ${c.edge} 100%)`,
-              boxShadow: `inset -1px -2px 3px rgba(0,0,0,0.35), inset 1px 2px 2px rgba(255,255,255,0.75), 0 0 6px 1px rgba(${c.rgb},0.55)`,
+              boxShadow: `inset -1px -2px 3px rgba(0,0,0,0.35), inset 1px 2px 2px rgba(255,255,255,0.75), 0 0 4px 0 rgba(${c.rgb},0.5)`,
             }}
           >
             <span
@@ -664,7 +673,7 @@ function LightMessageShow({
         ...halos.map((el) =>
           to(el, {
             opacity: () => Math.random() * 0.95,
-            scale: () => 0.8 + Math.random() * 0.9,
+            scale: () => 0.75 + Math.random() * 0.55,
             duration: 0.09,
             repeat: 19,
             repeatRefresh: true,
@@ -676,8 +685,8 @@ function LightMessageShow({
       if (cancelled) return
       // Egyre erősebben izzanak.
       await Promise.all([
-        to(inners, { opacity: 1, scale: 1.3, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
-        to(halos, { opacity: 1, scale: 2, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
+        to(inners, { opacity: 1, scale: 1.22, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
+        to(halos, { opacity: 1, scale: 1.5, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
       ])
       if (cancelled) return
       // 2) Minden izzó kikapcsol.
@@ -702,7 +711,7 @@ function LightMessageShow({
           if (cancelled) return
           await Promise.all([
             to(inner, { opacity: value, duration: 0.055 * speed, ease: 'none' }),
-            to(halo, { opacity: value, scale: 1.5, duration: 0.055 * speed, ease: 'none' }),
+            to(halo, { opacity: value, scale: 1.18, duration: 0.055 * speed, ease: 'none' }),
             letter
               ? to(letter, { opacity: value * 0.85, duration: 0.055 * speed, ease: 'none' })
               : Promise.resolve(),
@@ -710,22 +719,22 @@ function LightMessageShow({
         }
         // Felizzás és a betű beállása az izzás erejével együtt.
         await Promise.all([
-          to(inner, { opacity: 1, scale: 1.35, duration: 0.5 * speed, ease: 'power2.out' }),
-          to(halo, { opacity: 1, scale: 2.1, duration: 0.5 * speed, ease: 'power2.out' }),
+          to(inner, { opacity: 1, scale: 1.24, duration: 0.5 * speed, ease: 'power2.out' }),
+          to(halo, { opacity: 1, scale: 1.55, duration: 0.5 * speed, ease: 'power2.out' }),
           letter
             ? to(letter, { opacity: 1, duration: 0.5 * speed, ease: 'power2.out' })
             : Promise.resolve(),
         ])
         await Promise.all([
           to(inner, { opacity: 0.92, scale: 1.08, duration: 0.32 * speed, ease: 'sine.out' }),
-          to(halo, { opacity: 0.55, scale: 1.35, duration: 0.32 * speed, ease: 'sine.out' }),
+          to(halo, { opacity: 0.55, scale: 1.14, duration: 0.32 * speed, ease: 'sine.out' }),
         ])
       }
       if (cancelled) return
       // 4) A teljes üzenet olvasható marad, majd minden visszaáll.
       await Promise.all([
         to(inners, { opacity: 1, duration: 0.8, ease: 'sine.out' }),
-        to(halos, { opacity: 0.75, scale: 1.6, duration: 0.8, ease: 'sine.out' }),
+        to(halos, { opacity: 0.75, scale: 1.28, duration: 0.8, ease: 'sine.out' }),
       ])
       await wait(6)
       if (cancelled) return
@@ -763,19 +772,34 @@ function LightMessageShow({
           const bulb = bulbs[i % bulbs.length]
           const row = Math.floor(i / bulbs.length)
           const c = BULB_COLORS[bulb.color]
+          // Falra festett betűk: kézírásos betűtípus, betűnként eltérő
+          // magasság, méret, dőlés és vízszintes eltolás, determinisztikusan,
+          // hogy újrarendereléskor ne ugráljon. Nem gépiesen egy sorban,
+          // egy méretben állnak, mint a neonfelirat.
+          const rand = rng(0x57a9e + i * 7919 + ch.charCodeAt(0) * 131)
+          const fontSize = 30 + rand() * 13
+          const rotate = (rand() - 0.5) * 15
+          const dy = (rand() - 0.5) * 13
+          const dx = (rand() - 0.5) * 7
+          const stretchY = 0.92 + rand() * 0.28
           return (
             <span
               key={i}
               data-light-letter={i}
-              className="absolute -translate-x-1/2 text-[22px] font-bold leading-none opacity-0"
+              className="absolute leading-none opacity-0"
               style={{
-                left: `${bulb.x}%`,
-                top: row * 34,
+                left: `calc(${bulb.x}% + ${dx.toFixed(1)}px)`,
+                top: row * 46 + dy,
+                fontFamily: "'Caveat', 'Segoe Script', cursive",
+                fontSize,
+                fontWeight: 700,
                 color: c.light,
-                textShadow: `0 0 6px rgba(${c.rgb},0.95), 0 0 18px rgba(${c.rgb},0.65), 0 0 34px rgba(${c.rgb},0.4)`,
+                transform: `translateX(-50%) rotate(${rotate.toFixed(1)}deg) scaleY(${stretchY.toFixed(2)})`,
+                transformOrigin: '50% 60%',
+                textShadow: `1px 1px 0 rgba(0,0,0,0.55), 0 0 3px rgba(${c.rgb},0.9), 0 0 9px rgba(${c.rgb},0.55), 0 0 18px rgba(${c.rgb},0.28)`,
               }}
             >
-              {ch === ' ' ? ' ' : ch}
+              {ch === ' ' ? '\u00a0' : ch}
             </span>
           )
         })}
@@ -804,6 +828,9 @@ export default function XmasOverlay({
   useEffect(() => {
     if (variant !== 'chrome' || !ownerToken || myMuseId !== LIGHT_MESSAGE_MUSE_ID) return
     if (!isXmasActive()) return
+    // A falra festett betűk betűtípusa töltődjön be előre, hogy
+    // lejátszás közben ne cserélődjön a betűkép.
+    void document.fonts?.load("700 32px Caveat").catch(() => {})
     let stopped = false
     const check = async () => {
       if (stopped || playingRef.current || document.hidden) return
