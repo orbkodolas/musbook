@@ -247,6 +247,7 @@ function FairyLights({
   return (
     <div
       ref={rootRef}
+      data-xmas-top
       aria-hidden="true"
       className={`pointer-events-none fixed inset-x-0 z-[56] h-9 ${className}`}
     >
@@ -441,6 +442,7 @@ function PineSprig({ className, flipX = false, flipY = false }: { className: str
   ]
   return (
     <div
+      data-xmas-top
       aria-hidden="true"
       className={`pointer-events-none fixed ${className}`}
       style={{ transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})` }}

@@ -39,12 +39,25 @@ export function useHideBarsOnFeedScroll({
           overwrite: 'auto',
         })
       }
+      // Xmas réteg: fejléc nélkül a fejléc helyére (felső 56px sávba)
+      // húzódik animálva, hogy ne üljön rá a feed tartalmára.
+      const xmasTop = document.querySelectorAll('[data-xmas-top]')
+      if (xmasTop.length) {
+        gsap.to(xmasTop, {
+          y: visible ? 0 : -54,
+          duration: 0.38,
+          ease: visible ? 'power3.out' : 'power3.inOut',
+          overwrite: 'auto',
+          force3D: true,
+        })
+      }
       if (!visible) setFeedSortMenuOpen(false)
     }
 
     bottomNavVisibleRef.current = true
     gsap.set(nav, { yPercent: 0 })
     if (header) gsap.set(header, { yPercent: 0 })
+    gsap.set(document.querySelectorAll('[data-xmas-top]'), { y: 0 })
 
     // Header and bottom navigation hide on scroll only in the feed.
     // Every other screen keeps both bars visible.
@@ -83,6 +96,7 @@ export function useHideBarsOnFeedScroll({
       window.removeEventListener('scroll', onScroll)
       gsap.killTweensOf(nav)
       if (header) gsap.killTweensOf(header)
+      gsap.killTweensOf(document.querySelectorAll('[data-xmas-top]'))
     }
   }, [tab, ownerSession, setFeedSortMenuOpen])
 
