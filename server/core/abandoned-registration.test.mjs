@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { LIMITS } from './security.mjs'
 
@@ -19,7 +19,7 @@ async function seedOwner(store, email) {
 }
 
 test('abandoned cleanup: 47h stays, 49h deleted with related rows, idempotent', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const now = Date.now()
   const fresh = await seedOwner(store, 'fresh@example.hu')
@@ -54,7 +54,7 @@ test('abandoned cleanup: 47h stays, 49h deleted with related rows, idempotent', 
 })
 
 test('abandoned cleanup protects completed muse, legacy email, fresh/active invite', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const now = Date.now()
 
@@ -101,7 +101,7 @@ test('abandoned cleanup protects completed muse, legacy email, fresh/active invi
 })
 
 test('cron endpoint requires CRON_SECRET, fail closed', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -121,7 +121,7 @@ test('cron endpoint requires CRON_SECRET, fail closed', async () => {
       headers: { Authorization: 'Bearer test-secret-1234567890' },
     })
     assert.equal(r.status, 200)
-    assert.deepEqual(await r.json(), { ok: true, deleted: 0, expiredPendingKeys: 0 })
+    assert.deepEqual(await r.json(), { ok: true, deleted: 0, expiredPendingKeys: 0, expiredStories: 0 })
   } finally {
     if (prev === undefined) delete process.env.CRON_SECRET
     else process.env.CRON_SECRET = prev
@@ -130,7 +130,7 @@ test('cron endpoint requires CRON_SECRET, fail closed', async () => {
 })
 
 test('pg store implements transactional cleanup with protections', () => {
-  const source = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const source = readPostgresSource()
   assert.match(source, /async cleanupAbandonedOwners/)
   assert.match(source, /for update of p skip locked/)
   assert.match(source, /from pending_owners p/)

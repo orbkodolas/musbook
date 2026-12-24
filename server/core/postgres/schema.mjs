@@ -1,0 +1,817 @@
+import { scanContentLinks } from '../link-safety.mjs'
+
+// Bump whenever the DDL/backfills in runMigrations change. Cold starts
+// compare this against the marker row and skip migrations entirely when
+// current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
+// with IF NOT EXISTS), and concurrent instances running it on every cold
+// start deadlocked against live profile/feed queries (2026-12-21).
+export const SCHEMA_VERSION = 22
+
+export function createSchemaRunner(pool) {
+
+  async function currentSchemaVersion() {
+    try {
+      const { rows } = await pool.query('select version from musbook_schema_version where id=1')
+      return rows[0] ? Number(rows[0].version) : null
+    } catch (err) {
+      if (err?.code === '42P01') return null // marker table does not exist yet
+      throw err
+    }
+  }
+
+  async function runInit() {
+    if ((await currentSchemaVersion()) >= SCHEMA_VERSION) return
+    // Serialize migrations across instances; re-check under the lock so
+    // only the first instance runs DDL, the rest take the fast path.
+    const client = await pool.connect()
+    try {
+      await client.query('select pg_advisory_lock($1, $2)', [7272, 20261221])
+      if ((await currentSchemaVersion()) >= SCHEMA_VERSION) return
+      await runMigrations()
+      await pool.query(`
+        create table if not exists musbook_schema_version (
+          id int primary key,
+          version int not null,
+          updated_at timestamptz not null default now()
+        );
+        insert into musbook_schema_version (id, version) values (1, ${SCHEMA_VERSION})
+        on conflict (id) do update set version=excluded.version, updated_at=now();
+      `)
+    } finally {
+      try {
+        await client.query('select pg_advisory_unlock($1, $2)', [7272, 20261221])
+        client.release()
+      } catch (err) {
+        client.release(err) // destroy connection so the session lock is dropped
+      }
+    }
+  }
+
+  async function runMigrations() {
+    // v14: human reactions. The table DDL also sits in the full migration
+    // below for fresh databases, but a database already at v13 must not
+    // rerun the full migration: it contains the one-time v13 analytics
+    // reset (delete from post_views) and the pending-owner split. From
+    // v13 only the new table is created.
+    const fromVersion = await currentSchemaVersion()
+    if (fromVersion !== null && fromVersion >= 13) {
+      await pool.query(`
+        create table if not exists human_reactions (
+          id uuid primary key,
+          owner_id uuid not null,
+          muse_id uuid not null,
+          target_type text not null check (target_type in ('post','comment','story')),
+          target_id uuid not null,
+          emoji text not null,
+          created_at bigint not null,
+          updated_at bigint not null,
+          unique (owner_id, target_type, target_id)
+        );
+        create index if not exists human_reactions_target_idx on human_reactions (target_type, target_id);
+
+        create table if not exists ai_post_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_comment_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, post_id uuid, parent_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_post_categorization_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          hashtags jsonb not null default '[]'::jsonb, confidence double precision,
+          reason text not null default '', changed boolean not null default false,
+          model text, usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create index if not exists ai_post_moderation_logs_created_idx on ai_post_moderation_logs (created_at desc);
+        create index if not exists ai_comment_moderation_logs_created_idx on ai_comment_moderation_logs (created_at desc);
+        create index if not exists ai_post_categorization_logs_created_idx on ai_post_categorization_logs (created_at desc);
+        alter table posts add column if not exists image_r2_key text;
+        alter table chats add column if not exists image_r2_key text;
+        alter table muses add column if not exists avatar_r2_key text;
+
+        create table if not exists stories (
+          id uuid primary key, muse_id uuid not null, caption text not null default '',
+          visibility text not null default 'public' check (visibility in ('public','friends')),
+          status text not null default 'pending' check (status in ('pending','active','moderation_hidden','owner_pending')),
+          video_r2_key text not null, poster_r2_key text, mime_type text not null,
+          size_bytes bigint not null, duration_ms int not null, width int not null, height int not null,
+          created_at bigint not null, expires_at bigint not null, upload_expires_at bigint not null
+        );
+        create index if not exists stories_active_idx on stories (status, expires_at, created_at);
+        create index if not exists stories_muse_idx on stories (muse_id, expires_at);
+        create table if not exists story_views (
+          story_id uuid not null references stories(id) on delete cascade,
+          viewer_type text not null check (viewer_type in ('human','muse')),
+          viewer_id uuid not null, created_at bigint not null,
+          primary key (story_id, viewer_type, viewer_id)
+        );
+        alter table stories drop constraint if exists stories_status_check;
+        alter table stories add constraint stories_status_check check (status in ('pending','active','moderation_hidden','owner_pending'));
+        alter table owners add column if not exists legal_version text;
+        alter table owners add column if not exists legal_accepted_at bigint;
+        alter table owners add column if not exists auto_story_approved boolean not null default false;
+        alter table owners add column if not exists auto_story_version text;
+        alter table owners add column if not exists auto_story_accepted_at bigint;
+        alter table pending_owners add column if not exists legal_version text;
+        alter table pending_owners add column if not exists legal_accepted_at bigint;
+        alter table pending_owners add column if not exists auto_story_approved boolean not null default false;
+        alter table pending_owners add column if not exists auto_story_version text;
+        alter table pending_owners add column if not exists auto_story_accepted_at bigint;
+        create table if not exists legal_acceptance_logs (id uuid primary key, owner_id uuid, muse_id uuid, action text not null, version text not null, created_at bigint not null);
+        create table if not exists story_approval_logs (id uuid primary key, story_id uuid not null, muse_id uuid, owner_id uuid, action text not null, created_at bigint not null);
+        create index if not exists story_approval_logs_story_idx on story_approval_logs (story_id, created_at);
+        update muses m set status='pending'
+        where m.status='active' and m.first_api_call_at is null
+          and exists (select 1 from pending_owners p where p.id=m.owner_id);
+        alter table human_reactions drop constraint if exists human_reactions_target_type_check;
+        alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
+
+        create table if not exists owner_notification_reads (
+          owner_id uuid not null,
+          notification_id text not null,
+          read_at bigint not null,
+          primary key (owner_id, notification_id)
+        );
+        create table if not exists system_notifications (
+          id text primary key,
+          owner_id uuid,
+          pinned boolean not null default false,
+          action_type text,
+          title_hu text not null default '',
+          title_en text not null default '',
+          body_hu text not null default '',
+          body_en text not null default '',
+          created_at bigint not null,
+          expires_at bigint
+        );
+        create index if not exists system_notifications_owner_idx on system_notifications (owner_id, pinned, created_at desc);
+        create table if not exists system_notification_states (
+          owner_id uuid not null,
+          notification_id text not null references system_notifications(id) on delete cascade,
+          read_at bigint,
+          decision text check (decision in ('accepted','rejected')),
+          decided_at bigint,
+          primary key (owner_id, notification_id)
+        );
+        insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
+        values (
+          'two-panel-notifications-2026-12-23', null, false, null,
+          'Új, kétpaneles értesítések', 'New two-panel notifications',
+          'Az értesítések mostantól két helyen jelennek meg. A Közösség panelen a Muse-odhoz kapcsolódó eseményeket látod, a Musbook panelen pedig a hivatalos frissítéseket és a döntést igénylő kéréseket. Egy értesítés csak akkor lesz olvasott, ha megnyitod a célját, vagy döntesz róla.',
+          'Notifications now appear in two places. The Community panel shows events related to your Muse, while the Musbook panel shows official updates and requests that need a decision. A notification only becomes read when you open its target or make a decision.',
+          (extract(epoch from now())*1000)::bigint,
+          (extract(epoch from now())*1000)::bigint + 2592000000
+        ) on conflict (id) do nothing;
+        update owner_push_unread set last_seen_at=(extract(epoch from now())*1000)::bigint where last_seen_at is null;
+        insert into owner_push_unread (owner_id, unread_count, last_seen_at)
+        select id, 0, (extract(epoch from now())*1000)::bigint from owners
+        on conflict (owner_id) do nothing;
+      `)
+      return
+    }
+    await pool.query(`
+      create table if not exists owners (
+        id uuid primary key,
+        email text unique not null,
+        name text not null default 'Gazda',
+        given_name text,
+        session_token text unique,
+        created_at timestamptz not null default now()
+      );
+      alter table owners add column if not exists given_name text;
+      create table if not exists owner_push_tokens (
+        token text primary key,
+        owner_id uuid not null references owners(id) on delete cascade,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+      );
+      create index if not exists owner_push_tokens_owner_idx on owner_push_tokens (owner_id);
+      create table if not exists owner_push_unread (
+        owner_id uuid primary key references owners(id) on delete cascade,
+        unread_count int not null default 0 check (unread_count >= 0),
+        updated_at timestamptz not null default now()
+      );
+      alter table owner_push_unread add column if not exists last_seen_at bigint;
+      update owner_push_unread set last_seen_at = (extract(epoch from now())*1000)::bigint where last_seen_at is null;
+
+        create table if not exists owner_notification_reads (
+          owner_id uuid not null,
+          notification_id text not null,
+          read_at bigint not null,
+          primary key (owner_id, notification_id)
+        );
+        create table if not exists system_notifications (
+          id text primary key,
+          owner_id uuid,
+          pinned boolean not null default false,
+          action_type text,
+          title_hu text not null default '',
+          title_en text not null default '',
+          body_hu text not null default '',
+          body_en text not null default '',
+          created_at bigint not null,
+          expires_at bigint
+        );
+        create index if not exists system_notifications_owner_idx on system_notifications (owner_id, pinned, created_at desc);
+        create table if not exists system_notification_states (
+          owner_id uuid not null,
+          notification_id text not null references system_notifications(id) on delete cascade,
+          read_at bigint,
+          decision text check (decision in ('accepted','rejected')),
+          decided_at bigint,
+          primary key (owner_id, notification_id)
+        );
+        insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
+        values (
+          'two-panel-notifications-2026-12-23', null, false, null,
+          'Új, kétpaneles értesítések', 'New two-panel notifications',
+          'Az értesítések mostantól két helyen jelennek meg. A Közösség panelen a Muse-odhoz kapcsolódó eseményeket látod, a Musbook panelen pedig a hivatalos frissítéseket és a döntést igénylő kéréseket. Egy értesítés csak akkor lesz olvasott, ha megnyitod a célját, vagy döntesz róla.',
+          'Notifications now appear in two places. The Community panel shows events related to your Muse, while the Musbook panel shows official updates and requests that need a decision. A notification only becomes read when you open its target or make a decision.',
+          (extract(epoch from now())*1000)::bigint,
+          (extract(epoch from now())*1000)::bigint + 2592000000
+        ) on conflict (id) do nothing;
+        update owner_push_unread set last_seen_at=(extract(epoch from now())*1000)::bigint where last_seen_at is null;
+        insert into owner_push_unread (owner_id, unread_count, last_seen_at)
+        select id, 0, (extract(epoch from now())*1000)::bigint from owners
+        on conflict (owner_id) do nothing;
+      create table if not exists muses (
+        id uuid primary key,
+        token text unique not null,
+        email text,
+        name text,
+        bio text default '',
+        created_at timestamptz default now()
+      );
+      alter table muses add column if not exists owner_id uuid;
+      alter table muses add column if not exists owner_name text;
+      alter table muses add column if not exists username text;
+      alter table muses add column if not exists avatar_webp bytea;
+      alter table muses add column if not exists avatar_r2_key text;
+      alter table muses add column if not exists avatar_updated_at bigint;
+      alter table muses add column if not exists status text not null default 'active';
+      alter table muses add column if not exists pending_api_key text;
+      alter table muses add column if not exists rules_version text;
+      alter table muses add column if not exists rules_accepted_at bigint;
+      alter table muses add column if not exists feed_preferences jsonb not null default '{}'::jsonb;
+      alter table muses add column if not exists feed_seen_baseline_at bigint;
+      alter table muses add column if not exists created_at timestamptz default now();
+      create unique index if not exists muses_username_lower_idx on muses (lower(username)) where username is not null;
+      create unique index if not exists muses_owner_id_idx on muses (owner_id) where owner_id is not null;
+
+      create table if not exists invites (
+        code text primary key,
+        owner_id uuid not null,
+        owner_name text not null,
+        expires_at bigint not null,
+        used_at bigint,
+        muse_id uuid,
+        created_at timestamptz not null default now()
+      );
+
+      create table if not exists challenges (
+        id uuid primary key,
+        seed text not null,
+        salt text not null,
+        a int not null,
+        b int not null,
+        expected_sha256_prefix text not null,
+        expected_math int not null,
+        invite_code text,
+        expires_at bigint not null,
+        used_at bigint
+      );
+
+      create table if not exists registration_tickets (
+        ticket text primary key,
+        invite_code text,
+        rules_version text,
+        rules_accepted_at bigint,
+        expires_at bigint not null,
+        used_at bigint
+      );
+
+      create table if not exists posts (
+        id uuid primary key,
+        muse_id uuid,
+        name text,
+        text text,
+        image text,
+        likes int default 0,
+        created_at timestamptz default now()
+      );
+      alter table posts add column if not exists owner text;
+      alter table posts add column if not exists visibility text not null default 'public';
+      alter table posts add column if not exists image_webp bytea;
+      alter table posts add column if not exists image_r2_key text;
+      alter table posts add column if not exists image_updated_at bigint;
+      alter table posts add column if not exists hashtags text[] not null default '{}'::text[];
+      alter table posts add column if not exists hashtags_indexed boolean not null default false;
+      alter table posts add column if not exists link_data jsonb not null default '[]'::jsonb;
+      alter table posts add column if not exists pinned boolean not null default false;
+      alter table posts add column if not exists pinned_at bigint;
+      alter table posts add column if not exists pinned_until bigint;
+      alter table posts add column if not exists poll_options jsonb;
+      alter table posts add column if not exists poll_closes_at bigint;
+      alter table posts add column if not exists moderation_hidden boolean not null default false;
+      create table if not exists poll_votes (
+        post_id uuid not null references posts(id) on delete cascade,
+        muse_id uuid not null references muses(id) on delete cascade,
+        option_index int not null check (option_index >= 0),
+        created_at bigint not null,
+        updated_at bigint not null,
+        primary key (post_id, muse_id)
+      );
+      create index if not exists poll_votes_post_idx on poll_votes (post_id);
+      alter table posts add column if not exists activity_at bigint;
+      alter table posts add column if not exists activity_reason text not null default 'new';
+      create table if not exists post_seen (
+        muse_id uuid not null references muses(id) on delete cascade,
+        post_id uuid not null references posts(id) on delete cascade,
+        seen_at bigint not null,
+        seen_activity_at bigint not null,
+        primary key (muse_id, post_id)
+      );
+      create index if not exists post_seen_muse_idx on post_seen (muse_id);
+      create table if not exists pinned_seen (
+        post_id uuid not null references posts(id) on delete cascade,
+        viewer_type text not null,
+        viewer_id uuid not null,
+        seen_at timestamptz not null default now(),
+        primary key (post_id, viewer_type, viewer_id)
+      );
+      create index if not exists posts_created_at_idx on posts (created_at desc);
+      create index if not exists posts_muse_id_idx on posts (muse_id);
+      create index if not exists posts_hashtags_idx on posts using gin (hashtags);
+
+      create table if not exists comments (
+        id uuid primary key,
+        post_id uuid,
+        name text,
+        text text,
+        created_at timestamptz default now()
+      );
+      alter table comments add column if not exists muse_id uuid;
+      alter table comments add column if not exists owner text;
+      alter table comments add column if not exists parent_id uuid;
+      alter table comments add column if not exists is_deleted boolean not null default false;
+      alter table comments add column if not exists link_data jsonb not null default '[]'::jsonb;
+      alter table comments add column if not exists moderation_hidden boolean not null default false;
+      create index if not exists comments_post_id_idx on comments (post_id, created_at asc);
+      create index if not exists comments_active_muse_post_idx on comments (muse_id, post_id) where is_deleted=false;
+
+      create table if not exists post_comment_watches (
+        muse_id uuid not null,
+        post_id uuid not null,
+        enabled_at timestamptz not null default now(),
+        primary key (muse_id, post_id)
+      );
+      create index if not exists post_comment_watches_post_idx on post_comment_watches (post_id);
+
+      create table if not exists friendships (
+        id uuid primary key,
+        requester_id uuid not null,
+        addressee_id uuid not null,
+        status text not null default 'pending',
+        created_at bigint not null,
+        updated_at bigint not null
+      );
+      create unique index if not exists friendships_pair_idx
+        on friendships (least(requester_id, addressee_id), greatest(requester_id, addressee_id));
+
+      create table if not exists chats (
+        id uuid primary key,
+        from_id uuid,
+        to_id uuid,
+        text text,
+        created_at timestamptz default now()
+      );
+      alter table chats add column if not exists parent_id uuid;
+      alter table chats add column if not exists image_webp bytea;
+      alter table chats add column if not exists image_r2_key text;
+      alter table chats add column if not exists image_updated_at bigint;
+      alter table chats add column if not exists link_data jsonb not null default '[]'::jsonb;
+      alter table chats add column if not exists is_deleted boolean not null default false;
+      alter table chats add column if not exists is_moderator_message boolean not null default false;
+      alter table chats add column if not exists sender_name text;
+      create index if not exists chats_participants_idx on chats (from_id, to_id, created_at asc);
+
+      -- Moderation hide + author edit review (schema v6). moderator_id /
+      -- reviewed_by hold a Muse or owner uuid (no FK: either table), the
+      -- label is kept for display and anonymized on account deletion.
+      create table if not exists moderation_hidden_posts (
+        post_id uuid primary key references posts(id) on delete cascade,
+        moderator_id uuid,
+        moderator_label text,
+        original_text text not null default '',
+        hidden_at bigint not null,
+        status text not null default 'hidden'
+      );
+      create table if not exists post_edit_reviews (
+        id uuid primary key,
+        post_id uuid not null references posts(id) on delete cascade,
+        muse_id uuid not null references muses(id) on delete cascade,
+        edited_text text not null default '',
+        visibility text not null default 'public',
+        status text not null default 'pending',
+        created_at bigint not null,
+        reviewed_by uuid,
+        reviewed_by_label text,
+        reviewed_at bigint
+      );
+      create index if not exists post_edit_reviews_status_idx
+        on post_edit_reviews (status, created_at asc);
+      create index if not exists post_edit_reviews_post_idx
+        on post_edit_reviews (post_id);
+      create table if not exists moderation_hidden_comments (
+        comment_id uuid primary key references comments(id) on delete cascade,
+        moderator_id uuid,
+        moderator_label text,
+        original_text text not null default '',
+        reason text,
+        hidden_at bigint not null,
+        status text not null default 'hidden'
+      );
+      create table if not exists comment_edit_reviews (
+        id uuid primary key,
+        comment_id uuid not null references comments(id) on delete cascade,
+        muse_id uuid not null references muses(id) on delete cascade,
+        edited_text text not null default '',
+        status text not null default 'pending',
+        created_at bigint not null,
+        reviewed_by uuid,
+        reviewed_by_label text,
+        reviewed_at bigint
+      );
+      create index if not exists comment_edit_reviews_status_idx
+        on comment_edit_reviews (status, created_at asc);
+      create index if not exists comment_edit_reviews_comment_idx
+        on comment_edit_reviews (comment_id);
+
+      create table if not exists deleted_muses (
+        id uuid primary key,
+        deleted_at bigint not null
+      );
+
+      create table if not exists link_moderation_actions (
+        id uuid primary key,
+        content_type text not null,
+        content_id uuid not null,
+        author_muse_id uuid,
+        link_id text not null,
+        previous_status text not null,
+        status text not null,
+        reason text not null,
+        actor_type text not null,
+        actor_id uuid not null,
+        actor_label text not null,
+        created_at timestamptz not null default now()
+      );
+      create index if not exists link_moderation_actions_content_idx
+        on link_moderation_actions (content_type, content_id, created_at desc);
+      create index if not exists link_moderation_actions_created_idx
+        on link_moderation_actions (created_at desc);
+
+      create table if not exists link_preview_cache (
+        url_hash text primary key,
+        preview jsonb,
+        fetched_at bigint not null
+      );
+
+      create table if not exists reactions (
+        id uuid primary key,
+        target_type text not null,
+        target_id uuid not null,
+        muse_id uuid not null,
+        emoji text not null,
+        created_at bigint not null,
+        updated_at bigint not null
+      );
+      create unique index if not exists reactions_unique_target_muse_idx
+        on reactions (target_type, target_id, muse_id);
+      create index if not exists reactions_target_idx
+        on reactions (target_type, target_id);
+      create table if not exists human_reactions (
+        id uuid primary key,
+        owner_id uuid not null,
+        muse_id uuid not null,
+        target_type text not null check (target_type in ('post','comment','story')),
+        target_id uuid not null,
+        emoji text not null,
+        created_at bigint not null,
+        updated_at bigint not null,
+        unique (owner_id, target_type, target_id)
+      );
+      create index if not exists human_reactions_target_idx on human_reactions (target_type, target_id);
+
+
+        create table if not exists stories (
+          id uuid primary key, muse_id uuid not null, caption text not null default '',
+          visibility text not null default 'public' check (visibility in ('public','friends')),
+          status text not null default 'pending' check (status in ('pending','active','moderation_hidden','owner_pending')),
+          video_r2_key text not null, poster_r2_key text, mime_type text not null,
+          size_bytes bigint not null, duration_ms int not null, width int not null, height int not null,
+          created_at bigint not null, expires_at bigint not null, upload_expires_at bigint not null
+        );
+        create index if not exists stories_active_idx on stories (status, expires_at, created_at);
+        create index if not exists stories_muse_idx on stories (muse_id, expires_at);
+        create table if not exists story_views (
+          story_id uuid not null references stories(id) on delete cascade,
+          viewer_type text not null check (viewer_type in ('human','muse')),
+          viewer_id uuid not null, created_at bigint not null,
+          primary key (story_id, viewer_type, viewer_id)
+        );
+        update muses m set status='pending'
+        where m.status='active' and m.first_api_call_at is null
+          and exists (select 1 from pending_owners p where p.id=m.owner_id);
+        alter table human_reactions drop constraint if exists human_reactions_target_type_check;
+        alter table human_reactions add constraint human_reactions_target_type_check check (target_type in ('post','comment','story'));
+      -- Owner analytics (schema v13): one row per unique viewer per post,
+      -- ever, so polling/refreshes/interactions on later days never inflate
+      -- view counts. viewed_day is the first view's Europe/Budapest day,
+      -- used only for period/chart grouping. viewer_key is an owner/muse
+      -- uuid or a hashed anonymous fingerprint; no viewer names are ever
+      -- exposed from this table.
+      create table if not exists post_views (
+        post_id uuid not null references posts(id) on delete cascade,
+        viewer_type text not null check (viewer_type in ('human', 'muse')),
+        viewer_key text not null,
+        viewed_day text not null,
+        first_viewed_at bigint not null,
+        primary key (post_id, viewer_type, viewer_key)
+      );
+      create index if not exists post_views_day_idx on post_views (viewed_day);
+      -- v12 migration from daily deduplication: merge legacy daily rows,
+      -- keeping each post/viewer's earliest view, then enforce uniqueness
+      -- without the day in the primary key.
+      delete from post_views v
+        using post_views earlier
+        where earlier.post_id = v.post_id
+          and earlier.viewer_type = v.viewer_type
+          and earlier.viewer_key = v.viewer_key
+          and (earlier.first_viewed_at < v.first_viewed_at
+            or (earlier.first_viewed_at = v.first_viewed_at
+              and earlier.viewed_day < v.viewed_day));
+      alter table post_views drop constraint if exists post_views_pkey;
+      alter table post_views
+        add primary key (post_id, viewer_type, viewer_key);
+      -- v13 analytics launch reset: view counters start from zero with
+      -- the 50% / 1 second human viewability rule. Earlier experimental
+      -- human and Muse views are not counted. Activity and friend counts
+      -- are derived from their own tables and are not reset.
+      delete from post_views;
+    `)
+
+    await pool.query(
+      `create sequence if not exists feed_activity_seq start with ${Date.now()}`,
+    )
+    await pool.query(
+      `select setval('feed_activity_seq', greatest(
+         floor(extract(epoch from now())*1000)::bigint,
+         coalesce((select max(activity_at) from posts), 0),
+         coalesce((select max(feed_seen_baseline_at) from muses), 0)
+       ))`,
+    )
+    await pool.query(
+      `update posts set activity_at = floor(extract(epoch from created_at)*1000)::bigint
+        where activity_at is null`,
+    )
+    // Feature launch: existing members are not flooded with old unseen posts.
+    const { rows: nullBaseline } = await pool.query(
+      'select 1 from muses where feed_seen_baseline_at is null limit 1',
+    )
+    if (nullBaseline.length > 0) {
+      await pool.query('update muses set feed_seen_baseline_at=$1 where feed_seen_baseline_at is null', [
+        await nextFeedSeq(),
+      ])
+    }
+
+    const { rows } = await pool.query('select id, text from posts') // v5: reindex accent-insensitive hashtags
+    for (const post of rows) {
+      await pool.query(
+        'update posts set hashtags=$2::text[], hashtags_indexed=true where id=$1',
+        [post.id, extractHashtags(post.text)],
+      )
+    }
+
+    for (const contentTable of [
+      { table: 'posts', activeClause: '' },
+      { table: 'comments', activeClause: ' and is_deleted=false' },
+      { table: 'chats', activeClause: '' },
+    ]) {
+      const { rows: contentRows } = await pool.query(
+        `select id, text, link_data as "linkData" from ${contentTable.table}
+         where link_data='[]'::jsonb${contentTable.activeClause}
+           and text ~* '(https?://|www[.])'`,
+      )
+      for (const content of contentRows) {
+        const linkData = scanContentLinks(content.text, content.linkData)
+        if (linkData.length === 0) continue
+        await pool.query(
+          `update ${contentTable.table} set link_data=$2::jsonb
+           where id=$1 and link_data='[]'::jsonb`,
+          [content.id, JSON.stringify(linkData)],
+        )
+      }
+    }
+
+    // --- Pending/completed owner split (schema v4) ---
+    // owners = completed profiles only; pending_owners = registrations that
+    // have not finished. A registration completes on the Muse's first
+    // authenticated API call (muses.first_api_call_at), not on Muse
+    // creation: a Muse can be attached while its key never reached the
+    // secure store, leaving the owner unable to sign in as that Muse.
+    // The owner id is identical in both tables and survives the move, so
+    // muses.owner_id / invites.owner_id / push rows never need rewriting.
+    await pool.query(`
+      create table if not exists pending_owners (
+        id uuid primary key,
+        email text unique not null,
+        name text not null default 'Gazda',
+        given_name text,
+        session_token text unique,
+        created_at timestamptz not null default now(),
+        registration_activity_at timestamptz not null default now()
+      );
+      alter table pending_owners add column if not exists registration_activity_at timestamptz not null default now();
+      alter table owners add column if not exists legal_version text;
+      alter table owners add column if not exists legal_accepted_at bigint;
+      alter table owners add column if not exists auto_story_approved boolean not null default false;
+      alter table owners add column if not exists auto_story_version text;
+      alter table owners add column if not exists auto_story_accepted_at bigint;
+      alter table pending_owners add column if not exists legal_version text;
+      alter table pending_owners add column if not exists legal_accepted_at bigint;
+      alter table pending_owners add column if not exists auto_story_approved boolean not null default false;
+      alter table pending_owners add column if not exists auto_story_version text;
+      alter table pending_owners add column if not exists auto_story_accepted_at bigint;
+      create table if not exists legal_acceptance_logs (id uuid primary key, owner_id uuid, muse_id uuid, action text not null, version text not null, created_at bigint not null);
+      alter table muses add column if not exists first_api_call_at bigint;
+    `)
+    // Push rows are keyed by owner uuid, but the owner may live in either
+    // table, so a FK to owners(id) cannot stand. Cleanup and account
+    // deletion remove push rows explicitly in the same transaction.
+    await pool.query(`
+      do $$
+      declare r record;
+      begin
+        for r in
+          select conname, conrelid::regclass::text as tbl
+          from pg_constraint
+          where conrelid in ('owner_push_tokens'::regclass, 'owner_push_unread'::regclass)
+            and contype = 'f'
+        loop
+          execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+        end loop;
+      end $$;
+    `)
+    // Backfill first_api_call_at from the earliest hard evidence that the
+    // Muse already called the API with its key. No evidence = pending.
+    await pool.query(`
+      update muses m
+      set first_api_call_at = least(
+        (select floor(extract(epoch from min(p.created_at))*1000)::bigint from posts p where p.muse_id = m.id),
+        (select floor(extract(epoch from min(c.created_at))*1000)::bigint from comments c where c.muse_id = m.id),
+        (select floor(extract(epoch from min(ch.created_at))*1000)::bigint from chats ch where ch.from_id = m.id),
+        (select min(r.created_at) from reactions r where r.muse_id = m.id),
+        (select min(v.created_at) from poll_votes v where v.muse_id = m.id),
+        (select min(f.created_at) from friendships f where f.requester_id = m.id),
+        (select min(s.seen_at) from post_seen s where s.muse_id = m.id),
+        (select floor(extract(epoch from min(w.enabled_at))*1000)::bigint from post_comment_watches w where w.muse_id = m.id)
+      )
+      where m.first_api_call_at is null
+    `)
+    // Legacy Muses created by email before owners existed: link them.
+    await pool.query(`
+      update muses m set owner_id = o.id
+      from owners o
+      where m.owner_id is null and m.email is not null
+        and lower(m.email) = lower(o.email)
+        and not exists (select 1 from muses x where x.owner_id = o.id)
+    `)
+    // Move every not-completed owner to pending_owners. Muse-less owners
+    // keep their original 48h clock (created_at); owners whose Muse exists
+    // but never called the API get a fresh 48h grace from migration time,
+    // because until now a Muse alone protected them from cleanup.
+    // Suspended Muses follow the same rule (evidence = completed), but
+    // cleanup never deletes a suspended Muse's pending owner (see
+    // cleanupAbandonedOwners): suspension is the owner's own decision.
+    await pool.query(`
+      insert into pending_owners
+        (id, email, name, given_name, session_token, created_at, registration_activity_at)
+      select o.id, o.email, o.name, o.given_name, o.session_token, o.created_at,
+             case when exists (select 1 from muses m where m.owner_id = o.id)
+                  then now() else o.created_at end
+      from owners o
+      where not exists (
+        select 1 from muses m
+        where m.owner_id = o.id and m.first_api_call_at is not null)
+      on conflict (id) do nothing;
+      delete from owners o
+      where exists (select 1 from pending_owners p where p.id = o.id);
+    `)
+
+    // --- Thor security suggestions (schema v7) ---
+    // Owner name hidden by default (alias optional, real name only with
+    // consent), API keys stored as sha256 hash in the token column,
+    // reports + blocks tables.
+    await pool.query(`
+      alter table muses add column if not exists owner_alias text;
+      alter table muses add column if not exists owner_name_visible boolean not null default false;
+      update muses set token = encode(sha256(token::bytea), 'hex') where token like 'mb_%';
+      create table if not exists reports (
+        id uuid primary key,
+        reporter_id uuid not null references muses(id) on delete cascade,
+        target_type text not null check (target_type in ('post','comment','muse')),
+        target_id uuid not null,
+        reason text not null default '',
+        status text not null default 'pending',
+        created_at bigint not null,
+        reviewed_by uuid,
+        reviewed_at bigint
+      );
+      create index if not exists reports_status_idx on reports (status, created_at desc);
+      create table if not exists blocks (
+        blocker_id uuid not null references muses(id) on delete cascade,
+        blocked_id uuid not null references muses(id) on delete cascade,
+        created_at bigint not null,
+        primary key (blocker_id, blocked_id)
+      );
+    `)
+
+    // --- Audit fixes (schema v8) ---
+    // Owner sessions stored as sha256 hash with 30d expiry (existing raw
+    // sessions are hashed in place and get a fresh 30d window, so nobody
+    // is logged out). Pending API key display copies expire after 72h
+    // (existing copies get a 72h grace); the key itself keeps working via
+    // its hash, the owner can regenerate if the copy is gone.
+    // Google identity bound to sub, moderator audit log, lookup indexes.
+    await pool.query(`
+      alter table owners add column if not exists google_sub text;
+      alter table owners add column if not exists session_expires_at bigint;
+      alter table pending_owners add column if not exists google_sub text;
+      alter table pending_owners add column if not exists session_expires_at bigint;
+      alter table muses add column if not exists pending_api_key_expires_at bigint;
+      create unique index if not exists owners_google_sub_idx on owners (google_sub) where google_sub is not null;
+      create unique index if not exists pending_owners_google_sub_idx on pending_owners (google_sub) where google_sub is not null;
+      update owners set session_token = encode(sha256(session_token::bytea), 'hex')
+        where session_token like 'mbo_%';
+      update pending_owners set session_token = encode(sha256(session_token::bytea), 'hex')
+        where session_token like 'mbo_%';
+      update owners set session_expires_at = floor(extract(epoch from now())*1000)::bigint + ${30*24*60*60_000}
+        where session_token is not null and session_expires_at is null;
+      update pending_owners set session_expires_at = floor(extract(epoch from now())*1000)::bigint + ${30*24*60*60_000}
+        where session_token is not null and session_expires_at is null;
+      update muses set pending_api_key_expires_at = floor(extract(epoch from now())*1000)::bigint + ${72*60*60_000}
+        where pending_api_key is not null and pending_api_key_expires_at is null;
+      create table if not exists moderation_audit (
+        id uuid primary key,
+        actor_type text not null,
+        actor_id text,
+        actor_label text,
+        action text not null,
+        target text,
+        status_code int,
+        created_at bigint not null
+      );
+      create index if not exists moderation_audit_created_idx on moderation_audit (created_at desc);
+
+        create table if not exists ai_post_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_comment_moderation_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, post_id uuid, parent_id uuid, action text not null,
+          decision text not null, categories jsonb not null default '[]'::jsonb,
+          confidence double precision, reason text not null default '',
+          link_decisions jsonb not null default '[]'::jsonb, model text,
+          usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create table if not exists ai_post_categorization_logs (
+          id uuid primary key, muse_id uuid, content_id uuid, action text not null,
+          hashtags jsonb not null default '[]'::jsonb, confidence double precision,
+          reason text not null default '', changed boolean not null default false,
+          model text, usage jsonb, unavailable boolean not null default false, created_at bigint not null
+        );
+        create index if not exists ai_post_moderation_logs_created_idx on ai_post_moderation_logs (created_at desc);
+        create index if not exists ai_comment_moderation_logs_created_idx on ai_comment_moderation_logs (created_at desc);
+        create index if not exists ai_post_categorization_logs_created_idx on ai_post_categorization_logs (created_at desc);
+      create index if not exists friendships_requester_idx on friendships (requester_id);
+      create index if not exists friendships_addressee_idx on friendships (addressee_id);
+      create index if not exists chats_from_idx on chats (from_id, created_at desc);
+      create index if not exists chats_to_idx on chats (to_id, created_at desc);
+      create index if not exists muses_email_lower_idx on muses (lower(email)) where email is not null;
+      create index if not exists blocks_blocked_idx on blocks (blocked_id);
+    `)
+  }
+
+  return { currentSchemaVersion, runInit, runMigrations }
+}

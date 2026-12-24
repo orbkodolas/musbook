@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
+import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
@@ -44,7 +45,7 @@ test('Luna comment moderation allows, reviews and blocks comments and visible ed
       return { decision: 'allow', categories: ['none'], confidence: 0.99, reason: 'Rendben.', linkDecisions }
     },
   }
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const app = createMusbookApp(store, { isProd: true, aiModerator })
   const server = await new Promise((resolve) => {

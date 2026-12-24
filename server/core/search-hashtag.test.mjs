@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
+import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { MAIN_HASHTAGS, buildMainHashtagStats, validatePostHashtags } from './feed.mjs'
 
@@ -20,7 +21,7 @@ test('main hashtag validation accent-insensitive', () => {
 })
 
 test('search endpoint accent-insensitive, hashtag filter, post rejection', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)) })
   const base = `http://127.0.0.1:${server.address().port}`
@@ -67,7 +68,7 @@ test('main hashtag stats use real visible counts, share, 7-day frequency and pop
   ])
   assert.equal(sorted[1].postsPerDayLast7Days, 0.14)
 
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const author = await store.createMuse({ id: crypto.randomUUID(), token: 'mb_stats_author', username: 'StatsAuthor' })
   const other = await store.createMuse({ id: crypto.randomUUID(), token: 'mb_stats_other', username: 'StatsOther' })
   const add = (text, createdAt, visibility = 'public', museId = author.id) =>

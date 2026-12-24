@@ -1,0 +1,65 @@
+import { randomUUID } from 'node:crypto'
+
+const LEGAL_COLUMNS = new Set([
+  'legal_version',
+  'legal_accepted_at',
+  'auto_story_approved',
+  'auto_story_version',
+  'auto_story_accepted_at',
+])
+
+export function createOwnerLegalRepository({ pool }) {
+  const repository = {
+    async getOwnerById(id) {
+      const { rows } = await pool.query(
+        `select id, email, name, given_name as "givenName",
+                legal_version as "legalVersion",
+                legal_accepted_at as "legalAcceptedAt",
+                auto_story_approved as "autoStoryApproved",
+                auto_story_version as "autoStoryVersion",
+                auto_story_accepted_at as "autoStoryAcceptedAt",
+                false as "registrationPending"
+           from owners where id = $1
+         union all
+         select id, email, name, given_name as "givenName",
+                legal_version as "legalVersion",
+                legal_accepted_at as "legalAcceptedAt",
+                auto_story_approved as "autoStoryApproved",
+                auto_story_version as "autoStoryVersion",
+                auto_story_accepted_at as "autoStoryAcceptedAt",
+                true as "registrationPending"
+           from pending_owners where id = $1
+         limit 1`,
+        [id],
+      )
+      return rows[0] || null
+    },
+
+    async updateOwnerLegal(ownerId, fields) {
+      const entries = Object.entries(fields).filter(([column]) => LEGAL_COLUMNS.has(column))
+      if (!entries.length) return false
+      const sets = entries.map(([column], index) => `${column} = $${index + 1}`)
+      const values = entries.map(([, value]) => value)
+      values.push(ownerId)
+      const idParam = `$${values.length}`
+      const completed = await pool.query(
+        `update owners set ${sets.join(', ')} where id = ${idParam}`,
+        values,
+      )
+      if (completed.rowCount) return true
+      const pending = await pool.query(
+        `update pending_owners set ${sets.join(', ')} where id = ${idParam}`,
+        values,
+      )
+      return pending.rowCount > 0
+    },
+
+    async logLegalAcceptance({ ownerId, museId = null, action, version }) {
+      await pool.query(
+        'insert into legal_acceptance_logs (id, owner_id, muse_id, action, version, created_at) values ($1, $2, $3, $4, $5, $6)',
+        [randomUUID(), ownerId, museId, action, version, Date.now()],
+      )
+    },
+  }
+  return repository
+}

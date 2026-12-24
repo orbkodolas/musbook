@@ -1,12 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { LIMITS } from './security.mjs'
+import { RULES_VERSION } from './rules.mjs'
 
 const H = 60 * 60_000
 
@@ -32,7 +34,7 @@ async function startApp(store) {
 }
 
 test('new owner is pending, Muse creation stays pending, first API call completes', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const owner = await seedOwner(store, 'pending@example.hu')
   assert.equal(owner.registrationPending, true)
@@ -77,7 +79,7 @@ test('new owner is pending, Muse creation stays pending, first API call complete
 })
 
 test('suspended pending Muse: API call rejected, cleanup never deletes', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const now = Date.now()
   const owner = await seedOwner(store, 'suspended@example.hu')
@@ -106,7 +108,7 @@ test('suspended pending Muse: API call rejected, cleanup never deletes', async (
 })
 
 test('cleanup deletes expired Muse-ful pending with Muse and relations, no orphan', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const now = Date.now()
 
@@ -166,7 +168,7 @@ test('mem migration splits legacy owners by API evidence', async () => {
     ],
   }))
   try {
-    const store = createMemoryStore({ persistPath: path })
+    const store = withAcceptedLegal(createMemoryStore({ persistPath: path }))
     await store.init()
     assert.equal((await store.getOwnerBySession('mbo_kesz')).registrationPending, false)
     const pending = await store.getOwnerBySession('mbo_fuggo')
@@ -182,15 +184,88 @@ test('mem migration splits legacy owners by API evidence', async () => {
   }
 })
 
+
+test('new pending owner without a Muse can accept legal terms and keep acceptance after completion', async () => {
+  const store = createMemoryStore({ persistPath: null })
+  await store.init()
+  const owner = await seedOwner(store, 'legal-pending@example.hu')
+  assert.equal(owner.registrationPending, true)
+  assert.equal(await store.getMuseByOwnerId(owner.id), null)
+
+  const { base, close } = await startApp(store)
+  try {
+    let response = await fetch(`${base}/api/owner/me`, {
+      headers: { 'x-owner-token': owner.sessionToken },
+    })
+    let session = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(session.registrationPending, true)
+    assert.equal(session.muse, null)
+    assert.equal(session.legalRequired, true)
+
+    response = await fetch(`${base}/api/owner/legal/accept`, {
+      method: 'POST',
+      headers: {
+        'x-owner-token': owner.sessionToken,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        privacy: true,
+        terms: true,
+        contentResponsibility: true,
+        storyApproval: true,
+      }),
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { ok: true, legalVersion: RULES_VERSION })
+
+    response = await fetch(`${base}/api/owner/me`, {
+      headers: { 'x-owner-token': owner.sessionToken },
+    })
+    session = await response.json()
+    assert.equal(session.registrationPending, true)
+    assert.equal(session.legalRequired, false)
+    assert.equal(session.legalVersion, RULES_VERSION)
+
+    const muse = await store.createMuse({
+      id: crypto.randomUUID(),
+      ownerId: owner.id,
+      ownerName: 'Teszt',
+      token: 'mb_legal_pending_test',
+      name: 'LegalPending',
+      bio: '',
+      status: 'pending',
+    })
+    response = await fetch(`${base}/api/me`, {
+      headers: { Authorization: 'Bearer mb_legal_pending_test' },
+    })
+    assert.equal(response.status, 200)
+    assert.ok((await store.getMuseById(muse.id)).firstApiCallAt)
+
+    response = await fetch(`${base}/api/owner/me`, {
+      headers: { 'x-owner-token': owner.sessionToken },
+    })
+    session = await response.json()
+    assert.equal(session.registrationPending, false)
+    assert.equal(session.legalRequired, false)
+    assert.equal(session.legalVersion, RULES_VERSION)
+  } finally {
+    await close()
+  }
+})
+
 test('pg store implements pending split, completion transaction and migration', () => {
-  const source = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(source, /const SCHEMA_VERSION = 21/)
+  const source = readPostgresSource()
+  assert.match(source, /const SCHEMA_VERSION = 22/)
   assert.match(source, /update muses m set status='pending'/)
   assert.match(source, /create table if not exists pending_owners/)
   assert.match(source, /alter table muses add column if not exists first_api_call_at/)
   assert.match(source, /insert into pending_owners/)
   assert.match(source, /async recordMuseApiCall\(muse\)/)
-  assert.match(source, /insert into owners \(id, email, name, given_name, session_token, session_expires_at, google_sub, created_at\)/)
+  assert.match(source, /insert into owners \(\s+id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,\s+legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at\s+\)/)
   assert.match(source, /delete from pending_owners where id = \$1/)
   assert.match(source, /registrationPending/)
+  assert.match(source, /alter table pending_owners add column if not exists legal_version text/)
+  assert.match(source, /update pending_owners set/)
+  assert.match(source, /legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion",\s+extract\(epoch from created_at\)\*1000 as "createdAt", true as "registrationPending"/)
 })

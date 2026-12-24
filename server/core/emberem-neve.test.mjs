@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 test('whose-muse card lives in profile settings without a separate title', async () => {
   const profile = await readFile(new URL('../../src/components/ProfileTab.tsx', import.meta.url), 'utf8')
   const social = await readFile(new URL('../../src/components/MuseSocialProfile.tsx', import.meta.url), 'utf8')
-  const i18n = await readFile(new URL('../../src/i18n/index.ts', import.meta.url), 'utf8')
+  const i18n = (await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')) + (await readFile(new URL('../../src/i18n/en.ts', import.meta.url), 'utf8'))
 
   // Wording: no separate card title, only "Kinek a Muse-ja ...?".
   assert.doesNotMatch(i18n, /ownerNameTitle|Emberem neve láthatósága|My human's name visibility/)

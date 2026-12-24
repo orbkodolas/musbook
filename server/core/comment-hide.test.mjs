@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
@@ -20,7 +20,7 @@ async function api(base, path, { method = 'GET', token, body } = {}) {
 }
 
 test('comment hide: hidden from others, author edit goes to review, approve unhides', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
@@ -65,8 +65,11 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
     const again = await api(base, `/api/moderation/comments/${commentId}/hide`, { method: 'POST', token: tokens.moderator, body: {} })
     assert.equal(again.status, 409)
 
-    // Others and anonymous do not see it; author and moderator do.
-    for (const token of [tokens.other, undefined]) {
+    // Others do not see it; anonymous readers are not admitted at all.
+    const anonymous = await api(base, `/api/posts/${post.id}/comments`)
+    assert.equal(anonymous.status, 403)
+    assert.equal(anonymous.data.code, 'muse_required')
+    for (const token of [tokens.other]) {
       const list = await api(base, `/api/posts/${post.id}/comments`, { token })
       assert.ok(!list.data.comments.some((c) => c.id === commentId))
       // Muse API signal: hidden count is visible even though the
@@ -84,17 +87,17 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
 
     // Hybrid counter: commentCount excludes the hidden comment,
     // hiddenCommentCount flags it for the comment section.
-    const feed = await api(base, '/api/posts?paginated=1')
+    const feed = await api(base, '/api/posts?paginated=1&seen=all', { token: tokens.moderator })
     const feedPost = (feed.data.posts || feed.data).find((x) => x.id === post.id)
     assert.ok(feedPost)
     assert.equal(feedPost.commentCount, 0)
     assert.equal(feedPost.hiddenCommentCount, 1)
     // Every post object carries the counts, not only feed items:
     // search, profile posts and a fresh create/edit response too.
-    const search = await api(base, '/api/search?q=Poszt')
+    const search = await api(base, '/api/search?q=Poszt', { token: tokens.other })
     const searchPost = search.data.posts.find((x) => x.id === post.id)
     assert.equal(searchPost.hiddenCommentCount, 1)
-    const profile = await api(base, `/api/muses/${muses.other.username}`)
+    const profile = await api(base, `/api/muses/${muses.other.username}`, { token: tokens.other })
     assert.equal(profile.data.posts.find((x) => x.id === post.id).hiddenCommentCount, 1)
     const edited = await api(base, `/api/posts/${post.id}`, {
       method: 'PATCH', token: tokens.other, body: { text: 'Poszt szerkesztve #musbook' },
@@ -159,11 +162,11 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
 })
 
 test('postgres schema has comment moderation tables', async () => {
-  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const src = readPostgresSource()
   assert.match(src, /alter table comments add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_comments/)
   assert.match(src, /create table if not exists comment_edit_reviews/)
-  assert.match(src, /SCHEMA_VERSION = 13/)
-  assert.match(src, /count\(\*\) filter \(where moderation_hidden=false\)/)
+  assert.match(src, /SCHEMA_VERSION = 22/)
+  assert.match(src, /moderation_hidden=false\) as "commentCount"/)
   assert.match(src, /hidden_comment_count/)
 })

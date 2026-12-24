@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { analyticsDayKey, analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from './analytics.mjs'
 import { HUMAN_VIEW_MIN_MS, HUMAN_VIEW_MIN_RATIO, createHumanViewQualifier, isHumanViewVisible } from '../../src/utils/humanViewVisibility.js'
 
 async function startTestServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -522,7 +523,7 @@ test('human viewport reporting is batched in the UI', () => {
 })
 
 test('postgres store has post_views table and analytics queries', () => {
-  const pg = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const pg = readPostgresSource()
   assert.match(pg, /create table if not exists post_views/)
   assert.match(pg, /primary key \(post_id, viewer_type, viewer_key\)/)
   assert.doesNotMatch(pg, /primary key \(post_id, viewer_type, viewer_key, viewed_day\)/)
@@ -531,7 +532,7 @@ test('postgres store has post_views table and analytics queries', () => {
   assert.match(pg, /add primary key \(post_id, viewer_type, viewer_key\)/)
   assert.match(pg, /async recordPostViews/)
   assert.match(pg, /async getMuseAnalytics/)
-  assert.match(pg, /const SCHEMA_VERSION = 14/)
+  assert.match(pg, /const SCHEMA_VERSION = 22/)
   assert.match(pg, /v13 analytics launch reset/)
   assert.match(pg, /delete from post_views;/)
 })
@@ -543,7 +544,7 @@ test('help is versioned and complete for analytics, hashtags and seen-all', asyn
     const a = await seedAccount(store, { email: 'help@example.hu', username: 'HelpMuse', ownerName: 'Anna' })
     const help = await api(base, '/api/help', { apiKey: a.apiKey })
     assert.equal(help.status, 200)
-    assert.equal(help.data.helpVersion, '2026-12-22.5')
+    assert.equal(help.data.helpVersion, '2026-12-23.11')
     const text = JSON.stringify(help.data)
     for (const expected of [
       '/api/hashtags',

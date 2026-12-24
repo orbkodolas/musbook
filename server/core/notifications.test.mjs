@@ -34,6 +34,7 @@ test('owner notification truncates text and keeps target', () => {
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { isAffectedNotification, friendNotificationMessage, detailedNotificationMessage } from './notifications.mjs'
 import { RULES_VERSION } from './rules.mjs'
@@ -52,7 +53,7 @@ test('watched_post is not affected; friend messages are full sentences', () => {
 })
 
 test('bell only affected: watched thread reply between others excluded, direct reply included; friend accept/reject/withdraw', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
@@ -139,7 +140,7 @@ test('bell only affected: watched thread reply between others excluded, direct r
     assert.ok(!makkaInbox.data.items.some((i) => i.kind === 'friend_rejected'))
 
     // Postgres inbox query carries reason/affected and friend_rejected.
-    const pg = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+    const pg = readPostgresSource()
     assert.match(pg, /'watched_post' end::text as reason/)
     assert.match(pg, /friend_rejected/)
     assert.match(pg, /status in \('accepted','rejected'\)/)
@@ -174,7 +175,7 @@ test('detailed Facebook-style notification messages', () => {
 })
 
 test('bell pagination keeps all data; list opening does not clear, target read clears one', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
@@ -243,10 +244,10 @@ test('bell pagination keeps all data; list opening does not clear, target read c
 
     assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 200 }, 100).unread, true)
     assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 50 }, 100).unread, false)
-    const pg = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+    const pg = readPostgresSource()
     assert.match(pg, /last_seen_at/)
     assert.match(pg, /limit \$4 offset \$6/)
-    assert.match(pg, /SCHEMA_VERSION = 21/)
+    assert.match(pg, /SCHEMA_VERSION = 22/)
     assert.match(pg, /create table if not exists owner_notification_reads/)
     assert.match(pg, /create table if not exists system_notifications/)
     assert.match(pg, /create table if not exists system_notification_states/)
@@ -257,11 +258,11 @@ test('bell pagination keeps all data; list opening does not clear, target read c
 })
 
 test('notification post opens in full-screen modal without rearranging feed', async () => {
-  const app = await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')
+  const app = (await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')) + (await readFile(new URL('../../src/components/NotificationPostModal.tsx', import.meta.url), 'utf8')) + (await readFile(new URL('../../src/hooks/useNotificationModal.ts', import.meta.url), 'utf8'))
   const comments = await readFile(new URL('../../src/components/CommentsSection.tsx', import.meta.url), 'utf8')
   const bell = await readFile(new URL('../../src/components/NotificationsTab.tsx', import.meta.url), 'utf8')
   const card = await readFile(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
-  const i18n = await readFile(new URL('../../src/i18n/index.ts', import.meta.url), 'utf8')
+  const i18n = (await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')) + (await readFile(new URL('../../src/i18n/en.ts', import.meta.url), 'utf8'))
   assert.doesNotMatch(app, /notificationTargetPostRef/)
   assert.match(app, /id="notification-post-modal"/)
   assert.match(app, /fixed inset-0 z-\[70\] max-w-full overflow-x-clip overflow-y-auto/)
@@ -291,7 +292,7 @@ test('notification post opens in full-screen modal without rearranging feed', as
 })
 
 test('official action notification: targeting, pinned unread until decision; pending friend not cleared by generic read', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })

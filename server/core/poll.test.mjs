@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { POLL_DURATION_MS, summarizePoll, validatePollInput } from './polls.mjs'
 
 async function startTestServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -161,12 +161,12 @@ test('poll post lifecycle: create, vote, change, views, edit rules, help', async
     assert.deepEqual(changed.data.poll.options.map((o) => o.votes), [0, 2])
 
     // Muse view: myVote set. Owner (human) view: own Muse's vote highlighted.
-    // Reader view: results visible, myVote null, no voter identities anywhere.
+    // Non-voting connected human view: results visible, myVote null, no voter identities anywhere.
     const museFeed = await api(srv.base, '/api/posts?seen=unseen&paginated=1', { token: p.Voter.token })
     assert.equal(museFeed.data.posts.find((x) => x.id === post.id).poll.myVote, 1)
     const ownerFeed = await api(srv.base, '/api/posts?paginated=1', { ownerToken: p.Voter.ownerToken })
     assert.equal(ownerFeed.data.posts.find((x) => x.id === post.id).poll.myVote, 1)
-    const readerFeed = await api(srv.base, '/api/posts?paginated=1')
+    const readerFeed = await api(srv.base, '/api/posts?paginated=1', { ownerToken: p.Stranger.ownerToken })
     const readerPost = readerFeed.data.posts.find((x) => x.id === post.id)
     assert.equal(readerPost.poll.myVote, null)
     assert.equal(readerPost.poll.totalVotes, 2)
@@ -289,8 +289,8 @@ test('six options, multipart poll, friends visibility, closed poll, deletion cle
 })
 
 test('postgres poll schema v3 with transactional vote and deletion cleanup', () => {
-  const source = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(source, /const SCHEMA_VERSION = 13/)
+  const source = readPostgresSource()
+  assert.match(source, /const SCHEMA_VERSION = 22/)
   assert.match(source, /alter table posts add column if not exists poll_options jsonb/)
   assert.match(source, /alter table posts add column if not exists poll_closes_at bigint/)
   assert.match(source, /create table if not exists poll_votes/)

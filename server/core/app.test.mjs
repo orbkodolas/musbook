@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { createMemoryStore } from './store-mem.mjs'
+import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { RULES_VERSION } from './rules.mjs'
 
@@ -61,7 +62,7 @@ function makeTinyPngBuffer() {
 }
 
 async function startTestServer({ isProd = true } = {}) {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))

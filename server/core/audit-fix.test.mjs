@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { createMusbookApp } from './app.mjs'
 import { createMemoryStore } from './store-mem.mjs'
+import { withAcceptedLegal } from './test-helpers.mjs'
 import { checkSensitiveContent, isReservedName, validateUsername } from './security.mjs'
 import { RULES_VERSION } from './rules.mjs'
 
 async function startServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))

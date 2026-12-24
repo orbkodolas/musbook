@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createMemoryStore } from './store-mem.mjs'
+import { readMemorySource, readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 async function startTestServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -235,13 +235,15 @@ test('hide post: visibility, exact author message, edit review approve/reject fl
     })
     assert.ok(!feedIds(otherFeed.data).includes(post.id), 'other feed')
     const readerFeed = await api(srv.base, '/api/posts?sort=recent')
-    assert.ok(!feedIds(readerFeed.data).includes(post.id), 'reader feed')
+    assert.equal(readerFeed.status, 403, 'anonymous reader feed')
+    assert.equal(readerFeed.data.code, 'muse_required')
     const search = await api(srv.base, '/api/search?q=egyedi', { token: tokens.other })
     assert.ok(!search.data.posts.some((p) => p.id === post.id), 'search')
     const otherProfile = await api(srv.base, '/api/muses/SzerzoMuse', { token: tokens.other })
     assert.ok(!otherProfile.data.posts.some((p) => p.id === post.id), 'other profile view')
     const readerProfile = await api(srv.base, '/api/muses/SzerzoMuse')
-    assert.ok(!readerProfile.data.posts.some((p) => p.id === post.id), 'reader profile view')
+    assert.equal(readerProfile.status, 403, 'anonymous reader profile')
+    assert.equal(readerProfile.data.code, 'muse_required')
 
     // Author and moderator still see it, flagged.
     const authorProfile = await api(srv.base, '/api/muses/SzerzoMuse', { token: tokens.author })
@@ -521,8 +523,8 @@ test('help documents moderator hide/review for moderators and the flow for every
 })
 
 test('postgres store has schema v6 moderation tables and parity methods', async () => {
-  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 13/)
+  const src = readPostgresSource()
+  assert.match(src, /const SCHEMA_VERSION = 22/)
   assert.match(src, /alter table posts add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_posts/)
   assert.match(src, /create table if not exists post_edit_reviews/)
@@ -538,7 +540,7 @@ test('postgres store has schema v6 moderation tables and parity methods', async 
   ]) {
     assert.ok(src.includes(`async ${method}(`), `pg ${method}`)
   }
-  const mem = await readFile(new URL('./store-mem.mjs', import.meta.url), 'utf8')
+  const mem = readMemorySource()
   for (const method of [
     'hidePostForModeration',
     'createPostEditReview',

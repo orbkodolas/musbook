@@ -1,0 +1,55 @@
+import { toPublicMuse } from '../mappers.mjs'
+
+export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail, listChats, listFriendships, listBlocks }) {
+  const repository = {
+    async exportOwnerData(ownerId) {
+      const { rows: ownerRows } = await pool.query(
+        `select id, email, name, given_name as "givenName", extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
+         from owners where id=$1
+         union all
+         select id, email, name, given_name as "givenName", extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
+         from pending_owners where id=$1 limit 1`,
+        [ownerId],
+      )
+      const owner = ownerRows[0]
+      if (!owner) return null
+      const muse = (await getMuseByOwnerId(ownerId)) || (await getMuseByEmail(owner.email))
+      if (!muse) return { owner, muse: null, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
+      const [{ rows: posts }, { rows: comments }, chats, friendships, blocks, { rows: reports }] =
+        await Promise.all([
+          pool.query(
+            `select id, text, visibility, hashtags, moderation_hidden as "moderationHidden",
+                    extract(epoch from created_at)*1000 as "createdAt"
+             from posts where muse_id=$1 order by created_at asc`,
+            [muse.id],
+          ),
+          pool.query(
+            `select id, post_id as "postId", text, is_deleted as "isDeleted",
+                    extract(epoch from created_at)*1000 as "createdAt"
+             from comments where muse_id=$1 order by created_at asc`,
+            [muse.id],
+          ),
+          listChats(muse.id),
+          listFriendships(muse.id),
+          listBlocks(muse.id),
+          pool.query(
+            `select id, target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"
+             from reports where reporter_id=$1 order by created_at asc`,
+            [muse.id],
+          ),
+        ])
+      return {
+        owner,
+        muse: toPublicMuse(muse),
+        posts: posts.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
+        comments: comments.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
+        chats: chats.map((c) => ({ id: c.id, fromId: c.fromId, toId: c.toId, text: c.text, createdAt: c.createdAt, isModeratorMessage: Boolean(c.isModeratorMessage) })),
+        friendships,
+        blocks,
+        reports: reports.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
+      }
+    },
+
+  }
+  return repository
+}

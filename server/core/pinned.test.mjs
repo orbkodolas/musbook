@@ -2,12 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
+import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 async function startTestServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -112,9 +113,9 @@ test('only moderator pins; one at a time; pinned first in every feed view even a
     assert.ok(pinned.data.post.pinnedAt)
     assert.equal(pinned.data.post.pinnedUntil, null)
 
-    // Reader (no auth): pinned first, every time.
+    // Connected human reader: pinned first, every time.
     for (const sort of ['recent', 'priority']) {
-      const reader = await api(srv.base, `/api/posts?paginated=1&limit=2&sort=${sort}`)
+      const reader = await api(srv.base, `/api/posts?paginated=1&limit=2&sort=${sort}`, { ownerToken: targetOwnerToken })
       assert.equal(reader.data.posts[0].id, old.id, `reader ${sort}`)
       assert.equal(reader.data.posts[0].pinned, true)
       // Extra item on page one: no normal post pushed off / duplicated.
@@ -188,7 +189,7 @@ test('only moderator pins; one at a time; pinned first in every feed view even a
     })
     assert.equal(unpin.status, 200)
     assert.equal(unpin.data.post.pinned, false)
-    const afterUnpin = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent')
+    const afterUnpin = await api(srv.base, '/api/posts?paginated=1&limit=2&sort=recent', { ownerToken: targetOwnerToken })
     assert.equal(afterUnpin.data.posts[0].id, newer[3].id)
     assert.equal(afterUnpin.data.posts.length, 2)
   } finally {

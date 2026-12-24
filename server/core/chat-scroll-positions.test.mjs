@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 test('chat list and each conversation keep separate scroll positions', async () => {
-  const app = await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')
-  const chat = await readFile(new URL('../../src/components/ChatTab.tsx', import.meta.url), 'utf8')
+  const app = await readFile(new URL('../../src/hooks/useAppNavigation.ts', import.meta.url), 'utf8')
+  const chat = (await readFile(new URL('../../src/components/ChatTab.tsx', import.meta.url), 'utf8')) + (await readFile(new URL('../../src/hooks/useChatScroll.ts', import.meta.url), 'utf8'))
 
   // The tab-level restore must not apply a conversation's scroll to the list.
-  assert.match(app, /nextTab === 'chat' && ownerSession \? null/)
+  assert.match(app, /nextTab === 'chat' && hasOwnerSession \? null/)
 
   // Separate stores and keys for lists vs. threads (private and moderator).
   assert.match(chat, /const chatListScrollPositions = new Map/)

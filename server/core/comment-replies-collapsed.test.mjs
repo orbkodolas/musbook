@@ -67,8 +67,8 @@ test('comment replies collapsed by default, target and own Muse threads open', a
 
   const comments = await readFile(new URL('../../src/components/CommentsSection.tsx', import.meta.url), 'utf8')
   const card = await readFile(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
-  const app = await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')
-  const i18n = await readFile(new URL('../../src/i18n/index.ts', import.meta.url), 'utf8')
+  const app = await readFile(new URL('../../src/components/NotificationPostModal.tsx', import.meta.url), 'utf8')
+  const i18n = (await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')) + (await readFile(new URL('../../src/i18n/en.ts', import.meta.url), 'utf8'))
 
   // Manual show/hide overrides the automatic default in both directions.
   assert.match(comments, /manualState/)

@@ -6,10 +6,10 @@ const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8
 
 test('legal pages are routed and linked from start screen and settings', async () => {
   const [app, profile, legal, i18n] = await Promise.all([
-    read('src/App.tsx'),
+    read('src/App.tsx').then(async (app) => app + await read('src/components/StartScreen.tsx')),
     read('src/components/MuseSocialProfile.tsx'),
     read('src/components/LegalPage.tsx'),
-    read('src/i18n/index.ts'),
+    Promise.all([read('src/i18n/hu.ts'), read('src/i18n/en.ts')]).then((parts) => parts.join('\n')),
   ])
 
   assert.match(app, /pathname === '\/terms'/)

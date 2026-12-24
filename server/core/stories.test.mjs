@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { createMemoryStore } from './store-mem.mjs'
+import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { validateStoryMetadata } from './stories.mjs'
 
@@ -23,7 +24,7 @@ test('story metadata enforces 30s, 720p and 8MB', () => {
 })
 
 test('story upload, activation, view, reaction, limit and expiry', async () => {
-  const store=createMemoryStore({persistPath:null})
+  const store=withAcceptedLegal(createMemoryStore({persistPath:null}))
   const objects=new Map()
   const imageStorage={enabled:true,async putObject(key,body,type){objects.set(key,{body,type})},async getObject(key){const o=objects.get(key);return o?{buffer:o.body,contentType:o.type}:null},async deleteObject(key){return objects.delete(key)},async headObject(key){const o=objects.get(key);return o?{contentType:o.type,contentLength:o.body.length}:null},presignGetUrl(key){return `https://storage.test/${key}?signed=1`},presignPutUrl(key){return `https://storage.test/${key}?upload=1`}}
   const aiModerator={enabled:true,async moderatePost(){return{decision:'allow',categories:['none'],confidence:.99,reason:'ok',linkDecisions:[]}}}

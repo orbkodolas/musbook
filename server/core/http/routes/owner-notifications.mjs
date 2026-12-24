@@ -1,0 +1,256 @@
+import { isFirebasePushConfigured } from '../../firebase-push.mjs'
+import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification } from '../../notifications.mjs'
+import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
+
+export function registerOwnerNotificationRoutes(app, { store, authOwner, isModeratorMuse }) {
+  app.get('/api/owner/push-subscription', authOwner, async (req, res) => {
+    const tokens = await store.listOwnerPushTokens(req.owner.id)
+    const token = String(req.query.token || '').trim()
+    res.json({
+      configured: isFirebasePushConfigured(),
+      enabled: Boolean(token && tokens.includes(token)),
+      unreadCount: await store.getOwnerPushUnread(req.owner.id),
+    })
+  })
+
+  app.put('/api/owner/push-subscription', authOwner, async (req, res) => {
+    if (!isFirebasePushConfigured()) {
+      return res.status(503).json({ error: 'A Firebase pushküldés szerveroldali kulcsa még nincs beállítva.' })
+    }
+    const token = String(req.body?.token || '').trim()
+    if (token.length < 50 || token.length > 4096) {
+      return res.status(400).json({ error: 'Érvénytelen böngészős push-token' })
+    }
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(409).json({ error: 'Ehhez a Gazda-fiókhoz még nincs Muse társítva.' })
+    await store.saveOwnerPushToken(req.owner.id, token)
+    res.json({ ok: true, enabled: true })
+  })
+
+  app.delete('/api/owner/push-subscription', authOwner, async (req, res) => {
+    const token = String(req.body?.token || '').trim()
+    if (token.length < 50 || token.length > 4096) {
+      return res.status(400).json({ error: 'Érvénytelen böngészős push-token' })
+    }
+    await store.removeOwnerPushToken(req.owner.id, token)
+    res.json({ ok: true, enabled: false })
+  })
+
+  app.post('/api/owner/push-seen', authOwner, async (req, res) => {
+    await store.clearOwnerPushUnread(req.owner.id)
+    res.json({ ok: true, unreadCount: 0 })
+  })
+
+  // Bell notifications, two panels:
+  // - Community: affected Muse inbox events. Opening the list changes
+  //   nothing. An item is unread when it arrived after the owner's
+  //   baseline (existing lastSeenAt, else account creation) and has no
+  //   per-notification read record; a pending friend request stays unread
+  //   until it is decided. Read records are server-side, so the badge and
+  //   list agree across devices.
+  // - Musbook: official system notifications (all-owner or targeted),
+  //   pinned first. Informational items become read when opened;
+  //   action-required items stay unread until accept/reject is recorded.
+  async function collectCommunityNotifications(ownerId, muse) {
+    const state = store.getOwnerNotificationState
+      ? await store.getOwnerNotificationState(ownerId)
+      : { unreadCount: 0, lastSeenAt: null }
+    const reads = store.listOwnerNotificationReads ? await store.listOwnerNotificationReads(ownerId) : []
+    const readIds = new Set(reads.map((row) => row.notificationId))
+    const collected = []
+    let inboxOffset = 0
+    let inboxExhausted = false
+    while (!inboxExhausted && inboxOffset <= 2000) {
+      const batch = await store.listInboxActivities({ museId: muse.id, username: muse.username, limit: 100, offset: inboxOffset, viewerIsModerator: isModeratorMuse(muse) })
+      const batchItems = batch.items || []
+      for (const item of batchItems) {
+        const notification = toOwnerNotification(item, state.lastSeenAt)
+        if (notification) {
+          notification.unread = isCommunityNotificationUnread(notification, { baselineAt: state.lastSeenAt, readIds })
+          collected.push(notification)
+        }
+      }
+      inboxOffset += batchItems.length
+      if (batchItems.length === 0 || batch.hasMore === false) inboxExhausted = true
+    }
+    collected.sort((a, b) => b.createdAt - a.createdAt)
+    return { items: collected, lastSeenAt: state.lastSeenAt }
+  }
+
+  async function ownerNotificationCounts(ownerId, muse) {
+    const community = muse ? await collectCommunityNotifications(ownerId, muse) : { items: [], lastSeenAt: null }
+    const systemItems = store.listSystemNotifications ? await store.listSystemNotifications(ownerId) : []
+    const official = systemItems.map((item) => ({ ...item, unread: isSystemNotificationUnread(item) }))
+    const communityUnreadCount = community.items.filter((item) => item.unread).length
+    const officialUnreadCount = official.filter((item) => item.unread).length
+    return {
+      community,
+      systemItems: official,
+      communityUnreadCount,
+      officialUnreadCount,
+      unreadCount: communityUnreadCount + officialUnreadCount,
+    }
+  }
+
+  async function ownerMuse(owner) {
+    return (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
+  }
+
+  app.get('/api/owner/notifications', authOwner, async (req, res) => {
+    const muse = await ownerMuse(req.owner)
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)))
+    const offset = Math.min(1000, Math.max(0, Math.floor(Number(req.query.offset) || 0)))
+    const counts = await ownerNotificationCounts(req.owner.id, muse)
+    const all = counts.community.items
+    const items = all.slice(offset, offset + limit)
+    const hasMore = all.length > offset + limit
+    res.json({
+      items,
+      systemItems: counts.systemItems,
+      unreadCount: counts.unreadCount,
+      communityUnreadCount: counts.communityUnreadCount,
+      officialUnreadCount: counts.officialUnreadCount,
+      lastSeenAt: counts.community.lastSeenAt,
+      hasMore,
+      nextOffset: hasMore ? offset + limit : null,
+      offset,
+      limit,
+    })
+  })
+
+  // Deprecated: opening the bell no longer marks anything seen. Kept
+  // harmless for older clients; returns the real current counts.
+  app.post('/api/owner/notifications/seen', authOwner, async (req, res) => {
+    const muse = await ownerMuse(req.owner)
+    const counts = await ownerNotificationCounts(req.owner.id, muse)
+    res.json({
+      ok: true,
+      deprecated: true,
+      unreadCount: counts.unreadCount,
+      communityUnreadCount: counts.communityUnreadCount,
+      officialUnreadCount: counts.officialUnreadCount,
+      lastSeenAt: counts.community.lastSeenAt,
+    })
+  })
+
+  // Mark one community notification read. The client calls this only after
+  // the target was actually opened (conversation / loaded post / profile).
+  // A pending friend request cannot be cleared this way: it needs a
+  // decision, so generic/profile-open reads are refused for it.
+  app.post('/api/owner/notifications/read', authOwner, async (req, res) => {
+    const id = String(req.body?.id || '').trim()
+    if (!id) return res.status(400).json({ error: 'Értesítés-azonosító szükséges.' })
+    const muse = await ownerMuse(req.owner)
+    if (!muse) return res.status(404).json({ error: 'Értesítés nem található.' })
+    const { items } = await collectCommunityNotifications(req.owner.id, muse)
+    const item = items.find((entry) => entry.id === id)
+    if (!item) return res.status(404).json({ error: 'Értesítés nem található.' })
+    if (item.kind === 'friend_request' && item.friendStatus === 'pending') {
+      return res.status(409).json({ error: 'Függő ismerőskérés csak döntéssel zárható le.', code: 'friend_decision_required' })
+    }
+    await store.markOwnerNotificationRead(req.owner.id, id)
+    const counts = await ownerNotificationCounts(req.owner.id, muse)
+    res.json({
+      ok: true,
+      id,
+      unreadCount: counts.unreadCount,
+      communityUnreadCount: counts.communityUnreadCount,
+      officialUnreadCount: counts.officialUnreadCount,
+    })
+  })
+
+  app.post('/api/owner/system-notifications/:id/read', authOwner, async (req, res) => {
+    const items = store.listSystemNotifications ? await store.listSystemNotifications(req.owner.id) : []
+    const item = items.find((entry) => entry.id === req.params.id)
+    if (!item) return res.status(404).json({ error: 'Értesítés nem található.' })
+    // Action-required items stay unread until a decision is recorded,
+    // even though the detail was opened.
+    const updated = item.actionType && !item.decision
+      ? item
+      : await store.markSystemNotificationRead(req.owner.id, req.params.id)
+    const muse = await ownerMuse(req.owner)
+    const counts = await ownerNotificationCounts(req.owner.id, muse)
+    res.json({
+      ok: true,
+      item: { ...updated, unread: isSystemNotificationUnread(updated) },
+      unreadCount: counts.unreadCount,
+      communityUnreadCount: counts.communityUnreadCount,
+      officialUnreadCount: counts.officialUnreadCount,
+    })
+  })
+
+  app.post('/api/owner/system-notifications/:id/decision', authOwner, async (req, res) => {
+    const decision = req.body?.decision
+    if (decision !== 'accepted' && decision !== 'rejected') {
+      return res.status(400).json({ error: 'A döntés accepted vagy rejected lehet.' })
+    }
+    const result = store.decideSystemNotification
+      ? await store.decideSystemNotification(req.owner.id, req.params.id, decision)
+      : null
+    if (!result) return res.status(404).json({ error: 'Döntést igénylő értesítés nem található.' })
+    const muse = await ownerMuse(req.owner)
+    const counts = await ownerNotificationCounts(req.owner.id, muse)
+    res.json({
+      ok: true,
+      alreadyDecided: Boolean(result.alreadyDecided),
+      item: { ...result.item, unread: isSystemNotificationUnread(result.item) },
+      unreadCount: counts.unreadCount,
+      communityUnreadCount: counts.communityUnreadCount,
+      officialUnreadCount: counts.officialUnreadCount,
+    })
+  })
+
+  // Summary analytics for the owner's own Muse only. Counts only, never
+  // viewer names. A view is one unique viewer per post, ever.
+  app.get('/api/owner/analytics', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    const days = normalizeAnalyticsDays(req.query.days)
+    const sort = ['recent','views','human','muse','activity'].includes(req.query.sort) ? req.query.sort : 'views'
+    const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1))
+    const now = Date.now()
+    const dayKeys = analyticsDayKeys(days, now)
+    if (!muse) {
+      return res.json({
+        days,
+        views: 0,
+        humanViews: 0,
+        museViews: 0,
+        humanViewers: 0,
+        museViewers: 0,
+        activity: 0,
+        comments: 0,
+        reactions: 0,
+        votes: 0,
+        sort,
+        page,
+        pageSize: 5,
+        totalPosts: 0,
+        totalPages: 1,
+        netFriends: 0,
+        daily: fillDailySeries(dayKeys, []),
+        posts: [],
+        measurementStartedAt: null,
+      })
+    }
+    const analytics = await store.getMuseAnalytics(muse.id, {
+      sinceMs: now - days * 24 * 60 * 60 * 1000,
+      firstDayKey: dayKeys[0],
+      sort,
+      page,
+      pageSize: 5,
+    })
+    res.json({
+      days,
+      ...analytics,
+      daily: fillDailySeries(dayKeys, analytics.daily),
+      posts: analytics.posts.map((post) => ({
+        ...post,
+        text: String(post.text || '').slice(0, 140),
+      })),
+    })
+  })
+
+}

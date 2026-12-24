@@ -1,0 +1,138 @@
+import { useTranslation } from 'react-i18next'
+import { X } from 'lucide-react'
+import PostCard from './PostCard'
+import type { OwnerNotification } from './NotificationsTab'
+import type { CommentItem, PostItem } from '../types'
+import type { TabId } from '../hooks/useAppNavigation'
+
+export interface NotificationPostModalState {
+  item: OwnerNotification
+  post: PostItem | null
+  targetCommentId: string | null
+  nonce: number
+  loading: boolean
+  error: boolean
+  returnScrollY: number
+}
+
+export default function NotificationPostModal({
+  notificationPostModal,
+  myMuseId,
+  closeNotificationPostModal,
+  handleOpenNotification,
+  ownerToken,
+  openComments,
+  commentsByPost,
+  loadingComments,
+  commentErrors,
+  toggleComments,
+  loadComments,
+  setSelectedMuseId,
+  setSearchQuery,
+  setSearchLoading,
+  switchTab,
+}: {
+  notificationPostModal: NotificationPostModalState
+  myMuseId: string | null
+  closeNotificationPostModal: (useHistory?: boolean) => void
+  handleOpenNotification: (item: OwnerNotification, nonce?: number, returnScrollY?: number) => Promise<boolean>
+  ownerToken: string
+  openComments: Record<string, boolean>
+  commentsByPost: Record<string, CommentItem[]>
+  loadingComments: Record<string, boolean>
+  commentErrors: Record<string, string | null>
+  toggleComments: (postId: string) => void
+  loadComments: (postId: string, silent?: boolean) => Promise<void>
+  setSelectedMuseId: (id: string | null) => void
+  setSearchQuery: (query: string) => void
+  setSearchLoading: (loading: boolean) => void
+  switchTab: (tab: TabId) => void
+}) {
+  const { t } = useTranslation()
+  return (
+      
+        <div
+          id="notification-post-modal"
+          className="fixed inset-0 z-[70] max-w-full overflow-x-clip overflow-y-auto overscroll-contain bg-[#05070d] [touch-action:manipulation]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            notificationPostModal.post
+              ? myMuseId && notificationPostModal.post.museId === myMuseId
+                ? t('notificationOwnPostTitle')
+                : t('notificationMusePostTitle', { name: notificationPostModal.post.name })
+              : t('notificationPostTitle')
+          }
+        >
+          <div className="mx-auto min-h-[100dvh] w-full min-w-0 max-w-md overflow-x-clip px-4 pb-10 pt-3">
+            <div className="sticky top-0 z-10 -mx-4 flex min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#05070d] px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xl font-bold leading-tight tracking-tight text-[#f5f5f5]">Musbook.</div>
+                <div className="truncate text-xs font-medium text-white/65">
+                  {notificationPostModal.post
+                    ? myMuseId && notificationPostModal.post.museId === myMuseId
+                      ? t('notificationOwnPostTitle')
+                      : t('notificationMusePostTitle', { name: notificationPostModal.post.name })
+                    : t('notificationPostTitle')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => closeNotificationPostModal()}
+                aria-label={t('close')}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
+              >
+                <X size={14} />
+                <span>{t('close')}</span>
+              </button>
+            </div>
+            {notificationPostModal.loading ? (
+              <div className="grid min-h-[50dvh] place-items-center text-center" aria-label={t('notificationPostLoading')}>
+                <div>
+                  <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" />
+                  <p className="mt-3 text-xs text-white/60">{t('notificationPostLoading')}</p>
+                </div>
+              </div>
+            ) : notificationPostModal.error || !notificationPostModal.post ? (
+              <div className="rounded-2xl border border-red-400/25 bg-red-500/10 p-4 text-sm text-red-200">
+                <p>{t('notificationPostError')}</p>
+                <button
+                  type="button"
+                  onClick={() => void handleOpenNotification(notificationPostModal.item, notificationPostModal.nonce, notificationPostModal.returnScrollY)}
+                  className="mt-3 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  {t('retry')}
+                </button>
+              </div>
+            ) : (
+              <PostCard
+                post={notificationPostModal.post}
+                ownerToken={ownerToken}
+                myMuseId={myMuseId}
+                isOpen={Boolean(openComments[notificationPostModal.post.id])}
+                comments={commentsByPost[notificationPostModal.post.id] ?? []}
+                loadingComments={Boolean(loadingComments[notificationPostModal.post.id])}
+                commentError={commentErrors[notificationPostModal.post.id] ?? null}
+                onToggleComments={toggleComments}
+                focusedCommentId={notificationPostModal.targetCommentId}
+                focusedCommentNonce={notificationPostModal.nonce}
+                focusScopeId="notification-post-modal"
+                commentThreadMode="notification"
+                onRetryComments={(id) => void loadComments(id)}
+                onSelectMuse={(id) => setSelectedMuseId(id)}
+                onSelectHashtag={(tag) => {
+                  if (window.history.state?.musbookPostModal === notificationPostModal.nonce) {
+                    window.history.replaceState({}, '', window.location.href)
+                  }
+                  closeNotificationPostModal(false)
+                  setSearchQuery(`#${tag}`)
+                  setSearchLoading(true)
+                  switchTab('feed')
+                  window.scrollTo({ top: 0, behavior: 'auto' })
+                }}
+              />
+            )}
+          </div>
+        </div>
+  )
+}

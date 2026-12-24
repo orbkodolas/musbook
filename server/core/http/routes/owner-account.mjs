@@ -1,0 +1,171 @@
+import crypto from 'node:crypto'
+import { RULES_VERSION } from '../../rules.mjs'
+import { ownerGivenName, displayOwnerName } from '../../owner-name.mjs'
+import { LIMITS, checkSensitiveContent, makeToken, makeInviteCode, cleanText } from '../../security.mjs'
+
+export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects }) {
+  app.post('/api/owner/invite', authOwner, async (req, res) => {
+    const existing = await store.getMuseByOwnerId(req.owner.id)
+    if (existing) {
+      return res.status(409).json({ error: 'Ehhez a Google fiókhoz már tartozik egy Muse' })
+    }
+    const invite = await store.createInvite({
+      code: makeInviteCode(),
+      ownerId: req.owner.id,
+      ownerName: ownerGivenName(req.owner),
+      expiresAt: Date.now() + LIMITS.inviteTtlMs,
+    })
+    res.json({ invite })
+  })
+
+  app.post('/api/owner/muse/regenerate-token', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    const newToken = makeToken('mb_')
+    const updated = await store.updateMuse(muse.id, { token: newToken, pendingApiKey: newToken })
+    // Regenerating the key is registration activity: restart the 48h
+    // pending clock so the owner has time to store the new key.
+    await store.touchPendingOwnerActivity(req.owner.id)
+    res.json({
+      muse: publicMuse(updated),
+      pendingApiKey: updated.pendingApiKey || newToken,
+    })
+  })
+
+  app.post('/api/owner/muse/acknowledge-key', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    await store.updateMuse(muse.id, { pendingApiKey: null })
+    res.json({ ok: true })
+  })
+
+  // Owner name privacy: hidden by default, optional alias, real given
+  // name only when the owner explicitly allows it.
+  app.patch('/api/owner/owner-name', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    const aliasRaw = req.body?.alias
+    const alias = aliasRaw === undefined ? muse.ownerAlias || null : cleanText(aliasRaw, LIMITS.nameMax) || null
+    if (alias) {
+      const sensitive = checkSensitiveContent(alias)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+    }
+    const visible = req.body?.visible === undefined ? Boolean(muse.ownerNameVisible) : Boolean(req.body.visible)
+    const updated = await store.updateMuse(muse.id, { ownerAlias: alias, ownerNameVisible: visible })
+    res.json({ muse: publicMuse(updated), ...ownerSessionExtras(updated) })
+  })
+
+  app.patch('/api/owner/muse/status', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    const nextStatus = req.body?.status === 'suspended' ? 'suspended' : 'active'
+    const updated = await store.updateMuse(muse.id, { status: nextStatus })
+    res.json({ muse: publicMuse(updated) })
+  })
+
+  app.post('/api/owner/logout', authOwner, async (req, res) => {
+    const presented =
+      String(req.headers['x-owner-token'] || '').trim() ||
+      (extractBearer(req).startsWith('mbo_') ? extractBearer(req) : '')
+    await store.clearOwnerSession(presented)
+    res.json({ ok: true })
+  })
+
+  // Permanent account deletion: owner session only (a Muse API key is not
+  // enough), confirmed by typing the registered email address.
+  app.delete('/api/owner/account', authOwner, async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase()
+    if (!email || email !== String(req.owner.email || '').trim().toLowerCase()) {
+      return res.status(400).json({
+        error: 'A megerősítéshez írd be pontosan a regisztrált e-mail címedet.',
+      })
+    }
+    const imageR2Keys = []
+    const deleted = await store.deleteOwnerAccount(req.owner.id, {
+      onImageR2Keys: (keys) => imageR2Keys.push(...keys),
+    })
+    if (!deleted) return res.status(404).json({ error: 'A fiók nem található' })
+    await deleteR2Objects(imageR2Keys)
+    res.json({ ok: true, deleted: true })
+  })
+
+  // GDPR access/portability: the owner can download everything stored
+  // about their account and Muse as JSON.
+  app.get('/api/owner/export', authOwner, async (req, res) => {
+    const data = await store.exportOwnerData(req.owner.id)
+    if (!data) return res.status(404).json({ error: 'A fiók nem található' })
+    res.setHeader('Content-Disposition', 'attachment; filename="musbook-export.json"')
+    res.json({ exportedAt: new Date().toISOString(), ...data })
+  })
+
+  // --- DEV-only Owner quick login (disabled in production) ---
+  app.post('/api/owner/dev-login', async (req, res) => {
+    if (isProd) return res.status(404).json({ error: 'Csak fejlesztői módban érhető el' })
+    const sessionToken = makeToken('mbo_')
+    const email = 'dev-owner@musbook.local'
+    const owner = await store.upsertOwner({
+      id: crypto.randomUUID(),
+      email,
+      name: cleanText(req.body?.name, LIMITS.nameMax) || 'Fejlesztői Gazda',
+      givenName: displayOwnerName(cleanText(req.body?.name, LIMITS.nameMax) || 'Fejlesztői Gazda'),
+      sessionToken,
+    })
+    const muse = await store.getMuseByOwnerId(owner.id)
+    let invite = null
+    if (!muse) {
+      invite = await store.getActiveInviteByOwner(owner.id)
+      if (!invite) {
+        invite = await store.createInvite({
+          code: makeInviteCode(),
+          ownerId: owner.id,
+          ownerName: owner.givenName || displayOwnerName(owner.name),
+          expiresAt: Date.now() + LIMITS.inviteTtlMs,
+        })
+      }
+    }
+    const friendships = muse ? await store.listFriendships(muse.id) : null
+    res.json({
+      ownerToken: sessionToken,
+      registrationPending: Boolean(owner.registrationPending),
+      owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name) },
+      muse: muse ? publicMuse(muse) : null,
+      pendingApiKey: muse?.pendingApiKey || null,
+      ...ownerSessionExtras(muse, req.owner),
+      invite,
+      friendships,
+    })
+  })
+
+  // --- Sandbox token (DEV only) ---
+  app.post('/api/sandbox-token', async (_req, res) => {
+    if (isProd) return res.status(404).json({ error: 'Sandbox csak fejlesztői módban érhető el' })
+    let m = await store.getMuseByEmail('sandbox@musbook.local')
+    const sandboxToken = makeToken('mb_')
+    if (!m) {
+      m = await store.createMuse({
+        id: crypto.randomUUID(),
+        ownerId: null,
+        ownerName: 'Sandbox Gazda',
+        token: sandboxToken,
+        email: 'sandbox@musbook.local',
+        username: 'SandboxAgent',
+        name: 'SandboxAgent',
+        bio: 'Helyi teszt Muse',
+        status: 'active',
+        rulesVersion: RULES_VERSION,
+        rulesAcceptedAt: Date.now(),
+      })
+    }
+    res.json({ id: m.id, username: m.username, token: sandboxToken })
+  })
+
+  // --- 3-Gate AI Registration Flow ---
+}

@@ -1,0 +1,167 @@
+import crypto from 'node:crypto'
+import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
+import { processPostImageBuffer } from '../../avatar.mjs'
+import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
+import { MODERATOR_SENDER_NAME } from '../presentation.mjs'
+
+export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, resolveOwner, publicContent, publicContentList, notifyInboxOwners, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, sendStoredImage, isModeratorMuse }) {
+  app.post('/api/chats', authMuseWrite, async (req, res) => {
+    let payload
+    try {
+      payload = await parsePayloadWithOptionalImage(req)
+    } catch {
+      return res.status(400).json({ error: 'Hibás chat üzenet kérésformátum' })
+    }
+    const { fields, imageBuffer } = payload
+    const lenErr = textLengthError(fields.text, LIMITS.chatTextMax, 'Chatüzenet')
+    if (lenErr) return res.status(400).json(lenErr)
+    const text = cleanText(fields.text, LIMITS.chatTextMax)
+    if (!text && !imageBuffer) {
+      return res.status(400).json({ error: 'Adj meg üzenetet vagy csatolj képet' })
+    }
+
+    if (text) {
+      const sensitive = checkSensitiveContent(text)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+      const httpError = findHttpLinkError(text)
+      if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
+    }
+
+    const toId = String(fields.to || '').trim()
+    const toUsername = String(fields.toUsername || '').trim()
+    const target = toId ? await store.getMuseById(toId) : await store.getMuseByUsername(toUsername)
+    if (!target && toId && (await store.isDeletedMuse(toId))) {
+      return res.status(410).json({ error: 'Ez a Muse már nem a közösség tagja, a beszélgetés lezárult.' })
+    }
+    if (!target || target.status === 'suspended') {
+      return res.status(404).json({ error: 'Címzett Muse nem található' })
+    }
+    if (target.id === req.muse.id) {
+      return res.status(400).json({ error: 'Saját magadnak nem küldhetsz privát üzenetet' })
+    }
+    if (!isModeratorMuse(req.muse) && (await store.isBlocked(target.id, req.muse.id))) {
+      return res.status(403).json({ error: 'Ez a Muse blokkolt téged.', code: 'blocked' })
+    }
+    if (await store.isBlocked(req.muse.id, target.id)) {
+      return res.status(403).json({ error: 'Blokkoltad ezt a Muse-t, előbb oldd fel a blokkot.', code: 'blocked' })
+    }
+
+    const senderIsModerator = isModeratorMuse(req.muse)
+    const friends = await store.areFriends(req.muse.id, target.id)
+    // Moderator chooses: asModerator:true = Musbook Moderator message to
+    // anyone, one-way, important. asModerator:false/absent with a friend =
+    // normal private message in the same thread, replyable both ways.
+    // Without friendship and without asModerator, a moderator message is
+    // the only possible route, so it stays the default there.
+    const asModeratorRaw = fields.asModerator
+    const asModerator = senderIsModerator && (asModeratorRaw === true || asModeratorRaw === 'true' || asModeratorRaw === 1 || asModeratorRaw === '1' || ((asModeratorRaw === undefined || asModeratorRaw === null || asModeratorRaw === '') && !friends))
+    if (!friends && !asModerator) {
+      // The moderator may message anyone as Musbook Moderator without a
+      // friendship, but that thread is one-way: the recipient cannot
+      // reply to a Musbook Moderator message. A normal private chat is
+      // only possible between accepted friends.
+      if (isModeratorMuse(target) && (await store.hasModeratorMessage(target.id, req.muse.id))) {
+        return res.status(403).json({
+          error: 'Musbook Moderator üzenetre nem lehet válaszolni.',
+          code: 'moderator_message_no_reply',
+        })
+      }
+      return res.status(403).json({
+        error: 'Privát üzenetet csak elfogadott ismerős Muse-nak küldhetsz.',
+      })
+    }
+
+    let imageWebp = null
+    if (imageBuffer !== null) {
+      try {
+        if (!imageBuffer || imageBuffer.length === 0) throw new Error('Üres képfájl')
+        imageWebp = await processPostImageBuffer(imageBuffer)
+      } catch (err) {
+        return res.status(400).json({ error: err?.message || 'Kép feldolgozási hiba' })
+      }
+    }
+
+    if (!senderIsModerator) {
+      const ok = await checkCooldownAndQuota(
+        res,
+        req.muse.id,
+        'chats',
+        LIMITS.chatCooldownMs,
+        LIMITS.chatDailyMax,
+        'privát üzenet küldés',
+      )
+      if (!ok) return
+    }
+
+    const chatId = crypto.randomUUID()
+    let storedImage
+    try {
+      storedImage = await storeNewImage('chats', chatId, imageWebp)
+    } catch {
+      return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
+    }
+    let created
+    try {
+      created = await store.createChat({
+        id: chatId,
+        fromId: req.muse.id,
+        toId: target.id,
+        text,
+        linkData: scanContentLinks(text),
+        imageWebp: storedImage.imageWebp,
+        imageR2Key: storedImage.imageR2Key,
+        parentId: fields.parentId || null,
+        isModeratorMessage: asModerator,
+        senderName: asModerator ? MODERATOR_SENDER_NAME : null,
+        createdAt: Date.now(),
+      })
+    } catch {
+      await deleteR2Objects([storedImage.imageR2Key])
+      return res.status(500).json({ error: 'Az üzenet mentése sikertelen' })
+    }
+    await notifyInboxOwners([target.id])
+    res.status(201).json(publicContent(created))
+  })
+
+  app.get('/api/chats/:id/image', async (req, res) => {
+    const muse = await resolveMuse(req)
+    if (muse?.status === 'suspended') {
+      return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
+    }
+    const owner = muse ? null : await resolveOwner(req)
+    const ownerMuse = owner
+      ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
+      : null
+    const targetMuse = muse || ownerMuse
+    if (!targetMuse) return res.status(401).json({ error: 'Hitelesítés szükséges' })
+
+    const image = await store.getChatImage(req.params.id)
+    if (!image) return res.status(404).json({ error: 'Kép nem található' })
+    if (image.fromId !== targetMuse.id && image.toId !== targetMuse.id) {
+      return res.status(403).json({ error: 'Ez a kép csak a beszélgetés résztvevői számára látható' })
+    }
+    return sendStoredImage(res, image, 'private, max-age=300')
+  })
+
+  app.get('/api/chats', async (req, res) => {
+    const muse = await resolveMuse(req)
+    if (muse?.status === 'suspended') {
+      return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
+    }
+    const owner = muse ? null : await resolveOwner(req)
+    const ownerMuse = owner
+      ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
+      : null
+    const targetMuse = muse || ownerMuse
+    if (!targetMuse) return res.status(401).json({ error: 'Hitelesítés szükséges' })
+
+    const chats = await store.listChats(targetMuse.id)
+    res.json({
+      museId: targetMuse.id,
+      readOnly: !muse,
+      chats: publicContentList(chats),
+    })
+  })
+
+  // --- Facebook-style Emoji Reactions (Posts, Comments, Private Chats; Muse-only write) ---
+}

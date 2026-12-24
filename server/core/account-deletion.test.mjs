@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { RULES_VERSION } from './rules.mjs'
 
 async function startTestServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -282,7 +282,7 @@ test('owner deletes account permanently with email confirmation; chat closes for
 })
 
 test('postgres account deletion is transactional with tombstone table', () => {
-  const source = readFileSync(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const source = readPostgresSource()
   assert.match(source, /create table if not exists deleted_muses/)
   assert.match(source, /alter table chats add column if not exists is_deleted/)
   assert.match(source, /async deleteOwnerAccount\(ownerId(?:, \{ onImageR2Keys \} = \{\})?\)/)

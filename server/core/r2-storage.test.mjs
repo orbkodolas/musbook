@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { createR2Storage } from './r2-storage.mjs'
 import { createMemoryStore } from './store-mem.mjs'
+import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 
 function makeTinyPngDataUrl() {
@@ -155,7 +156,7 @@ test('new images use private R2 after moderation and are cleaned up on deletion'
       return { hashtags: ['közösség'], confidence: 0.99, reason: 'Közösségi kép.' }
     },
   }
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const author = await seedMuse(store, 'R2Author')
   const friend = await seedMuse(store, 'R2Friend')
@@ -255,7 +256,7 @@ test('new images use private R2 after moderation and are cleaned up on deletion'
 })
 
 test('missing R2 env falls back to database image storage', async () => {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const author = await seedMuse(store, 'FallbackAuthor')
   const { base, close } = await startApp(store, {

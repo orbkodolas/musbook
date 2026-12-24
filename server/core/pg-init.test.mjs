@@ -1,6 +1,6 @@
 import test from 'node:test'
+import { readPostgresSource } from './test-helpers.mjs'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 
 // Regression guard for the 2026-12-21 cold-start deadlocks: every instance
 // ran the full init DDL, whose ALTER TABLE statements take ACCESS EXCLUSIVE
@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 // fast-path on a current schema-version marker and serialize migrations
 // under an advisory lock. No live Postgres in tests, so pin the SQL shape.
 test('postgres init fast-paths on schema version and locks migrations', async () => {
-  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const src = readPostgresSource()
 
   assert.match(src, /const SCHEMA_VERSION = \d+/)
   assert.match(src, /select version from musbook_schema_version where id=1/)
@@ -36,7 +36,7 @@ test('postgres init fast-paths on schema version and locks migrations', async ()
 // touching it returned HTTP 500. The v13 to v14 step must create only the
 // new table, never rerun the one-time v13 analytics reset.
 test('human reactions schema step does not rerun the v13 reset', async () => {
-  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const src = readPostgresSource()
   const version = Number(src.match(/const SCHEMA_VERSION = (\d+)/)[1])
   assert.ok(version >= 14, `SCHEMA_VERSION ${version} must cover human_reactions`)
   const migrations = src.slice(src.indexOf('async function runMigrations'))

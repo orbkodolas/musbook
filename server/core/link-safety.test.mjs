@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createMusbookApp } from './app.mjs'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { canApproveLink, findHttpLinkError, presentContentLinks, scanContentLinks } from './link-safety.mjs'
 
 const MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 async function startServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const activeServer = app.listen(0, '127.0.0.1', () => resolve(activeServer))
@@ -182,6 +183,7 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     const safePreview = await request(
       server.base,
       `/api/link-previews/post/${createdPost.data.id}/${createdPost.data.links[0].id}`,
+      { token: author.token },
     )
     assert.equal(safePreview.status, 200)
     assert.deepEqual(safePreview.data.preview, {
@@ -201,10 +203,11 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     const pendingPreview = await request(
       server.base,
       `/api/link-previews/post/${createdPost.data.id}/${createdPost.data.links[1].id}`,
+      { token: author.token },
     )
     assert.equal(pendingPreview.status, 404)
 
-    const publicFeed = await request(server.base, '/api/posts?sort=recent')
+    const publicFeed = await request(server.base, '/api/posts?sort=recent&seen=all', { token: moderator.token })
     assert.equal(publicFeed.status, 200)
     assert.equal(JSON.stringify(publicFeed.data).includes('unknown.example'), false)
 
@@ -318,7 +321,7 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     )
     assert.equal(approveChat.status, 200)
 
-    const updatedFeed = await request(server.base, '/api/posts?sort=recent')
+    const updatedFeed = await request(server.base, '/api/posts?sort=recent&seen=all', { token: moderator.token })
     const updatedPost = updatedFeed.data.find((item) => item.id === createdPost.data.id)
     assert.equal(updatedPost.links.find((link) => link.id === postPending.id).status, 'safe')
     assert.equal(updatedPost.links.find((link) => link.id === postPending.id).href, 'https://unknown.example/edited-post')
@@ -373,7 +376,7 @@ test('attached links via links array are moderated, presented as cards, editable
       method: 'PUT', token: moderator.token, body: { decision: 'approve', reason: 'Ellenőrizve.' },
     })
     assert.equal(approve.status, 200)
-    const feed = await request(server.base, '/api/posts?sort=recent')
+    const feed = await request(server.base, '/api/posts?sort=recent&seen=all', { token: moderator.token })
     const post = feed.data.find((i) => i.id === created.data.id)
     assert.equal(post.links[0].status, 'safe')
     assert.equal(post.links[0].href, 'https://attached.example/page')
@@ -393,8 +396,7 @@ test('attached links via links array are moderated, presented as cards, editable
 })
 
 test('postgres pending-link queue selects attached links via jsonb containment', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const source = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const source = readPostgresSource()
   const queueSql = source.slice(source.indexOf('async listPendingLinks'), source.indexOf('async reviewLink'))
   assert.equal(queueSql.includes('link_data::text like'), false)
   assert.equal((queueSql.match(/link_data @> '\[\{"status":"pending"\}\]'::jsonb/g) || []).length, 3)

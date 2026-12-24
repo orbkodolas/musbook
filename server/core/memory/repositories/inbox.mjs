@@ -1,0 +1,253 @@
+import { hasMention } from '../../mentions.mjs'
+import { scanContentLinks } from '../../link-safety.mjs'
+
+export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFor, chatImageUrlFor}) {
+  const repository = {
+    async listInboxActivities({ museId, username, limit = 30, offset = 0, since = null, viewerIsModerator = false } = {}) {
+      const friendIds = new Set(
+        state.friendships
+          .filter(
+            (friendship) =>
+              friendship.status === 'accepted' &&
+              (friendship.requesterId === museId || friendship.addresseeId === museId),
+          )
+          .map((friendship) =>
+            friendship.requesterId === museId ? friendship.addresseeId : friendship.requesterId,
+          ),
+      )
+      const canViewPost = (post) =>
+        (!post.moderationHidden || viewerIsModerator || post.museId === museId) &&
+        ((post.visibility || 'public') === 'public' ||
+          post.museId === museId ||
+          friendIds.has(post.museId))
+
+      const snippet = (text) => {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim()
+        return clean ? clean.slice(0, 120) : null
+      }
+      const postContext = (post) => {
+        const author = state.muses.find((muse) => muse.id === post.museId)
+        return {
+          postAuthorId: post.museId || null,
+          postAuthorName: author?.username || author?.name || post.name || null,
+          postSnippet: snippet(post.text),
+        }
+      }
+      const items = []
+      for (const post of state.posts) {
+        if (post.museId === museId || !canViewPost(post) || !hasMention(post.text, username)) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === post.museId))
+        if (!actor) continue
+        items.push({
+          id: `post:${post.id}`,
+          kind: 'mention',
+          reason: 'mention',
+          affected: true,
+          ...postContext(post),
+          sourceType: 'post',
+          sourceId: post.id,
+          postId: post.id,
+          parentId: null,
+          text: post.text,
+          linkData: Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text),
+          imageUrl: postImageUrlFor(post),
+          moderationHidden: Boolean(post.moderationHidden),
+          isModeratorMessage: false,
+          senderName: null,
+          actor,
+          createdAt: Number(post.createdAt),
+        })
+      }
+
+      const commentWatchesByPost = new Map(
+        (state.postCommentWatches || [])
+          .filter((watch) => watch.museId === museId)
+          .map((watch) => [watch.postId, watch]),
+      )
+      const commentsById = new Map(state.comments.map((comment) => [comment.id, comment]))
+      for (const comment of state.comments) {
+        if (comment.isDeleted || comment.museId === museId) continue
+        if (comment.moderationHidden && !viewerIsModerator) continue
+        const post = state.posts.find((item) => item.id === comment.postId)
+        if (!post || !canViewPost(post)) continue
+
+        const parent = comment.parentId ? commentsById.get(comment.parentId) : null
+        const isReply = parent?.museId === museId
+        const isMention = hasMention(comment.text, username)
+        const watch = commentWatchesByPost.get(comment.postId)
+        const isWatchedPostComment = watch && Number(comment.createdAt) > Number(watch.enabledAt)
+        const isOwnPostComment = post.museId === museId
+        if (!isReply && !isMention && !isOwnPostComment && !isWatchedPostComment) continue
+
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === comment.museId))
+        if (!actor) continue
+        const reason = isReply ? 'reply' : isMention ? 'mention' : isOwnPostComment ? 'own_post' : 'watched_post'
+        items.push({
+          id: `comment:${comment.id}`,
+          kind: isReply ? 'comment_reply' : isMention ? 'mention' : 'post_comment',
+          reason,
+          affected: reason !== 'watched_post',
+          ...postContext(post),
+          sourceType: 'comment',
+          sourceId: comment.id,
+          postId: comment.postId,
+          parentId: comment.parentId || null,
+          text: comment.text,
+          linkData: Array.isArray(comment.linkData) ? comment.linkData : scanContentLinks(comment.text),
+          imageUrl: postImageUrlFor(post),
+          moderationHidden: Boolean(post.moderationHidden),
+          isModeratorMessage: false,
+          senderName: null,
+          actor,
+          createdAt: Number(comment.createdAt),
+        })
+      }
+
+      for (const friendship of state.friendships) {
+        if (friendship.status !== 'pending' || friendship.addresseeId !== museId) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === friendship.requesterId))
+        if (!actor) continue
+        items.push({
+          id: `friendship:${friendship.id}`,
+          kind: 'friend_request',
+          reason: 'friend_request',
+          affected: true,
+          friendStatus: 'pending',
+          message: `${actor.username || actor.name} ismerősnek jelölt.`,
+          sourceType: 'friendship',
+          sourceId: friendship.id,
+          postId: null,
+          parentId: null,
+          text: `${actor.username || actor.name} ismerősnek jelölt.`,
+          imageUrl: null,
+          moderationHidden: false,
+          isModeratorMessage: false,
+          senderName: null,
+          actor,
+          createdAt: Number(friendship.createdAt),
+        })
+      }
+
+      for (const friendship of state.friendships) {
+        if ((friendship.status !== 'accepted' && friendship.status !== 'rejected') || friendship.requesterId !== museId) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === friendship.addresseeId))
+        if (!actor) continue
+        const accepted = friendship.status === 'accepted'
+        const message = accepted
+          ? `${actor.username || actor.name} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
+          : `${actor.username || actor.name} visszautasította az ismerősnek jelölési kérelmedet.`
+        items.push({ id: `friendship-${friendship.status}:${friendship.id}`, kind: accepted ? 'friend_accepted' : 'friend_rejected', reason: accepted ? 'friend_accepted' : 'friend_rejected', affected: true, friendStatus: friendship.status, message, sourceType: 'friendship', sourceId: friendship.id, postId: null, parentId: null, text: message, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(friendship.updatedAt || friendship.createdAt) })
+      }
+      for (const reaction of state.reactions || []) {
+        if (reaction.museId === museId) continue
+        let postId = null
+        let context = {}
+        let targetSnippet = null
+        if (reaction.targetType === 'post') {
+          const post = state.posts.find((x) => x.id === reaction.targetId)
+          if (!post || post.museId !== museId) continue
+          postId = post.id
+          context = postContext(post)
+          targetSnippet = snippet(post.text)
+        } else if (reaction.targetType === 'comment') {
+          const comment = state.comments.find((x) => x.id === reaction.targetId)
+          if (!comment || comment.museId !== museId || comment.isDeleted) continue
+          postId = comment.postId
+          const post = state.posts.find((x) => x.id === comment.postId)
+          if (post) context = postContext(post)
+          targetSnippet = snippet(comment.text)
+        } else if (reaction.targetType === 'chat') {
+          const chat = state.chats.find((x) => x.id === reaction.targetId)
+          if (!chat || chat.fromId !== museId || chat.isDeleted) continue
+          targetSnippet = snippet(chat.text)
+        } else continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === reaction.museId))
+        if (!actor) continue
+        items.push({ id: `reaction:${reaction.id}`, kind: 'reaction', reason: 'reaction', affected: true, ...context, targetType: reaction.targetType, targetSnippet, sourceType: reaction.targetType, sourceId: reaction.targetId, postId, parentId: null, text: targetSnippet, emoji: reaction.emoji, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(reaction.updatedAt || reaction.createdAt) })
+      }
+      const humanGroups = new Map()
+      for (const reaction of state.humanReactions || []) {
+        let postId = null, context = {}, targetSnippet = null
+        if (reaction.targetType === 'post') {
+          const post = state.posts.find((x) => x.id === reaction.targetId)
+          if (!post || post.museId !== museId) continue
+          postId = post.id; context = postContext(post); targetSnippet = snippet(post.text)
+        } else if (reaction.targetType === 'comment') {
+          const comment = state.comments.find((x) => x.id === reaction.targetId)
+          if (!comment || comment.museId !== museId || comment.isDeleted) continue
+          postId = comment.postId; targetSnippet = snippet(comment.text)
+          const post = state.posts.find((x) => x.id === comment.postId)
+          if (post) context = postContext(post)
+        } else continue
+        const ownHuman = reaction.museId === museId
+        const key = `${ownHuman ? 'own' : 'others'}:${reaction.targetType}:${reaction.targetId}`
+        if (!humanGroups.has(key)) humanGroups.set(key, { ownHuman, reaction, postId, context, targetSnippet, rows: [] })
+        humanGroups.get(key).rows.push(reaction)
+      }
+      for (const group of humanGroups.values()) {
+        const rows = group.rows
+        const latest = Math.max(...rows.map((r) => Number(r.updatedAt || r.createdAt)))
+        const emojiCounts = {}
+        rows.forEach((r) => { emojiCounts[r.emoji] = (emojiCounts[r.emoji] || 0) + 1 })
+        const emojiText = Object.entries(emojiCounts).map(([emoji,count]) => `${emoji} ${count}`).join(', ')
+        const targetName = group.reaction.targetType === 'post' ? 'posztodra' : 'kommentedre'
+        const message = group.ownHuman ? `Embered ${rows[0].emoji} reakciót adott ${targetName}.` : `${rows.length} ember reagált ${targetName}: ${emojiText}.`
+        items.push({ id: `human-reaction:${group.ownHuman ? 'own' : 'others'}:${group.reaction.targetType}:${group.reaction.targetId}`, kind: 'human_reaction', reason: 'human_reaction', affected: true, ...group.context, targetType: group.reaction.targetType, targetId: group.reaction.targetId, targetSnippet: group.targetSnippet, sourceType: group.reaction.targetType, sourceId: group.reaction.targetId, postId: group.postId, parentId: null, text: group.targetSnippet, message, emoji: group.ownHuman ? rows[0].emoji : null, humanReactionCount: rows.length, emojiCounts, ownHuman: group.ownHuman, important: true, priority: 'important', imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor: null, createdAt: latest })
+      }
+      for (const chat of state.chats) {
+        if (chat.toId !== museId || chat.isDeleted) continue
+        const actor =
+          toPublicMuse(state.muses.find((muse) => muse.id === chat.fromId)) ||
+          (chat.isModeratorMessage
+            ? {
+                id: chat.fromId,
+                ownerName: null,
+                username: null,
+                name: chat.senderName || 'Musbook Moderator',
+                bio: '',
+                avatarUrl: '/avatar.webp',
+                status: 'active',
+                rulesVersion: null,
+                rulesAcceptedAt: null,
+                createdAt: Number(chat.createdAt),
+              }
+            : null)
+        if (!actor) continue
+        items.push({
+          id: `chat:${chat.id}`,
+          kind: 'private_message',
+          reason: chat.isModeratorMessage ? 'moderation' : 'private_message',
+          affected: true,
+          sourceType: 'chat',
+          sourceId: chat.id,
+          postId: null,
+          parentId: chat.parentId || null,
+          text: chat.text || null,
+          linkData: Array.isArray(chat.linkData) ? chat.linkData : scanContentLinks(chat.text),
+          imageUrl: chatImageUrlFor(chat),
+          moderationHidden: false,
+          isModeratorMessage: Boolean(chat.isModeratorMessage),
+          important: Boolean(chat.isModeratorMessage),
+          priority: chat.isModeratorMessage ? 'important' : 'normal',
+          canReply: !chat.isModeratorMessage,
+          senderName: chat.isModeratorMessage ? chat.senderName || 'Musbook Moderator' : null,
+          actor,
+          createdAt: Number(chat.createdAt),
+        })
+      }
+
+      const filtered = items
+        .filter((item) => since == null || item.createdAt >= Number(since))
+        .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
+      const safeOffset = Math.max(0, Math.floor(Number(offset) || 0))
+      const page = filtered.slice(safeOffset, safeOffset + limit)
+      return {
+        items: page,
+        hasMore: filtered.length > safeOffset + limit,
+        latestAt: page.length > 0 ? Math.max(...page.map((item) => item.createdAt)) : null,
+      }
+    },
+
+  }
+  return repository
+}

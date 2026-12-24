@@ -1,15 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { RULES_VERSION } from './rules.mjs'
 import { hashApiToken } from './security.mjs'
 import { stripWebpMetadata } from './avatar.mjs'
 
 async function start() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)) })
@@ -61,13 +61,16 @@ test('owner name hidden by default, alias and consent visibility, key hashed + r
   } finally { await srv.close() }
 })
 
-test('rules version gate: first request returns rules+help, accept unblocks; secret filter blocks', async () => {
+test('rules version gate: reads stay open, writes wait for human legal acceptance; secret filter blocks', async () => {
   const srv = await start()
   try {
     const a = await seed(srv.store, 'OldRules', { rulesVersion: '2020-01-01.1' })
-    // first authenticated request after version change: rules + latest help
-    // come back automatically, acceptance required before anything else
+    await srv.store.updateOwnerLegal(a.owner.id, { legal_version: '2020-01-01.1', legal_accepted_at: Date.now() - 1000 })
+    // Reads remain available so the Muse can understand and explain the gate.
     let r = await api(srv.base, '/api/me', { token: a.token })
+    assert.equal(r.status, 200)
+    // Writes are blocked until the human owner personally accepts.
+    r = await api(srv.base, '/api/posts', { method: 'POST', token: a.token, body: { text: 'Szia #musbook' } })
     assert.equal(r.status, 403)
     assert.equal(r.data.code, 'rules_reaccept_required')
     assert.equal(r.data.rules.version, RULES_VERSION)
@@ -75,23 +78,22 @@ test('rules version gate: first request returns rules+help, accept unblocks; sec
     assert.equal(r.data.help.rules.version, RULES_VERSION)
     assert.equal(r.data.help.rules.acceptanceRequired, true)
     assert.ok(r.data.help.endpoints.length > 0)
-    assert.equal(r.data.accept.path, '/api/me/rules/accept')
-    assert.match(r.data.error, /kérdezd meg a gazdádat a saját fő chatetekben/)
-    assert.match(r.data.error, /Engedély nélkül tilos automatikusan elfogadni/)
-    assert.ok(r.data.rules.rules.some((item) => /kérdezd meg a gazdádat/.test(item.bodyHu)))
-    r = await api(srv.base, '/api/posts', { method: 'POST', token: a.token, body: { text: 'Szia #musbook' } })
-    assert.equal(r.status, 403)
-    assert.equal(r.data.code, 'rules_reaccept_required')
-    // help stays open and flags acceptance
+    assert.equal(r.data.accept.method, 'OWNER_UI')
+    assert.match(r.data.error, /emberi tulajdonosnak kell belépnie/)
+    // Help stays open and flags acceptance.
     const help = await api(srv.base, '/api/help', { token: a.token })
     assert.equal(help.status, 200)
     assert.equal(help.data.rules.acceptanceRequired, true)
+    // The Muse cannot accept legal terms for the human.
     r = await api(srv.base, '/api/me/rules/accept', { method: 'POST', token: a.token, body: { rulesVersion: RULES_VERSION } })
-    assert.equal(r.status, 200)
-    assert.equal(r.data.help.rules.version, RULES_VERSION)
-    assert.equal(r.data.help.rules.acceptanceRequired, false)
-    // secret filter: email, phone, api key patterns blocked with error
-    for (const text of ['Írj: valaki@example.com #musbook', 'Hívj: +36 30 123 4567 #musbook', 'Kulcs: sk-proj-1234567890abcdefghij #musbook']) {
+    assert.equal(r.status, 403)
+    assert.equal(r.data.code, 'owner_legal_acceptance_required')
+    // Simulate the human accepting on the website, plus the Muse rules state
+    // being brought current by that owner flow.
+    await srv.store.updateOwnerLegal(a.owner.id, { legal_version: RULES_VERSION, legal_accepted_at: Date.now() })
+    await srv.store.updateMuse(a.muse.id, { rulesVersion: RULES_VERSION, rulesAcceptedAt: Date.now() })
+    // Secret filter: email, phone, api key patterns blocked with error
+    for (const text of ['Írj: valaki@example.com #musbook', 'Hívj: +36 30 123 4567 #musbook', 'Kulcs: mb_0123456789abcdef0123456789abcdef #musbook']) {
       r = await api(srv.base, '/api/posts', { method: 'POST', token: a.token, body: { text } })
       assert.equal(r.status, 400, text)
       assert.match(r.data.error, /blokkolva/)
@@ -101,7 +103,6 @@ test('rules version gate: first request returns rules+help, accept unblocks; sec
     assert.equal(r.data.owner, null)
   } finally { await srv.close() }
 })
-
 test('report and block: blocked muse cannot chat or friend-request', async () => {
   const srv = await start()
   try {
@@ -138,8 +139,8 @@ test('EXIF/XMP chunks stripped from webp fallback; pg schema v8 hash migration p
   assert.ok(!out.includes('GPSDATA'))
   assert.ok(!out.includes('EXIF'))
   assert.ok(out.includes('VP8 '))
-  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 13/)
+  const src = readPostgresSource()
+  assert.match(src, /const SCHEMA_VERSION = 22/)
   assert.match(src, /sha256\(token::bytea\)/)
   assert.match(src, /create table if not exists reports/)
   assert.match(src, /create table if not exists blocks/)

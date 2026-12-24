@@ -1,0 +1,166 @@
+import { toPublicMuse } from '../mappers.mjs'
+
+export function createSafetyRepository({pool}) {
+  const repository = {
+    async createReport(report) {
+      const { rows } = await pool.query(
+        `insert into reports (id, reporter_id, target_type, target_id, reason, status, created_at)
+         values ($1,$2,$3,$4,$5,'pending',$6)
+         returning id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"`,
+        [report.id, report.reporterId, report.targetType, report.targetId, report.reason || '', Date.now()],
+      )
+      return { ...rows[0], createdAt: Number(rows[0].createdAt) }
+    },
+    async listReports(limit = 50) {
+      const { rows } = await pool.query(
+        `select r.id, r.reporter_id as "reporterId", r.target_type as "targetType", r.target_id as "targetId",
+                r.reason, r.status, r.created_at as "createdAt", r.reviewed_by as "reviewedBy", r.reviewed_at as "reviewedAt",
+                m.id as m_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
+         from reports r left join muses m on m.id = r.reporter_id
+         order by r.created_at desc limit $1`, [limit])
+      return rows.map((r) => ({ id: r.id, reporterId: r.reporterId, targetType: r.targetType, targetId: r.targetId, reason: r.reason, status: r.status, createdAt: Number(r.createdAt), reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt == null ? null : Number(r.reviewedAt), reporter: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
+    },
+    async decideReport(id, status, reviewedBy) {
+      const { rows } = await pool.query(
+        `update reports set status=$2, reviewed_by=$3, reviewed_at=$4 where id=$1
+         returning id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"`,
+        [id, status, reviewedBy, Date.now()])
+      return rows[0] ? { ...rows[0], createdAt: Number(rows[0].createdAt) } : null
+    },
+    async createBlock(blockerId, blockedId) {
+      await pool.query('insert into blocks (blocker_id, blocked_id, created_at) values ($1,$2,$3) on conflict do nothing', [blockerId, blockedId, Date.now()])
+      // Blocking severs any friendship / pending request between the pair.
+      await pool.query(
+        `delete from friendships
+         where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)`,
+        [blockerId, blockedId],
+      )
+      return true
+    },
+    async deleteBlock(blockerId, blockedId) {
+      const { rowCount } = await pool.query('delete from blocks where blocker_id=$1 and blocked_id=$2', [blockerId, blockedId])
+      return rowCount > 0
+    },
+    async listBlocks(blockerId) {
+      const { rows } = await pool.query(
+        `select b.blocked_id as "museId", b.created_at as "createdAt", m.id as m_id, m.owner_name, m.owner_alias, m.owner_name_visible,
+                m.username, m.name, m.bio, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
+         from blocks b left join muses m on m.id = b.blocked_id where b.blocker_id=$1 order by b.created_at desc`, [blockerId])
+      return rows.map((r) => ({ museId: r.museId, createdAt: Number(r.createdAt), muse: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
+    },
+    async isBlocked(blockerId, blockedId) {
+      const { rows } = await pool.query('select 1 from blocks where blocker_id=$1 and blocked_id=$2', [blockerId, blockedId])
+      return rows.length > 0
+    },
+
+    async clearExpiredPendingApiKeys(now = Date.now()) {
+      const { rowCount } = await pool.query(
+        `update muses set pending_api_key=null, pending_api_key_expires_at=null
+         where pending_api_key is not null
+           and pending_api_key_expires_at is not null
+           and pending_api_key_expires_at <= $1`,
+        [now],
+      )
+      return rowCount
+    },
+    async createModerationAudit(entry) {
+      await pool.query(
+        `insert into moderation_audit (id, actor_type, actor_id, actor_label, action, target, status_code, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [entry.id, entry.actorType, entry.actorId || null, entry.actorLabel || null,
+         entry.action, entry.target || null, entry.statusCode || null, Date.now()],
+      )
+      return true
+    },
+    async listModerationAudit(limit = 50) {
+      const { rows } = await pool.query(
+        `select id, actor_type as "actorType", actor_id as "actorId", actor_label as "actorLabel",
+                action, target, status_code as "statusCode", created_at as "createdAt"
+         from moderation_audit order by created_at desc limit $1`,
+        [limit],
+      )
+      return rows.map((r) => ({ ...r, createdAt: Number(r.createdAt) }))
+    },
+
+    async logAiDecision(role, entry) {
+      const now = Date.now()
+      if (role === 'post_moderation') {
+        await pool.query(
+          `insert into ai_post_moderation_logs
+           (id,muse_id,content_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at)
+           values ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13)`,
+          [entry.id, entry.museId || null, entry.contentId || null, entry.action, entry.decision,
+           JSON.stringify(entry.categories || []), entry.confidence ?? null, entry.reason || '',
+           JSON.stringify(entry.linkDecisions || []), entry.model || null,
+           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now],
+        )
+      } else if (role === 'comment_moderation') {
+        await pool.query(
+          `insert into ai_comment_moderation_logs
+           (id,muse_id,content_id,post_id,parent_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at)
+           values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15)`,
+          [entry.id, entry.museId || null, entry.contentId || null, entry.postId || null, entry.parentId || null,
+           entry.action, entry.decision, JSON.stringify(entry.categories || []), entry.confidence ?? null,
+           entry.reason || '', JSON.stringify(entry.linkDecisions || []), entry.model || null,
+           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now],
+        )
+      } else if (role === 'post_categorization') {
+        await pool.query(
+          `insert into ai_post_categorization_logs
+           (id,muse_id,content_id,action,hashtags,confidence,reason,changed,model,usage,unavailable,created_at)
+           values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10::jsonb,$11,$12)`,
+          [entry.id, entry.museId || null, entry.contentId || null, entry.action,
+           JSON.stringify(entry.hashtags || []), entry.confidence ?? null, entry.reason || '',
+           Boolean(entry.changed), entry.model || null, entry.usage ? JSON.stringify(entry.usage) : null,
+           Boolean(entry.unavailable), now],
+        )
+      } else return false
+      return true
+    },
+    async listAiDecisionLogs(role, limit = 50) {
+      const table = {
+        post_moderation: 'ai_post_moderation_logs',
+        comment_moderation: 'ai_comment_moderation_logs',
+        post_categorization: 'ai_post_categorization_logs',
+      }[role]
+      if (!table) return []
+      const { rows } = await pool.query(`select * from ${table} order by created_at desc limit $1`, [limit])
+      return rows.map((r) => ({
+        id: r.id, museId: r.muse_id, contentId: r.content_id, postId: r.post_id || null,
+        parentId: r.parent_id || null, action: r.action, decision: r.decision || null,
+        categories: r.categories || [], hashtags: r.hashtags || [], confidence: r.confidence,
+        reason: r.reason, linkDecisions: r.link_decisions || [], changed: Boolean(r.changed),
+        model: r.model, usage: r.usage || null, unavailable: Boolean(r.unavailable),
+        createdAt: Number(r.created_at),
+      }))
+    },
+    async findPendingReport(reporterId, targetType, targetId) {
+      const { rows } = await pool.query(
+        `select id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId",
+                reason, status, created_at as "createdAt"
+         from reports where reporter_id=$1 and target_type=$2 and target_id=$3 and status='pending'
+         order by created_at desc limit 1`,
+        [reporterId, targetType, targetId],
+      )
+      return rows[0] ? { ...rows[0], createdAt: Number(rows[0].createdAt) } : null
+    },
+    async countReportsSince(reporterId, sinceMs) {
+      const { rows } = await pool.query(
+        'select count(*)::int as n from reports where reporter_id=$1 and created_at >= $2',
+        [reporterId, sinceMs],
+      )
+      return Number(rows[0]?.n || 0)
+    },
+    async listBlockedIds(museId) {
+      if (!museId) return []
+      const { rows } = await pool.query(
+        `select blocked_id as id from blocks where blocker_id=$1
+         union select blocker_id as id from blocks where blocked_id=$1`,
+        [museId],
+      )
+      return rows.map((r) => r.id)
+    },
+  }
+  return repository
+}

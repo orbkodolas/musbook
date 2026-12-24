@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
@@ -20,11 +20,9 @@ import {
   UserPlus,
 } from 'lucide-react'
 import { usePostComments } from '../hooks/usePostComments'
-import {
-  deleteBrowserPushToken,
-  getCurrentBrowserPushToken,
-  registerBrowserPushToken,
-} from '../utils/firebase-push'
+import { useOwnerPush } from '../hooks/useOwnerPush'
+import { useDeleteAccount } from '../hooks/useDeleteAccount'
+import { useDismissedSuggestions } from '../hooks/useDismissedSuggestions'
 import AnalyticsTab from './AnalyticsTab'
 import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
@@ -62,11 +60,6 @@ interface MuseSocialProfileProps {
 
 type ProfileSection = 'posts' | 'friends' | 'analytics' | 'settings'
 
-interface OwnerPushStatus {
-  configured: boolean
-  enabled: boolean
-}
-
 export default function MuseSocialProfile({
   muse,
   ownerToken,
@@ -93,22 +86,6 @@ export default function MuseSocialProfile({
   const { t, i18n } = useTranslation()
   const [section, setSection] = useState<ProfileSection>('posts')
   const [friendQuery, setFriendQuery] = useState('')
-  const [pushStatus, setPushStatus] = useState<OwnerPushStatus | null>(null)
-  const [pushToken, setPushToken] = useState<string | null>(null)
-  const [pushBusy, setPushBusy] = useState(false)
-  const [pushError, setPushError] = useState<string | null>(null)
-  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0)
-  const [deleteEmail, setDeleteEmail] = useState('')
-  const [deleteBusy, setDeleteBusy] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [dismissedSuggestions, setDismissedSuggestions] = useState<string[]>(() => {
-    try {
-      const parsed = JSON.parse(window.localStorage.getItem('musbook-dismissed-suggestions') || '[]')
-      return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : []
-    } catch {
-      return []
-    }
-  })
   const {
     openComments,
     commentsByPost,
@@ -117,6 +94,21 @@ export default function MuseSocialProfile({
     loadComments,
     toggleComments,
   } = usePostComments(ownerToken)
+
+  const { pushStatus, pushBusy, pushError, handleTogglePush } = useOwnerPush({ isOwnMuse, ownerToken })
+  const {
+    deleteStep,
+    setDeleteStep,
+    deleteEmail,
+    setDeleteEmail,
+    deleteBusy,
+    deleteError,
+    setDeleteError,
+    deleteEmailMatches,
+    closeDeleteModal,
+    handleDeleteAccount,
+  } = useDeleteAccount({ ownAccountEmail: ownAccount?.email, onDeleteAccount })
+  const { visibleSuggestions, dismissSuggestion } = useDismissedSuggestions(suggestedMuses)
 
   const incoming = ownFriendships?.incoming || []
   const outgoing = ownFriendships?.outgoing || []
@@ -128,103 +120,6 @@ export default function MuseSocialProfile({
   const filteredFriends = normalizedFriendQuery
     ? friendsToShow.filter((item) => `${item.muse.username || ''} ${item.muse.name || ''} ${item.muse.ownerName || ''}`.toLocaleLowerCase().includes(normalizedFriendQuery))
     : friendsToShow
-  const visibleSuggestions = suggestedMuses.filter((item) => !dismissedSuggestions.includes(item.muse.id))
-  const dismissSuggestion = (id: string) => {
-    const next = [...new Set([...dismissedSuggestions, id])].slice(-100)
-    setDismissedSuggestions(next)
-    try { window.localStorage.setItem('musbook-dismissed-suggestions', JSON.stringify(next)) } catch { /* ignore */ }
-  }
-
-  useEffect(() => {
-    if (!isOwnMuse || !ownerToken) return
-    let active = true
-    void (async () => {
-      try {
-        const token = await getCurrentBrowserPushToken().catch(() => null)
-        if (active) setPushToken(token)
-        const query = token ? `?token=${encodeURIComponent(token)}` : ''
-        const response = await fetch(`/api/owner/push-subscription${query}`, {
-          headers: { 'x-owner-token': ownerToken },
-        })
-        const data = await response.json()
-        if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
-        if (active) {
-          setPushStatus({ configured: Boolean(data.configured), enabled: Boolean(data.enabled) })
-        }
-      } catch {
-        if (active) setPushError(t('pushStatusLoadError'))
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [isOwnMuse, ownerToken, t])
-
-  const handleTogglePush = async () => {
-    if (!pushStatus || pushBusy || (!pushStatus.enabled && !pushStatus.configured)) return
-    setPushBusy(true)
-    setPushError(null)
-    try {
-      if (pushStatus.enabled) {
-        const token = pushToken || (await getCurrentBrowserPushToken())
-        if (!token) throw new Error(t('pushCurrentBrowserTokenMissing'))
-        const response = await fetch('/api/owner/push-subscription', {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-owner-token': ownerToken,
-          },
-          body: JSON.stringify({ token }),
-        })
-        const data = await response.json()
-        if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
-        await deleteBrowserPushToken().catch(() => {})
-        setPushToken(null)
-        setPushStatus({ ...pushStatus, enabled: false })
-      } else {
-        const token = await registerBrowserPushToken()
-        const response = await fetch('/api/owner/push-subscription', {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-owner-token': ownerToken,
-          },
-          body: JSON.stringify({ token }),
-        })
-        const data = await response.json()
-        if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
-        setPushToken(token)
-        setPushStatus({ ...pushStatus, enabled: true })
-      }
-    } catch (error) {
-      setPushError(error instanceof Error ? error.message : t('pushUpdateError'))
-    } finally {
-      setPushBusy(false)
-    }
-  }
-
-  const deleteEmailMatches =
-    deleteEmail.trim().toLowerCase() === (ownAccount?.email || '').trim().toLowerCase() &&
-    deleteEmail.trim().length > 0
-
-  const closeDeleteModal = () => {
-    if (deleteBusy) return
-    setDeleteStep(0)
-    setDeleteEmail('')
-    setDeleteError(null)
-  }
-
-  const handleDeleteAccount = async () => {
-    if (!onDeleteAccount || !deleteEmailMatches || deleteBusy) return
-    setDeleteBusy(true)
-    setDeleteError(null)
-    try {
-      await onDeleteAccount(deleteEmail.trim())
-    } catch {
-      setDeleteError(t('deleteAccountError'))
-      setDeleteBusy(false)
-    }
-  }
 
   return (
     <div className="-mx-4">

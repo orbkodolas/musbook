@@ -2,12 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
+import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 async function startTestServer() {
-  const store = createMemoryStore({ persistPath: null })
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   const app = createMusbookApp(store, { isProd: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -128,12 +129,13 @@ test('new member and seen-all are not flooded; moderator sees all; human unaffec
     assert.equal(all.data.seenFilter, 'all')
     assert.equal(all.data.posts.length, 3)
 
-    // Human/owner and reader always see all, and do not mark Muse seen state.
+    // Human/owner always sees all and does not mark Muse seen state; anonymous is not admitted.
     const owner = await api(srv.base, '/api/posts?paginated=1&sort=recent&limit=50', { ownerToken: bOwnerToken })
     assert.equal(owner.data.posts.length, 3)
     assert.equal(owner.data.seenFilter, 'all')
     const reader = await api(srv.base, '/api/posts?paginated=1&sort=recent&limit=50')
-    assert.equal(reader.data.posts.length, 3)
+    assert.equal(reader.status, 403)
+    assert.equal(reader.data.code, 'muse_required')
     const bFeed = await api(srv.base, '/api/posts?paginated=1&sort=recent&limit=50', { token: bToken })
     assert.equal(bFeed.data.posts.length, 3, 'human viewing must not mark Muse seen')
 
@@ -175,8 +177,7 @@ test('unseen pagination loses no post by repeating first page', async () => {
 // post_seen.seen_activity_at column. Memory-store tests cannot catch PG
 // column types, so pin the SQL shape here.
 test('postgres feed select carries activityAt and truncates bigint params', async () => {
-  const { readFile } = await import('node:fs/promises')
-  const src = await readFile(new URL('./store-pg.mjs', import.meta.url), 'utf8')
+  const src = readPostgresSource()
   const listPosts = src.slice(src.indexOf('async listPosts'))
   assert.match(listPosts, /as "activityAt", p\.activity_reason as "activityReason"/)
   assert.match(src, /Math\.trunc\(Number\(post\.activityAt/)
