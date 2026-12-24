@@ -162,7 +162,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                     <button
                       type="button"
                       onClick={() => { setPostPopup(null); closePlayer(); onOpenPost?.(currentStory.sharedPost!.id) }}
-                      className="absolute z-30 -translate-x-1/2 -translate-y-full rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-2xl active:scale-95"
+                      className="absolute z-30 -translate-x-1/2 -translate-y-full popup-in whitespace-nowrap rounded-xl bg-black px-4 py-2.5 text-sm font-semibold text-white shadow-2xl ring-1 ring-white/25 transition duration-200 ease-out active:scale-95"
                       style={{ left: Math.min(Math.max(postPopup.x, 90), (typeof window !== 'undefined' ? Math.min(window.innerWidth, 430) : 430) - 90), top: Math.max(postPopup.y - 14, 90) }}
                     >
                       {t('stories.viewPost')}
