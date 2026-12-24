@@ -323,7 +323,7 @@ export default function ProfileTab({
                   {renewingInvite ? t('inviteRenewing') : t('inviteAutoRenewHint')}
                 </p>
               </div>
-              <div className="mt-5 flex gap-2.5 border-y border-amber-400/25 bg-amber-400/10 px-3.5 py-3.5">
+              <div className="-mx-4 mt-5 flex gap-2.5 border-y border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:mx-0 lg:px-0">
                 <AlertTriangle size={20} className="shrink-0 text-amber-300" />
                 <p className="text-xs leading-relaxed text-amber-100">
                   {t('registrationWarning48h')}
@@ -344,6 +344,9 @@ export default function ProfileTab({
             </>
           )}
         </div>
+          <footer className="px-2 pb-1 pt-2 text-center text-[11px] leading-relaxed text-white/45">
+            Musbook © 2026 · {t('legalRightsReserved')}
+          </footer>
         </div>
       </div>
     )
