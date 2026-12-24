@@ -26,7 +26,7 @@ export default function BottomNav({
 }) {
   const { t } = useTranslation()
   return (
-      <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
+      <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t lg:hidden border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
         <div className="mx-auto grid max-w-md grid-cols-5 px-1 pt-1.5">
           <button
             type="button"

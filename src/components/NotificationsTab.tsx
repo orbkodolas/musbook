@@ -220,8 +220,8 @@ export default function NotificationsTab({
   )
 
   return (
-    <div className="-mx-4">
-      <h2 className="px-4 pb-1 pt-3 text-[20px] font-bold text-white">{t('notificationsTitle')}</h2>
+    <div className="-mx-4 lg:mx-0 lg:border-x lg:border-white/10">
+      <h2 className="px-4 pb-1 pt-3 text-[20px] font-bold text-white lg:px-6 lg:pt-5 lg:text-[26px]">{t('notificationsTitle')}</h2>
       <div className="mt-2 flex w-full border-y border-white/10" role="tablist" aria-label={t('notificationsTitle')}>
         {panelButton('community', t('notificationsCommunityTab'), communityUnread)}
         {panelButton('musbook', t('notificationsMusbookTab'), officialUnread)}

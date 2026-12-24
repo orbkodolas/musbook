@@ -120,7 +120,7 @@ export default function BottomSheet({
       <div
         ref={panelRef}
         data-bottom-sheet-scroll
-        className={`relative max-h-[92dvh] w-full max-w-md touch-pan-y overflow-y-auto overscroll-contain rounded-t-3xl border-t border-white/10 shadow-[0_-12px_32px_rgba(0,0,0,0.35)] [backface-visibility:hidden] [will-change:transform] sm:rounded-3xl sm:border ${panelClassName}`}
+        className={`relative max-h-[92dvh] w-full max-w-md touch-pan-y lg:max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl border-t border-white/10 shadow-[0_-12px_32px_rgba(0,0,0,0.35)] [backface-visibility:hidden] [will-change:transform] sm:rounded-3xl sm:border ${panelClassName}`}
       >
         {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(close) : children}
       </div>

@@ -73,7 +73,7 @@ export default function MuseProfileModal({
       role="dialog"
       aria-modal="true"
     >
-      <div className="mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-10 pt-3">
+      <div className="mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-10 pt-3 lg:max-w-[980px] lg:px-8 lg:pt-6">
         <div className="sticky top-0 z-10 -mx-4 mb-3 flex items-center justify-between border-b border-white/10 bg-[#05070d]/85 px-4 py-3 backdrop-blur-xl">
           <button
             type="button"

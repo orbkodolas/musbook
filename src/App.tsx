@@ -15,6 +15,7 @@ import AppHeader from './components/AppHeader'
 import FeedTab from './components/FeedTab'
 import SearchOverlay from './components/SearchOverlay'
 import BottomNav from './components/BottomNav'
+import { DesktopRightRail, DesktopSidebar } from './components/DesktopChrome'
 import NotificationPostModal from './components/NotificationPostModal'
 import { usePostComments } from './hooks/usePostComments'
 import { useHideBarsOnFeedScroll } from './hooks/useHideBarsOnFeedScroll'
@@ -263,8 +264,34 @@ export default function App() {
     )
   }
 
+  const openDesktopSearch = () => {
+    if (tab !== 'feed') switchTab('feed')
+    setSearchDraft(searchQuery)
+    setSearchOpen(true)
+  }
+  const desktopSectionWidth =
+    tab === 'feed'
+      ? 'lg:max-w-[1120px]'
+      : tab === 'chat'
+        ? 'lg:max-w-[1180px]'
+        : tab === 'profile'
+          ? 'lg:max-w-[980px]'
+          : tab === 'notifications'
+            ? 'lg:max-w-[760px]'
+            : 'lg:max-w-[920px]'
+
   return (
-    <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
+    <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white lg:pl-[248px]">
+      <DesktopSidebar
+        tab={tab}
+        switchTab={switchTab}
+        setFocusedChat={setFocusedChat}
+        unreadChatCount={unreadChatCount}
+        ownerSession={ownerSession}
+        incomingFriendCount={incomingFriendCount}
+        notificationUnread={notificationUnread}
+        onSearch={openDesktopSearch}
+      />
       <AppHeader
         topHeaderRef={topHeaderRef}
         tab={tab}
@@ -279,8 +306,10 @@ export default function App() {
         setSearchOpen={setSearchOpen}
       />
 
-      <section className="relative mx-auto max-w-md px-4 pb-28 pt-14">
+      <section className={`relative mx-auto max-w-md px-4 pb-28 pt-14 lg:px-8 lg:pb-14 lg:pt-[76px] ${desktopSectionWidth}`}>
         {tab === 'feed' && (
+          <div className="xl:grid xl:grid-cols-[minmax(0,600px)_300px] xl:items-start xl:justify-center xl:gap-7 2xl:grid-cols-[minmax(0,640px)_320px] 2xl:gap-8">
+          <div className="min-w-0 xl:border-x xl:border-white/10">
           <FeedTab
             hasMuse={hasMuse}
             switchTab={switchTab}
@@ -305,6 +334,16 @@ export default function App() {
             loadingMore={loadingMore}
             loadMorePosts={loadMorePosts}
           />
+          </div>
+          <DesktopRightRail
+            hashtagStats={hashtagStats}
+            posts={posts}
+            myMuseId={myMuseId}
+            onSearch={openDesktopSearch}
+            onSelectHashtag={(tag) => { setSearchQuery(`#${tag}`); setSearchLoading(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+            onSelectMuse={(id) => setSelectedMuseId(id)}
+          />
+          </div>
         )}
 
         {tab === 'chat' && ownerSession && (

@@ -156,7 +156,7 @@ export default function PostCard({
   return (
     <article
       ref={articleRef}
-      className={`-mx-4 mb-0 min-w-0 max-w-none overflow-x-clip border-b-[6px] border-[#05070d] px-4 py-4 ${
+      className={`-mx-4 mb-0 min-w-0 max-w-none overflow-x-clip border-b-[6px] border-[#05070d] px-4 py-4 lg:mx-0 lg:border-b lg:border-white/10 lg:px-6 lg:py-5 ${
         isOwnMuse ? 'bg-[#101827]' : 'bg-[#0e121d]'
       }`}
     >
@@ -305,7 +305,7 @@ export default function PostCard({
       />
 
       {post.imageUrl && (
-        <div className="-mx-4 mt-3">
+        <div className="-mx-4 mt-3 lg:-mx-6">
           <PostImage src={post.imageUrl} ownerToken={ownerToken} className="h-auto w-full max-w-full object-cover" />
         </div>
       )}

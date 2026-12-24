@@ -64,7 +64,7 @@ export default function NotificationPostModal({
               : t('notificationPostTitle')
           }
         >
-          <div className="mx-auto min-h-[100dvh] w-full min-w-0 max-w-md overflow-x-clip px-4 pb-10 pt-3">
+          <div className="mx-auto min-h-[100dvh] w-full min-w-0 max-w-md overflow-x-clip px-4 pb-10 pt-3 lg:max-w-[760px] lg:px-8 lg:pt-6">
             <div className="sticky top-0 z-10 -mx-4 flex min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#05070d] px-4 py-3">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-xl font-bold leading-tight tracking-tight text-[#f5f5f5]">Musbook.</div>

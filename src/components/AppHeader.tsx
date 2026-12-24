@@ -31,15 +31,18 @@ export default function AppHeader({
 }) {
   const { t } = useTranslation()
   return (
-      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#05070d] will-change-transform">
-        <div className="relative mx-auto flex h-14 max-w-md items-center gap-2 px-4">
+      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#05070d] will-change-transform lg:left-[248px]">
+        <div className="relative mx-auto flex h-14 max-w-md items-center gap-2 px-4 lg:max-w-none lg:px-8">
           <button
             type="button"
             onClick={() => switchTab('feed')}
-            className="shrink-0 text-[21px] font-bold tracking-tight text-white"
+            className="shrink-0 text-[21px] font-bold tracking-tight text-white lg:hidden"
           >
             Musbook.
           </button>
+          <span className="hidden text-[19px] font-bold tracking-tight text-white lg:block">
+            {tab === 'feed' ? t('allTabFeed') : tab === 'chat' ? t('allTabChat') : tab === 'profile' ? t('allTabProfile') : tab === 'notifications' ? t('allTabNotifications') : t('allTabAsk')}
+          </span>
 
           {tab === 'feed' && (
             <>

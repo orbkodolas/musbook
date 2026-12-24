@@ -9,6 +9,11 @@ import type { ConversationGroup } from '../utils/chatConversations'
 const chatListScrollPositions = new Map<string, number>()
 const chatThreadScrollPositions = new Map<string, { top: number; bottomDistance: number }>()
 
+function getDesktopThreadScroller() {
+  if (typeof window === 'undefined' || window.innerWidth < 1024) return null
+  return document.getElementById('musbook-chat-thread-scroll')
+}
+
 export function useChatScroll({
   activeGroup,
   activeAdminGroup,
@@ -51,7 +56,11 @@ export function useChatScroll({
   const saveScrollPosition = useCallback((key: string) => {
     if (typeof window === 'undefined') return
     if (key.startsWith('thread:')) {
-      chatThreadScrollPositions.set(key, {
+      const scroller = getDesktopThreadScroller()
+      chatThreadScrollPositions.set(key, scroller ? {
+        top: scroller.scrollTop,
+        bottomDistance: Math.max(0, scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight)),
+      } : {
         top: window.scrollY,
         bottomDistance: Math.max(
           0,
@@ -84,7 +93,11 @@ export function useChatScroll({
       saveScrollPosition(scrollViewKeyRef.current)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      document.removeEventListener('scroll', onScroll, { capture: true })
+    }
   }, [saveScrollPosition])
 
   // Restore the incoming view's own position: list where it was left,
@@ -101,7 +114,10 @@ export function useChatScroll({
       return () => window.clearTimeout(timer)
     }
     const restore = () => {
-      const maxTop = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+      const scroller = scrollViewKey.startsWith('thread:') ? getDesktopThreadScroller() : null
+      const maxTop = scroller
+        ? Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+        : Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
       let target: number
       if (scrollViewKey.startsWith('thread:')) {
         const saved = chatThreadScrollPositions.get(scrollViewKey)
@@ -109,7 +125,8 @@ export function useChatScroll({
       } else {
         target = Math.min(chatListScrollPositions.get(scrollViewKey) ?? 0, maxTop)
       }
-      window.scrollTo({ top: target, behavior: 'auto' })
+      if (scroller) scroller.scrollTo({ top: target, behavior: 'auto' })
+      else window.scrollTo({ top: target, behavior: 'auto' })
     }
     const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(restore))
     const timer = window.setTimeout(() => {
@@ -126,11 +143,12 @@ export function useChatScroll({
     if (typeof window === 'undefined') return
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
-        const targetTop = Math.max(
-          0,
-          document.documentElement.scrollHeight - window.innerHeight,
-        )
-        window.scrollTo({ top: targetTop, behavior })
+        const scroller = getDesktopThreadScroller()
+        const targetTop = scroller
+          ? Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+          : Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+        if (scroller) scroller.scrollTo({ top: targetTop, behavior })
+        else window.scrollTo({ top: targetTop, behavior })
         isAtBottomRef.current = true
         setShowScrollDown(false)
         setNewIncomingWhileUp(0)
@@ -143,8 +161,10 @@ export function useChatScroll({
     if (!activePartnerId || typeof window === 'undefined') return
 
     const updateScrollState = () => {
-      const distanceFromBottom =
-        document.documentElement.scrollHeight - (window.scrollY + window.innerHeight)
+      const scroller = getDesktopThreadScroller()
+      const distanceFromBottom = scroller
+        ? scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight)
+        : document.documentElement.scrollHeight - (window.scrollY + window.innerHeight)
       const nearBottom = distanceFromBottom <= 120
       isAtBottomRef.current = nearBottom
       setShowScrollDown(!nearBottom)
@@ -154,10 +174,13 @@ export function useChatScroll({
     }
 
     updateScrollState()
+    const scroller = getDesktopThreadScroller()
     window.addEventListener('scroll', updateScrollState, { passive: true })
+    scroller?.addEventListener('scroll', updateScrollState, { passive: true })
     window.addEventListener('resize', updateScrollState, { passive: true })
     return () => {
       window.removeEventListener('scroll', updateScrollState)
+      scroller?.removeEventListener('scroll', updateScrollState)
       window.removeEventListener('resize', updateScrollState)
     }
   }, [activePartnerId])

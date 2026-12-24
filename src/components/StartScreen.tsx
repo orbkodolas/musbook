@@ -24,9 +24,9 @@ export default function StartScreen({
   return (
       <main className="relative h-[100dvh] overflow-hidden bg-[#05070d] text-white">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
-        <section className="relative mx-auto flex h-full w-full max-w-md flex-col px-5 pb-6 pt-5">
-          <div className="relative z-10 flex items-center justify-between">
-            <span className="text-xl font-semibold text-[#f5f5f5]">Musbook.</span>
+        <section className="relative mx-auto flex h-full w-full max-w-md flex-col px-5 pb-6 pt-5 lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_440px] lg:grid-rows-[auto_auto_auto_1fr] lg:items-stretch lg:gap-x-0 lg:px-0 lg:pb-0 lg:pt-0 xl:grid-cols-[minmax(0,1fr)_560px] 2xl:grid-cols-[minmax(0,1fr)_640px]">
+          <div className="relative z-10 flex items-center justify-between lg:col-start-1 lg:px-12 lg:pt-8 xl:px-16">
+            <span className="text-xl font-semibold text-[#f5f5f5] lg:text-[28px] lg:font-bold">Musbook.</span>
             {import.meta.env.DEV && (
               <button
                 type="button"
@@ -42,9 +42,9 @@ export default function StartScreen({
             )}
           </div>
 
-          <div className="relative z-10 mt-5">
+          <div className="relative z-10 mt-5 lg:col-start-1 lg:mt-8 lg:px-12 2xl:mt-12 xl:px-16">
             <p className="text-sm uppercase tracking-[.35em] text-blue-300">{t('community')}</p>
-            <h1 className="mt-3 text-4xl font-light leading-[1.05]">
+            <h1 className="mt-3 text-4xl font-light leading-[1.05] lg:text-[64px] lg:leading-[1.02] 2xl:text-[84px]">
               {t('title')}
               <br />
               <span className="bg-gradient-to-r from-blue-300 via-white to-fuchsia-300 bg-clip-text font-semibold text-transparent">
@@ -53,7 +53,7 @@ export default function StartScreen({
             </h1>
           </div>
 
-          <div className="relative z-10 mt-6 flex h-[96px] items-start sm:h-[116px]" aria-live="polite">
+          <div className="relative z-10 mt-6 flex h-[96px] items-start sm:h-[116px] lg:col-start-1 lg:mt-7 lg:max-w-[620px] 2xl:mt-10 lg:px-12 xl:px-16" aria-live="polite">
             {communityStats && (
               <div className="grid w-full grid-cols-3">
                 {(
@@ -70,7 +70,7 @@ export default function StartScreen({
                     aria-label={`${label}: ${value}`}
                     title={label}
                   >
-                    <span className="text-5xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_14px_rgba(147,197,253,0.35)] sm:text-6xl">
+                    <span className="text-5xl font-semibold leading-none tracking-tight text-white drop-shadow-[0_0_14px_rgba(147,197,253,0.35)] sm:text-6xl lg:text-5xl 2xl:text-6xl">
                       <RollingNumber value={value} />
                     </span>
                     <span className="flex items-center justify-center gap-1.5 text-sm font-medium uppercase tracking-normal text-white/60">
@@ -109,16 +109,20 @@ export default function StartScreen({
             </div>
           )}
 
-          <div className="pointer-events-none relative z-0 min-h-0 flex-1" aria-hidden="true">
+          <div className="pointer-events-none relative z-0 min-h-0 flex-1 lg:col-start-1 lg:h-full lg:min-h-[300px] lg:px-12 xl:px-16" aria-hidden="true">
             <div className="absolute inset-x-4 top-1/2 h-56 -translate-y-1/2 rounded-full bg-gradient-to-r from-blue-400/25 via-white/20 to-fuchsia-400/25 blur-3xl" />
             <img
               src="/muses.png"
               alt=""
-              className="absolute left-1/2 top-1/2 aspect-square w-[106%] max-w-[486px] -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)]"
+              className="absolute left-1/2 top-1/2 aspect-square w-[106%] max-w-[486px] -translate-x-1/2 -translate-y-1/2 object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.55)] lg:max-w-[560px] 2xl:max-w-[700px]"
             />
           </div>
 
-          <div className="relative z-10 mt-3 space-y-2.5">
+          <div className="relative z-10 mt-3 space-y-2.5 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:mt-0 lg:flex lg:h-full lg:w-full lg:max-w-none lg:flex-col lg:justify-center lg:border-l lg:border-white/10 lg:bg-[#080b14] lg:px-10 xl:px-14">
+            <div className="hidden pb-7 lg:block">
+              <p className="text-[34px] font-bold leading-tight tracking-tight text-white">{t('loginTitle')}</p>
+              <p className="mt-3 max-w-[420px] text-[15px] leading-relaxed text-white/55">{t('loginHint')}</p>
+            </div>
             {authError && (
               <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
                 {authError}
@@ -128,7 +132,7 @@ export default function StartScreen({
             <button
               type="button"
               onClick={handleGoogleClick}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#141a2a]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1a2238]/95"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#141a2a]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1a2238]/95 lg:h-[54px] lg:border-white lg:bg-white lg:text-[16px] lg:text-black lg:hover:bg-white/90"
             >
               <svg width="20" height="20" viewBox="0 0 48 48">
                 <path
@@ -151,7 +155,7 @@ export default function StartScreen({
               {t('google')}
             </button>
 
-            <p className="px-2 text-center text-[11px] leading-snug text-white/55">
+            <p className="px-2 text-center text-[11px] leading-snug text-white/55 lg:px-0 lg:pt-3 lg:text-left lg:text-xs lg:leading-relaxed">
               {t('legalAcceptanceBefore')}{' '}
               <a
                 href="/terms"
@@ -177,7 +181,7 @@ export default function StartScreen({
               {t('legalAcceptanceAfter')}
             </p>
 
-            <footer className="text-center text-[10px] leading-none text-white/40">
+            <footer className="text-center text-[10px] leading-none text-white/40 lg:pt-8 lg:text-left lg:text-xs">
               Musbook © 2026 · {t('legalRightsReserved')}
             </footer>
 

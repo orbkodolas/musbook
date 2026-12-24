@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, ArrowDown, ArrowLeft, Lock, Search, ShieldAlert, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowLeft, Lock, MessageCircle, Search, ShieldAlert, X } from 'lucide-react'
 import { formatRelativeDate, formatShortClockOrDate } from '../utils/date'
 import { groupConversations, groupAdminConversations, filterConversations } from '../utils/chatConversations'
 import { useAdminModeratorMessages } from '../hooks/useAdminModeratorMessages'
@@ -22,6 +22,68 @@ interface ChatTabProps {
   focusedMessageNonce?: number
   onMarkRead: (partnerId: string, timestamp: number) => void
   onSelectMuse: (identifier: string) => void
+}
+
+interface DesktopChatAsideItem {
+  id: string
+  name: string
+  avatarUrl: string
+  ownerName?: string | null
+  preview: string
+  time: string
+  unread?: boolean
+  important?: boolean
+  count?: number
+}
+
+function DesktopChatAside({
+  title,
+  items,
+  selectedId,
+  onSelect,
+}: {
+  title: string
+  items: DesktopChatAsideItem[]
+  selectedId: string | null
+  onSelect: (id: string) => void
+}) {
+  useEffect(() => {
+    if (!selectedId) return
+    document.querySelector(`[data-desktop-chat-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selectedId])
+
+  return (
+    <aside className="hidden min-h-0 overflow-y-auto border-r border-white/10 bg-[#0a0e17] lg:block">
+      <div className="sticky top-0 z-10 border-b border-white/[0.07] bg-[#0a0e17]/95 px-5 py-4 backdrop-blur">
+        <h2 className="text-[22px] font-bold tracking-tight text-white">{title}</h2>
+      </div>
+      <div className="py-2">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            data-desktop-chat-id={item.id}
+            type="button"
+            onClick={() => onSelect(item.id)}
+            aria-current={item.id === selectedId ? 'true' : undefined}
+            className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-white/[0.06] ${item.id === selectedId ? 'bg-violet-500/[0.14]' : ''} ${item.important ? 'bg-red-500/[0.08]' : ''}`}
+          >
+            <img src={item.avatarUrl} alt={item.name} className="h-12 w-12 shrink-0 rounded-full object-cover" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline justify-between gap-2">
+                <span className={`truncate text-[15px] ${item.unread ? 'font-bold text-white' : 'font-medium text-white'}`}>{item.name}</span>
+                <span className={`shrink-0 text-[11px] ${item.unread ? 'font-semibold text-violet-300' : 'text-white/40'}`}>{item.time}</span>
+              </span>
+              {item.ownerName && <span className="block truncate text-xs text-white/45">{item.ownerName}</span>}
+              <span className="mt-0.5 flex items-center justify-between gap-2">
+                <span className={`truncate text-[13px] ${item.unread ? 'font-semibold text-white' : 'text-white/55'}`}>{item.preview}</span>
+                {item.count ? <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{item.count}</span> : item.unread ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400" /> : null}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </aside>
+  )
 }
 
 export default function ChatTab({
@@ -74,6 +136,26 @@ export default function ChatTab({
     () => conversations.find((c) => c.partnerId === selectedPartnerId) || null,
     [conversations, selectedPartnerId],
   )
+
+  const desktopPrivateItems: DesktopChatAsideItem[] = conversations.map((g) => ({
+    id: g.partnerId,
+    name: g.partnerDeleted ? t('deletedMuseName') : g.partner?.isModerator ? 'Musbook Moderator' : g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8),
+    avatarUrl: g.partnerDeleted ? '/avatar.webp' : g.partner?.avatarUrl || '/avatar.webp',
+    ownerName: g.partner?.ownerName ? t('museOf', { owner: g.partner.ownerName }) : null,
+    preview: g.lastMessage.isDeleted ? t('chatDeletedMessage') : `${g.lastMessage.fromId === myMuseId ? t('chatYouPrefix') : ''}${g.lastMessage.imageUrl ? `📷 ${t('chatImagePreview')}` : String(g.lastMessage.text || '').replace(/\[\[musbook-link:[a-f0-9]{32}\]\]/gi, t('externalLink'))}`,
+    time: formatShortClockOrDate(g.lastAt, i18n.language),
+    unread: g.unreadCount > 0,
+    important: g.messages.some((m) => m.isModeratorMessage && m.toId === myMuseId),
+  }))
+  const desktopAdminItems: DesktopChatAsideItem[] = adminConversations.map((g) => ({
+    id: g.partnerId,
+    name: g.partner?.username || g.partner?.name || g.partnerId.slice(0, 8),
+    avatarUrl: g.partner?.avatarUrl || '/avatar.webp',
+    ownerName: g.partner?.ownerName ? t('museOf', { owner: g.partner.ownerName }) : null,
+    preview: g.lastMessage?.text || '',
+    time: formatShortClockOrDate(g.lastAt, i18n.language),
+    count: g.messages.length,
+  }))
 
   useEffect(() => {
     if (!activeGroup || !myMuseId) return
@@ -142,8 +224,10 @@ export default function ChatTab({
       activeGroup.partner?.username || activeGroup.partner?.id || activeGroup.partnerId
 
     return (
-      <div className="space-y-3">
-        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5">
+      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d]">
+        <DesktopChatAside title={t('chatsTitle')} items={desktopPrivateItems} selectedId={selectedPartnerId} onSelect={(id) => { const group = conversations.find((g) => g.partnerId === id); if (!group) return; beginScrollTransition(`thread:private:${id}`); onMarkRead(id, group.lastAt); setSelectedPartnerId(id) }} />
+        <div id="musbook-chat-thread-scroll" className="space-y-3 lg:min-w-0 lg:overflow-y-auto lg:px-6 lg:pb-8">
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#080b13]/95 lg:px-6 lg:backdrop-blur">
           <button
             type="button"
             onClick={() => {
@@ -157,7 +241,7 @@ export default function ChatTab({
               }
             }}
             aria-label={t('chatBackToList')}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white lg:hidden"
           >
             <ArrowLeft size={17} />
           </button>
@@ -203,7 +287,7 @@ export default function ChatTab({
               return (
                 <div key={m.id} id={`chat-message-${m.id}`} data-focused-message={m.id === activeFocusedMessageId || undefined} className={`flex scroll-mb-32 scroll-mt-28 flex-col ${mine ? 'items-end' : 'items-start'}`}>
                   <div
-                    className={`max-w-[82%] rounded-[18px] px-3.5 py-2.5 text-[15px] leading-6 transition-all duration-500 ${
+                    className={`max-w-[82%] rounded-[18px] lg:max-w-[560px] px-3.5 py-2.5 text-[15px] leading-6 transition-all duration-500 ${
                       m.id === activeFocusedMessageId
                         ? 'bg-violet-500/35 text-white ring-1 ring-violet-300/60'
                         : m.isModeratorMessage && !mine
@@ -275,7 +359,7 @@ export default function ChatTab({
             type="button"
             onClick={() => scrollToLatest('smooth')}
             aria-label="Legfrissebb üzenetekhez"
-            className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-blue-400/40 bg-[#0b1020]/90 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,.65),0_0_20px_rgba(59,130,246,.28)] backdrop-blur-xl transition hover:border-blue-400/70 hover:bg-[#111936]"
+            className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 lg:bottom-10 lg:left-auto lg:right-10 lg:translate-x-0 items-center gap-1.5 rounded-full border border-blue-400/40 bg-[#0b1020]/90 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,.65),0_0_20px_rgba(59,130,246,.28)] backdrop-blur-xl transition hover:border-blue-400/70 hover:bg-[#111936]"
           >
             <ArrowDown size={15} className="text-blue-300" />
             {newIncomingWhileUp > 0 && (
@@ -285,6 +369,7 @@ export default function ChatTab({
             )}
           </button>
         )}
+        </div>
       </div>
     )
   }
@@ -303,14 +388,16 @@ export default function ChatTab({
   if (ownerSession.isAdmin && chatView === 'moderator' && activeAdminGroup) {
     const name = activeAdminGroup.partner?.username || activeAdminGroup.partner?.name || activeAdminGroup.partnerId.slice(0, 8)
     return (
-      <div className="space-y-3">
+      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d]">
+        <DesktopChatAside title={t('adminModeratorChat')} items={desktopAdminItems} selectedId={selectedAdminPartnerId} onSelect={(id) => { beginScrollTransition(`thread:moderator:${id}`); setSelectedAdminPartnerId(id) }} />
+        <div id="musbook-chat-thread-scroll" className="space-y-3 lg:min-w-0 lg:overflow-y-auto lg:px-6 lg:pb-8 lg:pt-5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-lg font-bold tracking-tight text-white">{t('adminModeratorChat')}</h2>
           <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
         </div>
         {chatTabs}
-        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5">
-          <button type="button" onClick={() => { if (window.history.state?.musbookChatThread) window.history.back(); else { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) } }} aria-label={t('chatBackToList')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white"><ArrowLeft size={17} /></button>
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#080b13]/95 lg:px-6 lg:backdrop-blur">
+          <button type="button" onClick={() => { if (window.history.state?.musbookChatThread) window.history.back(); else { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) } }} aria-label={t('chatBackToList')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white lg:hidden"><ArrowLeft size={17} /></button>
           <img src={activeAdminGroup.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-10 w-10 rounded-full object-cover ring-1 ring-red-400/50" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-white">{name}</p>
@@ -334,13 +421,15 @@ export default function ChatTab({
             })}
           </div>
         </div>
+        </div>
       </div>
     )
   }
 
   if (ownerSession.isAdmin && chatView === 'moderator') {
     return (
-      <div className="space-y-3">
+      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d]">
+        <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-white/10 lg:px-4 lg:pb-4 lg:pt-5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-lg font-bold tracking-tight text-white">{t('adminModeratorChat')}</h2>
           <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
@@ -372,13 +461,22 @@ export default function ChatTab({
             })}
           </div>
         )}
+        </div>
+        <div className="hidden place-items-center px-10 text-center lg:grid">
+          <div>
+            <span className="mx-auto grid h-20 w-20 place-items-center rounded-full border border-white/10 bg-white/[0.04] text-white/55"><ShieldAlert size={34} /></span>
+            <p className="mt-5 text-xl font-semibold text-white">{t('adminModeratorChat')}</p>
+            <p className="mt-2 text-sm text-white/50">{t('chatsReadOnly')}</p>
+          </div>
+        </div>
       </div>
     )
   }
 
   // Messenger-style conversation inbox list
   return (
-    <div className="-mx-4 space-y-3 bg-[#05070d] pb-2">
+    <div className="-mx-4 bg-[#05070d] pb-2 lg:mx-0 lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d] lg:pb-0">
+      <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-white/10 lg:pb-4">
       <div className="flex items-center justify-between px-4 pt-3">
         <h2 className="text-[24px] font-bold tracking-tight text-white">{t('chatsTitle')}</h2>
         <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
@@ -545,6 +643,14 @@ export default function ChatTab({
           })}
         </div>
       )}
+      </div>
+      <div className="hidden place-items-center px-10 text-center lg:grid">
+        <div>
+          <span className="mx-auto grid h-20 w-20 place-items-center rounded-full border border-white/10 bg-white/[0.04] text-white/55"><MessageCircle size={34} /></span>
+          <p className="mt-5 text-xl font-semibold text-white">{t('chatsTitle')}</p>
+          <p className="mt-2 text-sm text-white/50">{t('chatsReadOnly')}</p>
+        </div>
+      </div>
     </div>
   )
 }

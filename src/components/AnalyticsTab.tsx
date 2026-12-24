@@ -140,7 +140,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
 
   return (
     <div className="space-y-3">
-      <div className="mx-4 grid grid-cols-3 rounded-lg border border-white/10 bg-[#0e121d] p-1">
+      <div className="mx-4 grid grid-cols-3 rounded-lg lg:mx-0 lg:max-w-md border border-white/10 bg-[#0e121d] p-1">
         {PERIODS.map((value) => (
           <button
             key={value}
@@ -162,24 +162,24 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
           {[0, 1].map((idx) => (
             <div
               key={idx}
-              className="mx-4 h-28 animate-pulse rounded-xl border border-white/10 bg-white/5"
+              className="mx-4 h-28 animate-pulse lg:mx-0 rounded-xl border border-white/10 bg-white/5"
             />
           ))}
           <p className="text-center text-xs text-white/50">{t('analyticsLoading')}</p>
         </div>
       ) : error ? (
-        <div className="mx-4 rounded-xl border border-red-400/25 bg-red-500/10 p-4 text-xs text-red-200">
+        <div className="mx-4 rounded-xl border border-red-400/25 lg:mx-0 bg-red-500/10 p-4 text-xs text-red-200">
           {error}
         </div>
       ) : data ? (
         <StableAsyncContent busy={refreshing} className={refreshing ? 'space-y-3 opacity-60 transition-opacity' : 'space-y-3 transition-opacity'}>
-          <div className="grid grid-cols-2 gap-px border-y border-white/10 bg-white/10">
+          <div className="grid grid-cols-2 gap-px border-y border-white/10 bg-white/10 lg:grid-cols-2 lg:gap-px lg:border lg:border-white/10 lg:bg-white/10">
             {cards.map((card, idx) => (
               <button
                 key={card.label}
                 type="button"
                 onClick={() => { setSelected(idx); import('../analyticsImages').then((m) => setImages(m.analyticsImages)) }}
-                className={`bg-[#0e121d] p-4 text-left ${card.wide ? 'col-span-2' : ''}`}
+                className={`bg-[#0e121d] p-4 text-left lg:p-5 ${card.wide ? 'col-span-2' : ''}`}
               >
                 <div className="flex min-h-8 items-start gap-1.5 text-[11px] font-medium leading-snug text-white/55">
                   <card.icon size={13} className="shrink-0 text-violet-300" />
@@ -199,7 +199,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             ))}
           </div>
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
             <p className="text-sm font-semibold text-white">{t('analyticsDailyViews')}</p>
             <div className="mt-3 flex h-24 items-end gap-1">
               {data.daily.map((row) => (
@@ -224,7 +224,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             </div>
           </div>
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
             <p className="text-sm font-semibold text-white">{t('analyticsContent')}</p>
             <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
               {[
@@ -240,7 +240,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
             {data.posts.length === 0 ? (
               <p className="mt-2 text-xs text-white/50">{t('analyticsNoPosts')}</p>
             ) : (
-              <div className="mt-2 divide-y divide-white/10">
+              <div className="mt-2 divide-y divide-white/10 lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                 {data.posts.map((post) => (
                   <div
                     key={post.id}

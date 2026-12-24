@@ -39,8 +39,8 @@ export default function SearchOverlay({
   const { t } = useTranslation()
   return (
       
-        <div className="fixed inset-0 z-40 overflow-y-auto bg-[#05070d] text-white" role="dialog" aria-modal="true" aria-label={t('searchTitle')}>
-          <div className="mx-auto min-h-full w-full max-w-md px-4 pb-10 pt-3">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#05070d] text-white lg:bg-black/70 lg:backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('searchTitle')}>
+          <div className="mx-auto min-h-full w-full max-w-md px-4 pb-10 pt-3 lg:my-10 lg:min-h-0 lg:max-w-3xl lg:rounded-2xl lg:border lg:border-white/12 lg:bg-[#0a0e17] lg:px-8 lg:pb-10 lg:pt-6 lg:shadow-[0_30px_100px_rgba(0,0,0,.65)]">
             <div className="flex items-center gap-2">
               <button type="button" onClick={closeSearch} aria-label={t('close')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-white/10">
                 <ArrowLeft size={26} />

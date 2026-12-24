@@ -39,7 +39,7 @@ export default function LegalPage({ kind, onBack, onOpen }: LegalPageProps) {
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.4),transparent_65%)] blur-3xl" />
       <div className="pointer-events-none fixed bottom-0 right-0 h-80 w-80 rounded-full bg-[radial-gradient(circle_at_center,rgba(217,70,239,.3),transparent_65%)] blur-3xl" />
 
-      <section className="relative mx-auto w-full max-w-2xl px-4 pb-10 pt-5 sm:px-6">
+      <section className="relative mx-auto w-full max-w-2xl px-4 pb-10 pt-5 sm:px-6 lg:max-w-4xl lg:px-10 lg:pb-16 lg:pt-10">
         <div className="flex items-center justify-between gap-3">
           <span className="text-xl font-semibold text-[#f5f5f5]">Musbook.</span>
           <button

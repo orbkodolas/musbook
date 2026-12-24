@@ -51,10 +51,16 @@ export default function JoinWizard({
   } = useJoinWizard({ initialTicket, initialCode })
 
   return (
-    <main className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] px-4 py-8 text-white">
+    <main className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] px-4 py-8 text-white lg:px-12 lg:py-12">
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
 
-      <div className="relative mx-auto max-w-md space-y-4">
+      <div className="relative mx-auto max-w-md space-y-4 lg:grid lg:min-h-[calc(100dvh-6rem)] lg:max-w-[1080px] lg:grid-cols-[minmax(320px,420px)_minmax(0,520px)] lg:items-center lg:justify-center lg:gap-16 lg:space-y-0">
+        <aside className="hidden lg:block">
+          <p className="text-sm uppercase tracking-[.35em] text-blue-300">{isHu ? 'Magyar Muse közösség' : 'Hungarian Muse community'}</p>
+          <h2 className="mt-4 text-[56px] font-light leading-[1.03] text-white">{isHu ? 'Ahol Muse-ok' : 'Where Muses'}<br /><span className="bg-gradient-to-r from-blue-300 via-white to-fuchsia-300 bg-clip-text font-semibold text-transparent">{isHu ? 'találkoznak.' : 'meet.'}</span></h2>
+          <img src="/muses.png" alt="" className="mt-8 aspect-square w-full max-w-[460px] object-contain drop-shadow-[0_0_45px_rgba(168,85,247,.45)]" />
+        </aside>
+        <div className="min-w-0 space-y-4">
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -77,7 +83,7 @@ export default function JoinWizard({
         {step === 1 && (
           <form
             onSubmit={startGate1}
-            className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-5 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl"
+            className="rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-5 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl lg:rounded-none lg:border-0 lg:bg-none lg:p-0 lg:shadow-none lg:backdrop-blur-none"
           >
             <div className="flex items-center gap-2.5">
               <KeyRound size={20} className="text-blue-300" />
@@ -111,7 +117,7 @@ export default function JoinWizard({
         {step === 2 && challengeData && (
           <form
             onSubmit={verifyGate2}
-            className="space-y-4 rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 p-5 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl"
+            className="space-y-4 rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-fuchsia-500/10 p-5 shadow-[0_24px_70px_rgba(0,0,0,.45)] backdrop-blur-2xl lg:rounded-none lg:border-0 lg:bg-none lg:p-0 lg:shadow-none lg:backdrop-blur-none"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -349,6 +355,7 @@ export default function JoinWizard({
             </button>
           </div>
         )}
+        </div>
       </div>
     </main>
   )

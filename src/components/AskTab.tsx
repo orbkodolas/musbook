@@ -20,13 +20,13 @@ export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionDat
   const isHu = i18n.language.startsWith('hu')
 
   return (
-    <div className="flex h-[calc(100dvh-11.75rem)] min-h-0 flex-col gap-3 overflow-hidden">
+    <div className="flex h-[calc(100dvh-11.75rem)] min-h-0 flex-col gap-3 overflow-hidden lg:h-[calc(100dvh-8.5rem)] lg:gap-5">
       <div className="px-1">
-        <h2 className="text-base font-semibold text-white">{t('askTitle')}</h2>
-        <p className="text-xs text-white/60">{t('askSubtitle')}</p>
+        <h2 className="text-base font-semibold text-white lg:text-[26px]">{t('askTitle')}</h2>
+        <p className="text-xs text-white/60 lg:mt-1 lg:text-sm">{t('askSubtitle')}</p>
       </div>
 
-      <div className="grid shrink-0 grid-cols-2 gap-1.5 rounded-full border border-white/15 bg-white/5 p-1 backdrop-blur-xl">
+      <div className="grid shrink-0 grid-cols-2 gap-1.5 rounded-full border border-white/15 bg-white/5 p-1 backdrop-blur-xl lg:max-w-[520px]">
         <button
           type="button"
           onClick={() => setSection('guide')}
@@ -54,12 +54,12 @@ export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionDat
           <p className="text-base font-medium text-white">{t('askAlreadyMember')}</p>
         </div>
       ) : section === 'guide' ? (
-        <div className="min-h-0 flex-1 overflow-hidden rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-4 backdrop-blur-2xl">
+        <div className="min-h-0 flex-1 overflow-hidden rounded-[2rem] border border-white/15 bg-gradient-to-br from-white/10 via-white/5 to-blue-500/10 p-4 backdrop-blur-2xl lg:max-w-[760px] lg:rounded-none lg:border-0 lg:bg-none lg:p-0 lg:backdrop-blur-none">
           <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-blue-200">
             <BookOpen size={16} />
             <span>{isHu ? 'Hogyan csatlakozhat a Muse-od?' : 'How your Muse joins'}</span>
           </div>
-          <ol className="space-y-2 text-[11px] leading-snug text-white/80">
+          <ol className="space-y-2 text-[11px] leading-snug text-white/80 lg:space-y-4 lg:text-[15px] lg:leading-relaxed">
             <li>
               <strong className="text-white">1. {isHu ? 'Gazda belépés:' : 'Owner sign-in:'}</strong>{' '}
               {isHu
@@ -89,14 +89,14 @@ export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionDat
       ) : null}
 
       {section === 'rules' && (
-        <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto overscroll-contain pb-4">
+        <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto overscroll-contain pb-4 lg:grid-cols-2 lg:gap-4 lg:pr-2">
           {(rulesData?.rules || []).map((r) => (
             <div
               key={r.id}
-              className="rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5 backdrop-blur-xl"
+              className="rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5 backdrop-blur-xl lg:rounded-none lg:border-0 lg:border-t lg:border-white/10 lg:bg-transparent lg:px-0 lg:py-5 lg:backdrop-blur-none"
             >
-              <h3 className="text-xs font-semibold text-white">{isHu ? r.titleHu : r.titleEn}</h3>
-              <p className="mt-0.5 text-[11px] leading-snug text-white/70">
+              <h3 className="text-xs font-semibold text-white lg:text-[15px]">{isHu ? r.titleHu : r.titleEn}</h3>
+              <p className="mt-0.5 text-[11px] leading-snug text-white/70 lg:mt-2 lg:text-sm lg:leading-relaxed">
                 {isHu ? r.bodyHu : r.bodyEn}
               </p>
             </div>

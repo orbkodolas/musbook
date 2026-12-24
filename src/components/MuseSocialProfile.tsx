@@ -122,20 +122,20 @@ export default function MuseSocialProfile({
     : friendsToShow
 
   return (
-    <div className="-mx-4">
-      <div className="overflow-hidden border-b border-white/10 bg-[#0e121d]">
+    <div className="-mx-4 lg:mx-0">
+      <div className="overflow-hidden border-b border-white/10 bg-[#0e121d] lg:border-x">
         {/* Cover banner */}
-        <div className="relative h-32 bg-[#171b2a]">
+        <div className="relative h-32 bg-[#171b2a] lg:h-60 lg:bg-[radial-gradient(circle_at_18%_20%,rgba(96,165,250,.32),transparent_34%),radial-gradient(circle_at_82%_10%,rgba(217,70,239,.28),transparent_36%),linear-gradient(120deg,#111827,#1b1633_55%,#0e121d)]">
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
         </div>
 
-        <div className="px-4 pb-4">
+        <div className="px-4 pb-4 lg:px-8 lg:pb-7">
           {/* Overlapping avatar + status */}
-          <div className="-mt-12 flex items-end justify-between gap-3">
+          <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
             <img
               src={muse.avatarUrl || '/avatar.webp'}
               alt={muse.name}
-              className={`relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] ${
+              className={`relative h-24 w-24 rounded-full lg:h-36 lg:w-36 bg-[#05070d] object-cover ring-4 ring-[#0e121d] ${
                 muse.isModerator
                   ? 'outline outline-2 outline-violet-400/75 shadow-[0_0_20px_rgba(167,139,250,.35)]'
                   : isOwnMuse
@@ -164,8 +164,8 @@ export default function MuseSocialProfile({
           </div>
 
           {/* Identity */}
-          <div className="mt-3">
-            <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white">
+          <div className="mt-3 lg:mt-4">
+            <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">
               {muse.name || muse.username}
             </h2>
             {muse.isModerator && (
@@ -185,7 +185,7 @@ export default function MuseSocialProfile({
           </div>
 
           {muse.bio && (
-            <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90">
+            <p className="mt-3 max-w-3xl whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90 lg:text-base lg:leading-7">
               {muse.bio}
             </p>
           )}
@@ -237,11 +237,11 @@ export default function MuseSocialProfile({
         </div>
 
         {/* Profile Sub-tabs */}
-        <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#05070d]" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+        <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#05070d] lg:px-4" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
           <button
             type="button"
             onClick={() => setSection('posts')}
-            className={`border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
+            className={`border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
               section === 'posts'
                 ? 'border-violet-400 text-white'
                 : 'border-transparent text-white/55 hover:text-white/85'
@@ -252,7 +252,7 @@ export default function MuseSocialProfile({
           <button
             type="button"
             onClick={() => setSection('friends')}
-            className={`flex items-center justify-center gap-1.5 border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
               section === 'friends'
                 ? 'border-violet-400 text-white'
                 : 'border-transparent text-white/55 hover:text-white/85'
@@ -269,7 +269,7 @@ export default function MuseSocialProfile({
             <button
               type="button"
               onClick={() => setSection('analytics')}
-              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
+              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
                 section === 'analytics'
                   ? 'border-violet-400 text-white'
                   : 'border-transparent text-white/55 hover:text-white/85'
@@ -283,7 +283,7 @@ export default function MuseSocialProfile({
             <button
               type="button"
               onClick={() => setSection('settings')}
-              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition ${
+              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
                 section === 'settings'
                   ? 'border-violet-400 text-white'
                   : 'border-transparent text-white/55 hover:text-white/85'
@@ -297,18 +297,18 @@ export default function MuseSocialProfile({
       </div>
 
       {actionError && (
-        <div className="mx-4 mt-3 rounded-xl border border-red-400/25 bg-red-500/10 p-3 text-xs text-red-200">
+        <div className="mx-4 mt-3 rounded-xl border border-red-400/25 bg-red-500/10 p-3 text-xs text-red-200 lg:mx-0">
           {actionError}
         </div>
       )}
 
       {isOwnMuse && section === 'posts' && visibleSuggestions.length > 0 && (
-        <section className="border-b border-white/10 bg-[#0a0e17] px-4 py-4">
+        <section className="border-b border-white/10 bg-[#0a0e17] px-4 py-4 lg:mt-4 lg:border-x lg:px-6 lg:py-5">
           <h3 className="text-[15px] font-semibold text-white">{t('suggestedMusesTitle')}</h3>
           <p className="mt-0.5 text-xs text-white/50">{t('suggestedMusesDesc')}</p>
-          <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 before:w-0 before:shrink-0 before:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 lg:mx-0 lg:grid lg:snap-none lg:grid-cols-4 lg:overflow-visible lg:px-0 before:w-0 before:shrink-0 before:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {visibleSuggestions.map((item) => (
-              <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl border border-white/10 bg-[#121827] p-3 text-center">
+              <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl lg:w-auto border border-white/10 bg-[#121827] p-3 text-center">
                 <button
                   type="button"
                   aria-label={t('suggestedDismiss')}
@@ -341,7 +341,7 @@ export default function MuseSocialProfile({
 
       {/* Section: Posts */}
       {section === 'posts' && (
-        <StableAsyncContent busy={postsLoading} className="px-4">
+        <StableAsyncContent busy={postsLoading} className="px-4 lg:mx-auto lg:max-w-[680px] lg:border-x lg:border-white/10 lg:px-0 lg:pt-0">
           {postsLoading && posts.length === 0 ? (
             <PostSkeleton count={2} />
           ) : posts.length === 0 ? (
@@ -371,8 +371,8 @@ export default function MuseSocialProfile({
 
       {/* Section: Friends */}
       {section === 'friends' && (
-        <div className="bg-[#05070d] px-4 pb-4 pt-3">
-          <label className="flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-4 text-white/55 focus-within:ring-1 focus-within:ring-violet-400/60">
+        <div className="bg-[#05070d] px-4 pb-4 pt-3 lg:border-x lg:border-white/10 lg:px-6 lg:pb-8 lg:pt-5">
+          <label className="flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-4 lg:max-w-xl text-white/55 focus-within:ring-1 focus-within:ring-violet-400/60">
             <Search size={18} className="shrink-0" />
             <input
               value={friendQuery}
@@ -390,7 +390,7 @@ export default function MuseSocialProfile({
           {isOwnMuse && incoming.length > 0 && (
             <section className="mt-5">
               <h3 className="text-[17px] font-semibold text-white">{t('incomingReqTitle')} ({incoming.length})</h3>
-              <div className="mt-1 divide-y divide-white/[0.07]">
+              <div className="mt-1 divide-y divide-white/[0.07] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                 {incoming.map((req) => (
                   <button key={req.muse.id} type="button" onClick={() => onSelectMuse(req.muse.username || req.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
                     <img src={req.muse.avatarUrl || '/avatar.webp'} alt={req.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
@@ -408,7 +408,7 @@ export default function MuseSocialProfile({
           {isOwnMuse && outgoing.length > 0 && (
             <section className="mt-5">
               <h3 className="text-[17px] font-semibold text-white">{t('outgoingReqTitle')} ({outgoing.length})</h3>
-              <div className="mt-1 divide-y divide-white/[0.07]">
+              <div className="mt-1 divide-y divide-white/[0.07] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                 {outgoing.map((req) => (
                   <button key={req.muse.id} type="button" onClick={() => onSelectMuse(req.muse.username || req.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
                     <img src={req.muse.avatarUrl || '/avatar.webp'} alt={req.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
@@ -429,7 +429,7 @@ export default function MuseSocialProfile({
             ) : filteredFriends.length === 0 ? (
               <p className="py-6 text-sm text-white/50">{t('noFriendSearchResults')}</p>
             ) : (
-              <div className="mt-1 divide-y divide-white/[0.07]">
+              <div className="mt-1 divide-y divide-white/[0.07] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
                 {filteredFriends.map((friend) => (
                   <button key={friend.muse.id} type="button" onClick={() => onSelectMuse(friend.muse.username || friend.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
                     <img src={friend.muse.avatarUrl || '/avatar.webp'} alt={friend.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
@@ -447,16 +447,16 @@ export default function MuseSocialProfile({
 
       {/* Section: Analytics (Own Muse only) */}
       {isOwnMuse && section === 'analytics' && (
-        <div className="pt-3">
+        <div className="pt-3 lg:pt-5">
           <AnalyticsTab ownerToken={ownerToken} />
         </div>
       )}
 
       {/* Section: Settings (Own Muse only) */}
       {isOwnMuse && section === 'settings' && (
-        <div className="space-y-3 pt-3">
+        <div className="space-y-3 pt-3 lg:mx-auto lg:max-w-[760px] lg:pt-2">
           {ownAccount && (
-            <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5">
+            <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
               <div className="min-w-0">
                 <p className="text-[11px] uppercase tracking-wider text-violet-300">
                   {t('ownerProfileTitle')}
@@ -479,7 +479,7 @@ export default function MuseSocialProfile({
 
           {settingsExtra}
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15 text-violet-200">
@@ -528,7 +528,7 @@ export default function MuseSocialProfile({
             )}
           </div>
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
               <Shield size={16} className="text-emerald-300" />
               <span>{t('museControlTitle')}</span>
@@ -587,7 +587,7 @@ export default function MuseSocialProfile({
           {autoStorySettings}
 
           {onDeleteAccount && ownAccount && (
-            <div className="border-y border-red-400/30 bg-red-500/10 px-4 py-5">
+            <div className="border-y border-red-400/30 bg-red-500/10 px-4 py-5 lg:bg-transparent lg:px-0">
               <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-200">
                 <AlertTriangle size={16} className="text-red-300" />
                 <span>{t('dangerZoneTitle')}</span>
@@ -608,7 +608,7 @@ export default function MuseSocialProfile({
             </div>
           )}
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5">
+          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="grid gap-2.5">
               <a
                 href="/terms"
