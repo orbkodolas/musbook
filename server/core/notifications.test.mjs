@@ -334,7 +334,7 @@ test('official action notification: targeting, pinned unread until decision; pen
     assert.equal(mine.data.officialUnreadCount, 2) // seed + action
     const other = await api('/api/owner/notifications?limit=5', { ownerToken: owners.otherOwner.token })
     assert.ok(!other.data.systemItems.some((i) => i.id === 'moderator-request-test'))
-    assert.equal(other.data.officialUnreadCount, 1)
+    assert.equal(other.data.officialUnreadCount, 0) // no Muse yet: broadcast system news stays hidden
     const otherDecide = await api('/api/owner/system-notifications/moderator-request-test/decision', {
       method: 'POST', ownerToken: owners.otherOwner.token, body: { decision: 'accepted' },
     })

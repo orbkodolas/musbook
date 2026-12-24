@@ -1,5 +1,5 @@
 import { isFirebasePushConfigured } from '../../firebase-push.mjs'
-import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification } from '../../notifications.mjs'
+import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
 
 export function registerOwnerNotificationRoutes(app, { store, authOwner, isModeratorMuse }) {
@@ -80,7 +80,7 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, isModer
 
   async function ownerNotificationCounts(ownerId, muse) {
     const community = muse ? await collectCommunityNotifications(ownerId, muse) : { items: [], lastSeenAt: null }
-    const systemItems = store.listSystemNotifications ? await store.listSystemNotifications(ownerId) : []
+    const systemItems = visibleSystemNotifications(store.listSystemNotifications ? await store.listSystemNotifications(ownerId) : [], Boolean(muse))
     const official = systemItems.map((item) => ({ ...item, unread: isSystemNotificationUnread(item) }))
     const communityUnreadCount = community.items.filter((item) => item.unread).length
     const officialUnreadCount = official.filter((item) => item.unread).length

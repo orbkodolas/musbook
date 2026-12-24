@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
 import { useTranslation } from 'react-i18next'
-import { Bell, Heart, MessageCircle, Pin, Reply, ShieldAlert, UserPlus, X } from 'lucide-react'
+import { Heart, MessageCircle, Pin, Reply, ShieldAlert, UserPlus, X } from 'lucide-react'
 import BottomSheet from './BottomSheet'
 
 export interface OwnerNotification {
@@ -335,9 +335,7 @@ export default function NotificationsTab({
               onClick={() => openSystem(item)}
               className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] ${item.unread ? 'bg-violet-500/[0.08]' : 'bg-[#0e121d]'}`}
             >
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-violet-500/20 text-violet-200">
-                <Bell size={19} />
-              </span>
+              <img src="/musbook-fav.png" alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 text-[15px] font-semibold leading-snug text-white">
                   {item.pinned && <Pin size={14} className="shrink-0 text-violet-300" aria-label={t('notificationsPinned')} />}
@@ -365,7 +363,7 @@ export default function NotificationsTab({
           {(closeSystem) => (
             <>
             <div className="flex items-start gap-3">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-violet-500/20 text-violet-200"><Bell size={19} /></span>
+              <img src="/musbook-fav.png" alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
                 <h3 className="text-[18px] font-bold leading-snug text-white">{systemTitle(selectedSystem)}</h3>
                 <p className="mt-0.5 text-[12px] text-white/40">

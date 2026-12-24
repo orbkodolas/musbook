@@ -6,6 +6,7 @@ import { validateGoogleTokenInfo } from '../../google-auth.mjs'
 import { hashPassword, verifyPassword, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
 import { sendMail, verificationMail, passwordResetMail, welcomeMail } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { welcomeSystemNotification } from '../../notifications.mjs'
 
 const VERIFY_TTL_MS = 24 * 60 * 60_000
 const RESET_TTL_MS = 60 * 60_000
@@ -110,6 +111,7 @@ export function registerOwnerAuthRoutes(app, context) {
           registrationMethod: 'email',
           legalVersion: RULES_VERSION,
         })
+        if (store.createSystemNotification) await store.createSystemNotification(welcomeSystemNotification(owner.id))
         await sendVerification(owner)
         res.status(201).json({ ok: true, emailVerificationRequired: true, email: owner.email })
       } catch (err) {
@@ -214,6 +216,7 @@ export function registerOwnerAuthRoutes(app, context) {
           emailVerifiedAt: Date.now(),
           legalVersion: RULES_VERSION,
         })
+        if (store.createSystemNotification) await store.createSystemNotification(welcomeSystemNotification(owner.id))
         try { await mailer({ to: owner.email, ...welcomeMail({ name: owner.name }) }) } catch { /* best effort */ }
         return startSession(res, owner)
       } catch (err) {
