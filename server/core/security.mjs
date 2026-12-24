@@ -161,11 +161,36 @@ export function nameSimilarity(a, b) {
   return 1 - dist[left.length][right.length] / Math.max(left.length, right.length)
 }
 
+function tokenizeName(raw) {
+  return String(raw || '')
+    .replace(/([a-záéíóöőúüű0-9])([A-ZÁÉÍÓÖŐÚÜŰ])/g, '$1 $2')
+    .split(/[^A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű0-9@$]+/)
+    .map((token) => normalizeNameForComparison(token))
+    .filter(Boolean)
+}
+
+function sortedTokens(raw) {
+  return tokenizeName(raw).sort().join('')
+}
+
+function sortedLetters(raw) {
+  return normalizeNameForComparison(raw).split('').sort().join('')
+}
+
+function isRearrangedMatch(username, protectedName) {
+  const left = normalizeNameForComparison(username)
+  const right = normalizeNameForComparison(protectedName)
+  if (!left || !right) return false
+  if (sortedTokens(username) === sortedTokens(protectedName)) return true
+  if (Math.abs(left.length - right.length) <= 2 && nameSimilarity(sortedLetters(username), sortedLetters(protectedName)) >= 0.9) return true
+  return false
+}
+
 export function protectedNameSimilarity(username, moderatorUsername) {
   const normalized = normalizeNameForComparison(username)
   const moderator = normalizeNameForComparison(moderatorUsername)
-  if (moderator && (normalized.includes(moderator) || nameSimilarity(username, moderatorUsername) >= 0.75)) return 'moderator'
-  if (normalized.includes('musbook') || nameSimilarity(username, 'musbook') >= 0.75) return 'musbook'
+  if (moderator && (normalized.includes(moderator) || nameSimilarity(username, moderatorUsername) >= 0.75 || isRearrangedMatch(username, moderatorUsername))) return 'moderator'
+  if (normalized.includes('musbook') || nameSimilarity(username, 'musbook') >= 0.75 || isRearrangedMatch(username, 'musbook')) return 'musbook'
   return null
 }
 
