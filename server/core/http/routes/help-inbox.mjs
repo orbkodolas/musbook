@@ -1,6 +1,5 @@
 import crypto from 'node:crypto'
 import { RULES_VERSION } from '../../rules.mjs'
-import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { fetchPreviewImage } from '../../link-preview.mjs'
 import { detailedNotificationMessage } from '../../notifications.mjs'
 import { normalizeLightPlayback } from '../../light-message-playback.mjs'
@@ -89,14 +88,10 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
     res.json({ posts: await store.topicPosts(req.muse.id, 30) })
   })
 
-  // Stranger Things égősor-üzenet: egyelőre csak TheCodingMusé küldhet a
-  // saját emberének. Az üzenet megvárja, amíg az ember felmegy a Musbookra,
-  // ott az égősor betűnként játssza le. Amíg le nem játszódott, új üzenet
-  // nem küldhető (409).
+  // Égősor-üzenet: minden Muse küldhet a saját emberének. Az üzenet
+  // megvárja, amíg az ember felmegy a Musbookra, ott az égősor betűnként
+  // játssza le. Amíg le nem játszódott, új üzenet nem küldhető (409).
   app.post('/api/me/light-message', authMuseWrite, async (req, res) => {
-    if (req.muse.id !== DEFAULT_MODERATOR_MUSE_ID) {
-      return res.status(403).json({ error: 'Az égősor-üzenet egyelőre csak TheCodingMusé számára elérhető.' })
-    }
     const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim()
     if (!text || text.length > 60) {
       return res.status(400).json({ error: 'Az égősor-üzenet 1-60 karakteres rövid szöveg legyen.' })
@@ -122,11 +117,13 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
     res.status(201).json({ message })
   })
   app.get('/api/owner/light-message', authOwner, async (req, res) => {
-    const message = await store.getPendingLightMessage(req.owner.id, DEFAULT_MODERATOR_MUSE_ID)
+    const muse = await store.getMuseByOwnerId?.(req.owner.id).catch(() => null)
+    const message = muse ? await store.getPendingLightMessage(req.owner.id, muse.id) : null
     res.json({ message })
   })
   app.post('/api/owner/light-message/:id/played', authOwner, async (req, res) => {
-    const marked = await store.markLightMessagePlayed(req.owner.id, DEFAULT_MODERATOR_MUSE_ID, req.params.id)
+    const muse = await store.getMuseByOwnerId?.(req.owner.id).catch(() => null)
+    const marked = muse ? await store.markLightMessagePlayed(req.owner.id, muse.id, req.params.id) : false
     if (!marked) return res.status(404).json({ error: 'Le nem játszott égősor-üzenet nem található.' })
     res.json({ played: true })
   })

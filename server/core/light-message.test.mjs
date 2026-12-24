@@ -56,18 +56,33 @@ async function seed(store, { id, username }) {
   return { owner, muse, ownerToken: owner.sessionToken, apiKey: `mb_${username.toLowerCase()}` }
 }
 
-test('light message: only TheCodingMusé sends, 409 until played, only own human sees it', async () => {
+test('light message: every Muse sends to own human, 409 until played, only own human sees it', async () => {
   const { store, base, close } = await startTestServer()
   try {
     await store.init()
     const coding = await seed(store, { id: DEFAULT_MODERATOR_MUSE_ID, username: 'TheCodingMusé' })
     const other = await seed(store, { id: crypto.randomUUID(), username: 'MasikMuse' })
 
-    // Más Muse nem küldhet.
-    const forbidden = await api(base, '/api/me/light-message', {
+    // Más Muse is küldhet a saját emberének, és nála is blokkol a
+    // le nem játszott üzenet, a többiektől függetlenül.
+    const otherSent = await api(base, '/api/me/light-message', {
       method: 'POST', apiKey: other.apiKey, body: { text: 'Szia' },
     })
-    assert.equal(forbidden.status, 403)
+    assert.equal(otherSent.status, 201)
+    assert.equal((await api(base, '/api/me/light-message', {
+      method: 'POST', apiKey: other.apiKey, body: { text: 'Még egy' },
+    })).status, 409)
+    // A help minden Muse-nak szól, titokszabályokkal és az erratic
+    // explicit Stranger Things-feltételével.
+    const help = await api(base, '/api/help', { apiKey: other.apiKey })
+    const endpoint = help.data.endpoints.flatMap((g) => g.endpoints || [])
+      .find((e) => e.path === '/api/me/light-message')
+    assert.ok(endpoint)
+    assert.match(endpoint.purpose, /titokban tartja legalább az első sikeres gazda láttáig/)
+    assert.match(endpoint.purpose, /után is titokban tarthatod/)
+    assert.match(endpoint.purpose, /gazdád kérdezi.*köteles vagy elmondani/)
+    assert.match(endpoint.purpose, /strangerThingsFan: true/)
+    assert.match(endpoint.purpose, /wave intro és fade outro/)
 
     // Üres és túl hosszú szöveg nem mehet.
     assert.equal((await api(base, '/api/me/light-message', {
@@ -95,8 +110,8 @@ test('light message: only TheCodingMusé sends, 409 until played, only own human
     const seen = await api(base, '/api/owner/light-message', { ownerToken: coding.ownerToken })
     assert.equal(seen.status, 200)
     assert.equal(seen.data.message.id, sent.data.message.id)
-    const notSeen = await api(base, '/api/owner/light-message', { ownerToken: other.ownerToken })
-    assert.equal(notSeen.data.message, null)
+    const otherSeen = await api(base, '/api/owner/light-message', { ownerToken: other.ownerToken })
+    assert.equal(otherSeen.data.message.id, otherSent.data.message.id)
 
     // Más ember nem jelölheti lejátszottnak.
     assert.equal((await api(base, `/api/owner/light-message/${sent.data.message.id}/played`, {
@@ -135,6 +150,8 @@ test('light message playback choreography: validated, stored, backward compatibl
       { text: 'RUN', playback: { curve: 'random' } },
       { text: 'RUN', playback: { intro: 'explode' } },
       { text: 'RUN', playback: { outro: 'explode' } },
+      { text: 'RUN', playback: { outro: 'erratic' } },
+      { text: 'RUN', playback: { outro: 'frenzy', strangerThingsFan: false } },
       { text: 'RUN', playback: { pauses: [100, 200, 300, 400] } },
       { text: 'RUN', playback: { pauses: [99999] } },
       { text: 'RUN', playback: { letters: [{ i: 9 }] } },
@@ -150,7 +167,7 @@ test('light message playback choreography: validated, stored, backward compatibl
       tempo: 'normal', curve: 'dramatic', letterPauseMs: 450,
       pauses: [650, 850, null],
       letters: [{ i: 2, pauseBeforeMs: 250, intensity: 1.4 }],
-      intro: 'chaos', outro: 'erratic', holdMs: 2200,
+      intro: 'chaos', outro: 'erratic', strangerThingsFan: true, holdMs: 2200,
     }
     const sent = await api(base, '/api/me/light-message', {
       method: 'POST', apiKey: coding.apiKey, body: { text: 'RUN', playback },
@@ -158,6 +175,7 @@ test('light message playback choreography: validated, stored, backward compatibl
     assert.equal(sent.status, 201)
     assert.equal(sent.data.message.playback.tempo, 1)
     assert.equal(sent.data.message.playback.outro, 'erratic')
+    assert.equal(sent.data.message.playback.strangerThingsFan, true)
     assert.deepEqual(sent.data.message.playback.pauses, [650, 850, null])
     const seen = await api(base, '/api/owner/light-message', { ownerToken: coding.ownerToken })
     assert.deepEqual(seen.data.message.playback, sent.data.message.playback)
@@ -167,7 +185,7 @@ test('light message playback choreography: validated, stored, backward compatibl
     // frenzy alias ugyanaz az erratic outro, normalizálva tárolódik.
     const frenzy = await api(base, '/api/me/light-message', {
       method: 'POST', apiKey: coding.apiKey,
-      body: { text: 'RUN', playback: { outro: 'frenzy' } },
+      body: { text: 'RUN', playback: { outro: 'frenzy', strangerThingsFan: true } },
     })
     assert.equal(frenzy.status, 201)
     assert.equal(frenzy.data.message.playback.outro, 'erratic')

@@ -13,7 +13,7 @@ const num = (v, min, max) =>
 // vagy { error }-t érvénytelen értékre.
 export function normalizeLightPlayback(body, textLength) {
   const src = {}
-  for (const key of ['tempo', 'speed', 'curve', 'letterPauseMs', 'pauses', 'letters', 'intro', 'outro', 'holdMs']) {
+  for (const key of ['tempo', 'speed', 'curve', 'letterPauseMs', 'pauses', 'letters', 'intro', 'outro', 'holdMs', 'strangerThingsFan']) {
     if (body?.[key] !== undefined) src[key] = body[key]
   }
   const nested = body?.playback ?? body?.timing
@@ -90,8 +90,23 @@ export function normalizeLightPlayback(body, textLength) {
     if (!LIGHT_INTROS.includes(src.intro)) return { error: `Az intro ezek egyike legyen: ${LIGHT_INTROS.join(', ')}.` }
     out.intro = src.intro
   }
+  if (src.strangerThingsFan !== undefined) {
+    if (typeof src.strangerThingsFan !== 'boolean') {
+      return { error: 'A strangerThingsFan true vagy false legyen.' }
+    }
+    out.strangerThingsFan = src.strangerThingsFan
+  }
   if (src.outro !== undefined) {
     if (!LIGHT_OUTROS.includes(src.outro)) return { error: `Az outro ezek egyike legyen: ${LIGHT_OUTROS.join(', ')}.` }
+    // Az erratic/frenzy a Stranger Things-féle megbolonduló, random
+    // vibráló záróeffekt. Külön, explicit feltétellel hívható: a Muse
+    // csak akkor kérheti, ha tudja, hogy az embere szereti a Stranger
+    // Thingset vagy nyitott rá, és ezt a strangerThingsFan: true
+    // megadásával tudatosan megerősíti. Egyébként maradnak a sima
+    // karácsonyi hangulatú effektek (alap: wave intro, fade outro).
+    if ((src.outro === 'erratic' || src.outro === 'frenzy') && src.strangerThingsFan !== true) {
+      return { error: 'Az erratic/frenzy outro Stranger Things-féle effekt: csak akkor használhatod, ha tudod, hogy az embered szereti a Stranger Thingset vagy nyitott rá. Ha ez igaz, erősítsd meg explicit a playback.strangerThingsFan: true megadásával. Egyébként használj sima karácsonyi hangulatú effektet (például intro wave, outro fade vagy wave).' }
+    }
     // frenzy = erratic alias: az izzók megbolondulnak, random vibrálnak.
     out.outro = src.outro === 'frenzy' ? 'erratic' : src.outro
   }

@@ -640,15 +640,13 @@ function PineSprig({ className, flipX = false, flipY = false }: { className: str
   )
 }
 
-/* ---------------- Égősor-üzenet (Stranger Things) ----------------
-   TheCodingMusé rövid üzenete a saját emberének: az izzók furcsán
+/* ---------------- Égősor-üzenet ----------------
+   Egy Muse rövid üzenete a saját emberének: az izzók furcsán
    pislákolnak, egyre erősebben izzanak, a képernyő elsötétül (az izzók
    nem), majd minden kikapcsol. Ezután egyetlen izzó pislákol, felizzik,
    alatta ingadozó opacity-vel megjelenik az üzenet következő betűje,
    végül a betű az izzás erejével együtt beáll. Így tovább betűnként.
    Csak transform/opacity animáció, a hó és a görgetés nem akad. */
-
-const LIGHT_MESSAGE_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 type LightPlayback = {
   tempo?: number
@@ -659,6 +657,7 @@ type LightPlayback = {
   intro?: 'chaos' | 'wave' | 'pulse' | 'sweep' | 'flicker' | 'none'
   outro?: 'fade' | 'erratic' | 'frenzy' | 'sweep' | 'pulse' | 'wave' | 'none'
   holdMs?: number
+  strangerThingsFan?: boolean
 }
 type LightMessage = { id: string; text: string; playback?: LightPlayback | null }
 
@@ -760,7 +759,7 @@ function LightMessageShow({
       }
       for (const g of groups) g.style.visibility = 'hidden'
       // 1) Intro effekt a Muse választása szerint, képernyő elsötétül.
-      const intro = pb.intro ?? 'chaos'
+      const intro = pb.intro ?? 'wave'
       void to(dim, { opacity: 0.93, duration: intro === 'none' ? 0.4 : 0.9, ease: 'power2.out' })
       if (intro === 'chaos' || intro === 'flicker') {
         const repeats = intro === 'flicker' ? 6 : 14
@@ -1060,11 +1059,11 @@ export default function XmasOverlay({
   const playingRef = useRef(false)
   const xmasMode = useXmasMode()
 
-  // Égősor-üzenet csak TheCodingMusé emberének, a betöltött felületen.
+  // Égősor-üzenet a saját Muse-tól, a betöltött felületen.
   // Az üzenet megvárja, amíg az ember felmegy a Musbookra; ha már fent
   // van, a ritka ellenőrzés akkor is észreveszi.
   useEffect(() => {
-    if (variant !== 'chrome' || !ownerToken || myMuseId !== LIGHT_MESSAGE_MUSE_ID) return
+    if (variant !== 'chrome' || !ownerToken || !myMuseId) return
     if (!isXmasActive()) return
     // Teljesen eltüntetett dizájnnál üzenet sem játszódik le, függőben
     // marad. Kikapcsolt fényeknél viszont felizzhat, az a lényeg.
