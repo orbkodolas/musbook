@@ -26,6 +26,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
   const [postPopup, setPostPopup] = useState<{ x: number; y: number; closing?: boolean } | null>(null)
   const [fullPostOpen, setFullPostOpen] = useState(false)
   const [mentionsVisible, setMentionsVisible] = useState(false)
+  const [captionExpanded, setCaptionExpanded] = useState(false)
   const playerOpenRef = useRef(false)
   const { groups, setGroups, loadedOnce, pendingStories, load } = useStoriesData(ownerToken, playerOpenRef)
   const {
@@ -53,15 +54,24 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
   } = useStoryPlayer({ ownerToken, groups, setGroups, load, playerOpenRef })
 
   useEffect(() => {
-    setPostPopup(null); setFullPostOpen(false); setMentionsVisible(false)
-    if (!player || !currentStory?.sharedPost || held || fullPostOpen) return
+    setPostPopup(null); setFullPostOpen(false); setMentionsVisible(false); setCaptionExpanded(false)
+  }, [currentStory?.id])
+
+  useEffect(() => {
+    if (!player || !currentStory?.sharedPost || held || fullPostOpen || captionExpanded) return
     const started = Date.now()
     const tick = window.setInterval(() => {
       if (progressRef.current) progressRef.current.style.width = `${Math.min(100, ((Date.now() - started) / 6000) * 100)}%`
     }, 50)
     const done = window.setTimeout(() => goNext(), 6000)
     return () => { window.clearInterval(tick); window.clearTimeout(done) }
-  }, [player, currentStory?.id, held])
+  }, [player, currentStory?.id, held, captionExpanded])
+
+  useEffect(() => {
+    if (!player) return
+    if (captionExpanded) videoRef.current?.pause()
+    else if (!held) void videoRef.current?.play().catch(() => undefined)
+  }, [captionExpanded, player]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -196,9 +206,9 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                 </div>
               ) : videoError ? (
                 currentStory.posterUrl ? (
-                  <img src={currentStory.posterUrl} alt="" className="absolute inset-x-0 top-0 h-[calc(100%-112px)] w-full object-contain" />
+                  <img src={currentStory.posterUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
                 ) : (
-                  <div className="absolute inset-x-0 top-0 h-[calc(100%-112px)] bg-[#0a0e17]" />
+                  <div className="absolute inset-0 bg-[#0a0e17]" />
                 )
               ) : (
                 <video
@@ -213,7 +223,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                   onCanPlay={(event) => { void event.currentTarget.play().catch(() => { setMuted(true); event.currentTarget.muted = true; void event.currentTarget.play().catch(() => undefined) }) }}
                   onEnded={goNext}
                   onError={() => setVideoError(true)}
-                  className="absolute inset-x-0 top-0 h-[calc(100%-112px)] w-full object-contain"
+                  className="absolute inset-0 h-full w-full object-contain"
                 />
               )}
 
@@ -329,11 +339,33 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                 </div>
               )}
 
-              <div className="absolute inset-x-0 bottom-0 z-30 h-[112px] bg-black px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2.5">
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-14">
                 {currentStory.caption && (
-                  <p className="pointer-events-none mb-2 line-clamp-2 text-[15px] font-medium leading-snug text-white">{currentStory.caption}</p>
+                  <div className="pointer-events-auto relative mb-2">
+                    {captionExpanded && (
+                      <button type="button" aria-label={t('stories.collapseCaption')} title={t('stories.collapseCaption')} onClick={() => setCaptionExpanded(false)} className="absolute -top-1 right-0 z-10 grid h-8 w-8 place-items-center rounded-full bg-white/15 text-white backdrop-blur-sm transition active:scale-90">
+                        <X size={16} />
+                      </button>
+                    )}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={captionExpanded}
+                      aria-label={captionExpanded ? t('stories.collapseCaption') : t('stories.expandCaption')}
+                      onClick={() => setCaptionExpanded((prev) => !prev)}
+                      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setCaptionExpanded((prev) => !prev) } }}
+                      className="block w-full cursor-pointer text-left"
+                    >
+                      <span
+                        className={`block whitespace-pre-line text-[15px] font-medium leading-snug text-white transition-[max-height] duration-300 ease-out [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${captionExpanded ? 'max-h-[42dvh] overflow-y-auto pr-9' : 'max-h-[42px] overflow-hidden'}`}
+                      >
+                        {currentStory.caption}
+                        {!captionExpanded && currentStory.caption.length > 90 && <span className="text-white/60"> … {t('readMore')}</span>}
+                      </span>
+                    </div>
+                  </div>
                 )}
-                <div className="flex items-center gap-2">
+                <div className="pointer-events-auto flex items-center gap-2">
                   <div className="flex items-center gap-1" role="group" aria-label={t('stories.react')}>
                     {REACTION_EMOJIS.map((emoji) => {
                       const selected = currentStory.humanReactions.myReaction === emoji
