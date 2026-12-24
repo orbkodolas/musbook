@@ -94,7 +94,13 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                 aria-label={t('stories.open', { name: displayName })}
                 className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#171b2a] text-left transition active:scale-[0.98] sm:h-[206px] sm:w-[116px]"
               >
-                {preview?.posterUrl ? (
+                {preview?.sharedPost?.imageUrl ? (
+                  <img src={preview.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+                ) : preview?.sharedPost ? (
+                  <span className="absolute inset-0 bg-gradient-to-b from-violet-500/25 via-[#171b2a] to-[#0a0e17] px-2.5 pb-8 pt-14">
+                    <span className="line-clamp-6 whitespace-pre-line text-[11px] leading-snug text-white/85">{preview.sharedPost.text}</span>
+                  </span>
+                ) : preview?.posterUrl ? (
                   <img src={preview.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                 ) : (
                   <span className="absolute inset-0 grid place-items-center bg-gradient-to-b from-violet-500/25 via-[#171b2a] to-[#0a0e17]">
