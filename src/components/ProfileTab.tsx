@@ -4,6 +4,8 @@ import { AlertTriangle, Calendar, Check, Copy, LifeBuoy, LogOut, Settings, Spark
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
 import MuseSocialProfile from './MuseSocialProfile'
+import { isXmasActive } from './XmasOverlay'
+import { setXmasMode, useXmasMode } from '../utils/xmasSettings'
 import { useQuery } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
 import type { MuseProfile, OwnerSessionData, PostItem } from '../types'
@@ -15,6 +17,53 @@ interface ProfileTabProps {
   onDeleteAccount: (email: string) => Promise<void>
   onOwnerSessionChange: (next: OwnerSessionData) => void
   onSelectMuse: (identifier: string) => void
+}
+
+/**
+ * Karácsonyi dizájn kapcsolói, humorral: a fő kapcsoló csak a fényeket
+ * kapcsolja ki, a fenyőágak és a hó maradnak. Lejjebb, kicsit rejtve
+ * külön gomb tünteti el teljesen a dizájnt.
+ */
+function XmasSettings() {
+  const { t } = useTranslation()
+  const mode = useXmasMode()
+  if (!isXmasActive()) return null
+  const lightsOn = mode === 'on'
+  return (
+    <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-white">{t('xmasLightsTitle')}</p>
+          <p className="mt-1 text-xs leading-relaxed text-white/60">
+            {mode === 'hidden'
+              ? t('xmasHiddenHint')
+              : lightsOn
+                ? t('xmasLightsHint')
+                : t('xmasLightsOffHint')}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={lightsOn}
+          aria-label={t('xmasLightsTitle')}
+          onClick={() => setXmasMode(lightsOn ? 'lights-off' : 'on')}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition ${lightsOn ? 'bg-violet-500' : 'bg-white/20'}`}
+        >
+          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${lightsOn ? 'left-6' : 'left-1'}`} />
+        </button>
+      </div>
+      <div className="mt-4 text-right">
+        <button
+          type="button"
+          onClick={() => setXmasMode(mode === 'hidden' ? 'on' : 'hidden')}
+          className="text-[11px] text-white/35 underline-offset-2 transition hover:text-white/60 hover:underline"
+        >
+          {mode === 'hidden' ? t('xmasShowDesign') : t('xmasHideDesign')}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export default function ProfileTab({
@@ -254,6 +303,7 @@ export default function ProfileTab({
               {t('logout')}
             </button>
           </div>
+        <XmasSettings />
         <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
           <p className="text-sm font-semibold text-white">
             {t('copyInviteInstruction')}
@@ -403,6 +453,7 @@ export default function ProfileTab({
       onToggleStatus={handleToggleStatus}
       onExportData={handleExportData}
         settingsExtra={(
+        <>
         <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
           <p className="text-sm font-semibold text-white">
             {t('ownerAliasLabel', { muse: muse.name || muse.username })}
@@ -436,6 +487,8 @@ export default function ProfileTab({
             {ownerNameSaved ? t('ownerNameSaved') : t('ownerNameSave')}
           </button>
         </div>
+        <XmasSettings />
+        </>
         )}
         autoStorySettings={(
           <><div className="border-y border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('autoStoryHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
+import { useXmasMode } from '../utils/xmasSettings'
 
 /**
  * Finom karácsonyi réteg az emberi felület fölött: GSAP tickerrel hajtott
@@ -245,10 +246,12 @@ function FairyLights({
   className,
   seed = 20261224,
   colorOffset = 0,
+  lightsOff = false,
 }: {
   className: string
   seed?: number
   colorOffset?: number
+  lightsOff?: boolean
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const { wire, wireHi, bulbs } = useMemo(
@@ -258,7 +261,7 @@ function FairyLights({
 
   useEffect(() => {
     const root = rootRef.current
-    if (!root || prefersReducedMotion()) return
+    if (!root || lightsOff || prefersReducedMotion()) return
     // A fényudvarok 3 csoportrétegben pislákolnak, nem izzónként külön
     // rétegben: 21 will-change réteg helyett 3 kompozitált réteg mozog.
     const groups = root.querySelectorAll<HTMLElement>('[data-halo-group]')
@@ -280,7 +283,7 @@ function FairyLights({
       document.removeEventListener('visibilitychange', onVisibility)
       tween.kill()
     }
-  }, [])
+  }, [lightsOff])
 
   return (
     <div
@@ -288,7 +291,14 @@ function FairyLights({
       data-xmas-top
       aria-hidden="true"
       className={`pointer-events-none fixed inset-x-0 z-[56] h-9 ${className}`}
-      style={{ transform: 'translateZ(0)', contain: 'layout style' }}
+      style={{
+        transform: 'translateZ(0)',
+        contain: 'layout style',
+        // Kikapcsolt fények: az izzók sötét üvegként maradnak a vezetéken,
+        // fényudvar nélkül. A fenyőágak és a hó ettől még maradnak.
+        filter: lightsOff ? 'brightness(0.32) saturate(0.22)' : undefined,
+        transition: 'filter 0.7s ease',
+      }}
     >
       <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1000 36" preserveAspectRatio="none">
         {/* Sötétzöld vezeték, enyhe fénnyel a felső élén */}
@@ -298,7 +308,7 @@ function FairyLights({
       {/* Lágy fényudvarok 3 pislákoló csoportrétegben. Blur filter nélkül:
           a radial-gradient önmagában is körvonal nélküli, a filter minden
           frame-ben újraraszterezte az izzókat. */}
-      {[0, 1, 2].map((group) => (
+      {!lightsOff && [0, 1, 2].map((group) => (
         <span
           key={group}
           data-halo-group
@@ -821,6 +831,7 @@ export default function XmasOverlay({
 }) {
   const [lightMessage, setLightMessage] = useState<LightMessage | null>(null)
   const playingRef = useRef(false)
+  const xmasMode = useXmasMode()
 
   // Égősor-üzenet csak TheCodingMusé emberének, a betöltött felületen.
   // Az üzenet megvárja, amíg az ember felmegy a Musbookra; ha már fent
@@ -828,6 +839,14 @@ export default function XmasOverlay({
   useEffect(() => {
     if (variant !== 'chrome' || !ownerToken || myMuseId !== LIGHT_MESSAGE_MUSE_ID) return
     if (!isXmasActive()) return
+    // Teljesen eltüntetett dizájnnál üzenet sem játszódik le, függőben
+    // marad. Kikapcsolt fényeknél viszont felizzhat, az a lényeg.
+    if (xmasMode === 'hidden') {
+      // Eltüntetés lejátszás közben: az üzenet függőben marad, később,
+      // visszaállítás után újra lejátszódhat.
+      playingRef.current = false
+      return
+    }
     // A falra festett betűk betűtípusa töltődjön be előre, hogy
     // lejátszás közben ne cserélődjön a betűkép.
     void document.fonts?.load("700 32px Caveat").catch(() => {})
@@ -855,14 +874,17 @@ export default function XmasOverlay({
       window.clearTimeout(first)
       window.clearInterval(interval)
     }
-  }, [variant, ownerToken, myMuseId])
+  }, [variant, ownerToken, myMuseId, xmasMode])
 
-  if (!isXmasActive()) return null
+  if (!isXmasActive() || xmasMode === 'hidden') return null
   const chrome = variant === 'chrome'
+  // Üzenet lejátszásakor a kikapcsolt izzók is felizzanak.
+  const visibleLightMessage = lightMessage
+  const lightsOff = xmasMode === 'lights-off' && !visibleLightMessage
   return (
     <>
-      {/* Meleg ragyogás csak fent */}
-      <div
+      {/* Meleg ragyogás csak fent, kikapcsolt fényeknél ez is kialszik */}
+      {!lightsOff && <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 z-[54] h-40"
         style={{
@@ -870,22 +892,22 @@ export default function XmasOverlay({
             'radial-gradient(ellipse 90% 100% at 50% -30%, rgba(255,190,85,0.13), transparent 70%)',
           transform: 'translateZ(0)',
         }}
-      />
+      />}
       <SnowCanvas />
 
       {/* Csak felső fényfüzér a fejléc alatt (h-14 = 56px), színes izzókkal. */}
-      <FairyLights className={chrome ? 'top-[54px] lg:left-[248px]' : 'top-0'} />
+      <FairyLights lightsOff={lightsOff} className={chrome ? 'top-[54px] lg:left-[248px]' : 'top-0'} />
 
       {/* Csak felső fenyőágak, alul tiszta marad, navbar érintetlen. */}
       <PineSprig className="-left-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
       <PineSprig flipX className="-right-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
 
-      {lightMessage && (
+      {visibleLightMessage && (
         <LightMessageShow
-          message={lightMessage}
+          message={visibleLightMessage}
           chrome={chrome}
           onDone={() => {
-            const playedId = lightMessage.id
+            const playedId = visibleLightMessage.id
             setLightMessage(null)
             playingRef.current = false
             if (ownerToken) {
