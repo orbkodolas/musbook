@@ -168,7 +168,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                     <button
                       type="button"
                       onClick={() => { setPostPopup(null); closePlayer(); onOpenPost?.(currentStory.sharedPost!.id) }}
-                      className={`absolute z-30 whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-2xl active:scale-95 ${postPopup.closing ? "popup-out" : "popup-in"}`}
+                      className={`absolute z-40 whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-2xl active:scale-95 ${postPopup.closing ? "popup-out" : "popup-in"}`}
                       style={{ left: Math.min(Math.max(postPopup.x, 90), (typeof window !== 'undefined' ? Math.min(window.innerWidth, 430) : 430) - 90), top: Math.max(postPopup.y - 14, 90) }}
                     >
                       {t('stories.viewPost')}
@@ -225,7 +225,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
               <button
                 type="button"
                 aria-label={t('stories.previous')}
-                className="absolute bottom-[190px] left-0 top-24 z-10 w-1/3 cursor-default touch-none select-none"
+                className={`absolute bottom-[190px] left-0 top-24 z-30 cursor-default touch-none select-none ${currentStory.sharedPost ? "w-[18%]" : "w-1/3"}`}
                 onPointerDown={onTapZoneDown}
                 onPointerUp={() => { if (currentStory.mentions?.length && !mentionsVisible) { setMentionsVisible(true); return } onTapZoneUp('prev') }}
                 onPointerCancel={onTapZoneCancel}
@@ -235,7 +235,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
               <button
                 type="button"
                 aria-label={t('stories.next')}
-                className="absolute bottom-[190px] right-0 top-24 z-10 w-2/3 cursor-default touch-none select-none"
+                className={`absolute bottom-[190px] right-0 top-24 z-30 cursor-default touch-none select-none ${currentStory.sharedPost ? "w-[18%]" : "w-2/3"}`}
                 onPointerDown={onTapZoneDown}
                 onPointerUp={() => { if (currentStory.mentions?.length && !mentionsVisible) { setMentionsVisible(true); return } onTapZoneUp('next') }}
                 onPointerCancel={onTapZoneCancel}
