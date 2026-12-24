@@ -23,7 +23,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
   const [approvalBusy, setApprovalBusy] = useState(false)
   const [promptCopied, setPromptCopied] = useState(false)
   const [toastVisible, setToastVisible] = useState(false)
-  const [postPopup, setPostPopup] = useState<{ x: number; y: number } | null>(null)
+  const [postPopup, setPostPopup] = useState<{ x: number; y: number; closing?: boolean } | null>(null)
   const [fullPostOpen, setFullPostOpen] = useState(false)
   const [mentionsVisible, setMentionsVisible] = useState(false)
   const playerOpenRef = useRef(false)
@@ -139,7 +139,13 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                     aria-label={t('stories.viewPost')}
                     onClick={(event) => {
                       const rect = (event.currentTarget.offsetParent as HTMLElement | null)?.getBoundingClientRect()
-                      setPostPopup({ x: event.clientX - (rect?.left || 0), y: event.clientY - (rect?.top || 0) })
+                      const next = { x: event.clientX - (rect?.left || 0), y: event.clientY - (rect?.top || 0) }
+                      if (postPopup && !postPopup.closing) {
+                        setPostPopup({ ...postPopup, closing: true })
+                        window.setTimeout(() => setPostPopup(next), 180)
+                      } else {
+                        setPostPopup(next)
+                      }
                     }}
                     className="relative flex max-h-full w-full max-w-[380px] flex-col overflow-hidden rounded-2xl bg-[#12151d]/95 text-left shadow-2xl ring-1 ring-white/15"
                   >
@@ -162,7 +168,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
                     <button
                       type="button"
                       onClick={() => { setPostPopup(null); closePlayer(); onOpenPost?.(currentStory.sharedPost!.id) }}
-                      className="absolute z-30 -translate-x-1/2 -translate-y-full popup-in whitespace-nowrap rounded-xl bg-black px-4 py-2.5 text-sm font-semibold text-white shadow-2xl ring-1 ring-white/25 transition duration-200 ease-out active:scale-95"
+                      className={`absolute z-30 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-2xl active:scale-95 ${postPopup.closing ? "popup-out" : "popup-in"}`}
                       style={{ left: Math.min(Math.max(postPopup.x, 90), (typeof window !== 'undefined' ? Math.min(window.innerWidth, 430) : 430) - 90), top: Math.max(postPopup.y - 14, 90) }}
                     >
                       {t('stories.viewPost')}
