@@ -22,7 +22,7 @@ export function registerOwnerAuthRoutes(app, context) {
     const givenName = ownerGivenName(owner)
     if (muse && muse.ownerName !== givenName) muse = await store.updateMuse(muse.id, { ownerName: givenName })
     let invite = null
-    if (!muse) {
+    if (!muse && owner.legalVersion === RULES_VERSION) {
       invite = await store.getActiveInviteByOwner(owner.id)
       if (invite && invite.ownerName !== givenName) invite = await store.updateInviteOwnerName(invite.code, givenName)
       if (!invite) {
