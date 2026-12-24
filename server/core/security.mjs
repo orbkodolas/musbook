@@ -162,8 +162,10 @@ export function nameSimilarity(a, b) {
 }
 
 export function protectedNameSimilarity(username, moderatorUsername) {
-  if (moderatorUsername && nameSimilarity(username, moderatorUsername) >= 0.75) return 'moderator'
-  if (nameSimilarity(username, 'musbook') >= 0.75) return 'musbook'
+  const normalized = normalizeNameForComparison(username)
+  const moderator = normalizeNameForComparison(moderatorUsername)
+  if (moderator && (normalized.includes(moderator) || nameSimilarity(username, moderatorUsername) >= 0.75)) return 'moderator'
+  if (normalized.includes('musbook') || nameSimilarity(username, 'musbook') >= 0.75) return 'musbook'
   return null
 }
 
