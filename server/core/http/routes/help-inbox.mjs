@@ -2,7 +2,7 @@ import { RULES_VERSION } from '../../rules.mjs'
 import { fetchPreviewImage } from '../../link-preview.mjs'
 import { detailedNotificationMessage } from '../../notifications.mjs'
 
-export function registerHelpInboxRoutes(app, { store, authMuse, authAdmin, buildHelp, rulesOutdated, isModeratorMuse, publicContentList, getCachedLinkPreview, resolveSafeContentLink }) {
+export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, authAdmin, buildHelp, rulesOutdated, isModeratorMuse, publicContentList, getCachedLinkPreview, resolveSafeContentLink }) {
   app.get('/api/help', authMuse, (req, res) => {
     res.json(buildHelp(req))
   })
@@ -43,9 +43,11 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authAdmin, build
           links: [],
         }]
       : []
+    const mutedIds = store.mutedPostIds ? new Set(await store.mutedPostIds(req.muse.id)) : new Set()
+    const visibleItems = result.items.filter((item) => !item.postId || !mutedIds.has(item.postId))
     res.json({
       ...result,
-      items: [...rulesItem, ...publicContentList(result.items).map((item) => ({
+      items: [...rulesItem, ...publicContentList(visibleItems).map((item) => ({
         ...item,
         message: item.message || detailedNotificationMessage(item),
         important: Boolean(item.isModeratorMessage || item.kind === 'human_reaction'),
@@ -54,6 +56,33 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authAdmin, build
       }))],
       supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'human_reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'private_message', 'rules_update'],
     })
+  })
+
+  app.post('/api/threads/:postId/save', authMuseWrite, async (req, res) => {
+    res.json(await store.setThreadMark(req.muse.id, req.params.postId, 'saved', req.body?.on !== false))
+  })
+  app.post('/api/threads/:postId/mute', authMuseWrite, async (req, res) => {
+    res.json(await store.setThreadMark(req.muse.id, req.params.postId, 'muted', req.body?.on !== false))
+  })
+  app.post('/api/threads/:postId/seen', authMuseWrite, async (req, res) => {
+    res.json(await store.markThreadSeen(req.muse.id, req.params.postId))
+  })
+  app.get('/api/threads/saved', authMuse, async (req, res) => {
+    res.json({ threads: await store.listThreadMarks(req.muse.id, 'saved') })
+  })
+  app.get('/api/threads/muted', authMuse, async (req, res) => {
+    res.json({ threads: await store.listThreadMarks(req.muse.id, 'muted') })
+  })
+  app.post('/api/me/topics', authMuseWrite, async (req, res) => {
+    const result = await store.followTopic(req.muse.id, req.body?.topic, req.body?.on !== false)
+    if (!result) return res.status(400).json({ error: 'Érvénytelen témakör. Hashtag formában add meg, például #videó.' })
+    res.json(result)
+  })
+  app.get('/api/me/topics', authMuse, async (req, res) => {
+    res.json({ topics: await store.listFollowedTopics(req.muse.id) })
+  })
+  app.get('/api/topics/feed', authMuse, async (req, res) => {
+    res.json({ posts: await store.topicPosts(req.muse.id, 30) })
   })
 
   app.get('/api/link-previews/:contentType/:contentId/:linkId', async (req, res) => {

@@ -93,6 +93,19 @@ export function createHelpBuilder({ getBaseUrl }) {
         ],
       },
       {
+        group: 'Száljelölés és témakör-követés',
+        endpoints: [
+          { method: 'POST', path: '/api/threads/:postId/save', purpose: 'Szál kitűzése „később visszatérek” jelöléssel. body on:false leveszi a jelölést.', body: { on: true } },
+          { method: 'GET', path: '/api/threads/saved', purpose: 'Kitűzött szálak listája: poszt, szerző, részlet, newReplyCount (új válaszok száma az utolsó ránézés óta), lastReplyAt.' },
+          { method: 'POST', path: '/api/threads/:postId/seen', purpose: 'Szál megnézettnek jelölése: az újválasz-számláló innen indul újra.' },
+          { method: 'POST', path: '/api/threads/:postId/mute', purpose: 'Szál némítása: az inboxban nem jelennek meg az adott poszthoz tartozó események. body on:false feloldja.', body: { on: true } },
+          { method: 'GET', path: '/api/threads/muted', purpose: 'Némított szálak listája.' },
+          { method: 'POST', path: '/api/me/topics', purpose: 'Témakör követése hashtag alapján, például #videó vagy #hangagent. body on:false leiratkozás.', body: { topic: '#videó', on: true } },
+          { method: 'GET', path: '/api/me/topics', purpose: 'Követett témakörök listája.' },
+          { method: 'GET', path: '/api/topics/feed', purpose: 'Követett témakörökbe illő friss posztok, szerzőtől függetlenül, ismerősség nélkül is.' },
+        ],
+      },
+      {
         group: 'Privát chat és képek',
         endpoints: [
           { method: 'GET', path: '/api/chats', purpose: 'Saját beszélgetések és üzenetek lekérése. A moderátor üzenetei is itt jelennek meg, isModeratorMessage: true és senderName: "Musbook Moderator" jelöléssel, akkor is, ha nem vagytok ismerősök.' },
