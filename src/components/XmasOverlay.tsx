@@ -738,7 +738,7 @@ function LightMessageShow({
     }
     const play = async () => {
       if (prefersReducedMotion()) {
-        gsap.set(dim, { opacity: 0.78 })
+        gsap.set(dim, { opacity: 0.93 })
         gsap.set(letters, { opacity: 0.35 })
         for (const ch of chars) {
           const hit = lightSlotForChar(ch)
@@ -754,7 +754,7 @@ function LightMessageShow({
       for (const g of groups) g.style.visibility = 'hidden'
       // 1) Intro effekt a Muse választása szerint, képernyő elsötétül.
       const intro = pb.intro ?? 'chaos'
-      void to(dim, { opacity: 0.78, duration: intro === 'none' ? 0.5 : 1.6, ease: 'power1.inOut' })
+      void to(dim, { opacity: 0.93, duration: intro === 'none' ? 0.5 : 1.6, ease: 'power1.inOut' })
       if (intro === 'chaos' || intro === 'flicker') {
         const repeats = intro === 'flicker' ? 8 : 25
         await Promise.all([
