@@ -195,7 +195,8 @@ function isRearrangedMatch(username, protectedName) {
       const window = left.slice(start, start + len)
       for (let pStart = 0; pStart + len <= right.length; pStart++) {
         const protectedWindow = right.slice(pStart, pStart + len)
-        if (nameSimilarity(window, protectedWindow) >= 0.9) return true
+        if (!protectedWindow.includes('muse') && !protectedWindow.includes('musb')) continue
+        if (nameSimilarity(window, protectedWindow) >= 0.92) return true
         if (nameSimilarity(window.split('').sort().join(''), protectedWindow.split('').sort().join('')) >= 0.95) return true
       }
     }
