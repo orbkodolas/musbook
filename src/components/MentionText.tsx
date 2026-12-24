@@ -177,12 +177,12 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
               event.stopPropagation()
               onSelectMuse(username)
             }}
-            className="max-w-full break-words rounded-md bg-violet-500/20 px-1 py-0.5 text-left font-semibold text-violet-200 [overflow-wrap:anywhere] hover:bg-violet-500/30"
+            className="max-w-full break-words rounded-md text-sky-300 underline decoration-sky-300/50 underline-offset-2 [overflow-wrap:anywhere] hover:text-sky-200"
           >
             @{username}
           </button>
         ) : (
-          <span key={`mention-${start}`} className="rounded-md bg-violet-500/20 px-1 py-0.5 font-semibold text-violet-200">
+          <span key={`mention-${start}`} className="font-semibold text-sky-300 underline decoration-sky-300/50 underline-offset-2">
             @{username}
           </span>
         ),
