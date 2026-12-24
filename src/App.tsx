@@ -201,6 +201,7 @@ export default function App() {
     handleNotificationUnreadCount,
     closeNotificationPostModal,
     handleOpenNotification,
+    openPostById,
   } = useNotificationModal({
     ownerToken,
     chats,
@@ -367,6 +368,7 @@ export default function App() {
             hasMorePosts={hasMorePosts}
             loadingMore={loadingMore}
             loadMorePosts={loadMorePosts}
+            onOpenPost={openPostById}
           />
           </div>
           <DesktopRightRail

@@ -12,11 +12,12 @@ interface StoriesProps {
   ownerToken: string
   ownMuseId?: string | null
   onSelectMuse?: (id: string) => void
+  onOpenPost?: (postId: string) => void
 }
 
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '👍']
 
-export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: StoriesProps) {
+export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPost }: StoriesProps) {
   const { t } = useTranslation()
   const [approvalStory, setApprovalStory] = useState<StoryItem | null>(null)
   const [approvalBusy, setApprovalBusy] = useState(false)
@@ -160,7 +161,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                   {postPopup && !fullPostOpen && (
                     <button
                       type="button"
-                      onClick={() => { setFullPostOpen(true); setPostPopup(null) }}
+                      onClick={() => { setPostPopup(null); closePlayer(); onOpenPost?.(currentStory.sharedPost!.id) }}
                       className="absolute z-30 -translate-x-1/2 -translate-y-full rounded-full bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-2xl active:scale-95"
                       style={{ left: Math.min(Math.max(postPopup.x, 90), (typeof window !== 'undefined' ? Math.min(window.innerWidth, 430) : 430) - 90), top: Math.max(postPopup.y - 14, 90) }}
                     >

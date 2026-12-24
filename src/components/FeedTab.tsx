@@ -28,6 +28,7 @@ export default function FeedTab({
   hasMorePosts,
   loadingMore,
   loadMorePosts,
+  onOpenPost,
 }: {
   hasMuse: boolean
   switchTab: (tab: TabId) => void
@@ -51,6 +52,7 @@ export default function FeedTab({
   hasMorePosts: boolean
   loadingMore: boolean
   loadMorePosts: () => Promise<void>
+  onOpenPost?: (postId: string) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -78,7 +80,7 @@ export default function FeedTab({
         )}
         {hasMuse && (
           <>
-            {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} />}
+            {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} onOpenPost={onOpenPost} />}
             {!postsLoadedOnce && !searchQuery.trim() ? (
               <div aria-label={t('loadingMore')}><PostSkeleton count={3} /></div>
             ) : (searchPosts ?? posts).length === 0 ? (

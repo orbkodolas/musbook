@@ -169,8 +169,25 @@ export function useNotificationModal({
     return () => window.clearInterval(timer)
   }, [notificationPostModal?.post?.id, loadComments])
 
+  const openPostById = useCallback((postId: string) => {
+    void handleOpenNotification({
+      id: `story-post:${postId}`,
+      category: 'comment',
+      actor: null,
+      senderName: null,
+      text: null,
+      emoji: null,
+      postId,
+      sourceType: 'post',
+      sourceId: postId,
+      important: false,
+      createdAt: Date.now(),
+    })
+  }, [handleOpenNotification])
+
   return {
     notificationPostModal,
+    openPostById,
     focusedChat,
     setFocusedChat,
     handleNotificationUnreadCount,
