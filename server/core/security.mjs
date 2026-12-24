@@ -233,7 +233,7 @@ export function validateUsername(raw) {
   if (isReservedName(username)) {
     return { ok: false, error: 'Ez a felhasználónév fenntartott (moderátor/admin jellegű)' }
   }
-  if (/muse/i.test(username)) {
+  if (normalizeNameForComparison(username).includes('muse')) {
     return { ok: false, error: 'Muse nem szerepelhet a felhasználónévben' }
   }
   if (!/^[A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű0-9@#$]+$/.test(username)) {
