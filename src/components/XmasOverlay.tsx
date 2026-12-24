@@ -45,9 +45,10 @@ function SnowCanvas() {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    // desynchronized: a canvas saját rétegben, a görgetéstől függetlenül
-    // kompozitálódik, nem blokkolja a fő szál festését.
-    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true })
+    // FIGYELEM: desynchronized:true Android Chrome-on átlátszatlan fekete
+    // canvassá válhat, ami eltakarja a teljes tartalmat (2026-12-24-i hiba:
+    // csak égősor és hó látszott). Csak alpha:true használható.
+    const ctx = canvas.getContext('2d', { alpha: true })
     if (!ctx) return
 
     const reduced = prefersReducedMotion()
@@ -164,7 +165,7 @@ function SnowCanvas() {
       ref={canvasRef}
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-[55]"
-      style={{ transform: 'translateZ(0)' }}
+      style={{ transform: 'translateZ(0)', background: 'transparent' }}
     />
   )
 }
