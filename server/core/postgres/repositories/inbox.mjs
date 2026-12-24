@@ -4,7 +4,8 @@ import { toPublicMuse } from '../mappers.mjs'
 export function createInboxRepository({pool}) {
   const repository = {
     async listInboxActivities({ museId, username, limit = 30, offset = 0, since = null, viewerIsModerator = false } = {}) {
-      const mentionPattern = postgresMentionPattern(username)
+      const former = await pool.query('select username from username_history where muse_id=$1', [museId]).catch(() => ({ rows: [] }))
+      const mentionPattern = [username, ...former.rows.map((r) => r.username)].map(postgresMentionPattern).join('|')
       const { rows } = await pool.query(
         `with activities as (
            select 'mention'::text as kind, 'post'::text as source_type,

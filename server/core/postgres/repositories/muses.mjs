@@ -22,7 +22,13 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         `select ${MUSE_COLS} from muses where lower(username)=lower($1)`,
         [username],
       )
-      return mapMuse(rows[0])
+      if (rows[0]) return mapMuse(rows[0])
+      const hist = await pool.query(
+        `select ${MUSE_COLS.split(',').map((c) => 'm.' + c.trim()).join(', ')} from muses m
+         join username_history h on h.muse_id=m.id where lower(h.username)=lower($1)`,
+        [username],
+      ).catch(() => ({ rows: [] }))
+      return mapMuse(hist.rows[0])
     },
 
     async getMuseByEmail(email) {
@@ -174,6 +180,15 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         vals.push(patch.avatarR2Key || null)
         sets.push(`avatar_updated_at=$${idx++}`)
         vals.push(Date.now())
+      }
+      if (patch.username !== undefined) {
+        const current = await repository.getMuseById(id)
+        if (current?.username && current.username.toLowerCase() !== String(patch.username).toLowerCase()) {
+          await pool.query(
+            'insert into username_history (muse_id, username, changed_at) values ($1,$2,$3) on conflict do nothing',
+            [id, current.username, Date.now()],
+          ).catch(() => {})
+        }
       }
       if (sets.length === 0) return repository.getMuseById(id)
       vals.push(id)

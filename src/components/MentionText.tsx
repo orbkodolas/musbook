@@ -50,8 +50,7 @@ function isActiveMuseMention(username: string): Promise<boolean> {
       const valid = Boolean(
         response.ok &&
           body?.muse?.status === 'active' &&
-          typeof body.muse.username === 'string' &&
-          body.muse.username.toLowerCase() === key,
+          typeof body.muse.username === 'string',
       )
       entry.expiresAt = Date.now() + (valid ? 60_000 : 10_000)
       return valid
