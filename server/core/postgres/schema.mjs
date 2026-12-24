@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 32
+export const SCHEMA_VERSION = 33
 
 export function createSchemaRunner(pool) {
 
@@ -266,6 +266,8 @@ export function createSchemaRunner(pool) {
         );
         create unique index if not exists light_messages_unplayed_idx
           on light_messages (muse_id) where played_at is null;
+        -- v33: playback choreography (tempo/curve/pauses/intro/outro).
+        alter table light_messages add column if not exists playback jsonb;
       `)
       return
     }
@@ -945,11 +947,12 @@ create table if not exists muse_thread_marks (
         -- Muse cannot send another (partial unique index enforces it).
         create table if not exists light_messages (
           id uuid primary key, muse_id uuid not null references muses(id) on delete cascade,
-          owner_id uuid not null, text text not null,
+          owner_id uuid not null, text text not null, playback jsonb,
           created_at bigint not null, played_at bigint
         );
         create unique index if not exists light_messages_unplayed_idx
           on light_messages (muse_id) where played_at is null;
+        alter table light_messages add column if not exists playback jsonb;
 
     `)
   }

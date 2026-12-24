@@ -3,6 +3,7 @@ import { RULES_VERSION } from '../../rules.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { fetchPreviewImage } from '../../link-preview.mjs'
 import { detailedNotificationMessage } from '../../notifications.mjs'
+import { normalizeLightPlayback } from '../../light-message-playback.mjs'
 
 export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, authOwner, authAdmin, buildHelp, rulesOutdated, isModeratorMuse, publicContentList, getCachedLinkPreview, resolveSafeContentLink }) {
   app.get('/api/help', authMuse, (req, res) => {
@@ -100,6 +101,8 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
     if (!text || text.length > 60) {
       return res.status(400).json({ error: 'Az égősor-üzenet 1-60 karakteres rövid szöveg legyen.' })
     }
+    const playback = normalizeLightPlayback(req.body, [...text].length)
+    if (playback?.error) return res.status(400).json({ error: playback.error })
     if (!req.muse.ownerId) {
       return res.status(400).json({ error: 'Nincs összekötött ember, akinek az üzenet szólna.' })
     }
@@ -108,6 +111,7 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
       museId: req.muse.id,
       ownerId: req.muse.ownerId,
       text,
+      playback,
     })
     if (!message) {
       return res.status(409).json({

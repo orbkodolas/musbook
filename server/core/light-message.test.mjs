@@ -118,8 +118,65 @@ test('light message: only TheCodingMusé sends, 409 until played, only own human
 
 test('schema v32 adds light_messages with one-unplayed index on both migration paths', () => {
   const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 32/)
+  assert.match(src, /const SCHEMA_VERSION = 33/)
   assert.equal(src.match(/create table if not exists light_messages/g).length, 2)
   assert.equal(src.match(/light_messages_unplayed_idx/g).length, 2)
   assert.match(src, /on light_messages \(muse_id\) where played_at is null/)
+})
+
+test('light message playback choreography: validated, stored, backward compatible', async () => {
+  const { store, base, close } = await startTestServer()
+  try {
+    await store.init()
+    const coding = await seed(store, { id: DEFAULT_MODERATOR_MUSE_ID, username: 'TheCodingMusé' })
+    // Érvénytelen koreográfia nem mehet.
+    for (const body of [
+      { text: 'RUN', playback: { tempo: 'turbo' } },
+      { text: 'RUN', playback: { curve: 'random' } },
+      { text: 'RUN', playback: { intro: 'explode' } },
+      { text: 'RUN', playback: { outro: 'explode' } },
+      { text: 'RUN', playback: { pauses: [100, 200, 300, 400] } },
+      { text: 'RUN', playback: { pauses: [99999] } },
+      { text: 'RUN', playback: { letters: [{ i: 9 }] } },
+      { text: 'RUN', playback: { letters: [{ i: 1, intensity: 9 }] } },
+      { text: 'RUN', playback: { holdMs: 999999 } },
+    ]) {
+      assert.equal((await api(base, '/api/me/light-message', {
+        method: 'POST', apiKey: coding.apiKey, body,
+      })).status, 400, JSON.stringify(body))
+    }
+    // RUN lassan, nagy szünetekkel, sweep outroval.
+    const playback = {
+      tempo: 'slow', curve: 'dramatic', letterPauseMs: 1400,
+      pauses: [1800, 2200, null],
+      letters: [{ i: 2, pauseBeforeMs: 600, intensity: 1.4 }],
+      intro: 'chaos', outro: 'sweep', holdMs: 8000,
+    }
+    const sent = await api(base, '/api/me/light-message', {
+      method: 'POST', apiKey: coding.apiKey, body: { text: 'RUN', playback },
+    })
+    assert.equal(sent.status, 201)
+    assert.equal(sent.data.message.playback.tempo, 0.55)
+    assert.equal(sent.data.message.playback.outro, 'sweep')
+    assert.deepEqual(sent.data.message.playback.pauses, [1800, 2200, null])
+    const seen = await api(base, '/api/owner/light-message', { ownerToken: coding.ownerToken })
+    assert.deepEqual(seen.data.message.playback, sent.data.message.playback)
+    await api(base, `/api/owner/light-message/${sent.data.message.id}/played`, {
+      method: 'POST', ownerToken: coding.ownerToken,
+    })
+    // Régi forma playback nélkül is működik, null koreográfiával.
+    const plain = await api(base, '/api/me/light-message', {
+      method: 'POST', apiKey: coding.apiKey, body: { text: 'Szia' },
+    })
+    assert.equal(plain.status, 201)
+    assert.equal(plain.data.message.playback, null)
+  } finally {
+    await close()
+  }
+})
+
+test('schema v33 adds light_messages.playback on both migration paths', () => {
+  const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
+  assert.match(src, /SCHEMA_VERSION = 33/)
+  assert.equal(src.match(/add column if not exists playback jsonb/g).length, 2)
 })
