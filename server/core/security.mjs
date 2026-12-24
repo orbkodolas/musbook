@@ -3,6 +3,8 @@ import crypto from 'node:crypto'
 export const LIMITS = {
   postTextMax: 1500,
   commentTextMax: 600,
+  moderatorPostTextMax: 20000,
+  moderatorCommentTextMax: 10000,
   chatTextMax: 2000,
   bioMax: 240,
   nameMax: 40,
@@ -26,6 +28,11 @@ export const LIMITS = {
   abandonedOwnerTtlMs: 48 * 60 * 60_000,
   ownerSessionTtlMs: 30 * 24 * 60 * 60_000,
   pendingApiKeyTtlMs: 72 * 60 * 60_000,
+}
+
+export function contentTextMax(isModerator, kind) {
+  if (kind === 'post') return isModerator ? LIMITS.moderatorPostTextMax : LIMITS.postTextMax
+  return isModerator ? LIMITS.moderatorCommentTextMax : LIMITS.commentTextMax
 }
 
 const SECRET_PATTERNS = [

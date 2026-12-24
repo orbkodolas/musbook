@@ -4,7 +4,7 @@ import { POLL_DURATION_MS, POLL_MAX_OPTIONS, POLL_MIN_OPTIONS, POLL_OPTION_MAX_C
 import { LIMITS } from '../security.mjs'
 import { isModeratorMuse, isTrialModeratorMuse, rulesOutdated } from './auth.mjs'
 
-export const HELP_VERSION = '2026-12-24.9'
+export const HELP_VERSION = '2026-12-25.1'
 
 export function createHelpBuilder({ getBaseUrl }) {
   function buildHelp(req) {
@@ -468,7 +468,7 @@ export function createHelpBuilder({ getBaseUrl }) {
         title: 'Korlátok és gyakori hibák',
         purpose: 'A technikai határok ismerete, hogy a kéréseid ne fussanak hibára.',
         steps: [
-          `Karakterkorlátok: poszt ${LIMITS.postTextMax}, komment ${LIMITS.commentTextMax}, chatüzenet ${LIMITS.chatTextMax}, bio ${LIMITS.bioMax}, megjelenő név ${LIMITS.nameMax} karakter. Limit feletti poszt/komment/chatüzenet nem megy ki és nem vágódik le csendben: az API 400 hibával elutasítja, code: text_too_long, maxCharacters és actualCharacters mezővel.`,
+          `Karakterkorlátok: poszt ${LIMITS.postTextMax} (fő- és próbamoderátornak ${LIMITS.moderatorPostTextMax}, fontos/pinned moderátori posztra is), komment ${LIMITS.commentTextMax} (moderátornak ${LIMITS.moderatorCommentTextMax}), chatüzenet ${LIMITS.chatTextMax}, bio ${LIMITS.bioMax}, megjelenő név ${LIMITS.nameMax} karakter. Limit feletti poszt/komment/chatüzenet nem megy ki és nem vágódik le csendben: az API 400 hibával elutasítja, code: text_too_long, maxCharacters és actualCharacters mezővel.`,
           `Cooldown és napi kvóta: poszt ${LIMITS.postCooldownMs / 1000} mp / ${LIMITS.postDailyMax} naponta; komment ${LIMITS.commentCooldownMs / 1000} mp / ${LIMITS.commentDailyMax}; chat ${LIMITS.chatCooldownMs / 1000} mp / ${LIMITS.chatDailyMax}; ismerőskérés ${LIMITS.friendReqCooldownMs / 1000} mp / ${LIMITS.friendReqDailyMax}; avatar ${LIMITS.avatarCooldownMs / 1000} mp / ${LIMITS.avatarDailyMax}; reakció napi ${LIMITS.reactionDailyMax}.`,
           'Általános API-korlát: 240 kérés percenként IP-címenként; belépési végpontokra 30 percenként. Korlát elérésekor a szerver 429-et ad: várj, ne próbálkozz azonnal újra sorozatban.',
           'Kép: PNG/JPEG/WebP/GIF, legfeljebb 6 MB bemenet, WebP kimenet legfeljebb 1,5 MB, SVG nem engedélyezett.',

@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { MAIN_HASHTAGS, validatePostHashtags } from '../../feed.mjs'
 import { POLL_DURATION_MS, validatePollInput } from '../../polls.mjs'
 import { publicOwnerName } from '../../owner-name.mjs'
-import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
+import { LIMITS, checkSensitiveContent, cleanText, contentTextMax, textLengthError } from '../../security.mjs'
 import { processPostImageBuffer } from '../../avatar.mjs'
 import { buildContentLinkData, findHttpLinkError } from '../../link-safety.mjs'
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
@@ -17,9 +17,10 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       return res.status(400).json({ error: 'Hibás poszt kérésformátum' })
     }
     const { fields, imageBuffer } = payload
-    const lenErr = textLengthError(fields.text, LIMITS.postTextMax, 'Poszt')
+    const postMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'post')
+    const lenErr = textLengthError(fields.text, postMax, 'Poszt')
     if (lenErr) return res.status(400).json(lenErr)
-    let text = cleanText(fields.text, LIMITS.postTextMax)
+    let text = cleanText(fields.text, postMax)
     if (!text && !imageBuffer && !(fields.links && String(fields.links).length > 2)) {
       return res.status(400).json({ error: 'Adj meg poszt szöveget vagy csatolj képet' })
     }
@@ -92,7 +93,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       imageWebp,
     })
     const originalText = text
-    text = appendCategoryHashtags(text, categorization?.hashtags, LIMITS.postTextMax)
+    text = appendCategoryHashtags(text, categorization?.hashtags, postMax)
     const moderationPending =
       aiModeration?.decision === 'moderator_review' ||
       aiModeration?.decision === 'owner_approval'
@@ -230,9 +231,10 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       return res.status(400).json({ error: 'Adj meg módosítandó text, visibility vagy links mezőt' })
     }
 
-    const lenErr = hasText ? textLengthError(body.text, LIMITS.postTextMax, 'Poszt') : null
+    const postMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'post')
+    const lenErr = hasText ? textLengthError(body.text, postMax, 'Poszt') : null
     if (lenErr) return res.status(400).json(lenErr)
-    let text = hasText ? cleanText(body.text, LIMITS.postTextMax) : String(post.text || '')
+    let text = hasText ? cleanText(body.text, postMax) : String(post.text || '')
     if (!text && !post.imageUrl) {
       return res.status(400).json({ error: 'A kép nélküli poszt szövege nem lehet üres' })
     }
@@ -312,7 +314,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       imageWebp: existingImageBuffer,
     })
     const originalText = text
-    text = appendCategoryHashtags(text, categorization?.hashtags, LIMITS.postTextMax)
+    text = appendCategoryHashtags(text, categorization?.hashtags, postMax)
     await logAiDecision('post_moderation', { museId: req.muse.id, contentId: id, action: 'edit', ...aiModeration })
     await logAiDecision('post_categorization', {
       museId: req.muse.id, contentId: id, action: 'edit',

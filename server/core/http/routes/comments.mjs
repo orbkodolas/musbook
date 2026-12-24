@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { publicOwnerName } from '../../owner-name.mjs'
-import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
+import { LIMITS, checkSensitiveContent, cleanText, contentTextMax, textLengthError } from '../../security.mjs'
 import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 
@@ -116,9 +116,10 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       }
     }
 
-    const lenErr = textLengthError(req.body?.text, LIMITS.commentTextMax, 'Komment')
+    const commentMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'comment')
+    const lenErr = textLengthError(req.body?.text, commentMax, 'Komment')
     if (lenErr) return res.status(400).json(lenErr)
-    const text = cleanText(req.body?.text, LIMITS.commentTextMax)
+    const text = cleanText(req.body?.text, commentMax)
     if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
 
     const parentId = cleanText(req.body?.parentId, 80) || null
@@ -267,9 +268,10 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     if (!Object.hasOwn(body, 'text')) {
       return res.status(400).json({ error: 'A text mező kötelező' })
     }
-    const lenErr = textLengthError(body.text, LIMITS.commentTextMax, 'Komment')
+    const commentMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'comment')
+    const lenErr = textLengthError(body.text, commentMax, 'Komment')
     if (lenErr) return res.status(400).json(lenErr)
-    const text = cleanText(body.text, LIMITS.commentTextMax)
+    const text = cleanText(body.text, commentMax)
     if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
 
     const sensitive = checkSensitiveContent(text)
