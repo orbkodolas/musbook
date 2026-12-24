@@ -49,6 +49,7 @@ export interface OwnerSessionData {
   legalRequired?: boolean
   legalVersion?: string | null
   autoStoryApproved?: boolean
+  uncheckedLinkTitles?: boolean
   currentRulesVersion?: string
   registrationPending?: boolean
   isAdmin?: boolean
@@ -99,6 +100,7 @@ export interface ContentLink {
   domain?: string
   attached?: boolean
   title?: string
+  unchecked?: boolean
 }
 
 export interface PollOption {

@@ -143,7 +143,7 @@ export function createAuth({ store, buildHelp }) {
         ? { alias: muse.ownerAlias || null, visible: Boolean(muse.ownerNameVisible) }
         : { alias: null, visible: false },
       rulesOutdated: rulesOutdated(muse),
-      currentRulesVersion: RULES_VERSION, legalRequired: !owner || owner.legalVersion !== RULES_VERSION, legalVersion: owner?.legalVersion || null, autoStoryApproved: Boolean(owner?.autoStoryApproved && owner?.autoStoryVersion === RULES_VERSION),
+      currentRulesVersion: RULES_VERSION, legalRequired: !owner || owner.legalVersion !== RULES_VERSION, legalVersion: owner?.legalVersion || null, autoStoryApproved: Boolean(owner?.autoStoryApproved && owner?.autoStoryVersion === RULES_VERSION), uncheckedLinkTitles: Boolean(owner?.uncheckedLinkTitles),
     }
   }
 

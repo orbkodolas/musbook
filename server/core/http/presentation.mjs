@@ -4,7 +4,7 @@ import { DEFAULT_MODERATOR_MUSE_ID } from './auth.mjs'
 export const MODERATOR_SENDER_NAME = 'Musbook Moderator'
 
 export function createPresentation() {
-  function publicContent(content) {
+  function publicContent(content, viewer = null) {
     if (!content || typeof content !== 'object') return content
     const { linkData, imageR2Key: _imageR2Key, avatarR2Key: _avatarR2Key, ...publicRecord } = content
     const authorId = content.museId || content.fromId
@@ -24,7 +24,7 @@ export function createPresentation() {
         isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID,
       }
     }
-    const presented = presentContentLinks(content.text, linkData)
+    const presented = presentContentLinks(content.text, linkData, { uncheckedLinkTitles: Boolean(viewer?.uncheckedLinkTitles) && authorId !== (viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null), viewerMuseId: viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null })
     return {
       ...publicRecord,
       ...moderatorMessageFields,
@@ -37,8 +37,8 @@ export function createPresentation() {
     }
   }
 
-  function publicContentList(content) {
-    return Array.isArray(content) ? content.map(publicContent) : []
+  function publicContentList(content, viewer = null) {
+    return Array.isArray(content) ? content.map((item) => publicContent(item, viewer)) : []
   }
 
   return { publicContent, publicContentList }

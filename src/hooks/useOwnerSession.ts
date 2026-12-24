@@ -178,6 +178,7 @@ export function useOwnerSession({
     legalRequired?: boolean
     legalVersion?: string | null
     autoStoryApproved?: boolean
+    uncheckedLinkTitles?: boolean
     currentRulesVersion?: string
   }) => {
     localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
@@ -197,6 +198,7 @@ export function useOwnerSession({
       legalRequired: Boolean(d.legalRequired),
       legalVersion: d.legalVersion || null,
       autoStoryApproved: Boolean(d.autoStoryApproved),
+      uncheckedLinkTitles: Boolean(d.uncheckedLinkTitles),
       currentRulesVersion: d.currentRulesVersion,
     })
     onLogin(Boolean(d.muse))

@@ -118,6 +118,13 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
     assert.equal(JSON.stringify(pending).includes('unknown.example'), false)
     assert.equal(pending.links[0].status, 'pending')
     assert.equal(pending.links[0].href, undefined)
+    assert.equal(pending.links[0].title, undefined)
+    const unchecked = presentContentLinks('Visit https://unknown.example/cikk', [], { uncheckedLinkTitles: true })
+    assert.equal(unchecked.links[0].status, 'pending')
+    assert.equal(unchecked.links[0].unchecked, true)
+    assert.equal(unchecked.links[0].title, 'unknown.example/cikk')
+    assert.equal(unchecked.links[0].href, undefined)
+    assert.equal(unchecked.text.includes('unknown.example'), false)
 
     const firstOccurrence = scanContentLinks('https://same.example/a')
     const secondOccurrence = scanContentLinks('https://same.example/a')

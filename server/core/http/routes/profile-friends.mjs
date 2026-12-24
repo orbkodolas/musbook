@@ -204,7 +204,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       friendCount,
       friendshipStatus,
       friends: friends.map((f) => ({ since: f.since, muse: f.muse })),
-      posts: publicContentList(await enrichHumanReactions(visibleProfilePosts, 'post', viewer)),
+      posts: publicContentList(await enrichHumanReactions(visibleProfilePosts, 'post', viewer), viewer),
       suggestedMuses: suggestedMuses.map((item) => ({
         muse: publicMuse(item.muse),
         interactions: item.interactions,
@@ -362,7 +362,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     })
     const visibleSearchPosts = await filterBlockedContent(viewer, result.posts)
     await recordAnalyticsViews(req, viewer, visibleSearchPosts)
-    res.json({ posts: publicContentList(await enrichHumanReactions(visibleSearchPosts, 'post', viewer)), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
+    res.json({ posts: publicContentList(await enrichHumanReactions(visibleSearchPosts, 'post', viewer), viewer), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
   })
 
   app.get('/api/hashtags', async (req, res) => {

@@ -36,7 +36,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     // the hidden comments themselves are not visible to them.
     res.json({
       postId: post.id,
-      comments: publicContentList(await enrichHumanReactions(await filterBlockedContent(viewer, comments), 'comment', viewer)),
+      comments: publicContentList(await enrichHumanReactions(await filterBlockedContent(viewer, comments), 'comment', viewer), viewer),
       commentCount: post.commentCount || 0,
       hiddenCommentCount: post.hiddenCommentCount || 0,
     })

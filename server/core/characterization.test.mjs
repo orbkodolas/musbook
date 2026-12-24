@@ -15,6 +15,7 @@ const EXPECTED_ROUTES = [
   "GET /api/owner/me",
   "POST /api/owner/legal/accept",
   "PATCH /api/owner/story-auto-approval",
+  "PATCH /api/owner/unchecked-link-titles",
   "GET /api/owner/push-subscription",
   "PUT /api/owner/push-subscription",
   "DELETE /api/owner/push-subscription",

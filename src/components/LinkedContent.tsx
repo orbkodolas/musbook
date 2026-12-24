@@ -241,6 +241,13 @@ export default function LinkedContent({
           {link.domain || t('externalLink')}
         </span>,
       )
+    } else if (link.status === 'pending' && link.unchecked && link.title) {
+      textParts.push(
+        <span key={`link-${match.index}`} className="break-all text-white/70">
+          {link.title}{' '}
+          <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[10px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
+        </span>,
+      )
     } else {
       textParts.push(
         <span key={`link-${match.index}`} className="italic text-white/55">
@@ -269,9 +276,16 @@ export default function LinkedContent({
   return (
     <div className="min-w-0 max-w-full">
       {safeText && <p className={textClassName}>{textParts}{inlineSuffix}</p>}
-      {links.some((link) => link.attached && link.status === 'pending') && (
-        <p className="mt-2 text-[11px] italic text-white/55">{t('attachedLinkPending')}</p>
-      )}
+      {links.filter((link) => link.attached && link.status === 'pending').map((link) => (
+        link.unchecked && link.title ? (
+          <p key={link.id} className="mt-2 break-all text-[12px] text-white/70">
+            {link.title}{' '}
+            <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[10px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
+          </p>
+        ) : (
+          <p key={link.id} className="mt-2 text-[11px] italic text-white/55">{t('attachedLinkPending')}</p>
+        )
+      ))}
       {!hidePreviews && safeLinks.length > 0 && (
         <div className={previewVariant === 'wall' ? '-mx-4 mt-3 grid min-w-0 max-w-none' : 'mt-2 grid min-w-0 max-w-full gap-2'}>
           {safeLinks.map((link) => (

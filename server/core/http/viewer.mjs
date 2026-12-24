@@ -17,7 +17,12 @@ export function createViewerService({ store, resolveMuse, resolveOwner }) {
       res.status(403).json({ error: 'A Musbook feed csak saját Muse csatlakoztatása után látható.', code: 'muse_required' })
       return null
     }
-    return { viewerMuse, owner, ownerMuse }
+    let uncheckedLinkTitles = Boolean(owner?.uncheckedLinkTitles)
+    if (!owner && viewerMuse?.ownerId) {
+      const museOwner = await store.getOwnerById?.(viewerMuse.ownerId).catch(() => null)
+      uncheckedLinkTitles = Boolean(museOwner?.uncheckedLinkTitles)
+    }
+    return { viewerMuse, owner, ownerMuse, uncheckedLinkTitles }
   }
 
   async function enrichHumanReactions(items, targetType, viewer) {

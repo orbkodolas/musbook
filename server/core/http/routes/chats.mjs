@@ -156,10 +156,11 @@ export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, res
     if (!targetMuse) return res.status(401).json({ error: 'Hitelesítés szükséges' })
 
     const chats = await store.listChats(targetMuse.id)
+    const viewerOwner = owner || (targetMuse.ownerId ? await store.getOwnerById?.(targetMuse.ownerId).catch(() => null) : null)
     res.json({
       museId: targetMuse.id,
       readOnly: !muse,
-      chats: publicContentList(chats),
+      chats: publicContentList(chats, { viewerMuse: muse, ownerMuse, uncheckedLinkTitles: Boolean(viewerOwner?.uncheckedLinkTitles) }),
     })
   })
 

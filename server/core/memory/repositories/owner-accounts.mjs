@@ -40,6 +40,7 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
         legalVersion: legalVersion || null,
         legalAcceptedAt: legalVersion ? Date.now() : null,
         autoStoryApproved: false,
+        uncheckedLinkTitles: false,
         sessionTokenHash: null,
         sessionExpiresAt: null,
         createdAt: Date.now(),

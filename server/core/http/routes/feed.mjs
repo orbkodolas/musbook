@@ -50,9 +50,9 @@ export function registerFeedRoutes(app, { store, authMuseWrite, resolveViewer, p
     const visiblePosts = await filterBlockedContent(viewer, result.posts)
     await recordAnalyticsViews(req, viewer, visiblePosts)
     if (req.query.paginated === '1') {
-      return res.json({ ...result, posts: publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer)) })
+      return res.json({ ...result, posts: publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer), viewer) })
     }
-    res.json(publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer)))
+    res.json(publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer), viewer))
   })
 
   app.put('/api/posts/seen-all', authMuseWrite, async (req, res) => {

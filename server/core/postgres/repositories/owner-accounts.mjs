@@ -4,7 +4,7 @@ const COLS = `id, email, name, given_name as "givenName", google_sub as "googleS
   username, birth_date as "birthDate", email_verified_at as "emailVerifiedAt",
   registration_method as "registrationMethod", password_hash as "passwordHash",
   legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt",
-  auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion",
+  auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
   auto_story_accepted_at as "autoStoryAcceptedAt",
   extract(epoch from created_at)*1000 as "createdAt"`
 

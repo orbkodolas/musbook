@@ -338,7 +338,19 @@ export function allContentLinks(text, storedLinks = []) {
   return [...inline, ...attached]
 }
 
-export function presentContentLinks(text, storedLinks = []) {
+function uncheckedLinkTitle(link) {
+  try {
+    const parsed = new URL(link.url)
+    let path = ''
+    try { path = decodeURIComponent(parsed.pathname) } catch { path = parsed.pathname }
+    const title = `${parsed.hostname}${path === '/' ? '' : path}`
+    return title.length > 120 ? `${title.slice(0, 117)}...` : title
+  } catch {
+    return String(link.host || 'Link').slice(0, 120)
+  }
+}
+
+export function presentContentLinks(text, storedLinks = [], options = {}) {
   const sourceText = typeof text === 'string' ? text : ''
   const links = allContentLinks(sourceText, storedLinks)
   if (links.length === 0) return { text: sourceText, links: [] }
@@ -360,6 +372,7 @@ export function presentContentLinks(text, storedLinks = []) {
       status: link.status,
       ...(link.attached ? { attached: true } : {}),
       ...(link.status === 'safe' ? { href: link.url, domain: link.host, ...(link.title ? { title: link.title } : {}) } : {}),
+      ...(link.status === 'pending' && options.uncheckedLinkTitles ? { unchecked: true, title: link.title || uncheckedLinkTitle(link) } : {}),
     })
   }
 

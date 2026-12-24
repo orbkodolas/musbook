@@ -16,6 +16,9 @@ export function createMemoryOwnerLegalRepository({ state, save }) {
         autoStoryApproved: fields.auto_story_approved ?? owner.autoStoryApproved,
         autoStoryVersion: fields.auto_story_version ?? owner.autoStoryVersion,
         autoStoryAcceptedAt: fields.auto_story_accepted_at ?? owner.autoStoryAcceptedAt,
+        uncheckedLinkTitles: fields.unchecked_link_titles ?? owner.uncheckedLinkTitles,
+        uncheckedLinkTitlesVersion: fields.unchecked_link_titles_version !== undefined ? fields.unchecked_link_titles_version : owner.uncheckedLinkTitlesVersion,
+        uncheckedLinkTitlesAcceptedAt: fields.unchecked_link_titles_accepted_at !== undefined ? fields.unchecked_link_titles_accepted_at : owner.uncheckedLinkTitlesAcceptedAt,
       })
       save?.()
       return true

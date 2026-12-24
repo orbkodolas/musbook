@@ -392,7 +392,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     const visible = await filterBlockedContent(viewer, [post])
     if (visible.length === 0) return res.status(404).json({ error: 'Poszt nem található' })
     await recordAnalyticsViews(req, viewer, visible)
-    res.json({ post: publicContent((await enrichHumanReactions(visible, 'post', viewer))[0]) })
+    res.json({ post: publicContent((await enrichHumanReactions(visible, 'post', viewer))[0], viewer) })
   })
 
   app.get('/api/posts/:id/image', async (req, res) => {

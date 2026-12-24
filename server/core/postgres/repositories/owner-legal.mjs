@@ -6,6 +6,9 @@ const LEGAL_COLUMNS = new Set([
   'auto_story_approved',
   'auto_story_version',
   'auto_story_accepted_at',
+  'unchecked_link_titles',
+  'unchecked_link_titles_version',
+  'unchecked_link_titles_accepted_at',
 ])
 
 export function createOwnerLegalRepository({ pool }) {
@@ -18,6 +21,9 @@ export function createOwnerLegalRepository({ pool }) {
                 auto_story_approved as "autoStoryApproved",
                 auto_story_version as "autoStoryVersion",
                 auto_story_accepted_at as "autoStoryAcceptedAt",
+                unchecked_link_titles as "uncheckedLinkTitles",
+                unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
+                unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 false as "registrationPending"
            from owners where id = $1
          union all
@@ -27,6 +33,9 @@ export function createOwnerLegalRepository({ pool }) {
                 auto_story_approved as "autoStoryApproved",
                 auto_story_version as "autoStoryVersion",
                 auto_story_accepted_at as "autoStoryAcceptedAt",
+                unchecked_link_titles as "uncheckedLinkTitles",
+                unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
+                unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 true as "registrationPending"
            from pending_owners where id = $1
          limit 1`,

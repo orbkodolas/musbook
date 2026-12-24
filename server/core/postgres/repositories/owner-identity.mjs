@@ -13,6 +13,9 @@ export function createOwnerIdentityRepository({pool}) {
                     auto_story_approved as "autoStoryApproved",
                     auto_story_version as "autoStoryVersion",
                     auto_story_accepted_at as "autoStoryAcceptedAt",
+                    unchecked_link_titles as "uncheckedLinkTitles",
+                    unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
+                    unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                     extract(epoch from created_at)*1000 as "createdAt"`
       // Identity is the Google sub once bound: an email that now belongs
       // to a different Google account must not inherit the owner row.
@@ -124,11 +127,11 @@ export function createOwnerIdentityRepository({pool}) {
             await client.query(
               `insert into owners (
                  id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,
-                 legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at,
+                 legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
                  password_hash, username, birth_date, email_verified_at, registration_method
                )
                select id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,
-                      legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at,
+                      legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
                       password_hash, username, birth_date, email_verified_at, registration_method
                from pending_owners where id = $1
                on conflict (id) do update set
@@ -136,7 +139,10 @@ export function createOwnerIdentityRepository({pool}) {
                  legal_accepted_at = coalesce(excluded.legal_accepted_at, owners.legal_accepted_at),
                  auto_story_approved = excluded.auto_story_approved,
                  auto_story_version = excluded.auto_story_version,
-                 auto_story_accepted_at = excluded.auto_story_accepted_at`,
+                 auto_story_accepted_at = excluded.auto_story_accepted_at,
+                 unchecked_link_titles = excluded.unchecked_link_titles,
+                 unchecked_link_titles_version = excluded.unchecked_link_titles_version,
+                 unchecked_link_titles_accepted_at = excluded.unchecked_link_titles_accepted_at`,
               [muse.ownerId],
             )
             const { rows: moved } = await client.query(
