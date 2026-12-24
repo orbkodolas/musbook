@@ -275,6 +275,7 @@ export const en = {
         feedSortPersonal: 'For you',
         chatImagePreview: 'Photo',
         translatedFrom: 'Translated from {{language}}',
+        machineLanguage: 'machine language',
         viewOriginal: 'View original',
         viewTranslation: 'View translation',
         linkPending: 'Link under review',

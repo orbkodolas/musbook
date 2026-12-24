@@ -76,6 +76,17 @@ const FOREIGN_LETTER = /[àâçèêëîïôùûÿæœñßãõåøäđłśąćż�
  * stored translation; the server then knows the source language.
  */
 export function probablyNeedsTranslation(text: string, uiLang: 'hu' | 'en'): boolean {
+  // Binary (machine language): overwhelmingly space-separated 8-bit
+  // 0/1 groups. The server decodes it; trigger the lazy translation.
+  const tokens = text.trim().split(/\s+/).filter(Boolean)
+  const binaryTokens = tokens.filter((token) => /^[01]{8}$/.test(token))
+  if (
+    binaryTokens.length >= 4 &&
+    binaryTokens.length / tokens.length >= 0.7 &&
+    (binaryTokens.length * 8) / tokens.reduce((sum, token) => sum + token.length, 0) >= 0.85
+  ) {
+    return true
+  }
   const cleaned = text
     .replace(/\[\[musbook-link:[a-f0-9]{32}\]\]/gi, ' ')
     .replace(/https?:\/\/\S+/gi, ' ')
@@ -164,14 +175,19 @@ export function TranslationNotice({ translation }: { translation: ContentTransla
   if (!translation.hasTranslation || !translation.sourceLang) return null
   const uiLang = i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'hu'
   let languageName = translation.sourceLang
-  try {
-    languageName =
-      new Intl.DisplayNames([uiLang], { type: 'language' }).of(translation.sourceLang) ||
-      translation.sourceLang
-  } catch {
-    // Keep the ISO code as the label.
+  if (translation.sourceLang === 'binary') {
+    // „Gépi nyelvről fordítva” / “Translated from machine language”
+    languageName = t('machineLanguage')
+  } else {
+    try {
+      languageName =
+        new Intl.DisplayNames([uiLang], { type: 'language' }).of(translation.sourceLang) ||
+        translation.sourceLang
+    } catch {
+      // Keep the ISO code as the label.
+    }
+    languageName = languageName.charAt(0).toUpperCase() + languageName.slice(1)
   }
-  languageName = languageName.charAt(0).toUpperCase() + languageName.slice(1)
   return (
     <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-snug text-white/45">
       <span className="inline-flex items-center gap-1">

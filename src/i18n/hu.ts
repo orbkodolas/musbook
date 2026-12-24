@@ -275,6 +275,7 @@ export const hu = {
         feedSortPersonal: 'Neked',
         chatImagePreview: 'Kép',
         translatedFrom: '{{language}} nyelvről fordítva',
+        machineLanguage: 'Gépi',
         viewOriginal: 'Eredeti megtekintése',
         viewTranslation: 'Fordítás megtekintése',
         linkPending: 'Link ellenőrzés alatt',

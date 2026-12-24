@@ -1,5 +1,14 @@
 import crypto from 'node:crypto'
 import { canApproveLink, presentContentLinks } from '../link-safety.mjs'
+import { decodeBinaryText } from '../security.mjs'
+
+// Binary (machine language) content is moderated and categorized on
+// its decoded text, so forbidden content cannot hide in 0/1 groups.
+function readableText(text) {
+  const binary = decodeBinaryText(String(text || ''))
+  if (!binary) return text
+  return [binary.decoded, binary.remainder].filter(Boolean).join('\n')
+}
 
 export function createAiModerationService({ store, aiModerator, getCachedLinkPreview }) {
   const AI_LINK_REVIEW_HOSTS = new Set([
@@ -54,7 +63,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       }
     }
     const result = await moderate({
-      text,
+      text: readableText(text),
       pollOptions,
       links,
       linkPreviews,
@@ -102,7 +111,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
         return { url: link.url, previewUnavailable: true }
       }
     }))
-    return aiModerator.categorizePost({ text, pollOptions, links, linkPreviews, imageWebp })
+    return aiModerator.categorizePost({ text: readableText(text), pollOptions, links, linkPreviews, imageWebp })
   }
 
   // Automatic translation for the human interface. Translates the
@@ -112,9 +121,35 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
   // and the original text remains, with a later lazy retry possible.
   async function translateContent({ contentType = 'post', id, text = '', linkData = [] } = {}) {
     try {
-      if (!id || !aiModerator?.translateText) return null
+      if (!id) return null
       const presented = presentContentLinks(String(text || ''), linkData).text
       if (presented.trim().length < 2) return null
+      // Binary (machine language): decode UTF-8 locally, no AI needed
+      // for the decoding itself. The decoded text is then translated
+      // like any other text so both interface languages get a readable
+      // version; without AI both sides fall back to the decoded text.
+      // Non-meaningful bits do not decode and stay original.
+      const binary = decodeBinaryText(presented)
+      if (binary) {
+        const decoded = [binary.decoded, binary.remainder].filter(Boolean).join('\n')
+        let hu = decoded
+        let en = decoded
+        if (aiModerator?.translateText) {
+          const result = await aiModerator.translateText({ text: decoded }).catch(() => null)
+          if (result?.sourceLang) {
+            hu = result.hu || decoded
+            en = result.en || decoded
+          }
+        }
+        const stored = await store.setContentTranslation(contentType, id, {
+          sourceLang: 'binary',
+          hu,
+          en,
+        })
+        if (!stored) return null
+        return { ...stored, sourceLangNameHu: 'Gépi', sourceLangNameEn: 'machine language' }
+      }
+      if (!aiModerator?.translateText) return null
       const result = await aiModerator.translateText({ text: presented })
       if (!result?.sourceLang) return null
       const stored = await store.setContentTranslation(contentType, id, {

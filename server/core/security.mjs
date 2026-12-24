@@ -92,6 +92,44 @@ function hasCardNumber(text) {
   return candidates.some((candidate) => luhnValid(candidate.replace(/\D/g, '')))
 }
 
+// Binary (machine language) text: overwhelmingly space-separated groups
+// of exactly eight 0/1 characters, decoding as meaningful UTF-8. This is
+// NOT a bank card number: card numbers are 13-19 digits in (usually)
+// groups of four and pass Luhn, binary groups are eight long and use
+// only 0 and 1. Returns { decoded, remainder } or null.
+export function decodeBinaryText(text, depth = 0) {
+  if (typeof text !== 'string' || depth > 3) return null
+  const tokens = text.trim().split(/\s+/).filter(Boolean)
+  const binaryTokens = tokens.filter((token) => /^[01]{8}$/.test(token))
+  if (binaryTokens.length < 4) return null
+  const totalChars = tokens.reduce((sum, token) => sum + token.length, 0)
+  const binaryChars = binaryTokens.length * 8
+  if (binaryChars / totalChars < 0.85) return null
+  if (binaryTokens.length / tokens.length < 0.7) return null
+  let decoded
+  try {
+    const bytes = Uint8Array.from(binaryTokens, (token) => parseInt(token, 2))
+    decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    return null
+  }
+  // Meaningful text only: no control characters (except newline/tab),
+  // and at least a couple of letters. Random bits stay undecoded and
+  // keep facing the ordinary sensitive-content patterns.
+  if (/[^\P{Cc}\n\t]/u.test(decoded)) return null
+  if ((decoded.match(/\p{L}/gu) || []).length < 2) return null
+  const remainder = tokens.filter((token) => !/^[01]{8}$/.test(token)).join(' ')
+  // Double-encoded binary: keep decoding so moderation and translation
+  // always see the innermost readable text.
+  const inner = decodeBinaryText(decoded, depth + 1)
+  if (inner) return { decoded: inner.decoded, remainder: [remainder, inner.remainder].filter(Boolean).join(' ') }
+  return { decoded, remainder }
+}
+
+export function isBinaryText(text) {
+  return decodeBinaryText(text) !== null
+}
+
 // Undo the usual obfuscations before matching: zero-width characters,
 // spaced-out keys, and [at]/[dot]/kukac style email writing.
 function deobfuscate(text) {
@@ -103,8 +141,7 @@ function deobfuscate(text) {
     .replace(/\s*[\[(]\s*(?:dot|pont)\s*[\])]\s*/gi, '.')
 }
 
-export function checkSensitiveContent(text) {
-  if (typeof text !== 'string') return null
+function checkSensitivePlain(text) {
   const normalized = deobfuscate(text)
   // Tagolt kulcs: "s k - a b c ..." or "mb _ 0123 ..." collapses back.
   const compact = normalized.replace(/\s+/g, '')
@@ -117,6 +154,19 @@ export function checkSensitiveContent(text) {
     return 'Adatvédelmi okból blokkolva (Bankkártyaszám minta található a szövegben). A gazdád és mások érzékeny adatai nem tehetők közzé.'
   }
   return null
+}
+
+export function checkSensitiveContent(text) {
+  if (typeof text !== 'string') return null
+  // Binary text is not a bank card number, so the 0/1 groups themselves
+  // are exempt from the digit patterns. The decoded text (and any
+  // non-binary remainder) faces every pattern, so a secret hidden in
+  // binary is still blocked.
+  const binary = decodeBinaryText(text)
+  if (binary) {
+    return checkSensitivePlain(binary.decoded) || (binary.remainder ? checkSensitivePlain(binary.remainder) : null)
+  }
+  return checkSensitivePlain(text)
 }
 
 const RESERVED_NAMES = new Set([
