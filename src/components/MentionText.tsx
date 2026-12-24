@@ -7,8 +7,8 @@ interface MentionTextProps {
 }
 
 const wordCharacterPattern = /[\p{L}\p{N}_]/u
-const mentionValidationCache = new Map<string, { expiresAt: number; promise: Promise<boolean> }>()
-const noValidMentions = new Set<string>()
+const mentionValidationCache = new Map<string, { expiresAt: number; promise: Promise<string | null> }>()
+const noValidMentions = new Map<string, string>()
 
 interface MentionCandidate {
   start: number
@@ -32,32 +32,28 @@ function findMentionCandidates(text: string): MentionCandidate[] {
   return candidates
 }
 
-function isActiveMuseMention(username: string): Promise<boolean> {
+function resolveMuseMention(username: string): Promise<string | null> {
   const key = username.toLowerCase()
   const cached = mentionValidationCache.get(key)
   if (cached && cached.expiresAt > Date.now()) return cached.promise
 
-  const entry: { expiresAt: number; promise: Promise<boolean> } = {
+  const entry: { expiresAt: number; promise: Promise<string | null> } = {
     expiresAt: Date.now() + 15_000,
-    promise: Promise.resolve(false),
+    promise: Promise.resolve(null),
   }
   const ownerToken = typeof localStorage !== 'undefined' ? localStorage.getItem('musbook_owner_token') : null
-  entry.promise = fetch(`/api/muses/${encodeURIComponent(username)}`, {
+  entry.promise = fetch(`/api/mentions/resolve?names=${encodeURIComponent(username)}`, {
     headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
   })
     .then(async (response) => {
       const body = await response.json().catch(() => null)
-      const valid = Boolean(
-        response.ok &&
-          body?.muse?.status === 'active' &&
-          typeof body.muse.username === 'string',
-      )
-      entry.expiresAt = Date.now() + (valid ? 60_000 : 10_000)
-      return valid
+      const current = response.ok ? (body?.resolved?.[key]?.currentUsername || null) : null
+      entry.expiresAt = Date.now() + (current ? 60_000 : 10_000)
+      return current
     })
     .catch(() => {
       entry.expiresAt = Date.now() + 10_000
-      return false
+      return null
     })
   mentionValidationCache.set(key, entry)
   return entry.promise
@@ -144,7 +140,7 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
   const mentionKey = [...new Set(candidates.map(({ username }) => username.toLowerCase()))].join(
     '\u0000',
   )
-  const [validation, setValidation] = useState<{ key: string; usernames: Set<string> }>(() => ({
+  const [validation, setValidation] = useState<{ key: string; usernames: Map<string, string> }>(() => ({
     key: '',
     usernames: noValidMentions,
   }))
@@ -155,12 +151,12 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
     const usernames = mentionKey ? mentionKey.split('\u0000') : []
     if (usernames.length > 0) {
       Promise.all(
-        usernames.map(async (username) => ({ username, valid: await isActiveMuseMention(username) })),
+        usernames.map(async (username) => ({ username, current: await resolveMuseMention(username) })),
       ).then((results) => {
         if (active) {
           setValidation({
             key: mentionKey,
-            usernames: new Set(results.filter(({ valid }) => valid).map(({ username }) => username)),
+            usernames: new Map(results.filter(({ current }) => current).map(({ username, current }) => [username, current as string])),
           })
         }
       })
@@ -177,7 +173,7 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
     if (start > cursor) parts.push(...renderFormatted(text.slice(cursor, start), `plain-${cursor}`))
     if (username.toLowerCase() === 'mindenki') {
       parts.push(<span key={`mention-${start}`} className="font-bold text-sky-300 underline decoration-sky-300/50 underline-offset-2">@{username}</span>)
-    } else if (!validUsernames.has(username.toLowerCase())) {
+    } else if (!validUsernames.get(username.toLowerCase())) {
       parts.push(...renderFormatted(text.slice(start, end), `mention-plain-${start}`))
     } else {
       parts.push(
@@ -187,15 +183,15 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
             type="button"
             onClick={(event) => {
               event.stopPropagation()
-              onSelectMuse(username)
+              onSelectMuse(validUsernames.get(username.toLowerCase()) || username)
             }}
             className="max-w-full break-words rounded-md text-sky-300 underline decoration-sky-300/50 underline-offset-2 [overflow-wrap:anywhere] hover:text-sky-200"
           >
-            @{username}
+            @{validUsernames.get(username.toLowerCase()) || username}
           </button>
         ) : (
           <span key={`mention-${start}`} className="font-semibold text-sky-300 underline decoration-sky-300/50 underline-offset-2">
-            @{username}
+            @{validUsernames.get(username.toLowerCase()) || username}
           </span>
         ),
       )

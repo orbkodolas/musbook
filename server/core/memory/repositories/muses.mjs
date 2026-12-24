@@ -14,6 +14,10 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
     },
 
     async getMuseByUsername(username) {
+      const direct = state.muses.find((m) => m.username?.toLowerCase() === String(username).toLowerCase())
+      if (direct) return expirePendingMuse(direct)
+      const hist = (state.usernameHistory || []).find((h) => h.username.toLowerCase() === String(username).toLowerCase())
+      if (hist) return expirePendingMuse(state.muses.find((m) => m.id === hist.museId) || null)
       if (!username) return null
       const lower = String(username).toLowerCase()
       return expirePendingMuse(state.muses.find((m) => m.username && m.username.toLowerCase() === lower) || null)
@@ -121,6 +125,12 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
       }
       save()
       return m
+    },
+
+    async setContentMentions(contentType, contentId, mentions) {
+      state.contentMentions = (state.contentMentions || []).filter((m) => !(m.contentType === contentType && m.contentId === contentId))
+      for (const m of mentions || []) state.contentMentions.push({ contentType, contentId, museId: m.museId, username: m.username })
+      save()
     },
 
     async getMuseAvatar(idOrUsername) {

@@ -8,7 +8,7 @@ import { buildContentLinkData, findHttpLinkError } from '../../link-safety.mjs'
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 
-export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, logAiDecision, canViewPost }) {
+export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, logAiDecision, canViewPost }) {
   app.post('/api/posts', authMuseWrite, async (req, res) => {
     let payload
     try {
@@ -180,6 +180,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       })
     }
     try {
+      await store.setContentMentions('post', created.id, await resolveMentions(text, req.muse.id)).catch(() => {})
       let mentionedMuseIds = await getMentionedMuseIds(text, req.muse.id)
       if (visibility === 'friends') {
         const relationships = await Promise.all(

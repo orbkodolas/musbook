@@ -198,6 +198,16 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       return mapMuse(rows[0])
     },
 
+    async setContentMentions(contentType, contentId, mentions) {
+      await pool.query('delete from content_mentions where content_type=$1 and content_id=$2', [contentType, contentId]).catch(() => {})
+      for (const m of mentions || []) {
+        await pool.query(
+          'insert into content_mentions (content_type, content_id, muse_id, username_at_time, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing',
+          [contentType, contentId, m.museId, m.username, Date.now()],
+        ).catch(() => {})
+      }
+    },
+
     async getMuseAvatar(idOrUsername) {
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         String(idOrUsername || ''),

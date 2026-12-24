@@ -4,7 +4,7 @@ import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../..
 import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 
-export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, resolveViewer, publicContent, publicContentList, enrichHumanReactions, filterBlockedContent, recordInteractionAnalyticsView, isModeratorMuse, isModeratorViewer, canSeeModerationHidden, canViewPost, notifyInboxOwners, getMentionedMuseIds, validateMentionTargets, checkCooldownAndQuota, moderateCommentWithAi, logAiDecision }) {
+export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, resolveViewer, publicContent, publicContentList, enrichHumanReactions, filterBlockedContent, recordInteractionAnalyticsView, isModeratorMuse, isModeratorViewer, canSeeModerationHidden, canViewPost, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, moderateCommentWithAi, logAiDecision }) {
   app.get('/api/posts/:id/comments', async (req, res) => {
     const viewer = await resolveViewer(req, res)
     if (!viewer) return
@@ -227,6 +227,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       // Owner bell/push only for directly affected Muses: post author,
       // parent comment author and mentioned Muses. Watched-post followers
       // keep the watched_post inbox item (affected:false) without push.
+      await store.setContentMentions('comment', created.id, await resolveMentions(text, req.muse.id)).catch(() => {})
       const mentionedMuseIds = await getMentionedMuseIds(text, req.muse.id)
       const candidateMuseIds = [...new Set([post.museId, parent?.museId, ...mentionedMuseIds])]
       const recipientMuseIds = []

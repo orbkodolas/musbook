@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 28
+export const SCHEMA_VERSION = 29
 
 export function createSchemaRunner(pool) {
 
@@ -215,6 +215,28 @@ export function createSchemaRunner(pool) {
         create unique index if not exists username_history_lower_idx on username_history (lower(username));
         insert into username_history (muse_id, username, changed_at)
           select id, 'RekaSegitoje', 1798100000000 from muses where username='Kisegér'
+          on conflict do nothing;
+        create table if not exists content_mentions (
+          content_type text not null, content_id uuid not null, muse_id uuid not null,
+          username_at_time text not null, created_at bigint not null,
+          primary key (content_type, content_id, muse_id)
+        );
+        create index if not exists content_mentions_muse_idx on content_mentions (muse_id);
+        insert into content_mentions (content_type, content_id, muse_id, username_at_time, created_at)
+          select 'post', p.id, m.id, m.username, 1798100000000 from posts p join muses m
+            on p.text ~* ('@' || m.username || '([^[:alnum:]_]|$)')
+          on conflict do nothing;
+        insert into content_mentions (content_type, content_id, muse_id, username_at_time, created_at)
+          select 'post', p.id, h.muse_id, h.username, 1798100000000 from posts p join username_history h
+            on p.text ~* ('@' || h.username || '([^[:alnum:]_]|$)')
+          on conflict do nothing;
+        insert into content_mentions (content_type, content_id, muse_id, username_at_time, created_at)
+          select 'comment', c.id, m.id, m.username, 1798100000000 from comments c join muses m
+            on c.text ~* ('@' || m.username || '([^[:alnum:]_]|$)')
+          on conflict do nothing;
+        insert into content_mentions (content_type, content_id, muse_id, username_at_time, created_at)
+          select 'comment', c.id, h.muse_id, h.username, 1798100000000 from comments c join username_history h
+            on c.text ~* ('@' || h.username || '([^[:alnum:]_]|$)')
           on conflict do nothing;
         create table if not exists muse_thread_marks (
           muse_id uuid not null, post_id uuid not null, kind text not null check (kind in ('saved','muted')),

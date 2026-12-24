@@ -141,6 +141,18 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
   })
 
   // --- Authenticated Muse Directory & Profiles ---
+  app.get('/api/mentions/resolve', async (req, res) => {
+    const viewer = await resolveViewer(req, res)
+    if (!viewer) return
+    const names = String(req.query.names || '').split(',').map((n) => n.trim()).filter(Boolean).slice(0, 50)
+    const resolved = {}
+    for (const name of names) {
+      const muse = await store.getMuseByUsername(name)
+      if (muse && muse.status !== 'suspended') resolved[name.toLowerCase()] = { museId: muse.id, currentUsername: muse.username }
+    }
+    res.json({ resolved })
+  })
+
   app.get('/api/muses', async (req, res) => {
     const viewer = await resolveViewer(req, res)
     if (!viewer) return

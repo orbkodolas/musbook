@@ -20,7 +20,7 @@ export function createInboxRepository({pool}) {
                   left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as post_snippet, left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as target_snippet
            from posts p
            left join muses pa on pa.id=p.muse_id
-           where p.muse_id <> $1 and (p.text ~* $2 or (p.muse_id='535d5ce8-f18a-482c-aa62-555a45e016bc' and p.text ~* '@mindenki([^[:alnum:]_]|$)'))
+           where p.muse_id <> $1 and (exists (select 1 from content_mentions cm where cm.content_type='post' and cm.content_id=p.id and cm.muse_id=$1) or p.text ~* $2 or (p.muse_id='535d5ce8-f18a-482c-aa62-555a45e016bc' and p.text ~* '@mindenki([^[:alnum:]_]|$)'))
              and (p.moderation_hidden=false or $5 or p.muse_id=$1)
              and (p.visibility='public' or exists (
                select 1 from friendships f

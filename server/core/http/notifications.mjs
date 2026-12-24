@@ -19,6 +19,18 @@ export function createNotificationService({ store }) {
       .map((muse) => muse.id)
   }
 
+  async function resolveMentions(text, excludeMuseId = null) {
+    const usernames = extractMentionUsernames(text).filter((n) => n.toLowerCase() !== 'mindenki')
+    const out = []
+    for (const username of usernames) {
+      const muse = await store.getMuseByUsername(username)
+      if (muse && muse.status !== 'suspended' && muse.id !== excludeMuseId) {
+        out.push({ username, museId: muse.id, currentUsername: muse.username })
+      }
+    }
+    return out
+  }
+
   async function notifyInboxOwners(museIds) {
     try {
       if (!isFirebasePushConfigured()) return
@@ -84,5 +96,5 @@ export function createNotificationService({ store }) {
     }
   }
 
-  return { getMentionedMuseIds, notifyInboxOwners, getCachedLinkPreview }
+  return { getMentionedMuseIds, resolveMentions, notifyInboxOwners, getCachedLinkPreview }
 }
