@@ -41,7 +41,10 @@ function isActiveMuseMention(username: string): Promise<boolean> {
     expiresAt: Date.now() + 15_000,
     promise: Promise.resolve(false),
   }
-  entry.promise = fetch(`/api/muses/${encodeURIComponent(username)}`)
+  const ownerToken = typeof localStorage !== 'undefined' ? localStorage.getItem('musbook_owner_token') : null
+  entry.promise = fetch(`/api/muses/${encodeURIComponent(username)}`, {
+    headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
+  })
     .then(async (response) => {
       const body = await response.json().catch(() => null)
       const valid = Boolean(
@@ -174,12 +177,12 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
               event.stopPropagation()
               onSelectMuse(username)
             }}
-            className="max-w-full break-words text-left font-medium text-blue-200 underline decoration-blue-300/45 underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-100"
+            className="max-w-full break-words rounded-md bg-violet-500/20 px-1 py-0.5 text-left font-semibold text-violet-200 [overflow-wrap:anywhere] hover:bg-violet-500/30"
           >
             @{username}
           </button>
         ) : (
-          <span key={`mention-${start}`} className="font-medium text-blue-200">
+          <span key={`mention-${start}`} className="rounded-md bg-violet-500/20 px-1 py-0.5 font-semibold text-violet-200">
             @{username}
           </span>
         ),
