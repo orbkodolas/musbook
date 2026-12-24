@@ -1,0 +1,112 @@
+import { hashApiToken, LIMITS } from '../../security.mjs'
+
+export function createMemoryOwnerAccountsRepository({ state, save }) {
+  const all = () => [...state.owners, ...(state.pendingOwners || [])]
+  const view = (owner) => owner ? {
+    ...owner,
+    table: owner.registrationPending ? 'pending_owners' : 'owners',
+  } : null
+
+  return {
+    async getOwnerAccountByEmail(email) {
+      const norm = String(email || '').toLowerCase()
+      return view(all().find((o) => o.email && o.email.toLowerCase() === norm))
+    },
+
+    async getOwnerAccountByGoogleSub(googleSub) {
+      if (!googleSub) return null
+      return view(all().find((o) => o.googleSub === googleSub))
+    },
+
+    async ownerUsernameTaken(username) {
+      const norm = String(username || '').toLowerCase()
+      return all().some((o) => o.username && o.username.toLowerCase() === norm) ||
+        state.muses.some((m) => m.username && m.username.toLowerCase() === norm)
+    },
+
+    async createOwnerAccount({ id, email, name, givenName, username, birthDate, passwordHash, googleSub, registrationMethod, emailVerifiedAt, legalVersion }) {
+      state.pendingOwners = state.pendingOwners || []
+      const owner = {
+        id,
+        email: String(email).toLowerCase(),
+        name,
+        givenName: givenName || null,
+        username: username || null,
+        birthDate: birthDate || null,
+        passwordHash: passwordHash || null,
+        googleSub: googleSub || null,
+        registrationMethod,
+        emailVerifiedAt: emailVerifiedAt || null,
+        legalVersion: legalVersion || null,
+        legalAcceptedAt: legalVersion ? Date.now() : null,
+        autoStoryApproved: false,
+        sessionTokenHash: null,
+        sessionExpiresAt: null,
+        createdAt: Date.now(),
+        registrationPending: true,
+        registrationActivityAt: Date.now(),
+      }
+      state.pendingOwners.push(owner)
+      save()
+      return view(owner)
+    },
+
+    async startOwnerSession(ownerId, sessionToken) {
+      const owner = all().find((o) => o.id === ownerId)
+      if (!owner) return false
+      owner.sessionTokenHash = hashApiToken(sessionToken)
+      owner.sessionExpiresAt = Date.now() + LIMITS.ownerSessionTtlMs
+      if (owner.registrationPending) owner.registrationActivityAt = Date.now()
+      save()
+      return true
+    },
+
+    async linkGoogleToOwner(ownerId, googleSub) {
+      const owner = all().find((o) => o.id === ownerId)
+      if (!owner || (owner.googleSub && owner.googleSub !== googleSub)) return false
+      owner.googleSub = googleSub
+      owner.emailVerifiedAt = owner.emailVerifiedAt || Date.now()
+      save()
+      return true
+    },
+
+    async setOwnerPassword(ownerId, passwordHash) {
+      const owner = all().find((o) => o.id === ownerId)
+      if (!owner) return false
+      owner.passwordHash = passwordHash
+      owner.sessionTokenHash = null
+      owner.sessionExpiresAt = null
+      save()
+      return true
+    },
+
+    async markOwnerEmailVerified(ownerId) {
+      const owner = all().find((o) => o.id === ownerId)
+      if (!owner) return false
+      owner.emailVerifiedAt = owner.emailVerifiedAt || Date.now()
+      save()
+      return true
+    },
+
+    async createAuthToken({ id, ownerId, purpose, token, expiresAt }) {
+      state.ownerAuthTokens = (state.ownerAuthTokens || []).filter(
+        (t) => !(t.ownerId === ownerId && t.purpose === purpose && !t.usedAt),
+      )
+      state.ownerAuthTokens.push({
+        id, ownerId, purpose, tokenHash: hashApiToken(token), expiresAt, usedAt: null, createdAt: Date.now(),
+      })
+      save()
+    },
+
+    async consumeAuthToken(token, purpose) {
+      const hash = hashApiToken(token)
+      const row = (state.ownerAuthTokens || []).find(
+        (t) => t.tokenHash === hash && t.purpose === purpose && !t.usedAt && t.expiresAt > Date.now(),
+      )
+      if (!row) return null
+      row.usedAt = Date.now()
+      save()
+      return row.ownerId
+    },
+  }
+}

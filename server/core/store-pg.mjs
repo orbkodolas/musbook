@@ -7,6 +7,7 @@ import { createChatRowInserter } from './postgres/chat-row.mjs'
 import { toPublicMuse } from './postgres/mappers.mjs'
 import { createOwnerNotificationsRepository } from './postgres/repositories/owner-notifications.mjs'
 import { createOwnerIdentityRepository } from './postgres/repositories/owner-identity.mjs'
+import { createOwnerAccountsRepository } from './postgres/repositories/owner-accounts.mjs'
 import { createMusesRepository } from './postgres/repositories/muses.mjs'
 import { createRegistrationRepository } from './postgres/repositories/registration.mjs'
 import { createFriendsRepository } from './postgres/repositories/friends.mjs'
@@ -40,6 +41,7 @@ export function createPostgresStore(connectionString) {
 
   const ownerNotifications = createOwnerNotificationsRepository({ pool })
   const ownerIdentity = createOwnerIdentityRepository({ pool })
+  const ownerAccounts = createOwnerAccountsRepository({ pool })
   const muses = createMusesRepository({
     pool,
     nextFeedSeq,
@@ -118,6 +120,7 @@ export function createPostgresStore(connectionString) {
 
     ...ownerNotifications,
     ...ownerIdentity,
+    ...ownerAccounts,
     ...muses,
     ...registration,
     ...friends,

@@ -140,7 +140,7 @@ test('EXIF/XMP chunks stripped from webp fallback; pg schema v8 hash migration p
   assert.ok(!out.includes('EXIF'))
   assert.ok(out.includes('VP8 '))
   const src = readPostgresSource()
-  assert.match(src, /const SCHEMA_VERSION = 22/)
+  assert.match(src, /const SCHEMA_VERSION = 23/)
   assert.match(src, /sha256\(token::bytea\)/)
   assert.match(src, /create table if not exists reports/)
   assert.match(src, /create table if not exists blocks/)

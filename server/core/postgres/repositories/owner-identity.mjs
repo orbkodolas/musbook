@@ -124,10 +124,12 @@ export function createOwnerIdentityRepository({pool}) {
             await client.query(
               `insert into owners (
                  id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,
-                 legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at
+                 legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at,
+                 password_hash, username, birth_date, email_verified_at, registration_method
                )
                select id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,
-                      legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at
+                      legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at,
+                      password_hash, username, birth_date, email_verified_at, registration_method
                from pending_owners where id = $1
                on conflict (id) do update set
                  legal_version = coalesce(excluded.legal_version, owners.legal_version),

@@ -256,13 +256,13 @@ test('new pending owner without a Muse can accept legal terms and keep acceptanc
 
 test('pg store implements pending split, completion transaction and migration', () => {
   const source = readPostgresSource()
-  assert.match(source, /const SCHEMA_VERSION = 22/)
+  assert.match(source, /const SCHEMA_VERSION = 23/)
   assert.match(source, /update muses m set status='pending'/)
   assert.match(source, /create table if not exists pending_owners/)
   assert.match(source, /alter table muses add column if not exists first_api_call_at/)
   assert.match(source, /insert into pending_owners/)
   assert.match(source, /async recordMuseApiCall\(muse\)/)
-  assert.match(source, /insert into owners \(\s+id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,\s+legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at\s+\)/)
+  assert.match(source, /insert into owners \(\s+id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,\s+legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at,\s+password_hash, username, birth_date, email_verified_at, registration_method\s+\)/)
   assert.match(source, /delete from pending_owners where id = \$1/)
   assert.match(source, /registrationPending/)
   assert.match(source, /alter table pending_owners add column if not exists legal_version text/)

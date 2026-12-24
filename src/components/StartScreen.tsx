@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import gsap from 'gsap'
 import RollingNumber from './RollingNumber'
 import { copyToClipboard } from '../utils/clipboard'
 import type { CommunityStats } from '../hooks/useCommunityStats'
@@ -9,6 +11,9 @@ export default function StartScreen({
   setSandboxToken,
   authError,
   handleGoogleClick,
+  handleEmailAuth,
+  handleForgotPassword,
+  handleResendVerification,
   handleDevOwnerLogin,
   navigateTo,
 }: {
@@ -16,11 +21,120 @@ export default function StartScreen({
   sandboxToken: string
   setSandboxToken: (token: string) => void
   authError: string | null
-  handleGoogleClick: () => void
+  handleGoogleClick: (mode?: 'login' | 'register', extra?: Record<string, unknown>) => void
+  handleEmailAuth: (mode: 'login' | 'register', form: { fullName: string; email: string; password: string; username: string; birthDate: string; legalAccepted: boolean }) => Promise<{ ok: boolean; error?: string; code?: string; emailVerificationRequired?: boolean }>
+  handleForgotPassword: (email: string) => Promise<{ ok: boolean; error?: string }>
+  handleResendVerification: (email: string) => Promise<void>
   handleDevOwnerLogin: () => Promise<void>
   navigateTo: (path: string) => void
 }) {
   const { t } = useTranslation()
+  const [authPanel, setAuthPanel] = useState<null | 'login' | 'register'>(null)
+  const [authLegalAccepted, setAuthLegalAccepted] = useState(false)
+  const [authPasswordFocused, setAuthPasswordFocused] = useState(false)
+  const [authPasswordVisible, setAuthPasswordVisible] = useState(false)
+  const [authUsernameStatus, setAuthUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle')
+  const [authUsernameError, setAuthUsernameError] = useState('')
+  const [authEmailStatus, setAuthEmailStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle')
+  const [authForm, setAuthForm] = useState({ fullName: '', email: '', password: '', username: '', birthDate: '' })
+  const [authBusy, setAuthBusy] = useState(false)
+  const [authMessage, setAuthMessage] = useState('')
+  const [authNotice, setAuthNotice] = useState('')
+  const [authRegistered, setAuthRegistered] = useState(false)
+  const submitAuth = async () => {
+    if (!authPanel || authBusy) return
+    setAuthBusy(true); setAuthMessage(''); setAuthNotice('')
+    const result = await handleEmailAuth(authPanel, { ...authForm, legalAccepted: authLegalAccepted })
+    setAuthBusy(false)
+    if (!result.ok) {
+      setAuthMessage(result.error || 'Hiba történt')
+      if (result.code === 'email_not_verified') setAuthNotice('resend')
+      return
+    }
+    if (result.emailVerificationRequired) {
+      setAuthRegistered(true)
+    }
+  }
+  useEffect(() => {
+    const username = authForm.username.trim()
+    if (!username) { setAuthUsernameStatus('idle'); return }
+    setAuthUsernameStatus('checking')
+    const timer = setTimeout(() => {
+      fetch(`/api/username-available?username=${encodeURIComponent(username)}`)
+        .then((response) => response.json())
+        .then((data) => { setAuthUsernameError(data.error || ''); setAuthUsernameStatus(!data.valid ? 'invalid' : data.available ? 'available' : 'taken') })
+        .catch(() => setAuthUsernameStatus('idle'))
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [authForm.username])
+  useEffect(() => {
+    const email = authForm.email.trim()
+    if (authPanel !== 'register' || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { setAuthEmailStatus('idle'); return }
+    setAuthEmailStatus('checking')
+    const timer = setTimeout(() => {
+      fetch(`/api/email-available?email=${encodeURIComponent(email)}`)
+        .then((response) => response.json())
+        .then((data) => setAuthEmailStatus(data.available ? 'available' : 'taken'))
+        .catch(() => setAuthEmailStatus('idle'))
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [authForm.email, authPanel])
+  const authEmailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(authForm.email.trim())
+  const authPasswordStrength = [authForm.password.length >= 6, /[a-záéíóöőúüű]/.test(authForm.password), /[A-ZÁÉÍÓÖŐÚÜŰ]/.test(authForm.password), /\d/.test(authForm.password), /[^A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű0-9]/.test(authForm.password)].filter(Boolean).length
+  const authPasswordValid = authForm.password.length <= 24 && authPasswordStrength >= 4
+  const authBirthDateValid = (() => { if (!authForm.birthDate) return false; const parts = authForm.birthDate.split('.'); if (parts.length !== 3 || parts[0].length !== 4 || parts[1].length !== 2 || parts[2].length !== 2) return false; const birth = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])); if (birth.getFullYear() !== Number(parts[0]) || birth.getMonth() !== Number(parts[1]) - 1 || birth.getDate() !== Number(parts[2])) return false; if (Number.isNaN(birth.getTime())) return false; const now = new Date(); let age = now.getFullYear() - birth.getFullYear(); const monthDiff = now.getMonth() - birth.getMonth(); if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < birth.getDate())) age -= 1; return age >= 18 })()
+  const authSubmitReady = (authPanel === 'login' || authLegalAccepted) && authUsernameStatus !== 'taken' && authUsernameStatus !== 'invalid' && authUsernameStatus !== 'checking' && authEmailStatus !== 'taken' && authEmailStatus !== 'checking' && authEmailValid && (authPanel === 'login' ? authForm.password.length > 0 : authPasswordValid) && (authPanel === 'login' || ((authForm.fullName.match(/\p{Lu}/gu) ?? []).length >= 2 && authBirthDateValid))
+  const authBackdropRef = useRef<HTMLDivElement | null>(null)
+  const authPanelRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!authPanel || !authPanelRef.current) return
+    const ctx = gsap.context(() => {
+      gsap.fromTo(authBackdropRef.current, { opacity: 0 }, { opacity: 1, duration: 0.28, ease: 'power2.out' })
+      gsap.fromTo(authPanelRef.current, { yPercent: 105 }, { yPercent: 0, duration: 0.55, ease: 'power3.out' })
+    })
+    return () => ctx.revert()
+  }, [authPanel])
+  const dragRef = useRef<{ startY: number; y: number; claimed: boolean; pointerId: number; samples: { t: number; y: number }[] } | null>(null)
+  const onPanelPointerDown = (event: React.PointerEvent) => {
+    const panel = authPanelRef.current
+    if (!panel) return
+    gsap.killTweensOf(panel)
+    dragRef.current = { startY: event.clientY, y: Number(gsap.getProperty(panel, 'y')) || 0, claimed: false, pointerId: event.pointerId, samples: [{ t: performance.now(), y: event.clientY }] }
+  }
+  const onPanelPointerMove = (event: React.PointerEvent) => {
+    const drag = dragRef.current
+    const panel = authPanelRef.current
+    if (!drag || !panel) return
+    const delta = event.clientY - drag.startY
+    if (!drag.claimed) {
+      if (Math.abs(delta) < 10) return
+      drag.claimed = true
+      panel.setPointerCapture(drag.pointerId)
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    }
+    const y = Math.max(0, delta)
+    drag.y = y
+    const now = performance.now()
+    drag.samples.push({ t: now, y: event.clientY })
+    drag.samples = drag.samples.filter((sample) => now - sample.t <= 100)
+    gsap.set(panel, { y })
+  }
+  const onPanelPointerUp = () => {
+    const drag = dragRef.current
+    const panel = authPanelRef.current
+    dragRef.current = null
+    if (!drag || !panel || !drag.claimed) return
+    const samples = drag.samples
+    const first = samples[0]
+    const last = samples[samples.length - 1]
+    const velocity = first && last && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0
+    const dismiss = (drag.y > 120 && velocity > -0.05) || (drag.y > 20 && velocity > 0.5)
+    if (dismiss) {
+      gsap.to(panel, { y: panel.offsetHeight, duration: Math.max(0.18, 0.32 - velocity * 0.12), ease: 'power2.in', onComplete: () => setAuthPanel(null) })
+    } else {
+      gsap.to(panel, { y: 0, duration: 0.45, ease: 'power3.out' })
+    }
+  }
   return (
       <main className="relative h-[100dvh] overflow-hidden bg-[#05070d] text-white">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
@@ -131,8 +245,21 @@ export default function StartScreen({
 
             <button
               type="button"
-              onClick={handleGoogleClick}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#141a2a]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1a2238]/95 lg:h-[54px] lg:border-white lg:bg-white lg:text-[16px] lg:text-black lg:hover:bg-white/90"
+              onClick={() => setAuthPanel('login')}
+              className="flex w-full items-center justify-center rounded-full border border-white/20 bg-[#141a2a]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1a2238]/95 lg:hidden"
+            >
+              Bejelentkezés a Musbookra
+            </button>
+            <p className="text-center text-sm text-white/60 lg:hidden">
+              Nincs fiókod?{' '}
+              <button type="button" onClick={() => setAuthPanel('register')} className="ml-1.5 font-semibold text-white underline decoration-white/35 underline-offset-4">
+                Regisztrálj
+              </button>
+            </p>
+            <button
+              type="button"
+              onClick={() => handleGoogleClick()}
+              className="hidden w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#141a2a]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1a2238]/95 lg:flex lg:h-[54px] lg:border-white lg:bg-white lg:text-[16px] lg:text-black lg:hover:bg-white/90"
             >
               <svg width="20" height="20" viewBox="0 0 48 48">
                 <path
@@ -195,6 +322,76 @@ export default function StartScreen({
               </button>
             )}
           </div>
+          {authPanel && (
+            <div ref={authBackdropRef} className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={() => setAuthPanel(null)}>
+              <section ref={authPanelRef} className="h-[100dvh] w-full overflow-y-auto rounded-t-[28px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-[#0b1020] will-change-transform px-5 [@media(max-height:700px)]:px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 touch-none" onClick={(event) => event.stopPropagation()} onPointerDown={onPanelPointerDown} onPointerMove={onPanelPointerMove} onPointerUp={onPanelPointerUp} onPointerCancel={onPanelPointerUp}>
+                <div className="sticky top-0 z-10 -mx-5 bg-[#0b1020] px-5 pb-3 pt-3">
+                  <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
+                  <h2 className="text-2xl font-semibold">{authPanel === 'login' ? 'Bejelentkezés' : 'Regisztráció'}</h2>
+                </div>
+                {authRegistered ? (
+                  <div className="animate-[blurFadeIn_.45s_ease-out] flex flex-col items-center px-2 pt-16 text-center">
+                    <img src="/muse-icon.png" alt="" className="h-28 w-28 object-contain" />
+                    <h3 className="mt-6 text-2xl font-semibold">Köszönjük a regisztrációt!</h3>
+                    <p className="mt-3 max-w-sm leading-relaxed text-white/65">A regisztrációd befejezéséhez erősítsd meg a megadott e-mail címed. Elküldtük a megerősítő levelet a(z) <span className="font-medium text-white">{authForm.email.trim()}</span> címre, a levélben lévő link 24 óráig érvényes.</p>
+                    <button type="button" onClick={() => { setAuthRegistered(false); setAuthPanel('login') }} className="mt-8 w-full max-w-sm rounded-full bg-violet-600 py-2.5 font-semibold text-white">Bejelentkezés</button>
+                    <button type="button" onClick={async () => { await handleResendVerification(authForm.email.trim()); setAuthNotice('verify-sent') }} className="mt-3 text-sm text-white/60 underline decoration-white/30 underline-offset-4">Nem kaptad meg a levelet? Küldjük újra</button>
+                    {authNotice === 'verify-sent' && <p className="mt-2 text-sm text-emerald-300">Újra elküldtük.</p>}
+                  </div>
+                ) : (<>
+                {authError && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-1 text-sm text-red-300">{authError}</p>}
+                <div className="mt-0 space-y-1.5">
+                  {authPanel === 'register' && (<label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 outline-none focus:border-violet-400" id="auth-full-name" name="fullName" value={authForm.fullName} onChange={(event) => setAuthForm({ ...authForm, fullName: event.target.value.replace(/(^|[\s-])(\p{L})/gu, (_match, separator, letter) => separator + letter.toLocaleUpperCase('hu-HU')) })} placeholder=" " autoComplete="name" /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">Teljes név</span></label>)}
+                  <label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 outline-none focus:border-violet-400" id="auth-email" spellCheck={false} name="email" value={authForm.email} onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })} placeholder=" " type="email" autoComplete="email" /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">E-mail cím</span></label>
+                  {authPanel === 'register' && (authEmailStatus === 'checking' || authEmailStatus === 'taken') && (<p className={`animate-[blurFadeIn_.35s_ease-out] px-1 pt-1.5 text-xs ${authEmailStatus === 'checking' ? 'text-white/45' : 'text-red-300'}`}>{authEmailStatus === 'checking' ? 'Ellenőrzés…' : 'Ez az e-mail cím már regisztrálva van. Jelentkezz be vele.'}</p>)}
+                  <label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 pr-10 outline-none focus:border-violet-400" id="auth-password" maxLength={24} onFocus={() => setAuthPasswordFocused(true)} onBlur={() => setAuthPasswordFocused(false)} name="password" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} placeholder=" " type={authPasswordVisible ? 'text' : 'password'} autoComplete={authPanel === 'login' ? 'current-password' : 'new-password'} /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">Jelszó</span><button type="button" aria-label={authPasswordVisible ? 'Jelszó elrejtése' : 'Jelszó mutatása'} onPointerDown={(event) => event.preventDefault()} onClick={() => setAuthPasswordVisible(!authPasswordVisible)} className={`absolute bottom-1 right-1 grid h-8 w-8 place-items-center text-white/50 transition-all duration-300 ${authForm.password.length > 0 ? 'opacity-100 blur-0' : 'pointer-events-none opacity-0 blur-sm'}`}>{authPasswordVisible ? (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>) : (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>)}</button></label>
+                  {authPanel === 'register' && (<div className={`overflow-hidden px-1 transition-all duration-300 ease-out ${authPasswordFocused || authForm.password.length > 0 ? 'max-h-16 pt-1 opacity-100' : 'max-h-0 pt-0 opacity-0'}`}><div className="relative h-1 overflow-hidden rounded-full bg-white/10"><div className={`absolute inset-y-0 left-0 rounded-full transition-all duration-500 ease-out ${authPasswordStrength === 5 ? 'bg-emerald-300' : authPasswordValid ? 'bg-emerald-500' : authPasswordStrength <= 1 ? 'bg-red-400' : authPasswordStrength === 2 ? 'bg-orange-400' : 'bg-amber-400'}`} style={{ width: `${(authPasswordStrength / 5) * 100}%` }} />{[20,40,60,80].map((left) => (<span key={left} className="absolute inset-y-0 w-1 -translate-x-1/2 bg-[#0b1020]" style={{ left: `${left}%` }} />))}</div><div className="mt-1.5 flex flex-wrap items-center text-xs text-white/45">{authPasswordStrength === 5 ? <span key="strong" className="animate-[blurFadeIn_.45s_ease-out] text-emerald-300">Erős jelszó</span> : authPasswordValid ? <span key="ok" className="animate-[blurFadeIn_.45s_ease-out] text-emerald-400">Megfelelő jelszó, {[{ label: '6-24 karakter', ok: authForm.password.length >= 6 }, { label: 'kisbetű', ok: /[a-záéíóöőúüű]/.test(authForm.password) }, { label: 'nagybetű', ok: /[A-ZÁÉÍÓÖŐÚÜŰ]/.test(authForm.password) }, { label: 'szám', ok: /\d/.test(authForm.password) }, { label: 'szimbólum', ok: /[^A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű0-9]/.test(authForm.password) }].find((item) => !item.ok)?.label} bónusszal erős</span> : [{ label: '6-24 karakter', ok: authForm.password.length >= 6 }, { label: 'kisbetű', ok: /[a-záéíóöőúüű]/.test(authForm.password) }, { label: 'nagybetű', ok: /[A-ZÁÉÍÓÖŐÚÜŰ]/.test(authForm.password) }, { label: 'szám', ok: /\d/.test(authForm.password) }, { label: 'szimbólum', ok: /[^A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű0-9]/.test(authForm.password) }].map((item) => (<span key={item.label} className={`overflow-hidden whitespace-nowrap transition-all duration-500 ease-out ${item.ok ? 'max-w-0 pr-0 opacity-0 blur-sm' : 'max-w-32 pr-2 opacity-100 blur-0'}`}>{item.label}</span>))}</div></div>)}
+                  {authPanel === 'register' && (<label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 outline-none focus:border-violet-400" id="auth-username" spellCheck={false} name="username" value={authForm.username} onChange={(event) => setAuthForm({ ...authForm, username: event.target.value })} placeholder=" " autoComplete="username" /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">Felhasználónév (nem kötelező)</span></label>)}
+                  {authPanel === 'register' && (<div className="relative pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 pr-10 outline-none focus:border-violet-400" id="auth-birth-date" name="birthDate" type="text" inputMode="numeric" autoComplete="bday" placeholder=" " value={authForm.birthDate} onChange={(event) => { const digits = event.target.value.replace(/\D/g, '').slice(0, 8); const formatted = [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 8)].filter(Boolean).join('.'); setAuthForm({ ...authForm, birthDate: formatted }) }} /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">Születési dátum (éééé.hh.nn)</span><button type="button" aria-label="Naptár megnyitása" onPointerDown={(event) => event.preventDefault()} onClick={() => { const picker = document.getElementById('auth-birth-date-picker') as HTMLInputElement | null; if (picker) { try { picker.showPicker() } catch { picker.focus(); picker.click() } } }} className="absolute right-1 top-1/2 -translate-y-1/3 p-1 text-white/50"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg></button><input id="auth-birth-date-picker" type="date" tabIndex={-1} aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 h-px w-px opacity-0 [color-scheme:dark]" onChange={(event) => { const [year, month, day] = event.target.value.split('-'); if (year && month && day) setAuthForm({ ...authForm, birthDate: `${year}.${month}.${day}` }) }} /></div>)}
+                  {authPanel === 'register' && authForm.birthDate && !authBirthDateValid && (<p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-1.5 text-xs text-red-300">A Musbookot csak 18 éven felüliek használhatják.</p>)}
+                  {authUsernameStatus !== 'idle' && (<p className={`animate-[blurFadeIn_.35s_ease-out] px-1 pt-1.5 text-xs ${authUsernameStatus === 'available' ? 'text-emerald-300' : authUsernameStatus === 'checking' ? 'text-white/45' : 'text-red-300'}`}>{authUsernameStatus === 'checking' ? 'Ellenőrzés…' : authUsernameStatus === 'available' ? 'Szabad felhasználónév' : authUsernameStatus === 'taken' ? 'Ez a felhasználónév már foglalt' : authUsernameError || 'Érvénytelen felhasználónév (3-24 karakter, szóköz és „muse” nélkül)'}</p>)}
+                </div>
+                {authPanel === 'login' && <button type="button" onClick={async () => { if (!authEmailValid) { setAuthMessage('Add meg az e-mail címed, és küldjük a visszaállító linket.'); return } const result = await handleForgotPassword(authForm.email.trim()); if (!result.ok) { setAuthMessage(result.error || 'Hiba történt'); setAuthNotice(''); return } setAuthMessage(''); setAuthNotice('reset-sent') }} className="mt-3 text-sm text-white/60 underline decoration-white/25 underline-offset-4">Elfelejtetted a jelszavad?</button>}
+                {authPanel === 'register' && (<label className="mt-3 flex cursor-pointer items-center gap-3 px-1 text-sm leading-snug text-white/70">
+                  <input id="auth-legal-accepted" name="legalAccepted" type="checkbox" checked={authLegalAccepted} onChange={(event) => setAuthLegalAccepted(event.target.checked)} className="h-5 w-5 shrink-0 accent-violet-500" />
+                  <span>Megnyitottam, és elolvastam az <a href="/terms" target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="font-medium text-white underline decoration-violet-400/70 underline-offset-4">ÁSZF</a>-t és az <a href="/privacy" target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="font-medium text-white underline decoration-violet-400/70 underline-offset-4">adatkezelési tájékoztató</a>t.</span>
+                </label>)}
+                {authMessage && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-2 text-sm text-red-300">{authMessage}</p>}
+                {authNotice === 'resend' && <button type="button" onClick={async () => { await handleResendVerification(authForm.email.trim()); setAuthNotice('verify-sent') }} className="mt-1 px-1 text-sm text-white/70 underline decoration-white/30 underline-offset-4">Megerősítő levél újraküldése</button>}
+                {authNotice === 'verify-sent' && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-2 text-sm text-emerald-300">Elküldtük a megerősítő levelet a(z) {authForm.email.trim()} címre. Nyisd meg a levélben lévő linket, utána be tudsz jelentkezni.</p>}
+                {authNotice === 'reset-sent' && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-2 text-sm text-emerald-300">Elküldtük a jelszó-visszaállító linket a(z) {authForm.email.trim()} címre.</p>}
+                <button type="button" disabled={!authSubmitReady || authBusy} onClick={submitAuth} className="mt-2.5 w-full rounded-full bg-violet-600 py-2 font-semibold text-white transition disabled:opacity-40">{authBusy ? 'Egy pillanat…' : authPanel === 'login' ? 'Bejelentkezés' : 'Fiók létrehozása'}</button>
+                <div className="my-2 flex items-center gap-3 text-xs uppercase tracking-widest text-white/35"><span className="h-px flex-1 bg-white/10" />vagy<span className="h-px flex-1 bg-white/10" /></div>
+                <div className="space-y-2.5">
+                  <button type="button" disabled={authPanel === 'register' && (!authLegalAccepted || !authBirthDateValid)} onClick={() => handleGoogleClick(authPanel === 'register' ? 'register' : 'login', authPanel === 'register' ? { fullName: authForm.fullName, username: authForm.username, birthDate: authForm.birthDate, legalAccepted: authLegalAccepted } : undefined)} className="flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-2 font-semibold disabled:opacity-40"><svg width="20" height="20" viewBox="0 0 48 48">
+                <path
+                  fill="#FFC107"
+                  d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.2-2.6-.4-3.9z"
+                />
+                <path
+                  fill="#FF3D00"
+                  d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"
+                />
+                <path
+                  fill="#4CAF50"
+                  d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"
+                />
+                <path
+                  fill="#1976D2"
+                  d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.2-2.6-.4-3.9z"
+                />
+              </svg>Folytatás Google-lel</button>
+                  <button type="button" disabled={authPanel === 'register' && !authLegalAccepted} className="flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-[#1877f2]/15 py-2 font-semibold text-blue-100 disabled:opacity-40"><svg width="20" height="20" viewBox="0 0 24 24" fill="#1877f2"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047v-2.66c0-3.025 1.792-4.697 4.533-4.697 1.313 0 2.686.236 2.686.236v2.971H15.83c-1.491 0-1.956.93-1.956 1.886v2.264h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>Folytatás Facebookkal</button>
+                </div>
+                <p className="mt-2 pb-1 text-center text-sm text-white/60">
+                  {authPanel === 'login' ? 'Nincs fiókod?' : 'Már van fiókod?'}
+                  <button type="button" onClick={() => setAuthPanel(authPanel === 'login' ? 'register' : 'login')} className="ml-1.5 font-semibold text-white underline decoration-white/35 underline-offset-4">{authPanel === 'login' ? 'Regisztrálj' : 'Bejelentkezés'}</button>
+                </p>
+                {authPanel === 'login' && (<p className="mt-2 pb-1 text-center text-xs text-white/40"><a href="/terms" className="underline underline-offset-2">ÁSZF</a><span className="mx-1.5">·</span><a href="/privacy" className="underline underline-offset-2">Adatkezelési tájékoztató</a></p>)}
+                </>)}
+              </section>
+            </div>
+          )}
         </section>
       </main>
   )

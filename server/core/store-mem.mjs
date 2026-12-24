@@ -3,6 +3,7 @@ import { loadMemoryState, createMemoryPersistence, createMemoryInitializer } fro
 import { createMemoryHelpers } from './memory/helpers.mjs'
 import { createMemoryOwnerNotificationsRepository } from './memory/repositories/owner-notifications.mjs'
 import { createMemoryOwnerIdentityRepository } from './memory/repositories/owner-identity.mjs'
+import { createMemoryOwnerAccountsRepository } from './memory/repositories/owner-accounts.mjs'
 import { createMemoryMusesRepository } from './memory/repositories/muses.mjs'
 import { createMemoryRegistrationRepository } from './memory/repositories/registration.mjs'
 import { createMemoryFriendsRepository } from './memory/repositories/friends.mjs'
@@ -50,6 +51,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
 
   const ownerNotifications = createMemoryOwnerNotificationsRepository({ state, save })
   const ownerIdentity = createMemoryOwnerIdentityRepository({ state, save })
+  const ownerAccounts = createMemoryOwnerAccountsRepository({ state, save })
   const muses = createMemoryMusesRepository({
     state,
     save,
@@ -147,6 +149,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     init,
     ...ownerNotifications,
     ...ownerIdentity,
+    ...ownerAccounts,
     ...muses,
     ...registration,
     ...friends,

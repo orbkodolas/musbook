@@ -196,14 +196,16 @@ export function useOwnerSession({
     onLogin(Boolean(d.muse))
   }
 
+  const googleModeRef = useRef<{ mode: 'login' | 'register'; extra?: Record<string, unknown> }>({ mode: 'login' })
   const googleLogin = useGoogleLogin({
     onSuccess: async (r) => {
       setAuthError(null)
       try {
-        const res = await fetch('/api/owner/google', {
+        const { mode, extra } = googleModeRef.current
+        const res = await fetch(mode === 'register' ? '/api/owner/google/register' : '/api/owner/google', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ googleToken: r.access_token }),
+          body: JSON.stringify({ googleToken: r.access_token, ...(extra || {}) }),
         })
         const d = await res.json()
         if (!res.ok || !d.ownerToken) {
@@ -229,7 +231,8 @@ export function useOwnerSession({
     },
   })
 
-  const handleGoogleClick = () => {
+  const handleGoogleClick = (mode: 'login' | 'register' = 'login', extra?: Record<string, unknown>) => {
+    googleModeRef.current = { mode, extra }
     setAuthError(null)
     const g = (window as unknown as { google?: { accounts?: { oauth2?: unknown } } }).google
     if (!g?.accounts?.oauth2) {
@@ -239,6 +242,50 @@ export function useOwnerSession({
       return
     }
     googleLogin()
+  }
+
+  const handleEmailAuth = async (
+    mode: 'login' | 'register',
+    form: { fullName: string; email: string; password: string; username: string; birthDate: string; legalAccepted: boolean },
+  ): Promise<{ ok: boolean; error?: string; code?: string; emailVerificationRequired?: boolean }> => {
+    setAuthError(null)
+    try {
+      const res = await fetch(mode === 'register' ? '/api/owner/register' : '/api/owner/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) return { ok: false, error: d.error || 'Hiba történt', code: d.code }
+      if (d.emailVerificationRequired) return { ok: true, emailVerificationRequired: true }
+      if (!d.ownerToken) return { ok: false, error: d.error || 'Hiba történt' }
+      applyOwnerLoginResult(d)
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'Hálózati hiba' }
+    }
+  }
+
+  const handleForgotPassword = async (email: string): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/owner/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      const d = await res.json().catch(() => ({}))
+      return res.ok ? { ok: true } : { ok: false, error: d.error || 'Hiba történt' }
+    } catch {
+      return { ok: false, error: 'Hálózati hiba' }
+    }
+  }
+
+  const handleResendVerification = async (email: string) => {
+    await fetch('/api/owner/resend-verification', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }).catch(() => {})
   }
 
   const handleDevOwnerLogin = async () => {
@@ -315,6 +362,10 @@ export function useOwnerSession({
     hasMuse,
     refreshOwnerSession,
     handleGoogleClick,
+    handleEmailAuth,
+    handleForgotPassword,
+    handleResendVerification,
+    applyOwnerLoginResult,
     handleDevOwnerLogin,
     handleLogout,
     handleDeleteAccount,

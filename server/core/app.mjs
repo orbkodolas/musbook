@@ -33,7 +33,7 @@ import { registerStoryRoutes } from './http/routes/stories.mjs'
 // original registration order. Route order is characterization-tested.
 export function createMusbookApp(
   store,
-  { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage() } = {},
+  { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage(), authV2, mailer } = {},
 ) {
   const app = express()
   const requestHelpers = createRequestHelpers()
@@ -62,6 +62,8 @@ export function createMusbookApp(
   const context = {
     store,
     isProd,
+    authV2,
+    mailer,
     aiModerator,
     imageStorage,
     buildHelp,

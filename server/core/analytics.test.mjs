@@ -532,7 +532,7 @@ test('postgres store has post_views table and analytics queries', () => {
   assert.match(pg, /add primary key \(post_id, viewer_type, viewer_key\)/)
   assert.match(pg, /async recordPostViews/)
   assert.match(pg, /async getMuseAnalytics/)
-  assert.match(pg, /const SCHEMA_VERSION = 22/)
+  assert.match(pg, /const SCHEMA_VERSION = 23/)
   assert.match(pg, /v13 analytics launch reset/)
   assert.match(pg, /delete from post_views;/)
 })

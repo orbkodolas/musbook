@@ -11,6 +11,7 @@ import ProfileTab from './components/ProfileTab'
 import NotificationsTab from './components/NotificationsTab'
 import LegalPage from './components/LegalPage'
 import StartScreen from './components/StartScreen'
+import AuthTokenPage from './components/AuthTokenPage'
 import AppHeader from './components/AppHeader'
 import FeedTab from './components/FeedTab'
 import SearchOverlay from './components/SearchOverlay'
@@ -52,6 +53,10 @@ export default function App() {
     hasMuse,
     refreshOwnerSession,
     handleGoogleClick,
+    handleEmailAuth,
+    handleForgotPassword,
+    handleResendVerification,
+    applyOwnerLoginResult,
     handleDevOwnerLogin,
     handleLogout,
     handleDeleteAccount,
@@ -221,6 +226,18 @@ export default function App() {
     )
   }
 
+  const authTokenMatch = /^\/(verify-email|reset-password)\/([^/]+)/.exec(pathname)
+  if (authTokenMatch) {
+    return (
+      <AuthTokenPage
+        kind={authTokenMatch[1] === 'verify-email' ? 'verify' : 'reset'}
+        token={decodeURIComponent(authTokenMatch[2])}
+        onLoginResult={applyOwnerLoginResult}
+        onGoHome={() => navigateTo('/')}
+      />
+    )
+  }
+
   if (pathname.startsWith('/join')) {
     const finishMatch = /^\/join\/register\/([^/]+)/.exec(pathname)
     const initialTicket = finishMatch ? decodeURIComponent(finishMatch[1]) : null
@@ -258,6 +275,9 @@ export default function App() {
         setSandboxToken={setSandboxToken}
         authError={authError}
         handleGoogleClick={handleGoogleClick}
+        handleEmailAuth={handleEmailAuth}
+        handleForgotPassword={handleForgotPassword}
+        handleResendVerification={handleResendVerification}
         handleDevOwnerLogin={handleDevOwnerLogin}
         navigateTo={navigateTo}
       />
@@ -385,7 +405,7 @@ export default function App() {
             <p className="mt-2 text-sm leading-relaxed text-white/65">{t('readerProfileDesc')}</p>
             <button
               type="button"
-              onClick={handleGoogleClick}
+              onClick={() => handleGoogleClick()}
               className="mt-4 flex w-full items-center justify-center rounded-full border border-white/20 bg-white/10 py-3.5 text-sm font-semibold text-white hover:bg-white/15"
             >
               {t('google')}

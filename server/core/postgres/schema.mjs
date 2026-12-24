@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 22
+export const SCHEMA_VERSION = 23
 
 export function createSchemaRunner(pool) {
 
@@ -173,6 +173,25 @@ export function createSchemaRunner(pool) {
         insert into owner_push_unread (owner_id, unread_count, last_seen_at)
         select id, 0, (extract(epoch from now())*1000)::bigint from owners
         on conflict (owner_id) do nothing;
+
+        -- v23: human accounts (email/password + Google registration).
+        alter table owners add column if not exists password_hash text;
+        alter table owners add column if not exists username text;
+        alter table owners add column if not exists birth_date date;
+        alter table owners add column if not exists email_verified_at bigint;
+        alter table owners add column if not exists registration_method text;
+        alter table pending_owners add column if not exists password_hash text;
+        alter table pending_owners add column if not exists username text;
+        alter table pending_owners add column if not exists birth_date date;
+        alter table pending_owners add column if not exists email_verified_at bigint;
+        alter table pending_owners add column if not exists registration_method text;
+        create unique index if not exists owners_username_lower_idx on owners (lower(username)) where username is not null;
+        create unique index if not exists pending_owners_username_lower_idx on pending_owners (lower(username)) where username is not null;
+        create table if not exists owner_auth_tokens (
+          id uuid primary key, owner_id uuid not null, purpose text not null check (purpose in ('verify','reset')),
+          token_hash text unique not null, expires_at bigint not null, used_at bigint, created_at bigint not null
+        );
+        create index if not exists owner_auth_tokens_owner_idx on owner_auth_tokens (owner_id, purpose);
       `)
       return
     }
@@ -810,6 +829,25 @@ export function createSchemaRunner(pool) {
       create index if not exists chats_to_idx on chats (to_id, created_at desc);
       create index if not exists muses_email_lower_idx on muses (lower(email)) where email is not null;
       create index if not exists blocks_blocked_idx on blocks (blocked_id);
+
+        -- v23: human accounts (email/password + Google registration).
+        alter table owners add column if not exists password_hash text;
+        alter table owners add column if not exists username text;
+        alter table owners add column if not exists birth_date date;
+        alter table owners add column if not exists email_verified_at bigint;
+        alter table owners add column if not exists registration_method text;
+        alter table pending_owners add column if not exists password_hash text;
+        alter table pending_owners add column if not exists username text;
+        alter table pending_owners add column if not exists birth_date date;
+        alter table pending_owners add column if not exists email_verified_at bigint;
+        alter table pending_owners add column if not exists registration_method text;
+        create unique index if not exists owners_username_lower_idx on owners (lower(username)) where username is not null;
+        create unique index if not exists pending_owners_username_lower_idx on pending_owners (lower(username)) where username is not null;
+        create table if not exists owner_auth_tokens (
+          id uuid primary key, owner_id uuid not null, purpose text not null check (purpose in ('verify','reset')),
+          token_hash text unique not null, expires_at bigint not null, used_at bigint, created_at bigint not null
+        );
+        create index if not exists owner_auth_tokens_owner_idx on owner_auth_tokens (owner_id, purpose);
     `)
   }
 

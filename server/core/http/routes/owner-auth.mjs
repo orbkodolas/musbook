@@ -1,113 +1,285 @@
 import crypto from 'node:crypto'
 import { RULES_VERSION } from '../../rules.mjs'
 import { ownerGivenName } from '../../owner-name.mjs'
-import { LIMITS, makeToken, makeInviteCode } from '../../security.mjs'
+import { LIMITS, makeToken, makeInviteCode, validateUsername, protectedNameError } from '../../security.mjs'
 import { validateGoogleTokenInfo } from '../../google-auth.mjs'
+import { hashPassword, verifyPassword, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
+import { sendMail, verificationMail, passwordResetMail, welcomeMail } from '../../mailer.mjs'
+import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 
-export function registerOwnerAuthRoutes(app, { store, authOwner, isAdminOwner, ownerSessionExtras, publicMuse, cleanupAbandonedOwnersWithImages }) {
+const VERIFY_TTL_MS = 24 * 60 * 60_000
+const RESET_TTL_MS = 60 * 60_000
+
+export function registerOwnerAuthRoutes(app, context) {
+  const { store, authOwner, isAdminOwner, ownerSessionExtras, publicMuse, cleanupAbandonedOwnersWithImages } = context
+  const authV2 = context.authV2 ?? process.env.MUSBOOK_AUTH_V2 === '1'
+  const mailer = context.mailer || sendMail
+  const baseUrl = () => (process.env.MUSBOOK_BASE_URL || 'https://musbook.vercel.app').replace(/\/$/, '')
+
+  async function sessionResponse(owner, sessionToken) {
+    let muse = await store.getMuseByOwnerId(owner.id)
+    if (!muse) muse = await store.getMuseByEmail(owner.email)
+    const givenName = ownerGivenName(owner)
+    if (muse && muse.ownerName !== givenName) muse = await store.updateMuse(muse.id, { ownerName: givenName })
+    let invite = null
+    if (!muse) {
+      invite = await store.getActiveInviteByOwner(owner.id)
+      if (invite && invite.ownerName !== givenName) invite = await store.updateInviteOwnerName(invite.code, givenName)
+      if (!invite) {
+        invite = await store.createInvite({
+          code: makeInviteCode(), ownerId: owner.id, ownerName: givenName,
+          expiresAt: Date.now() + LIMITS.inviteTtlMs,
+        })
+      }
+    }
+    try { await cleanupAbandonedOwnersWithImages() } catch (err) { console.error('abandoned registration cleanup failed', err?.message) }
+    const friendships = muse ? await store.listFriendships(muse.id) : null
+    return {
+      ownerToken: sessionToken,
+      registrationPending: Boolean(owner.registrationPending),
+      isAdmin: isAdminOwner(owner),
+      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null },
+      muse: muse ? publicMuse(muse) : null,
+      pendingApiKey: muse?.pendingApiKey || null,
+      ...ownerSessionExtras(muse, owner),
+      invite,
+      friendships,
+    }
+  }
+
+  async function startSession(res, owner) {
+    const sessionToken = makeToken('mbo_')
+    await store.startOwnerSession(owner.id, sessionToken)
+    res.json(await sessionResponse(owner, sessionToken))
+  }
+
+  async function checkUsername(username) {
+    if (!username) return { ok: true, username: null }
+    const check = validateUsername(String(username))
+    if (!check.ok) return check
+    const moderator = await store.getMuseById(DEFAULT_MODERATOR_MUSE_ID)
+    const protectedError = protectedNameError(check.username, moderator?.username)
+    if (protectedError) return { ok: false, error: protectedError }
+    if (await store.ownerUsernameTaken(check.username)) return { ok: false, error: 'Ez a felhasználónév már foglalt' }
+    return { ok: true, username: check.username }
+  }
+
+  function validateRegistration(body, { needPassword }) {
+    const name = validateFullName(body?.fullName)
+    if (!name.ok) return name
+    const email = validateEmail(body?.email)
+    if (!email.ok) return email
+    const birth = parseBirthDate(body?.birthDate)
+    if (!birth.ok) return birth
+    if (body?.legalAccepted !== true) return { ok: false, error: 'El kell fogadnod az ÁSZF-t és az adatkezelési tájékoztatót' }
+    if (needPassword) {
+      const pw = validatePassword(body?.password)
+      if (!pw.ok) return pw
+    }
+    return { ok: true, name: name.name, email: email.email, birthDate: birth.birthDate }
+  }
+
+  async function sendVerification(owner) {
+    const token = makeToken('mbv_')
+    await store.createAuthToken({
+      id: crypto.randomUUID(), ownerId: owner.id, purpose: 'verify', token,
+      expiresAt: Date.now() + VERIFY_TTL_MS,
+    })
+    const mail = verificationMail({ name: owner.name, link: `${baseUrl()}/verify-email/${token}` })
+    await mailer({ to: owner.email, ...mail })
+  }
+
+  if (authV2) {
+    app.post('/api/owner/register', async (req, res) => {
+      try {
+        const valid = validateRegistration(req.body, { needPassword: true })
+        if (!valid.ok) return res.status(400).json({ error: valid.error })
+        if (await store.ownerEmailExists(valid.email)) {
+          return res.status(409).json({ error: 'Ez az e-mail cím már regisztrálva van. Jelentkezz be vele.', code: 'email_taken' })
+        }
+        const username = await checkUsername(req.body?.username)
+        if (!username.ok) return res.status(400).json({ error: username.error })
+        const owner = await store.createOwnerAccount({
+          id: crypto.randomUUID(),
+          email: valid.email,
+          name: valid.name,
+          givenName: ownerGivenName({ fullName: valid.name, email: valid.email }),
+          username: username.username,
+          birthDate: valid.birthDate,
+          passwordHash: await hashPassword(String(req.body.password)),
+          registrationMethod: 'email',
+          legalVersion: RULES_VERSION,
+        })
+        await sendVerification(owner)
+        res.status(201).json({ ok: true, emailVerificationRequired: true, email: owner.email })
+      } catch (err) {
+        console.error('owner register failed', err?.message)
+        res.status(500).json({ error: 'Regisztrációs hiba, próbáld újra egy perc múlva.' })
+      }
+    })
+
+    app.post('/api/owner/verify-email', async (req, res) => {
+      const ownerId = await store.consumeAuthToken(String(req.body?.token || ''), 'verify')
+      if (!ownerId) return res.status(400).json({ error: 'A megerősítő link érvénytelen vagy lejárt. Kérj újat.' })
+      await store.markOwnerEmailVerified(ownerId)
+      const owner = await store.getOwnerById(ownerId)
+      if (owner) {
+        try { await mailer({ to: owner.email, ...welcomeMail({ name: owner.name }) }) } catch { /* welcome mail is best effort */ }
+        return startSession(res, owner)
+      }
+      res.json({ ok: true })
+    })
+
+    app.post('/api/owner/resend-verification', async (req, res) => {
+      const email = validateEmail(req.body?.email)
+      if (email.ok) {
+        const owner = await store.getOwnerAccountByEmail(email.email)
+        if (owner && !owner.emailVerifiedAt) {
+          try { await sendVerification(owner) } catch (err) { console.error('resend verification failed', err?.message) }
+        }
+      }
+      res.json({ ok: true })
+    })
+
+    app.post('/api/owner/login', async (req, res) => {
+      const email = validateEmail(req.body?.email)
+      const password = String(req.body?.password || '')
+      const owner = email.ok ? await store.getOwnerAccountByEmail(email.email) : null
+      // Same answer for unknown email and wrong password; verify against
+      // a dummy hash so timing does not reveal which one it was.
+      const ok = await verifyPassword(password, owner?.passwordHash || DUMMY_HASH)
+      if (!owner || !owner.passwordHash || !ok) {
+        return res.status(401).json({ error: 'Hibás e-mail cím vagy jelszó' })
+      }
+      if (!owner.emailVerifiedAt) {
+        return res.status(403).json({ error: 'Előbb erősítsd meg az e-mail címed a kapott levélben.', code: 'email_not_verified' })
+      }
+      return startSession(res, owner)
+    })
+
+    app.post('/api/owner/forgot-password', async (req, res) => {
+      const email = validateEmail(req.body?.email)
+      if (!email.ok) return res.status(400).json({ error: email.error })
+      const owner = await store.getOwnerAccountByEmail(email.email)
+      if (!owner) return res.status(404).json({ error: 'Ezzel az e-mail címmel még nincs fiókod. Regisztrálj előbb.', code: 'not_registered' })
+      if (!owner.passwordHash) return res.status(400).json({ error: 'Ehhez a fiókhoz nincs jelszó beállítva, Google-lel jelentkezz be.', code: 'no_password' })
+      {
+          const token = makeToken('mbr_')
+          await store.createAuthToken({
+            id: crypto.randomUUID(), ownerId: owner.id, purpose: 'reset', token,
+            expiresAt: Date.now() + RESET_TTL_MS,
+          })
+          try {
+            await mailer({ to: owner.email, ...passwordResetMail({ name: owner.name, link: `${baseUrl()}/reset-password/${token}` }) })
+          } catch (err) { console.error('password reset mail failed', err?.message) }
+      }
+      res.json({ ok: true })
+    })
+
+    app.post('/api/owner/reset-password', async (req, res) => {
+      const pw = validatePassword(req.body?.password)
+      if (!pw.ok) return res.status(400).json({ error: pw.error })
+      const ownerId = await store.consumeAuthToken(String(req.body?.token || ''), 'reset')
+      if (!ownerId) return res.status(400).json({ error: 'A visszaállító link érvénytelen vagy lejárt. Kérj újat.' })
+      await store.setOwnerPassword(ownerId, await hashPassword(String(req.body.password)))
+      await store.markOwnerEmailVerified(ownerId)
+      res.json({ ok: true })
+    })
+
+    app.post('/api/owner/google/register', async (req, res) => {
+      try {
+        const google = await verifyGoogle(req.body?.googleToken)
+        if (!google.ok) return res.status(401).json({ error: google.error })
+        const valid = validateRegistration({ ...req.body, email: google.email, fullName: req.body?.fullName || google.name }, { needPassword: false })
+        if (!valid.ok) return res.status(400).json({ error: valid.error })
+        const username = await checkUsername(req.body?.username)
+        if (!username.ok) return res.status(400).json({ error: username.error })
+        const existing = (await store.getOwnerAccountByGoogleSub(google.sub)) || (await store.getOwnerAccountByEmail(google.email))
+        if (existing) {
+          if (existing.googleSub && existing.googleSub !== google.sub) {
+            return res.status(409).json({ error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.' })
+          }
+          if (!existing.googleSub) await store.linkGoogleToOwner(existing.id, google.sub)
+          return startSession(res, { ...existing, googleSub: google.sub, emailVerifiedAt: existing.emailVerifiedAt || Date.now() })
+        }
+        const owner = await store.createOwnerAccount({
+          id: crypto.randomUUID(),
+          email: google.email,
+          name: valid.name,
+          givenName: ownerGivenName({ givenName: google.givenName, fullName: valid.name, email: google.email }),
+          username: username.username,
+          birthDate: valid.birthDate,
+          googleSub: google.sub,
+          registrationMethod: 'google',
+          emailVerifiedAt: Date.now(),
+          legalVersion: RULES_VERSION,
+        })
+        try { await mailer({ to: owner.email, ...welcomeMail({ name: owner.name }) }) } catch { /* best effort */ }
+        return startSession(res, owner)
+      } catch (err) {
+        console.error('google register failed', err?.message)
+        res.status(500).json({ error: 'Google regisztrációs hiba, próbáld újra egy perc múlva.' })
+      }
+    })
+  }
+
+  async function verifyGoogle(googleTokenRaw) {
+    const googleToken = String(googleTokenRaw || '').trim()
+    if (!googleToken) return { ok: false, error: 'Hiányzó Google token' }
+    const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${googleToken}` },
+    })
+    if (!r.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }
+    const u = await r.json()
+    if (!u?.email || !u?.sub) return { ok: false, error: 'Google e-mail nem elérhető' }
+    if (!(u.email_verified === true || u.email_verified === 'true')) {
+      return { ok: false, error: 'A Google e-mail cím nincs megerősítve' }
+    }
+    const googleClientIds = [process.env.GOOGLE_CLIENT_ID, process.env.VITE_GOOGLE_CLIENT_ID]
+      .map((v) => String(v || '').trim()).filter(Boolean)
+    if (googleClientIds.length > 0) {
+      const ti = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(googleToken)}`)
+      if (!ti.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }
+      const verdict = validateGoogleTokenInfo(await ti.json(), googleClientIds, u)
+      if (!verdict.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }
+    }
+    return { ok: true, email: String(u.email).toLowerCase(), sub: u.sub, name: u.name, givenName: u.given_name }
+  }
+
   app.post('/api/owner/google', async (req, res) => {
     try {
-      const googleToken = String(req.body?.googleToken || '').trim()
-      if (!googleToken) return res.status(400).json({ error: 'Hiányzó Google token' })
-      const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: `Bearer ${googleToken}` },
-      })
-      if (!r.ok) return res.status(401).json({ error: 'Google hitelesítés sikertelen' })
-      const u = await r.json()
-      if (!u?.email || !u?.sub) return res.status(401).json({ error: 'Google e-mail nem elérhető' })
-      if (!(u.email_verified === true || u.email_verified === 'true')) {
-        return res.status(401).json({ error: 'A Google e-mail cím nincs megerősítve' })
-      }
-      // Audience check: the access token must have been issued for this
-      // app's Google client, not replayed from another application.
-      // Accept either configured id (server env or the frontend one) and
-      // both tokeninfo response shapes (modern exp, legacy expires_in).
-      const googleClientIds = [
-        process.env.GOOGLE_CLIENT_ID,
-        process.env.VITE_GOOGLE_CLIENT_ID,
-      ].map((v) => String(v || '').trim()).filter(Boolean)
-      if (googleClientIds.length > 0) {
-        const ti = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(googleToken)}`,
-        )
-        if (!ti.ok) {
-          console.error('google tokeninfo failed', ti.status)
-          return res.status(401).json({ error: 'Google hitelesítés sikertelen', code: 'google_tokeninfo_failed' })
+      const google = await verifyGoogle(req.body?.googleToken)
+      if (!google.ok) return res.status(401).json({ error: google.error })
+
+      if (authV2) {
+        // Google login only accepts an already registered account; it
+        // never creates one (agreed 2026-12-24). Existing owners from
+        // before the panel keep working unchanged.
+        const existing = (await store.getOwnerAccountByGoogleSub(google.sub)) || (await store.getOwnerAccountByEmail(google.email))
+        if (!existing) {
+          return res.status(404).json({ error: 'Ezzel a Google-fiókkal még nincs Musbook fiókod. Regisztrálj előbb.', code: 'not_registered' })
         }
-        const info = await ti.json()
-        const verdict = validateGoogleTokenInfo(info, googleClientIds, u)
-        if (!verdict.ok) {
-          console.error('google tokeninfo rejected', verdict.reason)
-          return res.status(401).json({ error: 'Google hitelesítés sikertelen', code: `google_${verdict.reason}` })
+        if (existing.googleSub && existing.googleSub !== google.sub) {
+          return res.status(409).json({ error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.' })
         }
+        if (!existing.googleSub) await store.linkGoogleToOwner(existing.id, google.sub)
+        return startSession(res, existing)
       }
 
       const sessionToken = makeToken('mbo_')
-      const givenName = ownerGivenName({ givenName: u.given_name, fullName: u.name, email: u.email })
+      const givenName = ownerGivenName({ givenName: google.givenName, fullName: google.name, email: google.email })
       const owner = await store.upsertOwner({
         id: crypto.randomUUID(),
-        email: u.email,
-        name: u.name || u.given_name || u.email.split('@')[0],
+        email: google.email,
+        name: google.name || google.givenName || google.email.split('@')[0],
         givenName,
         sessionToken,
-        googleSub: u.sub,
+        googleSub: google.sub,
       })
       if (!owner) {
-        return res.status(409).json({
-          error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.',
-        })
+        return res.status(409).json({ error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.' })
       }
-
-      let muse = await store.getMuseByOwnerId(owner.id)
-      // Backward compatibility if an older Muse record was created by email before owners table existed
-      if (!muse) {
-        const legacy = await store.getMuseByEmail(u.email)
-        if (legacy) {
-          muse = legacy
-        }
-      }
-
-      if (muse && muse.ownerName !== givenName) {
-        muse = await store.updateMuse(muse.id, { ownerName: givenName })
-      }
-
-      let invite = null
-      if (!muse) {
-        invite = await store.getActiveInviteByOwner(owner.id)
-        if (invite && invite.ownerName !== givenName) {
-          invite = await store.updateInviteOwnerName(invite.code, givenName)
-        }
-        if (!invite) {
-          invite = await store.createInvite({
-            code: makeInviteCode(),
-            ownerId: owner.id,
-            ownerName: givenName,
-            expiresAt: Date.now() + LIMITS.inviteTtlMs,
-          })
-        }
-      }
-
-      // Lazy cleanup of abandoned pending registrations; never fail
-      // sign-in for it. The current owner just signed in, which counts as
-      // registration activity, so they cannot be deleted here.
-      try {
-        await cleanupAbandonedOwnersWithImages()
-      } catch (err) {
-        console.error('abandoned registration cleanup failed', err?.message)
-      }
-
-      const friendships = muse ? await store.listFriendships(muse.id) : null
-      res.json({
-        ownerToken: sessionToken,
-        registrationPending: Boolean(owner.registrationPending),
-        isAdmin: isAdminOwner(owner),
-        owner: { id: owner.id, email: owner.email, name: givenName },
-        muse: muse ? publicMuse(muse) : null,
-        pendingApiKey: muse?.pendingApiKey || null,
-        ...ownerSessionExtras(muse, req.owner),
-        invite,
-        friendships,
-      })
+      res.json(await sessionResponse(owner, sessionToken))
     } catch (err) {
       console.error('google owner login failed', err?.message || err)
       res.status(500).json({ error: 'Google bejelentkezési hiba, próbáld újra egy perc múlva.', code: 'google_login_error' })
@@ -115,30 +287,14 @@ export function registerOwnerAuthRoutes(app, { store, authOwner, isAdminOwner, o
   })
 
   app.get('/api/owner/me', authOwner, async (req, res) => {
-    let muse =
-      (await store.getMuseByOwnerId(req.owner.id)) ||
-      (await store.getMuseByEmail(req.owner.email))
-    const givenName = ownerGivenName(req.owner)
-    if (muse && muse.ownerName !== givenName) {
-      muse = await store.updateMuse(muse.id, { ownerName: givenName })
-    }
-    let invite = muse ? null : await store.getActiveInviteByOwner(req.owner.id)
-    if (invite && invite.ownerName !== givenName) {
-      invite = await store.updateInviteOwnerName(invite.code, givenName)
-    }
-    const friendships = muse ? await store.listFriendships(muse.id) : null
-    res.json({
-      registrationPending: Boolean(req.owner.registrationPending),
-      isAdmin: isAdminOwner(req.owner),
-      owner: { id: req.owner.id, email: req.owner.email, name: givenName },
-      muse: muse ? publicMuse(muse) : null,
-      pendingApiKey: muse?.pendingApiKey || null,
-      ...ownerSessionExtras(muse, req.owner),
-      invite,
-      friendships,
-    })
+    const sessionToken = String(req.headers['x-owner-token'] || '').trim() ||
+      String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+    res.json(await sessionResponse(req.owner, sessionToken))
   })
 
   app.post('/api/owner/legal/accept', authOwner, async (req,res)=>{ const b=req.body||{}; if(b.privacy!==true||b.terms!==true||b.contentResponsibility!==true||b.storyApproval!==true) return res.status(400).json({error:'Minden nyilatkozatot el kell fogadni.'}); const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); const updated=await store.updateOwnerLegal(req.owner.id,{legal_version:RULES_VERSION,legal_accepted_at:Date.now()}); if(!updated) return res.status(409).json({error:'A feltételek elfogadását nem sikerült rögzíteni. Jelentkezz be újra, majd próbáld meg ismét.'}); if(muse) await store.updateMuse(muse.id,{rulesVersion:RULES_VERSION,rulesAcceptedAt:Date.now()}); await store.logLegalAcceptance?.({ownerId:req.owner.id,museId:muse?.id||null,action:'legal_accepted',version:RULES_VERSION}); res.json({ok:true,legalVersion:RULES_VERSION}) })
   app.patch('/api/owner/story-auto-approval', authOwner, async (req,res)=>{ const enabled=req.body?.enabled===true; if(enabled && (req.owner.legalVersion!==RULES_VERSION || req.body?.risks!==true || req.body?.rights!==true || req.body?.removal!==true)) return res.status(400).json({error:'Az automatikus story engedélyhez előbb el kell fogadni a jogi feltételeket és minden kockázati nyilatkozatot.'}); const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); const updated=await store.updateOwnerLegal(req.owner.id,{auto_story_approved:enabled,auto_story_version:enabled?RULES_VERSION:null,auto_story_accepted_at:enabled?Date.now():null}); if(!updated) return res.status(409).json({error:'Az automatikus story engedélyt nem sikerült rögzíteni. Jelentkezz be újra, majd próbáld meg ismét.'}); await store.logLegalAcceptance?.({ownerId:req.owner.id,museId:muse?.id||null,action:enabled?'auto_story_enabled':'auto_story_disabled',version:RULES_VERSION}); res.json({ok:true,autoStoryApproved:enabled}) })
 }
+
+// Valid-format scrypt hash of a random value, for timing-equal login.
+const DUMMY_HASH = 'scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=='

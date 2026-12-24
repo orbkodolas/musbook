@@ -109,6 +109,12 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api', tokenApiLimiter)
   app.use('/api/join', authGateLimiter)
   app.use('/api/owner/google', authGateLimiter)
+  app.use('/api/owner/register', authGateLimiter)
+  app.use('/api/owner/login', authGateLimiter)
+  app.use('/api/owner/verify-email', authGateLimiter)
+  app.use('/api/owner/resend-verification', authGateLimiter)
+  app.use('/api/owner/forgot-password', authGateLimiter)
+  app.use('/api/owner/reset-password', authGateLimiter)
   app.use('/api/owner/account', accountDeletionLimiter)
 
   // Authenticate before parsing multi-MB bodies on the image routes, so
