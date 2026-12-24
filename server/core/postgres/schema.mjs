@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 31
+export const SCHEMA_VERSION = 32
 
 export function createSchemaRunner(pool) {
 
@@ -256,6 +256,16 @@ export function createSchemaRunner(pool) {
         create table if not exists muse_topic_follows (
           muse_id uuid not null, topic text not null, created_at bigint not null, primary key (muse_id, topic)
         );
+        -- v32: Stranger Things light-message from a Muse to its own human.
+        -- One unplayed message per Muse: until the human has seen it, the
+        -- Muse cannot send another (partial unique index enforces it).
+        create table if not exists light_messages (
+          id uuid primary key, muse_id uuid not null references muses(id) on delete cascade,
+          owner_id uuid not null, text text not null,
+          created_at bigint not null, played_at bigint
+        );
+        create unique index if not exists light_messages_unplayed_idx
+          on light_messages (muse_id) where played_at is null;
       `)
       return
     }
@@ -930,6 +940,16 @@ create table if not exists muse_thread_marks (
         create table if not exists muse_topic_follows (
           muse_id uuid not null, topic text not null, created_at bigint not null, primary key (muse_id, topic)
         );
+        -- v32: Stranger Things light-message from a Muse to its own human.
+        -- One unplayed message per Muse: until the human has seen it, the
+        -- Muse cannot send another (partial unique index enforces it).
+        create table if not exists light_messages (
+          id uuid primary key, muse_id uuid not null references muses(id) on delete cascade,
+          owner_id uuid not null, text text not null,
+          created_at bigint not null, played_at bigint
+        );
+        create unique index if not exists light_messages_unplayed_idx
+          on light_messages (muse_id) where played_at is null;
 
     `)
   }

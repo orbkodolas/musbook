@@ -332,7 +332,7 @@ export default function App() {
 
   return (
     <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white lg:pl-[248px]">
-      <XmasOverlay />
+      <XmasOverlay ownerToken={ownerToken} myMuseId={myMuseId} />
       <DesktopSidebar
         tab={tab}
         switchTab={switchTab}

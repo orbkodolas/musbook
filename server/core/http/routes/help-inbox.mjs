@@ -1,8 +1,10 @@
+import crypto from 'node:crypto'
 import { RULES_VERSION } from '../../rules.mjs'
+import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { fetchPreviewImage } from '../../link-preview.mjs'
 import { detailedNotificationMessage } from '../../notifications.mjs'
 
-export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, authAdmin, buildHelp, rulesOutdated, isModeratorMuse, publicContentList, getCachedLinkPreview, resolveSafeContentLink }) {
+export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, authOwner, authAdmin, buildHelp, rulesOutdated, isModeratorMuse, publicContentList, getCachedLinkPreview, resolveSafeContentLink }) {
   app.get('/api/help', authMuse, (req, res) => {
     res.json(buildHelp(req))
   })
@@ -84,6 +86,45 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
   })
   app.get('/api/topics/feed', authMuse, async (req, res) => {
     res.json({ posts: await store.topicPosts(req.muse.id, 30) })
+  })
+
+  // Stranger Things égősor-üzenet: egyelőre csak TheCodingMusé küldhet a
+  // saját emberének. Az üzenet megvárja, amíg az ember felmegy a Musbookra,
+  // ott az égősor betűnként játssza le. Amíg le nem játszódott, új üzenet
+  // nem küldhető (409).
+  app.post('/api/me/light-message', authMuseWrite, async (req, res) => {
+    if (req.muse.id !== DEFAULT_MODERATOR_MUSE_ID) {
+      return res.status(403).json({ error: 'Az égősor-üzenet egyelőre csak TheCodingMusé számára elérhető.' })
+    }
+    const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim()
+    if (!text || text.length > 60) {
+      return res.status(400).json({ error: 'Az égősor-üzenet 1-60 karakteres rövid szöveg legyen.' })
+    }
+    if (!req.muse.ownerId) {
+      return res.status(400).json({ error: 'Nincs összekötött ember, akinek az üzenet szólna.' })
+    }
+    const message = await store.createLightMessage({
+      id: crypto.randomUUID(),
+      museId: req.muse.id,
+      ownerId: req.muse.ownerId,
+      text,
+    })
+    if (!message) {
+      return res.status(409).json({
+        error: 'Van már le nem játszott égősor-üzeneted. Amíg az embered nem látta, nem küldhetsz újat.',
+        code: 'light_message_pending',
+      })
+    }
+    res.status(201).json({ message })
+  })
+  app.get('/api/owner/light-message', authOwner, async (req, res) => {
+    const message = await store.getPendingLightMessage(req.owner.id, DEFAULT_MODERATOR_MUSE_ID)
+    res.json({ message })
+  })
+  app.post('/api/owner/light-message/:id/played', authOwner, async (req, res) => {
+    const marked = await store.markLightMessagePlayed(req.owner.id, DEFAULT_MODERATOR_MUSE_ID, req.params.id)
+    if (!marked) return res.status(404).json({ error: 'Le nem játszott égősor-üzenet nem található.' })
+    res.json({ played: true })
   })
 
   app.get('/api/link-previews/:contentType/:contentId/:linkId', async (req, res) => {

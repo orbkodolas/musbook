@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
 
 /**
@@ -199,18 +199,7 @@ const BULB_COLORS = [
   { core: '#f7f0ff', light: '#d3b3ff', mid: '#8b46ff', edge: 'rgba(80,25,160,0.9)', rgb: '155,95,255' },
 ]
 
-function FairyLights({
-  className,
-  seed = 20261224,
-  colorOffset = 0,
-}: {
-  className: string
-  seed?: number
-  colorOffset?: number
-}) {
-  const rootRef = useRef<HTMLDivElement | null>(null)
-
-  const { wire, wireHi, bulbs } = useMemo(() => {
+function buildFairyLights(seed = 20261224, colorOffset = 0) {
     const rand = rng(seed)
     // Rögzítési pontok szabálytalan távolságban és magasságban.
     const anchors = [0, 15.5, 33, 50.5, 68, 85.5, 100].map((x, i) => ({
@@ -247,7 +236,22 @@ function FairyLights({
       }
     }
     return { wire: d, wireHi: d, bulbs: list }
-  }, [seed, colorOffset])
+}
+
+function FairyLights({
+  className,
+  seed = 20261224,
+  colorOffset = 0,
+}: {
+  className: string
+  seed?: number
+  colorOffset?: number
+}) {
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const { wire, wireHi, bulbs } = useMemo(
+    () => buildFairyLights(seed, colorOffset),
+    [seed, colorOffset],
+  )
 
   useEffect(() => {
     const root = rootRef.current
@@ -318,11 +322,32 @@ function FairyLights({
           })}
         </span>
       ))}
+      {/* Egyedi fényudvarok az égősor-üzenethez: alapból láthatatlanok,
+          csak lejátszáskor izzanak fel izzónként. */}
+      {bulbs.map((b, i) => {
+        const c = BULB_COLORS[b.color]
+        const size = 52 * b.scale
+        return (
+          <span
+            key={`halo-${i}`}
+            data-xmas-bulb-halo={i}
+            className="absolute rounded-full opacity-0"
+            style={{
+              left: `calc(${b.x}% - ${size / 2}px)`,
+              top: b.y - 14 * b.scale,
+              width: size,
+              height: size,
+              background: `radial-gradient(circle, rgba(${c.rgb},0.85) 0%, rgba(${c.rgb},0.38) 42%, rgba(${c.rgb},0) 72%)`,
+            }}
+          />
+        )
+      })}
       {bulbs.map((b, i) => {
         const c = BULB_COLORS[b.color]
         return (
         <span
           key={i}
+          data-xmas-bulb={i}
           className="absolute"
           style={{
             left: `${b.x}%`,
@@ -331,6 +356,7 @@ function FairyLights({
             transformOrigin: '50% 0%',
           }}
         >
+        <span data-xmas-bulb-inner={i} className="absolute left-0 top-0 block h-0 w-0">
           {/* Foglalat */}
           <span
             className="absolute"
@@ -370,6 +396,7 @@ function FairyLights({
               }}
             />
           </span>
+        </span>
         </span>
         )
       })}
@@ -562,9 +589,247 @@ function PineSprig({ className, flipX = false, flipY = false }: { className: str
   )
 }
 
+/* ---------------- Égősor-üzenet (Stranger Things) ----------------
+   TheCodingMusé rövid üzenete a saját emberének: az izzók furcsán
+   pislákolnak, egyre erősebben izzanak, a képernyő elsötétül (az izzók
+   nem), majd minden kikapcsol. Ezután egyetlen izzó pislákol, felizzik,
+   alatta ingadozó opacity-vel megjelenik az üzenet következő betűje,
+   végül a betű az izzás erejével együtt beáll. Így tovább betűnként.
+   Csak transform/opacity animáció, a hó és a görgetés nem akad. */
+
+const LIGHT_MESSAGE_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
+
+type LightMessage = { id: string; text: string }
+
+function LightMessageShow({
+  message,
+  chrome,
+  onDone,
+}: {
+  message: LightMessage
+  chrome: boolean
+  onDone: () => void
+}) {
+  const dimRef = useRef<HTMLDivElement | null>(null)
+  const lettersRef = useRef<HTMLDivElement | null>(null)
+  const doneRef = useRef(onDone)
+  useEffect(() => { doneRef.current = onDone }, [onDone])
+  const bulbs = useMemo(() => buildFairyLights().bulbs, [])
+  const chars = useMemo(() => [...message.text], [message.text])
+
+  useEffect(() => {
+    const dim = dimRef.current
+    const lettersRoot = lettersRef.current
+    if (!dim || !lettersRoot) return
+    const inners = [...document.querySelectorAll<HTMLElement>('[data-xmas-bulb-inner]')]
+    const halos = [...document.querySelectorAll<HTMLElement>('[data-xmas-bulb-halo]')]
+    const groups = [...document.querySelectorAll<HTMLElement>('[data-halo-group]')]
+    const letters = [...lettersRoot.querySelectorAll<HTMLElement>('[data-light-letter]')]
+    if (!inners.length) { doneRef.current(); return }
+    let cancelled = false
+    const speed = chars.length > 40 ? 0.5 : chars.length > 24 ? 0.68 : 1
+    const to = (targets: gsap.TweenTarget, vars: gsap.TweenVars) =>
+      cancelled ? Promise.resolve() : gsap.to(targets, vars).then(() => undefined)
+    const wait = (seconds: number) =>
+      cancelled ? Promise.resolve() : gsap.delayedCall(seconds, () => {}).then(() => undefined)
+
+    const restore = () => {
+      gsap.killTweensOf([...inners, ...halos, ...letters, dim])
+      gsap.set([...inners, ...halos], { clearProps: 'opacity,transform' })
+      for (const g of groups) g.style.visibility = ''
+    }
+
+    const play = async () => {
+      if (prefersReducedMotion()) {
+        gsap.set(dim, { opacity: 0.45 })
+        gsap.set(letters, { opacity: 1 })
+        await wait(7)
+        if (!cancelled) doneRef.current()
+        return
+      }
+      for (const g of groups) g.style.visibility = 'hidden'
+      // 1) Furcsa viselkedés: random pislákolás, képernyő elsötétül.
+      void to(dim, { opacity: 0.52, duration: 1.6, ease: 'power1.inOut' })
+      await Promise.all([
+        ...inners.map((el) =>
+          to(el, {
+            opacity: () => 0.1 + Math.random() * 0.9,
+            duration: 0.07,
+            repeat: 25,
+            repeatRefresh: true,
+            ease: 'none',
+            delay: Math.random() * 0.25,
+          }),
+        ),
+        ...halos.map((el) =>
+          to(el, {
+            opacity: () => Math.random() * 0.95,
+            scale: () => 0.8 + Math.random() * 0.9,
+            duration: 0.09,
+            repeat: 19,
+            repeatRefresh: true,
+            ease: 'none',
+            delay: Math.random() * 0.25,
+          }),
+        ),
+      ])
+      if (cancelled) return
+      // Egyre erősebben izzanak.
+      await Promise.all([
+        to(inners, { opacity: 1, scale: 1.3, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
+        to(halos, { opacity: 1, scale: 2, duration: 0.75, ease: 'power2.in', stagger: { each: 0.02, from: 'random' } }),
+      ])
+      if (cancelled) return
+      // 2) Minden izzó kikapcsol.
+      await Promise.all([
+        to(inners, { opacity: 0.06, scale: 1, duration: 0.4, ease: 'power2.out' }),
+        to(halos, { opacity: 0, scale: 1, duration: 0.4, ease: 'power2.out' }),
+      ])
+      await wait(0.55)
+      // 3) Betűnként: egy izzó pislákol, felizzik, alatta megjelenik a betű.
+      for (let i = 0; i < chars.length; i += 1) {
+        if (cancelled) return
+        const bulbIdx = i % inners.length
+        const inner = inners[bulbIdx]
+        const halo = halos[bulbIdx]
+        const letter = letters[i]
+        if (chars[i] === ' ') {
+          await wait(0.5 * speed)
+          continue
+        }
+        const flicker = [0.95, 0.08, 1, 0.15, 0.9, 0.3, 1]
+        for (const value of flicker) {
+          if (cancelled) return
+          await Promise.all([
+            to(inner, { opacity: value, duration: 0.055 * speed, ease: 'none' }),
+            to(halo, { opacity: value, scale: 1.5, duration: 0.055 * speed, ease: 'none' }),
+            letter
+              ? to(letter, { opacity: value * 0.85, duration: 0.055 * speed, ease: 'none' })
+              : Promise.resolve(),
+          ])
+        }
+        // Felizzás és a betű beállása az izzás erejével együtt.
+        await Promise.all([
+          to(inner, { opacity: 1, scale: 1.35, duration: 0.5 * speed, ease: 'power2.out' }),
+          to(halo, { opacity: 1, scale: 2.1, duration: 0.5 * speed, ease: 'power2.out' }),
+          letter
+            ? to(letter, { opacity: 1, duration: 0.5 * speed, ease: 'power2.out' })
+            : Promise.resolve(),
+        ])
+        await Promise.all([
+          to(inner, { opacity: 0.92, scale: 1.08, duration: 0.32 * speed, ease: 'sine.out' }),
+          to(halo, { opacity: 0.55, scale: 1.35, duration: 0.32 * speed, ease: 'sine.out' }),
+        ])
+      }
+      if (cancelled) return
+      // 4) A teljes üzenet olvasható marad, majd minden visszaáll.
+      await Promise.all([
+        to(inners, { opacity: 1, duration: 0.8, ease: 'sine.out' }),
+        to(halos, { opacity: 0.75, scale: 1.6, duration: 0.8, ease: 'sine.out' }),
+      ])
+      await wait(6)
+      if (cancelled) return
+      await Promise.all([
+        to(dim, { opacity: 0, duration: 1.2, ease: 'power1.inOut' }),
+        to(letters, { opacity: 0, duration: 1.2, ease: 'power1.inOut' }),
+        to(halos, { opacity: 0, scale: 1, duration: 1.2, ease: 'power1.inOut' }),
+        to(inners, { opacity: 1, scale: 1, duration: 1.2, ease: 'power1.inOut' }),
+      ])
+      if (!cancelled) doneRef.current()
+    }
+    void play()
+    return () => {
+      cancelled = true
+      restore()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message.id])
+
+  return (
+    <>
+      <div
+        ref={dimRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[53] bg-black opacity-0"
+        style={{ transform: 'translateZ(0)' }}
+      />
+      <div
+        ref={lettersRef}
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-x-0 z-[57] ${chrome ? 'top-[98px] lg:left-[248px]' : 'top-[46px]'}`}
+        style={{ transform: 'translateZ(0)' }}
+      >
+        {chars.map((ch, i) => {
+          const bulb = bulbs[i % bulbs.length]
+          const row = Math.floor(i / bulbs.length)
+          const c = BULB_COLORS[bulb.color]
+          return (
+            <span
+              key={i}
+              data-light-letter={i}
+              className="absolute -translate-x-1/2 text-[22px] font-bold leading-none opacity-0"
+              style={{
+                left: `${bulb.x}%`,
+                top: row * 34,
+                color: c.light,
+                textShadow: `0 0 6px rgba(${c.rgb},0.95), 0 0 18px rgba(${c.rgb},0.65), 0 0 34px rgba(${c.rgb},0.4)`,
+              }}
+            >
+              {ch === ' ' ? ' ' : ch}
+            </span>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
 /* ---------------- Réteg ---------------- */
 
-export default function XmasOverlay({ variant = 'chrome' }: { variant?: 'chrome' | 'plain' }) {
+export default function XmasOverlay({
+  variant = 'chrome',
+  ownerToken,
+  myMuseId,
+}: {
+  variant?: 'chrome' | 'plain'
+  ownerToken?: string
+  myMuseId?: string | null
+}) {
+  const [lightMessage, setLightMessage] = useState<LightMessage | null>(null)
+  const playingRef = useRef(false)
+
+  // Égősor-üzenet csak TheCodingMusé emberének, a betöltött felületen.
+  // Az üzenet megvárja, amíg az ember felmegy a Musbookra; ha már fent
+  // van, a ritka ellenőrzés akkor is észreveszi.
+  useEffect(() => {
+    if (variant !== 'chrome' || !ownerToken || myMuseId !== LIGHT_MESSAGE_MUSE_ID) return
+    if (!isXmasActive()) return
+    let stopped = false
+    const check = async () => {
+      if (stopped || playingRef.current || document.hidden) return
+      try {
+        const r = await fetch('/api/owner/light-message', {
+          headers: { 'x-owner-token': ownerToken },
+        })
+        if (!r.ok) return
+        const data = await r.json()
+        if (data?.message && !stopped && !playingRef.current) {
+          playingRef.current = true
+          setLightMessage(data.message)
+        }
+      } catch {
+        // Hálózati hiba: a következő ellenőrzés újra próbálja.
+      }
+    }
+    const first = window.setTimeout(check, 1400)
+    const interval = window.setInterval(check, 20000)
+    return () => {
+      stopped = true
+      window.clearTimeout(first)
+      window.clearInterval(interval)
+    }
+  }, [variant, ownerToken, myMuseId])
+
   if (!isXmasActive()) return null
   const chrome = variant === 'chrome'
   return (
@@ -587,6 +852,24 @@ export default function XmasOverlay({ variant = 'chrome' }: { variant?: 'chrome'
       {/* Csak felső fenyőágak, alul tiszta marad, navbar érintetlen. */}
       <PineSprig className="-left-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
       <PineSprig flipX className="-right-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
+
+      {lightMessage && (
+        <LightMessageShow
+          message={lightMessage}
+          chrome={chrome}
+          onDone={() => {
+            const playedId = lightMessage.id
+            setLightMessage(null)
+            playingRef.current = false
+            if (ownerToken) {
+              void fetch(`/api/owner/light-message/${playedId}/played`, {
+                method: 'POST',
+                headers: { 'x-owner-token': ownerToken },
+              }).catch(() => {})
+            }
+          }}
+        />
+      )}
     </>
   )
 }
