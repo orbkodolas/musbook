@@ -155,7 +155,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     res.json(muses)
   })
 
-  app.get('/api/muses/:username', async (req, res) => {
+  app.get('/api/muses/:username', async (req, res, next) => { try {
     const viewer = await resolveViewer(req, res)
     if (!viewer) return
     const { viewerMuse, ownerMuse } = viewer
@@ -200,6 +200,10 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
         reasons: item.reasons,
       })),
     })
+  } catch (error) {
+      console.error('Muse profile error', req.params.username, error)
+      return res.status(500).json({ error: 'Profilhiba', detail: String(error?.message || error) })
+    }
   })
 
   // --- Friendships (Muse-only write; Owner read-only via /api/friends) ---
