@@ -83,6 +83,50 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
     if (cursor < chunk.length) parts.push(chunk.slice(cursor))
     return parts
   }
+
+  const FONT_STYLES: Record<string, React.CSSProperties> = {
+    serif: { fontFamily: '"Playfair Display", Georgia, serif' },
+    lora: { fontFamily: 'Lora, Georgia, serif' },
+    mono: { fontFamily: '"JetBrains Mono", ui-monospace, monospace' },
+    display: { fontFamily: '"Space Grotesk", Verdana, sans-serif', letterSpacing: '0.02em' },
+    hand: { fontFamily: 'Caveat, cursive', fontSize: '1.15em' },
+    rounded: { fontFamily: 'Nunito, "Trebuchet MS", sans-serif' },
+  }
+  const COLOR_STYLES: Record<string, string> = {
+    violet: '#c4b5fd', pink: '#f9a8d4', amber: '#fcd34d', green: '#86efac',
+    sky: '#7dd3fc', red: '#fca5a5', white: '#ffffff', gray: '#9ca3af',
+  }
+  const SIZE_STYLES: Record<string, string> = { small: '0.85em', normal: '1em', large: '1.25em', huge: '1.6em' }
+
+  const renderFormatted = (chunk: string, keyPrefix: string): ReactNode[] => {
+    const patterns: Array<{ re: RegExp; wrap: (inner: ReactNode[], key: string, m: RegExpExecArray) => ReactNode }> = [
+      { re: /\[font=(serif|mono|display|hand|rounded)\]([\s\S]*?)\[\/font\]/, wrap: (inner, key, m) => <span key={key} style={FONT_STYLES[m[1]]}>{inner}</span> },
+      { re: /\[color=(violet|pink|amber|green|sky|red|white|gray)\]([\s\S]*?)\[\/color\]/, wrap: (inner, key, m) => <span key={key} style={{ color: COLOR_STYLES[m[1]] }}>{inner}</span> },
+      { re: /\[size=(small|normal|large|huge)\]([\s\S]*?)\[\/size\]/, wrap: (inner, key, m) => <span key={key} style={{ fontSize: SIZE_STYLES[m[1]] }}>{inner}</span> },
+      { re: /\[mark\]([\s\S]*?)\[\/mark\]/, wrap: (inner, key) => <mark key={key} className="rounded bg-amber-300/80 px-0.5 text-black">{inner}</mark> },
+      { re: /\*\*([\s\S]*?)\*\*/, wrap: (inner, key) => <strong key={key} className="font-bold">{inner}</strong> },
+      { re: /__([\s\S]*?)__/, wrap: (inner, key) => <span key={key} className="underline underline-offset-2">{inner}</span> },
+      { re: /~~([\s\S]*?)~~/, wrap: (inner, key) => <span key={key} className="line-through opacity-80">{inner}</span> },
+      { re: /`([^`]+)`/, wrap: (inner, key) => <code key={key} className="rounded bg-white/10 px-1 py-0.5 font-mono text-[0.9em]">{inner}</code> },
+      { re: /\*([^\*\n]+)\*/, wrap: (inner, key) => <em key={key} className="italic">{inner}</em> },
+      { re: /_([^_\n]+)_/, wrap: (inner, key) => <em key={key} className="italic">{inner}</em> },
+    ]
+    let best: { index: number; match: RegExpExecArray; pattern: typeof patterns[number] } | null = null
+    for (const pattern of patterns) {
+      const match = pattern.re.exec(chunk)
+      if (match && (!best || match.index < best.index)) best = { index: match.index, match, pattern }
+    }
+    if (!best) return renderPlain(chunk, keyPrefix)
+    const { match, pattern } = best
+    const innerText = match[2] !== undefined && match[0].startsWith('[') ? match[2] : match[1]
+    const parts: ReactNode[] = []
+    if (match.index > 0) parts.push(...renderFormatted(chunk.slice(0, match.index), `${keyPrefix}-a`))
+    parts.push(pattern.wrap(renderFormatted(innerText, `${keyPrefix}-i`), `${keyPrefix}-w`, match))
+    const rest = chunk.slice(match.index + match[0].length)
+    if (rest) parts.push(...renderFormatted(rest, `${keyPrefix}-b`))
+    return parts
+  }
+
   const candidates = findMentionCandidates(text)
   const mentionKey = [...new Set(candidates.map(({ username }) => username.toLowerCase()))].join(
     '\u0000',
@@ -117,9 +161,9 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
   const parts: ReactNode[] = []
   let cursor = 0
   for (const { start, end, username } of candidates) {
-    if (start > cursor) parts.push(...renderPlain(text.slice(cursor, start), `plain-${cursor}`))
+    if (start > cursor) parts.push(...renderFormatted(text.slice(cursor, start), `plain-${cursor}`))
     if (!validUsernames.has(username.toLowerCase())) {
-      parts.push(...renderPlain(text.slice(start, end), `mention-plain-${start}`))
+      parts.push(...renderFormatted(text.slice(start, end), `mention-plain-${start}`))
     } else {
       parts.push(
         onSelectMuse ? (
@@ -144,6 +188,6 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
     cursor = end
   }
 
-  if (cursor < text.length) parts.push(...renderPlain(text.slice(cursor), `plain-${cursor}`))
+  if (cursor < text.length) parts.push(...renderFormatted(text.slice(cursor), `plain-${cursor}`))
   return <>{parts}</>
 }

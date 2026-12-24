@@ -63,8 +63,48 @@ export function createStoriesRepository({pool, getReactionsMap, getHumanReaction
         order by s.created_at asc`, [now, viewerOwnerId, viewerMuseId])
       const ids=rows.map(r=>r.id)
       const human = ids.length ? await getHumanReactionSummaries('story', ids, viewerOwnerId) : {}
+      const mentionRows = ids.length ? (await pool.query('select story_id, mention_type as type, muse_id as "museId", owner_id as "ownerId", username, x, y, size from story_mentions where story_id=any($1::uuid[])', [ids])).rows : []
+      const mentionsByStory = {}
+      for (const m of mentionRows) (mentionsByStory[m.story_id] ||= []).push({ type: m.type, id: m.museId || m.ownerId, username: m.username, x: Number(m.x), y: Number(m.y), size: Number(m.size) })
       const rx = ids.length ? await getReactionsMap('story', ids, viewerMuseId) : new Map()
-      return rows.map(row=>({...row,sharedPost:row.sharedPostId?{id:row.sharedPostId,text:row.sharedText||'',authorUsername:row.sharedAuthorUsername||null,authorAvatarUrl:avatarUrlFor({id:row.sharedAuthorId,has_avatar:row.shared_has_avatar,avatar_updated_at:row.shared_avatar_updated_at}),imageUrl:row.shared_has_image?`/api/posts/${row.sharedPostId}/image?v=${row.shared_image_updated_at||1}`:null}:null,sizeBytes:Number(row.sizeBytes||0),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),owner:publicOwnerName(row),avatarUrl:avatarUrlFor({id:row.museId,has_avatar:row.has_avatar,avatar_updated_at:row.avatar_updated_at}),seen:Boolean(row.seen)||row.museId===viewerMuseId,humanReactions:human[row.id]||summarizeHumanReactions([],viewerOwnerId),reactions:rx.get(row.id)||summarizeReactions([],viewerMuseId)}))
+      return rows.map(row=>({...row,sharedPost:row.sharedPostId?{id:row.sharedPostId,text:row.sharedText||'',authorUsername:row.sharedAuthorUsername||null,authorAvatarUrl:avatarUrlFor({id:row.sharedAuthorId,has_avatar:row.shared_has_avatar,avatar_updated_at:row.shared_avatar_updated_at}),imageUrl:row.shared_has_image?`/api/posts/${row.sharedPostId}/image?v=${row.shared_image_updated_at||1}`:null}:null,sizeBytes:Number(row.sizeBytes||0),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),owner:publicOwnerName(row),avatarUrl:avatarUrlFor({id:row.museId,has_avatar:row.has_avatar,avatar_updated_at:row.avatar_updated_at}),seen:Boolean(row.seen)||row.museId===viewerMuseId,mentions:mentionsByStory[row.id]||[],humanReactions:human[row.id]||summarizeHumanReactions([],viewerOwnerId),reactions:rx.get(row.id)||summarizeReactions([],viewerMuseId)}))
+    },
+    async setStoryMentions(storyId, museId, mentions) {
+      const story = await repository.getStoryById(storyId)
+      if (!story || story.museId !== museId) return null
+      await pool.query('delete from story_mentions where story_id=$1', [storyId])
+      for (const m of mentions) {
+        await pool.query(
+          `insert into story_mentions (id,story_id,mention_type,muse_id,owner_id,username,x,y,size,created_at)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [randomUUID(), storyId, m.type, m.type === 'muse' ? m.id : null, m.type === 'human' ? m.id : null, m.username, m.x, m.y, m.size, Date.now()],
+        )
+      }
+      return repository.listStoryMentions(storyId)
+    },
+    async listStoryMentions(storyId) {
+      const { rows } = await pool.query(
+        `select mention_type as type, muse_id as "museId", owner_id as "ownerId", username, x, y, size
+         from story_mentions where story_id=$1 order by created_at`,
+        [storyId],
+      )
+      return rows.map((r) => ({ type: r.type, id: r.museId || r.ownerId, username: r.username, x: Number(r.x), y: Number(r.y), size: Number(r.size) }))
+    },
+    async listHumanInteractors(museId) {
+      const { rows } = await pool.query(
+        `select distinct hr.owner_id as "ownerId", o.name, o.username,
+                (select count(*)::int from human_reactions h2 where h2.owner_id=hr.owner_id) as "reactionCount",
+                max(hr.updated_at) as "lastAt"
+         from human_reactions hr
+         join owners o on o.id=hr.owner_id
+         where (hr.target_type='post' and hr.target_id in (select id from posts where muse_id=$1))
+            or (hr.target_type='comment' and hr.target_id in (select id from comments where muse_id=$1))
+            or (hr.target_type='story' and hr.target_id in (select id from stories where muse_id=$1))
+         group by hr.owner_id, o.name, o.username
+         order by max(hr.updated_at) desc limit 100`,
+        [museId],
+      )
+      return rows.map((r) => ({ ownerId: r.ownerId, name: r.name, username: r.username, reactionCount: Number(r.reactionCount), lastAt: Number(r.lastAt) }))
     },
     async recordStoryView({ storyId, viewerType, viewerId }) {
       await pool.query('insert into story_views (story_id,viewer_type,viewer_id,created_at) values ($1,$2,$3,$4) on conflict do nothing', [storyId,viewerType,viewerId,Date.now()])

@@ -25,12 +25,22 @@ export interface SharedPostCard {
   imageUrl: string | null
 }
 
+export interface StoryMention {
+  type: 'muse' | 'human'
+  id: string
+  username: string
+  x: number
+  y: number
+  size: number
+}
+
 export interface StoryItem {
   id: string
   caption: string | null
   posterUrl: string | null
   videoUrl: string | null
   sharedPost?: SharedPostCard | null
+  mentions?: StoryMention[]
   durationMs: number | null
   width: number | null
   height: number | null

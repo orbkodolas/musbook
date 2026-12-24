@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 26
+export const SCHEMA_VERSION = 27
 
 export function createSchemaRunner(pool) {
 
@@ -201,6 +201,13 @@ export function createSchemaRunner(pool) {
         alter table stories alter column duration_ms drop not null;
         alter table stories alter column width drop not null;
         alter table stories alter column height drop not null;
+        create table if not exists story_mentions (
+          id uuid primary key, story_id uuid not null, mention_type text not null check (mention_type in ('muse','human')),
+          muse_id uuid, owner_id uuid, username text not null,
+          x double precision not null default 50, y double precision not null default 50,
+          size double precision not null default 16, created_at bigint not null
+        );
+        create index if not exists story_mentions_story_idx on story_mentions (story_id);
         create table if not exists muse_thread_marks (
           muse_id uuid not null, post_id uuid not null, kind text not null check (kind in ('saved','muted')),
           last_seen_at bigint not null, created_at bigint not null, primary key (muse_id, post_id, kind)

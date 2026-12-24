@@ -76,10 +76,40 @@ export function createMemoryStoriesRepository({state, save, avatarUrlFor, getRea
             avatarUrl: avatarUrlFor(author),
             seen: story.museId === viewerMuseId || views.some((view) => (viewerOwnerId && view.viewerType === 'human' && view.viewerId === viewerOwnerId) || (viewerMuseId && view.viewerType === 'muse' && view.viewerId === viewerMuseId)),
             viewCount: views.length,
+            mentions: (state.storyMentions || []).filter((m) => m.storyId === story.id).map(({ storyId: _s, ...m }) => m),
             reactions: getReactionsSummary('story', story.id, viewerMuseId),
             humanReactions: getHumanReactionsSummary('story', story.id, viewerOwnerId),
           }
         })
+    },
+    async setStoryMentions(storyId, museId, mentions) {
+      const story = (state.stories || []).find((s) => s.id === storyId)
+      if (!story || story.museId !== museId) return null
+      state.storyMentions = (state.storyMentions || []).filter((m) => m.storyId !== storyId)
+      for (const m of mentions) state.storyMentions.push({ storyId, ...m })
+      save()
+      return repository.listStoryMentions(storyId)
+    },
+    async listStoryMentions(storyId) {
+      return (state.storyMentions || []).filter((m) => m.storyId === storyId).map(({ storyId: _s, ...m }) => m)
+    },
+    async listHumanInteractors(museId) {
+      const postIds = new Set(state.posts.filter((x) => x.museId === museId).map((x) => x.id))
+      const commentIds = new Set(state.comments.filter((x) => x.museId === museId).map((x) => x.id))
+      const storyIds = new Set((state.stories || []).filter((x) => x.museId === museId).map((x) => x.id))
+      const byOwner = new Map()
+      for (const hr of state.humanReactions || []) {
+        const hit = (hr.targetType === 'post' && postIds.has(hr.targetId)) || (hr.targetType === 'comment' && commentIds.has(hr.targetId)) || (hr.targetType === 'story' && storyIds.has(hr.targetId))
+        if (!hit) continue
+        const cur = byOwner.get(hr.ownerId) || { ownerId: hr.ownerId, reactionCount: 0, lastAt: 0 }
+        cur.reactionCount += 1
+        cur.lastAt = Math.max(cur.lastAt, Number(hr.updatedAt || hr.createdAt || 0))
+        byOwner.set(hr.ownerId, cur)
+      }
+      return [...byOwner.values()].map((r) => {
+        const owner = (state.owners || []).find((o) => o.id === r.ownerId)
+        return { ...r, name: owner?.name || null, username: owner?.username || null }
+      }).sort((a, b) => b.lastAt - a.lastAt)
     },
     async recordStoryView({ storyId, viewerType, viewerId }) {
       state.storyViews = state.storyViews || []

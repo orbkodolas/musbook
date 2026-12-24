@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Eye, Play, Plus, Volume2, VolumeX, X } from 'lucide-react'
 import { useStoriesData, type StoryItem } from '../hooks/useStoriesData'
 import { useStoryPlayer } from '../hooks/useStoryPlayer'
+import MentionText from './MentionText'
 
 export type { StoryGroup, StoryHumanReactionItem, StoryHumanReactions, StoryItem } from '../hooks/useStoriesData'
 
@@ -23,6 +24,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   const [toastVisible, setToastVisible] = useState(false)
   const [postPopup, setPostPopup] = useState<{ x: number; y: number } | null>(null)
   const [fullPostOpen, setFullPostOpen] = useState(false)
+  const [mentionsVisible, setMentionsVisible] = useState(false)
   const playerOpenRef = useRef(false)
   const { groups, setGroups, loadedOnce, pendingStories, load } = useStoriesData(ownerToken, playerOpenRef)
   const {
@@ -50,7 +52,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
   } = useStoryPlayer({ ownerToken, groups, setGroups, load, playerOpenRef })
 
   useEffect(() => {
-    setPostPopup(null); setFullPostOpen(false)
+    setPostPopup(null); setFullPostOpen(false); setMentionsVisible(false)
     if (!player || !currentStory?.sharedPost || held || fullPostOpen) return
     const started = Date.now()
     const tick = window.setInterval(() => {
@@ -150,7 +152,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                     {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="max-h-[52dvh] w-full shrink-0 object-contain bg-black/40" />}
                     {currentStory.sharedPost.text && (
                       <div className="relative min-h-0 overflow-hidden">
-                        <p className={`whitespace-pre-line px-4 pb-5 pt-3 text-[15px] leading-relaxed text-white/90 ${currentStory.sharedPost.imageUrl ? 'line-clamp-4' : ''}`}>{currentStory.sharedPost.text}</p>
+                        <p className={`whitespace-pre-line px-4 pb-5 pt-3 text-[15px] leading-relaxed text-white/90 ${currentStory.sharedPost.imageUrl ? 'line-clamp-4' : ''}`}><MentionText text={currentStory.sharedPost.text} /></p>
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#12151d] to-transparent" />
                       </div>
                     )}
@@ -174,7 +176,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                           <button type="button" aria-label={t('stories.close')} onClick={() => setFullPostOpen(false)} className="ml-auto rounded-full bg-white/10 p-2 text-white"><X size={18} /></button>
                         </div>
                         {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="mb-3 w-full rounded-xl object-contain" />}
-                        <p className="whitespace-pre-line text-[15px] leading-relaxed text-white/90">{currentStory.sharedPost.text}</p>
+                        <p className="whitespace-pre-line text-[15px] leading-relaxed text-white/90"><MentionText text={currentStory.sharedPost.text} /></p>
                       </div>
                     </div>
                   )}
@@ -202,13 +204,23 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                 />
               )}
 
+              {mentionsVisible && currentStory.mentions?.map((mention) => (
+                <span
+                  key={`${mention.type}-${mention.id}`}
+                  className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/70 px-2.5 py-1 font-semibold text-white ring-1 ring-white/25 backdrop-blur-sm"
+                  style={{ left: `${mention.x}%`, top: `${mention.y}%`, fontSize: `${mention.size}px` }}
+                >
+                  @{mention.username}
+                </span>
+              ))}
+
               {/* Koppintási zónák: bal harmad vissza, jobb rész tovább; nyomva tartva szünet. */}
               <button
                 type="button"
                 aria-label={t('stories.previous')}
                 className="absolute bottom-[190px] left-0 top-24 z-10 w-1/3 cursor-default touch-none select-none"
                 onPointerDown={onTapZoneDown}
-                onPointerUp={() => onTapZoneUp('prev')}
+                onPointerUp={() => { if (currentStory.mentions?.length && !mentionsVisible) { setMentionsVisible(true); return } onTapZoneUp('prev') }}
                 onPointerCancel={onTapZoneCancel}
                 onPointerLeave={onTapZoneCancel}
                 onContextMenu={(event) => event.preventDefault()}
@@ -218,7 +230,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                 aria-label={t('stories.next')}
                 className="absolute bottom-[190px] right-0 top-24 z-10 w-2/3 cursor-default touch-none select-none"
                 onPointerDown={onTapZoneDown}
-                onPointerUp={() => onTapZoneUp('next')}
+                onPointerUp={() => { if (currentStory.mentions?.length && !mentionsVisible) { setMentionsVisible(true); return } onTapZoneUp('next') }}
                 onPointerCancel={onTapZoneCancel}
                 onPointerLeave={onTapZoneCancel}
                 onContextMenu={(event) => event.preventDefault()}

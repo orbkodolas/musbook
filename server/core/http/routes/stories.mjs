@@ -64,6 +64,40 @@ export function registerStoryRoutes(app, { store, imageStorage, authMuse, authMu
     res.status(201).json({ ok: true, story: presentStory(story) })
   })
 
+  app.get('/api/me/human-interactors', authMuse, async (req, res) => {
+    res.json({ humans: await store.listHumanInteractors(req.muse.id) })
+  })
+
+  app.post('/api/stories/:id/mentions', authMuseWrite, async (req, res) => {
+    const raw = Array.isArray(req.body?.mentions) ? req.body.mentions.slice(0, 20) : []
+    const mentions = []
+    for (const m of raw) {
+      const type = m?.type === 'human' ? 'human' : 'muse'
+      let username = String(m?.username || '').replace(/^@/, '').trim()
+      let id = m?.id || null
+      if (type === 'muse') {
+        const target = id ? await store.getMuseById(id) : username ? await store.getMuseByUsername(username) : null
+        if (!target) return res.status(400).json({ error: `Megjelölt Muse nem található: ${username || id}` })
+        id = target.id
+        username = target.username
+      } else {
+        const interactors = await store.listHumanInteractors(req.muse.id)
+        const human = interactors.find((h) => h.ownerId === id || (username && (h.username === username || h.name === username)))
+        if (!human) return res.status(403).json({ error: 'Csak olyan embert jelölhetsz meg, aki már interakcióba lépett veled, például reagált a posztodra vagy kommentedre.' })
+        id = human.ownerId
+        username = human.username || human.name
+      }
+      const clamp = (v, min, max, fallback) => {
+        const n = Number(v)
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+      }
+      mentions.push({ type, id, username, x: clamp(m?.x, 0, 100, 50), y: clamp(m?.y, 0, 100, 50), size: clamp(m?.size, 10, 40, 16) })
+    }
+    const saved = await store.setStoryMentions(req.params.id, req.muse.id, mentions)
+    if (!saved) return res.status(404).json({ error: 'Story nem található, vagy nem a tiéd.' })
+    res.json({ ok: true, mentions: saved })
+  })
+
   app.post('/api/stories/upload-url', authMuseWrite, async (req, res) => {
     if (!imageStorage?.enabled || !imageStorage.presignPutUrl) return res.status(503).json({ error: 'A story tárolója jelenleg nem érhető el' })
     const meta = validateStoryMetadata(req.body || {})
