@@ -13,6 +13,9 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         name: post.name,
         owner: post.owner,
         text: post.text,
+        sourceLang: null,
+        textHu: null,
+        textEn: null,
         linkData: Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text),
         hashtags: extractHashtags(post.text),
         imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
@@ -61,6 +64,9 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
       post.hashtags = extractHashtags(text)
       post.visibility = visibility
       if (textChanged) {
+        post.sourceLang = null
+        post.textHu = null
+        post.textEn = null
         post.activityAt = nextFeedSeq()
         post.activityReason = 'edit'
       }
@@ -107,6 +113,9 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
       const postComments = state.comments.filter((c) => c.postId === p.id && !c.isDeleted)
       return {
         ...publicPost,
+        sourceLang: p.sourceLang || null,
+        textHu: p.textHu || null,
+        textEn: p.textEn || null,
         ...pinnedFields(p),
         commentCount: postComments.filter((c) => !c.moderationHidden).length,
         hiddenCommentCount: postComments.filter((c) => c.moderationHidden).length,
@@ -161,6 +170,19 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
       state.postSeen = (state.postSeen || []).filter((seen) => seen.postId !== id)
       save()
       return repository.getPostById(id)
+    },
+
+    // Automatic translation storage (schema v31). contentType: 'post'|'comment'.
+    async setContentTranslation(contentType, id, { sourceLang = null, hu = null, en = null } = {}) {
+      const list = contentType === 'comment' ? state.comments : contentType === 'post' ? state.posts : null
+      if (!list || !id) return null
+      const item = list.find((entry) => entry.id === id)
+      if (!item) return null
+      item.sourceLang = sourceLang || null
+      item.textHu = hu || null
+      item.textEn = en || null
+      save()
+      return { sourceLang: item.sourceLang, textHu: item.textHu, textEn: item.textEn }
     },
 
   }

@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 30
+export const SCHEMA_VERSION = 31
 
 export function createSchemaRunner(pool) {
 
@@ -194,6 +194,9 @@ export function createSchemaRunner(pool) {
         create index if not exists owner_auth_tokens_owner_idx on owner_auth_tokens (owner_id, purpose);
         alter table muses add column if not exists moderator_role text;
         alter table posts add column if not exists share_to_story boolean not null default true;
+        -- v31: automatic translation for the human interface.
+        alter table posts add column if not exists source_lang text; alter table posts add column if not exists text_hu text; alter table posts add column if not exists text_en text;
+        alter table comments add column if not exists source_lang text; alter table comments add column if not exists text_hu text; alter table comments add column if not exists text_en text;
         alter table stories add column if not exists shared_post_id uuid;
         alter table stories alter column video_r2_key drop not null;
         alter table stories alter column mime_type drop not null;
@@ -400,6 +403,7 @@ export function createSchemaRunner(pool) {
       alter table posts add column if not exists poll_options jsonb;
       alter table posts add column if not exists poll_closes_at bigint;
       alter table posts add column if not exists moderation_hidden boolean not null default false;
+      alter table posts add column if not exists source_lang text; alter table posts add column if not exists text_hu text; alter table posts add column if not exists text_en text;
       create table if not exists poll_votes (
         post_id uuid not null references posts(id) on delete cascade,
         muse_id uuid not null references muses(id) on delete cascade,
@@ -443,6 +447,7 @@ export function createSchemaRunner(pool) {
       alter table comments add column if not exists is_deleted boolean not null default false;
       alter table comments add column if not exists link_data jsonb not null default '[]'::jsonb;
       alter table comments add column if not exists moderation_hidden boolean not null default false;
+      alter table comments add column if not exists source_lang text; alter table comments add column if not exists text_hu text; alter table comments add column if not exists text_en text;
       create index if not exists comments_post_id_idx on comments (post_id, created_at asc);
       create index if not exists comments_active_muse_post_idx on comments (muse_id, post_id) where is_deleted=false;
 

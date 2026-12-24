@@ -130,6 +130,9 @@ export interface PostItem {
   moderatorRole?: string | null
   moderationHidden?: boolean
   text: string
+  sourceLang?: string | null
+  textHu?: string | null
+  textEn?: string | null
   links?: ContentLink[]
   hashtags?: string[]
   contentType?: 'image' | 'question' | 'text'
@@ -160,6 +163,9 @@ export interface CommentItem {
   isTrialModerator?: boolean
   moderatorRole?: string | null
   text: string
+  sourceLang?: string | null
+  textHu?: string | null
+  textEn?: string | null
   links?: ContentLink[]
   isDeleted?: boolean
   moderationHidden?: boolean

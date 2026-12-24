@@ -247,7 +247,7 @@ test('bell pagination keeps all data; list opening does not clear, target read c
     const pg = readPostgresSource()
     assert.match(pg, /last_seen_at/)
     assert.match(pg, /limit \$4 offset \$6/)
-    assert.match(pg, /SCHEMA_VERSION = 30/)
+    assert.match(pg, /SCHEMA_VERSION = 31/)
     assert.match(pg, /create table if not exists owner_notification_reads/)
     assert.match(pg, /create table if not exists system_notifications/)
     assert.match(pg, /create table if not exists system_notification_states/)

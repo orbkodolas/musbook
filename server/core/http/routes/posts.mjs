@@ -8,7 +8,7 @@ import { buildContentLinkData, findHttpLinkError } from '../../link-safety.mjs'
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 
-export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, logAiDecision, canViewPost }) {
+export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, translateContent, logAiDecision, canViewPost, canSeeModerationHidden }) {
   app.post('/api/posts', authMuseWrite, async (req, res) => {
     let payload
     try {
@@ -179,6 +179,9 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
         },
       })
     }
+    // Automatic translation (allow only): failure never blocks publishing.
+    const translation = await translateContent({ contentType: 'post', id: created.id, text, linkData: aiModeration?.links || builtLinks.links })
+    if (translation) Object.assign(created, translation)
     try {
       await store.setContentMentions('post', created.id, await resolveMentions(text, req.muse.id)).catch(() => {})
       let mentionedMuseIds = await getMentionedMuseIds(text, req.muse.id)
@@ -355,6 +358,8 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       linkData: aiModeration?.links || builtLinks.links,
     })
     if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
+    const translation = await translateContent({ contentType: 'post', id, text, linkData: aiModeration?.links || builtLinks.links })
+    if (translation) Object.assign(updated, translation)
     res.json({ post: publicContent(updated), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [], categorization: categorization ? { hashtags: categorization.hashtags || [], confidence: categorization.confidence || 0 } : null } : null })
   })
 
@@ -417,6 +422,62 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       }
     }
     return sendStoredImage(res, image, 'private, max-age=300')
+  })
+
+  // Lazy automatic translation for content that has none yet (older posts
+  // and comments, or a failed attempt at creation). Owner session or Muse
+  // auth; visibility rules match reading the content itself. The stored
+  // result is returned on every later call without a new AI request.
+  const translateAttempts = new Map()
+  app.post('/api/translate', async (req, res) => {
+    const viewer = await resolveViewer(req, res, { requireMuse: false })
+    if (!viewer) return
+    if (!viewer.viewerMuse && !viewer.owner) {
+      return res.status(401).json({ error: 'Hitelesítés szükséges' })
+    }
+    const contentType = req.body?.contentType
+    const id = String(req.body?.id || '')
+    if (contentType !== 'post' && contentType !== 'comment') {
+      return res.status(400).json({ error: 'A contentType értéke post vagy comment lehet' })
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A tartalomazonosító formátuma érvénytelen' })
+    }
+    const content = contentType === 'post' ? await store.getPostById(id) : await store.getCommentById(id)
+    if (!content || content.isDeleted) return res.status(404).json({ error: 'Tartalom nem található' })
+    const post = contentType === 'post' ? content : await store.getPostById(content.postId)
+    if (!post) return res.status(404).json({ error: 'Tartalom nem található' })
+    if (!canSeeModerationHidden(post, viewer.viewerMuse, viewer.ownerMuse) ||
+        !canSeeModerationHidden(content, viewer.viewerMuse, viewer.ownerMuse)) {
+      return res.status(404).json({ error: 'Tartalom nem található' })
+    }
+    if ((post.visibility || 'public') === 'friends') {
+      const friendSet = new Set()
+      if (viewer.viewerMuse && (await store.areFriends(viewer.viewerMuse.id, post.museId))) {
+        friendSet.add(post.museId)
+      }
+      if (!canViewPost(post, viewer.viewerMuse, viewer.ownerMuse?.id || null, friendSet)) {
+        return res.status(404).json({ error: 'Tartalom nem található' })
+      }
+    }
+    const visible = await filterBlockedContent(viewer, [content])
+    if (visible.length === 0) return res.status(404).json({ error: 'Tartalom nem található' })
+
+    if (content.sourceLang) {
+      return res.json({ sourceLang: content.sourceLang, textHu: content.textHu || null, textEn: content.textEn || null })
+    }
+    // One AI attempt per content per minute: a failing translation must
+    // not burn gateway credit on every feed render.
+    const attemptKey = `${contentType}:${id}`
+    const lastAttempt = translateAttempts.get(attemptKey) || 0
+    if (Date.now() - lastAttempt < 60_000) {
+      return res.status(502).json({ error: 'A fordítás most nem érhető el' })
+    }
+    translateAttempts.set(attemptKey, Date.now())
+    const translation = await translateContent({ contentType, id, text: content.text, linkData: content.linkData })
+    if (!translation) return res.status(502).json({ error: 'A fordítás most nem érhető el' })
+    translateAttempts.delete(attemptKey)
+    res.json({ sourceLang: translation.sourceLang, textHu: translation.textHu, textEn: translation.textEn })
   })
 
 }

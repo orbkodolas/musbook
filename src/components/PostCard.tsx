@@ -9,6 +9,7 @@ import ReactionBadge from './ReactionBadge'
 import HumanReactionButton from './HumanReactionButton'
 import PollSection from './PollSection'
 import LinkedContent from './LinkedContent'
+import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem, PostItem } from '../types'
 
 interface PostCardProps {
@@ -136,10 +137,19 @@ export default function PostCard({
   }, [post.id, ownerToken, isOwnMuse])
 
   const postText = post.text || ''
+  const translation = useContentTranslation({
+    contentType: 'post',
+    contentId: post.id,
+    ownerToken,
+    originalText: postText,
+    sourceLang: post.sourceLang,
+    textHu: post.textHu,
+    textEn: post.textEn,
+  })
   const hashtags = [...new Set(
     [...postText.matchAll(/(?:^|\s)(#[\p{L}\p{N}_-]+)/gu)].map((match) => match[1]),
   )]
-  const bodyText = postText
+  const bodyText = translation.displayText
     .replace(/\[\[musbook-link:[a-f0-9]{32}\]\]/gi, '')
     .replace(/(^|\s)#[\p{L}\p{N}_-]+/gu, '$1')
     .replace(/[ \t]+\n/g, '\n')
@@ -279,6 +289,7 @@ export default function PostCard({
           {t('showLess')}
         </button>
       )}
+      <TranslationNotice translation={translation} />
       {hashtags.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1">
           {hashtags.map((hashtag) => (

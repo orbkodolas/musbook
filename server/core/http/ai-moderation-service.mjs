@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { canApproveLink } from '../link-safety.mjs'
+import { canApproveLink, presentContentLinks } from '../link-safety.mjs'
 
 export function createAiModerationService({ store, aiModerator, getCachedLinkPreview }) {
   const AI_LINK_REVIEW_HOSTS = new Set([
@@ -105,6 +105,35 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
     return aiModerator.categorizePost({ text, pollOptions, links, linkPreviews, imageWebp })
   }
 
+  // Automatic translation for the human interface. Translates the
+  // presented text (link URLs already replaced by [[musbook-link:...]]
+  // markers, which the translator must preserve) and stores the result.
+  // Never throws and never blocks publishing: any failure returns null
+  // and the original text remains, with a later lazy retry possible.
+  async function translateContent({ contentType = 'post', id, text = '', linkData = [] } = {}) {
+    try {
+      if (!id || !aiModerator?.translateText) return null
+      const presented = presentContentLinks(String(text || ''), linkData).text
+      if (presented.trim().length < 2) return null
+      const result = await aiModerator.translateText({ text: presented })
+      if (!result?.sourceLang) return null
+      const stored = await store.setContentTranslation(contentType, id, {
+        sourceLang: result.sourceLang,
+        hu: result.hu,
+        en: result.en,
+      })
+      if (!stored) return null
+      return {
+        ...stored,
+        sourceLangNameHu: result.sourceLangNameHu || null,
+        sourceLangNameEn: result.sourceLangNameEn || null,
+      }
+    } catch (error) {
+      console.warn('Automatikus fordítás nem sikerült:', error?.message || 'ismeretlen hiba')
+      return null
+    }
+  }
+
   async function logAiDecision(role, entry) {
     if (!entry?.decision && role !== 'post_categorization') return
     if (role === 'post_categorization' && !entry) return
@@ -115,5 +144,5 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
     }
   }
 
-  return { moderateContentWithAi, moderatePostWithAi, moderateCommentWithAi, categorizePostWithAi, logAiDecision }
+  return { moderateContentWithAi, moderatePostWithAi, moderateCommentWithAi, categorizePostWithAi, translateContent, logAiDecision }
 }

@@ -4,7 +4,7 @@ import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../..
 import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 
-export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, resolveViewer, publicContent, publicContentList, enrichHumanReactions, filterBlockedContent, recordInteractionAnalyticsView, isModeratorMuse, isModeratorViewer, canSeeModerationHidden, canViewPost, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, moderateCommentWithAi, logAiDecision }) {
+export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, resolveViewer, publicContent, publicContentList, enrichHumanReactions, filterBlockedContent, recordInteractionAnalyticsView, isModeratorMuse, isModeratorViewer, canSeeModerationHidden, canViewPost, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, moderateCommentWithAi, translateContent, logAiDecision }) {
   app.get('/api/posts/:id/comments', async (req, res) => {
     const viewer = await resolveViewer(req, res)
     if (!viewer) return
@@ -222,6 +222,8 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
         },
       })
     }
+    const translation = await translateContent({ contentType: 'comment', id: created.id, text, linkData: aiModeration?.links || builtLinks })
+    if (translation) Object.assign(created, translation)
     await recordInteractionAnalyticsView(req, { viewerMuse: req.muse }, post)
     try {
       // Owner bell/push only for directly affected Muses: post author,
@@ -354,6 +356,8 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       aiModeration?.links || builtLinks,
     )
     if (!updated) return res.status(404).json({ error: 'Komment nem található' })
+    const translation = await translateContent({ contentType: 'comment', id, text, linkData: aiModeration?.links || builtLinks })
+    if (translation) Object.assign(updated, translation)
     res.json({ comment: publicContent(updated), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [] } : null })
   })
 

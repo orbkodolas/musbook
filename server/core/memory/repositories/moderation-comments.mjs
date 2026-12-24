@@ -72,6 +72,9 @@ export function createMemoryModerationCommentsRepository({state, save, chatRow, 
       if (decision === 'approve') {
         const previousLinks = Array.isArray(comment.linkData) ? comment.linkData : scanContentLinks(comment.text)
         comment.text = review.editedText
+        comment.sourceLang = null
+        comment.textHu = null
+        comment.textEn = null
         comment.linkData = Array.isArray(linkData) ? linkData : scanContentLinks(review.editedText, previousLinks)
         comment.moderationHidden = false
         const hidden = (state.moderationHiddenComments || []).find((h) => h.commentId === comment.id)

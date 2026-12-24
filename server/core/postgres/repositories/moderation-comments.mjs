@@ -107,7 +107,7 @@ export function createModerationCommentsRepository({ pool, insertChatRow }) {
         if (decision === 'approve') {
           const nextLinkData = Array.isArray(linkData) ? linkData : scanContentLinks(review.editedText, comment.linkData)
           await client.query(
-            'update comments set text=$2, link_data=$3::jsonb, moderation_hidden=false where id=$1',
+            'update comments set text=$2, link_data=$3::jsonb, moderation_hidden=false, source_lang=null, text_hu=null, text_en=null where id=$1',
             [comment.id, review.editedText, JSON.stringify(nextLinkData)])
           await client.query("update moderation_hidden_comments set status='approved' where comment_id=$1", [comment.id])
         } else if (chat) {

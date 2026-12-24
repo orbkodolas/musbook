@@ -104,6 +104,9 @@ export function createMemoryModerationPostsRepository({state, save, nextFeedSeq,
       if (decision === 'approve') {
         const previousLinks = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
         post.text = review.editedText
+        post.sourceLang = null
+        post.textHu = null
+        post.textEn = null
         post.visibility = review.visibility
         post.linkData = Array.isArray(linkData)
           ? linkData

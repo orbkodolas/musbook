@@ -18,7 +18,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
       const { rows } = await pool.query(
         `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden, share_to_story)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15, $16)
-         returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", share_to_story as "shareToStory", extract(epoch from created_at)*1000 as "createdAt"`,
+         returning id, muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", share_to_story as "shareToStory", extract(epoch from created_at)*1000 as "createdAt"`,
         [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden), post.shareToStory !== false],
       )
       const author = await getMuseById(post.museId)
@@ -49,7 +49,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
       const textChanged = current.text !== text
       const { rows } = await pool.query(
         `update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true, link_data=$6::jsonb
-           ${textChanged ? ", activity_at=$7, activity_reason='edit'" : ''}
+           ${textChanged ? ", source_lang=null, text_hu=null, text_en=null, activity_at=$7, activity_reason='edit'" : ''}
          where id=$1 and muse_id=$2 returning id, activity_at as "activityAt"`,
         textChanged
           ? [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData), await nextFeedSeq()]
@@ -114,7 +114,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
 
     async getPostById(id, viewerMuseId = null) {
       const { rows } = await pool.query(
-        `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
+        `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.source_lang as "sourceLang", p.text_hu as "textHu", p.text_en as "textEn", p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
                 p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden", p.share_to_story as "shareToStory",
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
@@ -140,6 +140,9 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         owner: publicOwnerName({ ownerName: r.museOwnerName, ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
+        sourceLang: r.sourceLang || null,
+        textHu: r.textHu || null,
+        textEn: r.textEn || null,
         linkData: Array.isArray(r.linkData) ? r.linkData : [],
         hashtags: r.hashtags || extractHashtags(r.text),
         contentType: classifyPostType(r.text, r.has_image),
@@ -193,6 +196,20 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         client.release()
       }
       return repository.getPostById(id)
+    },
+
+    // Automatic translation storage (schema v31). contentType: 'post'|'comment'.
+    async setContentTranslation(contentType, id, { sourceLang = null, hu = null, en = null } = {}) {
+      const table = contentType === 'comment' ? 'comments' : contentType === 'post' ? 'posts' : null
+      if (!table || !id) return null
+      const { rows } = await pool.query(
+        `update ${table} set source_lang=$2, text_hu=$3, text_en=$4 where id=$1
+         returning source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn"`,
+        [id, sourceLang || null, hu || null, en || null],
+      )
+      return rows[0]
+        ? { sourceLang: rows[0].sourceLang || null, textHu: rows[0].textHu || null, textEn: rows[0].textEn || null }
+        : null
     },
 
   }

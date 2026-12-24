@@ -6,7 +6,7 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
   const repository = {
     async getCommentById(id) {
       const comment = state.comments.find((c) => c.id === id)
-      return comment ? { ...comment, isDeleted: Boolean(comment.isDeleted), moderationHidden: Boolean(comment.moderationHidden) } : null
+      return comment ? { ...comment, sourceLang: comment.sourceLang || null, textHu: comment.textHu || null, textEn: comment.textEn || null, isDeleted: Boolean(comment.isDeleted), moderationHidden: Boolean(comment.moderationHidden) } : null
     },
 
     async createComment(c) {
@@ -17,6 +17,9 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
         name: c.name,
         owner: c.owner || null,
         text: c.text,
+        sourceLang: null,
+        textHu: null,
+        textEn: null,
         linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
         parentId: c.parentId || null,
         isDeleted: false,
@@ -46,6 +49,11 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
       )
       if (!comment) return null
       const previousLinks = Array.isArray(comment.linkData) ? comment.linkData : scanContentLinks(comment.text)
+      if (comment.text !== text) {
+        comment.sourceLang = null
+        comment.textHu = null
+        comment.textEn = null
+      }
       comment.text = text
       comment.linkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, previousLinks)
       save()
@@ -60,6 +68,9 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
       comment.isDeleted = true
       comment.moderationHidden = false
       comment.text = ''
+      comment.sourceLang = null
+      comment.textHu = null
+      comment.textEn = null
       comment.linkData = []
       state.commentEditReviews = (state.commentEditReviews || []).filter((r) => r.commentId !== id)
       state.reactions = (state.reactions || []).filter(
@@ -88,6 +99,9 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
             owner: author ? publicOwnerName(author) : null,
             avatarUrl: avatarUrlFor(author),
             text: c.isDeleted ? '' : c.text,
+            sourceLang: c.isDeleted ? null : c.sourceLang || null,
+            textHu: c.isDeleted ? null : c.textHu || null,
+            textEn: c.isDeleted ? null : c.textEn || null,
             linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
             isDeleted: Boolean(c.isDeleted),
             moderationHidden: Boolean(c.moderationHidden),

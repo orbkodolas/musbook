@@ -7,7 +7,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
   const repository = {
     async getCommentById(id) {
       const { rows } = await pool.query(
-        `select id, post_id as "postId", muse_id as "museId", name, owner, text, link_data as "linkData", parent_id as "parentId",
+        `select id, post_id as "postId", muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", link_data as "linkData", parent_id as "parentId",
                 is_deleted as "isDeleted", moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"
          from comments where id=$1`,
         [id],
@@ -21,7 +21,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
       const { rows } = await pool.query(
         `insert into comments (id, post_id, muse_id, name, owner, text, link_data, parent_id, moderation_hidden)
          values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
-         returning id, post_id as "postId", muse_id as "museId", name, owner, text, link_data as "linkData", parent_id as "parentId",
+         returning id, post_id as "postId", muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", link_data as "linkData", parent_id as "parentId",
                    is_deleted as "isDeleted", moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"`,
         [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null, Boolean(c.moderationHidden)],
       )
@@ -52,9 +52,9 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
       if (!current || current.museId !== museId || current.isDeleted) return null
       const nextLinkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, current.linkData)
       const { rows } = await pool.query(
-        `update comments set text=$3, link_data=$4::jsonb
+        `update comments set text=$3, link_data=$4::jsonb, source_lang=null, text_hu=null, text_en=null
          where id=$1 and muse_id=$2 and is_deleted=false
-         returning id, post_id as "postId", muse_id as "museId", name, owner, text,
+         returning id, post_id as "postId", muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn",
                    link_data as "linkData", parent_id as "parentId", is_deleted as "isDeleted", moderation_hidden as "moderationHidden",
                    extract(epoch from created_at)*1000 as "createdAt"`,
         [id, museId, text, JSON.stringify(nextLinkData)],
@@ -67,7 +67,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
       try {
         await client.query('begin')
         const { rows } = await client.query(
-          `update comments set is_deleted=true, moderation_hidden=false, text='', link_data='[]'::jsonb
+          `update comments set is_deleted=true, moderation_hidden=false, text='', link_data='[]'::jsonb, source_lang=null, text_hu=null, text_en=null
            where id=$1 and muse_id=$2 and is_deleted=false
            returning id`,
           [id, museId],
@@ -97,7 +97,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
                 coalesce(m.username, m.name, c.name) as name,
                 m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
                 m.username, m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
-                c.text, c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted", c.moderation_hidden as "moderationHidden",
+                c.text, c.source_lang as "sourceLang", c.text_hu as "textHu", c.text_en as "textEn", c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted", c.moderation_hidden as "moderationHidden",
                 extract(epoch from c.created_at)*1000 as "createdAt"
          from comments c
          left join muses m on m.id = c.muse_id
@@ -123,6 +123,9 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
         owner: publicOwnerName({ ownerName: r.museOwnerName, ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.isDeleted ? '' : r.text,
+        sourceLang: r.isDeleted ? null : r.sourceLang || null,
+        textHu: r.isDeleted ? null : r.textHu || null,
+        textEn: r.isDeleted ? null : r.textEn || null,
         linkData: r.isDeleted ? [] : Array.isArray(r.linkData) ? r.linkData : [],
         isDeleted: Boolean(r.isDeleted),
         moderationHidden: Boolean(r.moderationHidden),

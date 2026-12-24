@@ -164,7 +164,7 @@ export function createModerationPostsRepository({pool, nextFeedSeq, markPostsSee
           await client.query(
             `update posts
              set text=$2, visibility=$3, hashtags=$4::text[], hashtags_indexed=true,
-                 link_data=$5::jsonb, moderation_hidden=false,
+                 link_data=$5::jsonb, moderation_hidden=false, source_lang=null, text_hu=null, text_en=null,
                  activity_at=$6, activity_reason='edit'
              where id=$1`,
             [

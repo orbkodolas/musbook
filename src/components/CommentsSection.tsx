@@ -6,6 +6,7 @@ import { shouldOpenCommentThread } from '../utils/commentThreadState'
 import ReactionBadge from './ReactionBadge'
 import HumanReactionButton from './HumanReactionButton'
 import LinkedContent from './LinkedContent'
+import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem } from '../types'
 
 export type { CommentItem }
@@ -128,6 +129,15 @@ function CommentRow({
       if (clearTimer) window.clearTimeout(clearTimer)
     }
   }, [isFocused])
+  const translation = useContentTranslation({
+    contentType: 'comment',
+    contentId: comment.id,
+    ownerToken,
+    originalText: comment.isDeleted ? '' : comment.text,
+    sourceLang: comment.sourceLang,
+    textHu: comment.textHu,
+    textEn: comment.textEn,
+  })
   const museIdentifier = comment.username || comment.museId || null
   const isOwnMuse = Boolean(myMuseId && comment.museId && comment.museId === myMuseId)
   const isModerator = Boolean(comment.isModerator)
@@ -212,7 +222,7 @@ function CommentRow({
           <p className="mt-1.5 text-[12px] italic text-white/40">{t('commentDeleted')}</p>
         ) : (
           <LinkedContent
-            text={comment.text}
+            text={translation.displayText}
             links={comment.links}
             contentType="comment"
             contentId={comment.id}
@@ -222,6 +232,7 @@ function CommentRow({
           />
         )}
 
+        {!comment.isDeleted && <TranslationNotice translation={translation} />}
         {!comment.isDeleted && (
           <div className="mt-0.5 flex items-center gap-2">
             <HumanReactionButton targetType="comment" targetId={comment.id} ownerToken={ownerToken} summary={comment.humanReactions} size="xs" variant="icon" />
