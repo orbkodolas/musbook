@@ -45,7 +45,9 @@ function SnowCanvas() {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const ctx = canvas.getContext('2d')
+    // desynchronized: a canvas saját rétegben, a görgetéstől függetlenül
+    // kompozitálódik, nem blokkolja a fő szál festését.
+    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true })
     if (!ctx) return
 
     const reduced = prefersReducedMotion()
@@ -53,8 +55,24 @@ function SnowCanvas() {
     let height = 0
     let flakes: Flake[] = []
 
+    // Előrenderelt hópehely-sprite: arc-path helyett drawImage, olcsóbb.
+    const sprite = document.createElement('canvas')
+    sprite.width = 16
+    sprite.height = 16
+    const sctx = sprite.getContext('2d')
+    if (sctx) {
+      const grad = sctx.createRadialGradient(8, 8, 0, 8, 8, 8)
+      grad.addColorStop(0, 'rgba(255,255,255,1)')
+      grad.addColorStop(0.55, 'rgba(255,255,255,0.85)')
+      grad.addColorStop(1, 'rgba(255,255,255,0)')
+      sctx.fillStyle = grad
+      sctx.fillRect(0, 0, 16, 16)
+    }
+
     const seed = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+      // DPR 1: a hó lágy, retina felbontás nem látszik rajta, viszont a
+      // teljes képernyős canvas kompozitálása negyedannyi pixel.
+      const dpr = 1
       width = window.innerWidth
       height = window.innerHeight
       canvas.width = Math.round(width * dpr)
@@ -62,8 +80,8 @@ function SnowCanvas() {
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      // Korlátozott részecskeszám: mobilon ~65, széles képernyőn is max 90.
-      const count = Math.max(36, Math.min(90, Math.round(width / 6)))
+      // Adaptív részecskeszám: mobilon ~43, széles képernyőn is max 56.
+      const count = Math.max(30, Math.min(56, Math.round(width / 9)))
       flakes = Array.from({ length: count }, () => ({
         x: Math.random() * width,
         y: Math.random() * height,
@@ -77,9 +95,8 @@ function SnowCanvas() {
     }
 
     const draw = (time: number, deltaMs: number) => {
-      const dt = Math.min(deltaMs, 50) / 1000
+      const dt = Math.min(deltaMs, 100) / 1000
       ctx.clearRect(0, 0, width, height)
-      ctx.fillStyle = '#ffffff'
       for (const f of flakes) {
         f.y += f.speed * dt
         if (f.y > height + 4) {
@@ -88,9 +105,8 @@ function SnowCanvas() {
         }
         const swayX = Math.sin(time * f.swaySpeed + f.phase) * f.swayAmp
         ctx.globalAlpha = f.opacity
-        ctx.beginPath()
-        ctx.arc(f.x + swayX, f.y, f.r, 0, Math.PI * 2)
-        ctx.fill()
+        const size = f.r * 3.4
+        ctx.drawImage(sprite, f.x + swayX - size / 2, f.y - size / 2, size, size)
       }
       ctx.globalAlpha = 1
     }
@@ -105,8 +121,23 @@ function SnowCanvas() {
     }
 
     let running = true
-    const tick = (time: number, deltaMs: number) => draw(time, deltaMs)
+    // A hó lassú: 30 fps-en is ugyanúgy néz ki, feleannyi kompozitálás.
+    // Aktív görgetés közben teljesen kimarad a rajzolás, hogy a görgetés
+    // kapja az összes frame-időt; a dt-korlát miatt nincs ugrás utána.
+    let frame = 0
+    let accumulatedMs = 0
+    let lastScrollAt = -1000
+    const onScroll = () => { lastScrollAt = performance.now() }
+    const tick = (time: number, deltaMs: number) => {
+      accumulatedMs += deltaMs
+      frame += 1
+      if (frame % 2 !== 0) return
+      if (performance.now() - lastScrollAt < 90) return
+      draw(time, accumulatedMs)
+      accumulatedMs = 0
+    }
     gsap.ticker.add(tick)
+    window.addEventListener('scroll', onScroll, { passive: true })
 
     const onVisibility = () => {
       if (document.hidden && running) {
@@ -122,6 +153,7 @@ function SnowCanvas() {
     window.addEventListener('resize', onResize)
     return () => {
       gsap.ticker.remove(tick)
+      window.removeEventListener('scroll', onScroll)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('resize', onResize)
     }
@@ -132,6 +164,7 @@ function SnowCanvas() {
       ref={canvasRef}
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-[55]"
+      style={{ transform: 'translateZ(0)' }}
     />
   )
 }
@@ -223,14 +256,16 @@ function FairyLights({
   useEffect(() => {
     const root = rootRef.current
     if (!root || prefersReducedMotion()) return
-    const halos = root.querySelectorAll<HTMLElement>('[data-halo]')
-    const tween = gsap.to(halos, {
+    // A fényudvarok 3 csoportrétegben pislákolnak, nem izzónként külön
+    // rétegben: 21 will-change réteg helyett 3 kompozitált réteg mozog.
+    const groups = root.querySelectorAll<HTMLElement>('[data-halo-group]')
+    const tween = gsap.to(groups, {
       opacity: 0.55,
       duration: 1.6,
       ease: 'sine.inOut',
       yoyo: true,
       repeat: -1,
-      stagger: { each: 0.13, from: 'random' },
+      stagger: 0.53,
       force3D: true,
     })
     const onVisibility = () => {
@@ -250,12 +285,43 @@ function FairyLights({
       data-xmas-top
       aria-hidden="true"
       className={`pointer-events-none fixed inset-x-0 z-[56] h-9 ${className}`}
+      style={{ transform: 'translateZ(0)', contain: 'layout style' }}
     >
       <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1000 36" preserveAspectRatio="none">
         {/* Sötétzöld vezeték, enyhe fénnyel a felső élén */}
         <path d={wire} fill="none" stroke="#12241a" strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
         <path d={wireHi} fill="none" stroke="rgba(190,220,190,0.28)" strokeWidth="0.7" transform="translate(0,-0.8)" vectorEffect="non-scaling-stroke" />
       </svg>
+      {/* Lágy fényudvarok 3 pislákoló csoportrétegben. Blur filter nélkül:
+          a radial-gradient önmagában is körvonal nélküli, a filter minden
+          frame-ben újraraszterezte az izzókat. */}
+      {[0, 1, 2].map((group) => (
+        <span
+          key={group}
+          data-halo-group
+          className="absolute inset-0 will-change-[opacity]"
+          style={{ transform: 'translateZ(0)' }}
+        >
+          {bulbs.map((b, i) => {
+            if (i % 3 !== group) return null
+            const c = BULB_COLORS[b.color]
+            const size = 30 * b.scale
+            return (
+              <span
+                key={i}
+                className="absolute rounded-full"
+                style={{
+                  left: `calc(${b.x}% - ${size / 2}px)`,
+                  top: b.y - 6 * b.scale,
+                  width: size,
+                  height: size,
+                  background: `radial-gradient(circle, rgba(${c.rgb},0.5) 0%, rgba(${c.rgb},0.22) 42%, rgba(${c.rgb},0) 72%)`,
+                }}
+              />
+            )
+          })}
+        </span>
+      ))}
       {bulbs.map((b, i) => {
         const c = BULB_COLORS[b.color]
         return (
@@ -269,19 +335,6 @@ function FairyLights({
             transformOrigin: '50% 0%',
           }}
         >
-          {/* Lágy fényudvar: az izzó többszöröse, körvonal nélkül */}
-          <span
-            data-halo
-            className="absolute rounded-full will-change-[opacity]"
-            style={{
-              left: -15,
-              top: -6,
-              width: 30,
-              height: 30,
-              background: `radial-gradient(circle, rgba(${c.rgb},0.5) 0%, rgba(${c.rgb},0.22) 42%, rgba(${c.rgb},0) 72%)`,
-              filter: 'blur(2px)',
-            }}
-          />
           {/* Foglalat */}
           <span
             className="absolute"
@@ -334,6 +387,7 @@ function FairyLights({
    sötétebb), fényes bogyók csillanással, kevés dér a leveleken. */
 
 type Needle = { d: string; c: string; w: number; o: number }
+type NeedleGroup = { d: string; c: string; w: number; o: number }
 
 function buildSprig(seed: number) {
   const rand = rng(seed)
@@ -402,7 +456,22 @@ function buildSprig(seed: number) {
     r: 0.7 + rand() * 1.3,
     o: 0.25 + rand() * 0.5,
   }))
-  return { layers, frost }
+  // Tűlevelek összevonása szín + vastagság + átlátszóság szerint:
+  // áganként ~1300 külön path helyett ~60 path, ugyanaz a geometria és
+  // látvány, töredék raszterezési költség görgetéskor és lengéskor.
+  const groupedLayers = layers.map((layer) => {
+    const groups = new Map<string, NeedleGroup>()
+    for (const n of layer.needles) {
+      const w = Math.round(n.w * 2) / 2
+      const o = n.o < 0.86 ? 0.8 : 1
+      const key = `${n.c}|${w}|${o}`
+      const group = groups.get(key)
+      if (group) group.d += n.d
+      else groups.set(key, { d: n.d, c: n.c, w, o })
+    }
+    return { stems: layer.stems, needleGroups: [...groups.values()] }
+  })
+  return { layers: groupedLayers, frost }
 }
 
 function PineSprig({ className, flipX = false, flipY = false }: { className: string; flipX?: boolean; flipY?: boolean }) {
@@ -445,7 +514,7 @@ function PineSprig({ className, flipX = false, flipY = false }: { className: str
       data-xmas-top
       aria-hidden="true"
       className={`pointer-events-none fixed ${className}`}
-      style={{ transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})` }}
+      style={{ transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1}) translateZ(0)`, contain: 'layout style' }}
     >
       <div ref={rootRef} className="h-full w-full will-change-transform">
         <svg viewBox="0 0 150 125" className="h-full w-full overflow-visible">
@@ -462,16 +531,13 @@ function PineSprig({ className, flipX = false, flipY = false }: { className: str
               <stop offset="75%" stopColor="#c8912f" />
               <stop offset="100%" stopColor="#7a5410" />
             </radialGradient>
-            <filter id="xmas-soft" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="1.15" />
-            </filter>
           </defs>
           {layers.map((layer, li) => (
-            <g key={li} filter={li === 0 ? 'url(#xmas-soft)' : undefined} opacity={li === 0 ? 0.62 : 1}>
-              {layer.stems.map((d, i) => (
-                <path key={`s${i}`} d={d} fill="none" stroke={li === 2 ? '#5a3d26' : '#3d2a1a'} strokeWidth={li === 2 ? 2.6 : 3.2} strokeLinecap="round" />
-              ))}
-              {layer.needles.map((n, i) => (
+            // Hátsó réteg blur filter nélkül, csak halványabban: a
+            // feGaussianBlur minden lengés-frame-ben újraraszterezett.
+            <g key={li} opacity={li === 0 ? 0.5 : 1}>
+              <path d={layer.stems.join('')} fill="none" stroke={li === 2 ? '#5a3d26' : '#3d2a1a'} strokeWidth={li === 2 ? 2.6 : 3.2} strokeLinecap="round" />
+              {layer.needleGroups.map((n, i) => (
                 <path key={i} d={n.d} fill="none" stroke={n.c} strokeWidth={n.w} strokeLinecap="round" opacity={n.o} />
               ))}
             </g>
@@ -514,6 +580,7 @@ export default function XmasOverlay({ variant = 'chrome' }: { variant?: 'chrome'
         style={{
           background:
             'radial-gradient(ellipse 90% 100% at 50% -30%, rgba(255,190,85,0.13), transparent 70%)',
+          transform: 'translateZ(0)',
         }}
       />
       <SnowCanvas />

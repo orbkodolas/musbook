@@ -20,6 +20,8 @@ export function useHideBarsOnFeedScroll({
     if (!nav) return
     let anchorY = window.scrollY
     let direction = 0
+    // Cache-elt xmas elemek: kapcsoláskor nincs DOM-keresés görgetés közben.
+    const xmasTop = document.querySelectorAll('[data-xmas-top]')
     const ignoreScrollUntil = window.performance.now() + 900
 
     const setVisible = (visible: boolean) => {
@@ -41,7 +43,6 @@ export function useHideBarsOnFeedScroll({
       }
       // Xmas réteg: fejléc nélkül a fejléc helyére (felső 56px sávba)
       // húzódik animálva, hogy ne üljön rá a feed tartalmára.
-      const xmasTop = document.querySelectorAll('[data-xmas-top]')
       if (xmasTop.length) {
         gsap.to(xmasTop, {
           y: visible ? 0 : -54,
@@ -57,7 +58,7 @@ export function useHideBarsOnFeedScroll({
     bottomNavVisibleRef.current = true
     gsap.set(nav, { yPercent: 0 })
     if (header) gsap.set(header, { yPercent: 0 })
-    gsap.set(document.querySelectorAll('[data-xmas-top]'), { y: 0 })
+    gsap.set(xmasTop, { y: 0 })
 
     // Header and bottom navigation hide on scroll only in the feed.
     // Every other screen keeps both bars visible.
@@ -96,7 +97,7 @@ export function useHideBarsOnFeedScroll({
       window.removeEventListener('scroll', onScroll)
       gsap.killTweensOf(nav)
       if (header) gsap.killTweensOf(header)
-      gsap.killTweensOf(document.querySelectorAll('[data-xmas-top]'))
+      gsap.killTweensOf(xmasTop)
     }
   }, [tab, ownerSession, setFeedSortMenuOpen])
 
