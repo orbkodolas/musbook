@@ -657,7 +657,7 @@ type LightPlayback = {
   pauses?: (number | null)[]
   letters?: { i: number; pauseBeforeMs?: number; holdMs?: number; intensity?: number }[]
   intro?: 'chaos' | 'wave' | 'pulse' | 'sweep' | 'flicker' | 'none'
-  outro?: 'fade' | 'sweep' | 'pulse' | 'wave' | 'none'
+  outro?: 'fade' | 'erratic' | 'frenzy' | 'sweep' | 'pulse' | 'wave' | 'none'
   holdMs?: number
 }
 type LightMessage = { id: string; text: string; playback?: LightPlayback | null }
@@ -895,7 +895,46 @@ function LightMessageShow({
       await wait((pb.holdMs ?? 2200) / 1000)
       if (cancelled) return
       const outro = pb.outro ?? 'fade'
-      if (outro === 'sweep') {
+      if (outro === 'erratic' || outro === 'frenzy') {
+        // Stranger Things RUN-jelenet: nem rendezett sweep, hanem minden
+        // izzó egyszerre megbolondul, a fény szabálytalanul vibrál
+        // bennük, teljesen random fényerő-ugrálással, majd kialszik.
+        await Promise.all([
+          ...inners.map((el) => to(el, {
+            opacity: () => (Math.random() < 0.22 ? 0.02 + Math.random() * 0.1 : 0.35 + Math.random() * 0.65),
+            scale: () => 0.85 + Math.random() * 0.7,
+            duration: () => 0.03 + Math.random() * 0.055,
+            repeat: 22, repeatRefresh: true, ease: 'none',
+            delay: Math.random() * 0.05,
+          })),
+          ...halos.map((el) => to(el, {
+            opacity: () => (Math.random() < 0.25 ? 0 : 0.25 + Math.random() * 0.75),
+            scale: () => 0.8 + Math.random() * 0.95,
+            duration: () => 0.035 + Math.random() * 0.06,
+            repeat: 20, repeatRefresh: true, ease: 'none',
+            delay: Math.random() * 0.05,
+          })),
+          ...letters.map((el) => to(el, {
+            opacity: () => 0.25 + Math.random() * 0.75,
+            scale: () => 1 + Math.random() * 0.3,
+            duration: () => 0.04 + Math.random() * 0.06,
+            repeat: 18, repeatRefresh: true, ease: 'none',
+            delay: Math.random() * 0.05,
+          })),
+        ])
+        if (cancelled) return
+        // Utolsó felvillanás, aztán minden izzó kialszik.
+        await Promise.all([
+          to(inners, { opacity: 1, scale: 1.45, duration: 0.07, ease: 'none', stagger: { each: 0.006, from: 'random' } }),
+          to(halos, { opacity: 1, scale: 1.7, duration: 0.07, ease: 'none', stagger: { each: 0.006, from: 'random' } }),
+        ])
+        if (cancelled) return
+        await Promise.all([
+          to(inners, { opacity: 0.03, scale: 0.9, duration: 0.09, ease: 'power3.out', stagger: { each: 0.008, from: 'random' } }),
+          to(halos, { opacity: 0, scale: 0.85, duration: 0.09, ease: 'power3.out', stagger: { each: 0.008, from: 'random' } }),
+          to(letters, { opacity: 0.18, duration: 0.14, ease: 'power2.out' }),
+        ])
+      } else if (outro === 'sweep') {
         // Fény suhan végig az izzókon balról jobbra, aztán vissza.
         await Promise.all([
           to(inners, { opacity: 1, scale: 1.5, duration: 0.1, ease: 'power3.out', yoyo: true, repeat: 1, stagger: { each: 0.016, from: 'start' } }),

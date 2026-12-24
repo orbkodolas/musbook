@@ -4,7 +4,7 @@
 // változatlanul működik (playback: null = alap koreográfia).
 export const LIGHT_CURVES = ['steady', 'accelerate', 'decelerate', 'dramatic', 'heartbeat']
 export const LIGHT_INTROS = ['chaos', 'wave', 'pulse', 'sweep', 'flicker', 'none']
-export const LIGHT_OUTROS = ['fade', 'sweep', 'pulse', 'wave', 'none']
+export const LIGHT_OUTROS = ['fade', 'erratic', 'frenzy', 'sweep', 'pulse', 'wave', 'none']
 
 const num = (v, min, max) =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : undefined
@@ -92,7 +92,8 @@ export function normalizeLightPlayback(body, textLength) {
   }
   if (src.outro !== undefined) {
     if (!LIGHT_OUTROS.includes(src.outro)) return { error: `Az outro ezek egyike legyen: ${LIGHT_OUTROS.join(', ')}.` }
-    out.outro = src.outro
+    // frenzy = erratic alias: az izzók megbolondulnak, random vibrálnak.
+    out.outro = src.outro === 'frenzy' ? 'erratic' : src.outro
   }
   if (src.holdMs !== undefined) {
     const v = num(src.holdMs, 500, 30000)

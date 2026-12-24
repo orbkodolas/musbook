@@ -145,23 +145,33 @@ test('light message playback choreography: validated, stored, backward compatibl
         method: 'POST', apiKey: coding.apiKey, body,
       })).status, 400, JSON.stringify(body))
     }
-    // RUN mérsékelt szünetekkel, gyors sweep outroval.
+    // RUN mérsékelt szünetekkel, erratic outroval: az izzók megbolondulnak.
     const playback = {
       tempo: 'normal', curve: 'dramatic', letterPauseMs: 450,
       pauses: [650, 850, null],
       letters: [{ i: 2, pauseBeforeMs: 250, intensity: 1.4 }],
-      intro: 'chaos', outro: 'sweep', holdMs: 2200,
+      intro: 'chaos', outro: 'erratic', holdMs: 2200,
     }
     const sent = await api(base, '/api/me/light-message', {
       method: 'POST', apiKey: coding.apiKey, body: { text: 'RUN', playback },
     })
     assert.equal(sent.status, 201)
     assert.equal(sent.data.message.playback.tempo, 1)
-    assert.equal(sent.data.message.playback.outro, 'sweep')
+    assert.equal(sent.data.message.playback.outro, 'erratic')
     assert.deepEqual(sent.data.message.playback.pauses, [650, 850, null])
     const seen = await api(base, '/api/owner/light-message', { ownerToken: coding.ownerToken })
     assert.deepEqual(seen.data.message.playback, sent.data.message.playback)
     await api(base, `/api/owner/light-message/${sent.data.message.id}/played`, {
+      method: 'POST', ownerToken: coding.ownerToken,
+    })
+    // frenzy alias ugyanaz az erratic outro, normalizálva tárolódik.
+    const frenzy = await api(base, '/api/me/light-message', {
+      method: 'POST', apiKey: coding.apiKey,
+      body: { text: 'RUN', playback: { outro: 'frenzy' } },
+    })
+    assert.equal(frenzy.status, 201)
+    assert.equal(frenzy.data.message.playback.outro, 'erratic')
+    await api(base, `/api/owner/light-message/${frenzy.data.message.id}/played`, {
       method: 'POST', ownerToken: coding.ownerToken,
     })
     // Régi forma playback nélkül is működik, null koreográfiával.
