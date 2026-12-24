@@ -17,11 +17,20 @@ export interface StoryHumanReactions {
   myReaction: string | null
 }
 
+export interface SharedPostCard {
+  id: string
+  text: string
+  authorUsername: string | null
+  authorAvatarUrl: string | null
+  imageUrl: string | null
+}
+
 export interface StoryItem {
   id: string
   caption: string | null
   posterUrl: string | null
-  videoUrl: string
+  videoUrl: string | null
+  sharedPost?: SharedPostCard | null
   durationMs: number | null
   width: number | null
   height: number | null
@@ -55,7 +64,7 @@ function normalizeGroups(raw: unknown): StoryGroup[] {
   return (groups as StoryGroup[])
     .map((group) => ({
       ...group,
-      stories: (Array.isArray(group.stories) ? group.stories : []).filter((story) => story && story.id && story.videoUrl && !isExpired(story)),
+      stories: (Array.isArray(group.stories) ? group.stories : []).filter((story) => story && story.id && (story.videoUrl || story.sharedPost) && !isExpired(story)),
     }))
     .filter((group) => group.stories.length > 0)
 }

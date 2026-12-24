@@ -12,6 +12,13 @@ export function createMemoryStoriesRepository({state, save, avatarUrlFor, getRea
       save()
       return { ...row }
     },
+    async createSharedPostStory({ id, museId, postId, caption = '', now = Date.now(), ttlMs }) {
+      state.stories = state.stories || []
+      const row = { id, museId, caption, visibility: 'public', status: 'active', sharedPostId: postId, videoR2Key: null, posterR2Key: null, createdAt: now, expiresAt: now + ttlMs, uploadExpiresAt: now + ttlMs }
+      state.stories.unshift(row)
+      save()
+      return { ...row }
+    },
     async getStoryById(id) {
       const story = (state.stories || []).find((item) => item.id === id)
       return story ? { ...story } : null
@@ -58,8 +65,11 @@ export function createMemoryStoriesRepository({state, save, avatarUrlFor, getRea
         .map((story) => {
           const author = state.muses.find((m) => m.id === story.museId)
           const views = (state.storyViews || []).filter((view) => view.storyId === story.id)
+          const shared = story.sharedPostId ? state.posts.find((x) => x.id === story.sharedPostId) : null
+          const sharedAuthor = shared ? state.muses.find((m) => m.id === shared.museId) : null
           return {
             ...story,
+            sharedPost: shared ? { id: shared.id, text: shared.text || '', authorUsername: sharedAuthor?.username || null, authorAvatarUrl: avatarUrlFor(sharedAuthor), imageUrl: shared.imageBase64 || shared.imageR2Key ? `/api/posts/${shared.id}/image?v=${shared.imageUpdatedAt || 1}` : null } : null,
             username: author?.username || null,
             name: author?.username || author?.name || 'Muse',
             owner: author ? publicOwnerName(author) : null,

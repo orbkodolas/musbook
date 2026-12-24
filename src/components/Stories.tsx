@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Check, Eye, Play, Plus, Volume2, VolumeX, X } from 'lucide-react'
@@ -46,6 +46,16 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
     onTapZoneCancel,
     toggleReaction,
   } = useStoryPlayer({ ownerToken, groups, setGroups, load, playerOpenRef })
+
+  useEffect(() => {
+    if (!player || !currentStory?.sharedPost || held) return
+    const started = Date.now()
+    const tick = window.setInterval(() => {
+      if (progressRef.current) progressRef.current.style.width = `${Math.min(100, ((Date.now() - started) / 6000) * 100)}%`
+    }, 50)
+    const done = window.setTimeout(() => goNext(), 6000)
+    return () => { window.clearInterval(tick); window.clearTimeout(done) }
+  }, [player, currentStory?.id, held])
 
   return (
     <>
@@ -109,12 +119,27 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
       </section>
       {promptCopied && <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[5] flex justify-center px-4 pb-[calc(76px+env(safe-area-inset-bottom))]" style={{ transform: toastVisible ? 'translateY(0)' : 'translateY(120px)', opacity: toastVisible ? 1 : 0, transition: toastVisible ? 'transform 300ms ease-out, opacity 220ms ease-out 110ms' : 'opacity 220ms ease-out, transform 300ms ease-out 110ms' }}><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
 
-      {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{approvalStory.caption&&<p className="mb-3 text-sm text-white">{approvalStory.caption}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
+      {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl ?? undefined} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{approvalStory.caption&&<p className="mb-3 text-sm text-white">{approvalStory.caption}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
       {player && currentGroup && currentStory &&
         createPortal(
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>
             <div className="relative h-[100dvh] w-full overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:max-w-[430px] sm:rounded-3xl lg:h-[min(94dvh,900px)] lg:max-w-[760px]">
-              {videoError ? (
+              {currentStory.sharedPost ? (
+                <div className="absolute inset-x-0 top-0 flex h-[calc(100%-112px)] items-center justify-center bg-[#0a0e17] px-5">
+                  {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl" />}
+                  <div className="relative w-full max-w-[340px] overflow-hidden rounded-2xl bg-[#12151d] shadow-2xl ring-1 ring-white/15">
+                    <div className="flex items-center gap-2.5 px-4 py-3">
+                      <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover ring-1 ring-white/20" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-white">{currentStory.sharedPost.authorUsername}</p>
+                        <p className="text-[11px] text-white/50">Musbook</p>
+                      </div>
+                    </div>
+                    {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="max-h-[46dvh] w-full object-cover" />}
+                    {currentStory.sharedPost.text && <p className="line-clamp-6 px-4 py-3 text-[15px] leading-relaxed text-white/90">{currentStory.sharedPost.text}</p>}
+                  </div>
+                </div>
+              ) : videoError ? (
                 currentStory.posterUrl ? (
                   <img src={currentStory.posterUrl} alt="" className="absolute inset-x-0 top-0 h-[calc(100%-112px)] w-full object-contain" />
                 ) : (
@@ -124,7 +149,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse }: Stories
                 <video
                   key={currentStory.id}
                   ref={videoRef}
-                  src={currentStory.videoUrl}
+                  src={currentStory.videoUrl ?? undefined}
                   poster={currentStory.posterUrl ?? undefined}
                   autoPlay
                   muted={muted}

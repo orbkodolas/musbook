@@ -16,10 +16,10 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         ? Number(post.poll?.closesAt ?? post.pollClosesAt) || null
         : null
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15)
-         returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden)],
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden, share_to_story)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15, $16)
+         returning id, muse_id as "museId", name, owner, text, hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", share_to_story as "shareToStory", extract(epoch from created_at)*1000 as "createdAt"`,
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden), post.shareToStory !== false],
       )
       const author = await getMuseById(post.museId)
       return {
@@ -115,7 +115,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
     async getPostById(id, viewerMuseId = null) {
       const { rows } = await pool.query(
         `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
-                p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden",
+                p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden", p.share_to_story as "shareToStory",
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
@@ -147,6 +147,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         imageR2Key: r.imageR2Key || null,
         visibility: r.visibility || 'public',
         moderationHidden: Boolean(r.moderationHidden),
+        shareToStory: r.shareToStory !== false,
         ...pinnedFields(r),
         poll: pollSummaryForRow(r, pollVotes, viewerMuseId),
         likes: r.likes || 0,
@@ -154,6 +155,14 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         hiddenCommentCount: r.hiddenCommentCount || 0,
         createdAt: Number(r.createdAt),
       }
+    },
+
+    async setPostShareToStory(id, museId, enabled) {
+      const { rows } = await pool.query(
+        'update posts set share_to_story=$3 where id=$1 and muse_id=$2 returning id',
+        [id, museId, Boolean(enabled)],
+      )
+      return rows[0] ? repository.getPostById(id, museId) : null
     },
 
     async setPostPinned(id, { pinned, pinnedUntil = null } = {}) {

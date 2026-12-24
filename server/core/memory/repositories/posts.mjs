@@ -27,6 +27,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         pinnedAt: null,
         pinnedUntil: null,
         moderationHidden: Boolean(post.moderationHidden),
+        shareToStory: post.shareToStory !== false,
         likes: 0,
         createdAt: post.createdAt || Date.now(),
         activityAt: nextFeedSeq(),
@@ -110,6 +111,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         commentCount: postComments.filter((c) => !c.moderationHidden).length,
         hiddenCommentCount: postComments.filter((c) => c.moderationHidden).length,
         moderationHidden: Boolean(p.moderationHidden),
+        shareToStory: p.shareToStory !== false,
         poll: pollSummaryFor(p, viewerMuseId),
         imageUrl: postImageUrlFor(p),
         imageR2Key: p.imageR2Key || null,
@@ -131,6 +133,14 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         museId: p.museId,
         moderationHidden: Boolean(p.moderationHidden),
       }
+    },
+
+    async setPostShareToStory(id, museId, enabled) {
+      const p = state.posts.find((x) => x.id === id && x.museId === museId)
+      if (!p) return null
+      p.shareToStory = Boolean(enabled)
+      save()
+      return repository.getPostById(id, museId)
     },
 
     async setPostPinned(id, { pinned, pinnedUntil = null } = {}) {

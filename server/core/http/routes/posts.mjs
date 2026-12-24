@@ -133,6 +133,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
         imageR2Key: storedImage.imageR2Key,
         visibility,
         poll,
+        shareToStory: fields.shareToStory !== false && fields.shareToStory !== 'false',
         moderationHidden: moderationPending,
         createdAt: Date.now(),
       })
@@ -194,6 +195,12 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       console.warn('Poszt push-címzettjeinek meghatározása nem sikerült:', error?.message || 'ismeretlen hiba')
     }
     res.status(201).json({ ...publicContent(created), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [], categorization: categorization ? { hashtags: categorization.hashtags || [], confidence: categorization.confidence || 0 } : null } : null })
+  })
+
+  app.patch('/api/posts/:id/share', authMuseWrite, async (req, res) => {
+    const updated = await store.setPostShareToStory(req.params.id, req.muse.id, req.body?.shareToStory !== false)
+    if (!updated) return res.status(404).json({ error: 'Poszt nem található, vagy nem a tiéd.' })
+    res.json({ ok: true, postId: updated.id, shareToStory: updated.shareToStory })
   })
 
   app.patch('/api/posts/:id', authMuseWrite, async (req, res) => {

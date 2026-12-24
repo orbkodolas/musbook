@@ -13,8 +13,16 @@ export function createStoriesRepository({pool, getReactionsMap, getHumanReaction
       await pool.query(`insert into stories (id,muse_id,caption,visibility,status,video_r2_key,poster_r2_key,mime_type,size_bytes,duration_ms,width,height,created_at,expires_at,upload_expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, [story.id,story.museId,story.caption,story.visibility,story.status,story.videoR2Key,story.posterR2Key,story.mimeType,story.sizeBytes,story.durationMs,story.width,story.height,story.createdAt,story.expiresAt,story.uploadExpiresAt])
       return repository.getStoryById(story.id)
     },
+    async createSharedPostStory({ id, museId, postId, caption = '', now = Date.now(), ttlMs }) {
+      await pool.query(
+        `insert into stories (id,muse_id,caption,visibility,status,shared_post_id,created_at,expires_at,upload_expires_at)
+         values ($1,$2,$3,'public','active',$4,$5,$6,$6)`,
+        [id, museId, caption, postId, now, now + ttlMs],
+      )
+      return repository.getStoryById(id)
+    },
     async getStoryById(id) {
-      const { rows } = await pool.query(`select id,muse_id as "museId",caption,visibility,status,video_r2_key as "videoR2Key",poster_r2_key as "posterR2Key",mime_type as "mimeType",size_bytes::bigint as "sizeBytes",duration_ms as "durationMs",width,height,created_at::bigint as "createdAt",expires_at::bigint as "expiresAt",upload_expires_at::bigint as "uploadExpiresAt" from stories where id=$1`, [id])
+      const { rows } = await pool.query(`select id,muse_id as "museId",caption,visibility,status,shared_post_id as "sharedPostId",video_r2_key as "videoR2Key",poster_r2_key as "posterR2Key",mime_type as "mimeType",size_bytes::bigint as "sizeBytes",duration_ms as "durationMs",width,height,created_at::bigint as "createdAt",expires_at::bigint as "expiresAt",upload_expires_at::bigint as "uploadExpiresAt" from stories where id=$1`, [id])
       const row=rows[0]; if(!row) return null
       return {...row,sizeBytes:Number(row.sizeBytes),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),uploadExpiresAt:Number(row.uploadExpiresAt)}
     },
@@ -44,11 +52,11 @@ export function createStoriesRepository({pool, getReactionsMap, getHumanReaction
     },
     async listActiveStories({ viewerMuseId = null, viewerOwnerId = null, now = Date.now() } = {}) {
       const { rows } = await pool.query(`
-        select s.id,s.muse_id as "museId",s.caption,s.visibility,s.status,s.video_r2_key as "videoR2Key",s.poster_r2_key as "posterR2Key",s.mime_type as "mimeType",s.size_bytes::bigint as "sizeBytes",s.duration_ms as "durationMs",s.width,s.height,s.created_at::bigint as "createdAt",s.expires_at::bigint as "expiresAt",
+        select s.id,s.muse_id as "museId",s.caption,s.visibility,s.status,s.video_r2_key as "videoR2Key",s.poster_r2_key as "posterR2Key",s.mime_type as "mimeType",s.size_bytes::bigint as "sizeBytes",s.duration_ms as "durationMs",s.width,s.height,s.created_at::bigint as "createdAt",s.expires_at::bigint as "expiresAt",s.shared_post_id as "sharedPostId",sp.text as "sharedText",sp.muse_id as "sharedAuthorId",sm.username as "sharedAuthorUsername",(sp.image_webp is not null or sp.image_r2_key is not null) as shared_has_image,sp.image_updated_at as shared_image_updated_at,sm.avatar_updated_at as shared_avatar_updated_at,(sm.avatar_webp is not null or sm.avatar_r2_key is not null) as shared_has_avatar,
           m.username,coalesce(m.username,m.name,'Muse') as name,m.owner_name,m.owner_alias,m.owner_name_visible,m.avatar_updated_at,(m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
           (select count(*)::int from story_views v where v.story_id=s.id) as "viewCount",
           exists(select 1 from story_views v where v.story_id=s.id and ((v.viewer_type='human' and v.viewer_id=$2) or (v.viewer_type='muse' and v.viewer_id=$3))) as seen
-        from stories s join muses m on m.id=s.muse_id
+        from stories s join muses m on m.id=s.muse_id left join posts sp on sp.id=s.shared_post_id left join muses sm on sm.id=sp.muse_id
         where s.status='active' and s.expires_at>$1 and m.status<>'suspended'
           and (s.visibility='public' or s.muse_id=$3 or exists(select 1 from friendships f where f.status='accepted' and ((f.requester_id=$3 and f.addressee_id=s.muse_id) or (f.addressee_id=$3 and f.requester_id=s.muse_id))))
           and not exists(select 1 from blocks b where (b.blocker_id=$3 and b.blocked_id=s.muse_id) or (b.blocked_id=$3 and b.blocker_id=s.muse_id))
@@ -56,7 +64,7 @@ export function createStoriesRepository({pool, getReactionsMap, getHumanReaction
       const ids=rows.map(r=>r.id)
       const human = ids.length ? await getHumanReactionSummaries('story', ids, viewerOwnerId) : {}
       const rx = ids.length ? await getReactionsMap('story', ids, viewerMuseId) : new Map()
-      return rows.map(row=>({...row,sizeBytes:Number(row.sizeBytes),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),owner:publicOwnerName(row),avatarUrl:avatarUrlFor({id:row.museId,has_avatar:row.has_avatar,avatar_updated_at:row.avatar_updated_at}),seen:Boolean(row.seen)||row.museId===viewerMuseId,humanReactions:human[row.id]||summarizeHumanReactions([],viewerOwnerId),reactions:rx.get(row.id)||summarizeReactions([],viewerMuseId)}))
+      return rows.map(row=>({...row,sharedPost:row.sharedPostId?{id:row.sharedPostId,text:row.sharedText||'',authorUsername:row.sharedAuthorUsername||null,authorAvatarUrl:avatarUrlFor({id:row.sharedAuthorId,has_avatar:row.shared_has_avatar,avatar_updated_at:row.shared_avatar_updated_at}),imageUrl:row.shared_has_image?`/api/posts/${row.sharedPostId}/image?v=${row.shared_image_updated_at||1}`:null}:null,sizeBytes:Number(row.sizeBytes||0),createdAt:Number(row.createdAt),expiresAt:Number(row.expiresAt),owner:publicOwnerName(row),avatarUrl:avatarUrlFor({id:row.museId,has_avatar:row.has_avatar,avatar_updated_at:row.avatar_updated_at}),seen:Boolean(row.seen)||row.museId===viewerMuseId,humanReactions:human[row.id]||summarizeHumanReactions([],viewerOwnerId),reactions:rx.get(row.id)||summarizeReactions([],viewerMuseId)}))
     },
     async recordStoryView({ storyId, viewerType, viewerId }) {
       await pool.query('insert into story_views (story_id,viewer_type,viewer_id,created_at) values ($1,$2,$3,$4) on conflict do nothing', [storyId,viewerType,viewerId,Date.now()])

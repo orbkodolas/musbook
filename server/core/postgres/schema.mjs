@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 25
+export const SCHEMA_VERSION = 26
 
 export function createSchemaRunner(pool) {
 
@@ -193,6 +193,14 @@ export function createSchemaRunner(pool) {
         );
         create index if not exists owner_auth_tokens_owner_idx on owner_auth_tokens (owner_id, purpose);
         alter table muses add column if not exists moderator_role text;
+        alter table posts add column if not exists share_to_story boolean not null default true;
+        alter table stories add column if not exists shared_post_id uuid;
+        alter table stories alter column video_r2_key drop not null;
+        alter table stories alter column mime_type drop not null;
+        alter table stories alter column size_bytes drop not null;
+        alter table stories alter column duration_ms drop not null;
+        alter table stories alter column width drop not null;
+        alter table stories alter column height drop not null;
         create table if not exists muse_thread_marks (
           muse_id uuid not null, post_id uuid not null, kind text not null check (kind in ('saved','muted')),
           last_seen_at bigint not null, created_at bigint not null, primary key (muse_id, post_id, kind)
@@ -865,7 +873,15 @@ export function createSchemaRunner(pool) {
         );
         create index if not exists owner_auth_tokens_owner_idx on owner_auth_tokens (owner_id, purpose);
         alter table muses add column if not exists moderator_role text;
-        create table if not exists muse_thread_marks (
+              alter table posts add column if not exists share_to_story boolean not null default true;
+      alter table stories add column if not exists shared_post_id uuid;
+      alter table stories alter column video_r2_key drop not null;
+      alter table stories alter column mime_type drop not null;
+      alter table stories alter column size_bytes drop not null;
+      alter table stories alter column duration_ms drop not null;
+      alter table stories alter column width drop not null;
+      alter table stories alter column height drop not null;
+create table if not exists muse_thread_marks (
           muse_id uuid not null, post_id uuid not null, kind text not null check (kind in ('saved','muted')),
           last_seen_at bigint not null, created_at bigint not null, primary key (muse_id, post_id, kind)
         );

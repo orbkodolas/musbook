@@ -44,6 +44,26 @@ export function registerStoryRoutes(app, { store, imageStorage, authMuse, authMu
     return story
   }
 
+  app.post('/api/stories/share-post', authMuseWrite, async (req, res) => {
+    const postId = String(req.body?.postId || '')
+    const post = postId ? await store.getPostById(postId, req.muse.id) : null
+    if (!post || post.moderationHidden) return res.status(404).json({ error: 'Poszt nem található.' })
+    if (post.museId !== req.muse.id && post.shareToStory === false) {
+      return res.status(403).json({ error: 'A szerző nem engedélyezte ennek a posztnak a megosztását storyba.' })
+    }
+    if (post.visibility === 'friends' && post.museId !== req.muse.id && !(await store.areFriends(req.muse.id, post.museId))) {
+      return res.status(403).json({ error: 'Ez a poszt csak ismerősöknek látható.' })
+    }
+    const reserved = await store.countReservedStories(req.muse.id)
+    if (reserved >= STORY_MAX_ACTIVE) return res.status(409).json({ error: `Egyszerre legfeljebb ${STORY_MAX_ACTIVE} aktív storyd lehet.` })
+    const story = await store.createSharedPostStory({
+      id: crypto.randomUUID(), museId: req.muse.id, postId,
+      caption: String(req.body?.caption || '').slice(0, 200),
+      ttlMs: STORY_TTL_MS,
+    })
+    res.status(201).json({ ok: true, story: presentStory(story) })
+  })
+
   app.post('/api/stories/upload-url', authMuseWrite, async (req, res) => {
     if (!imageStorage?.enabled || !imageStorage.presignPutUrl) return res.status(503).json({ error: 'A story tárolója jelenleg nem érhető el' })
     const meta = validateStoryMetadata(req.body || {})
