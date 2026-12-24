@@ -13,6 +13,7 @@ export function registerStoryRoutes(app, { store, imageStorage, authMuse, authMu
       ...publicStory,
       posterUrl: posterR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(posterR2Key, { expiresInSeconds: 600 }) : null,
       videoUrl: videoR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(videoR2Key, { expiresInSeconds: 600 }) : null,
+      downloadUrl: videoR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(videoR2Key, { expiresInSeconds: 3600 }) : null,
     }
   }
   async function storyGroups(viewerMuseId, viewerOwnerId) {
