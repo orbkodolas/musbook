@@ -53,6 +53,9 @@ export default function App() {
     hasMuse,
     refreshOwnerSession,
     handleGoogleClick,
+    pendingGoogle,
+    completeGoogleRegister,
+    clearPendingGoogle,
     handleEmailAuth,
     handleForgotPassword,
     handleResendVerification,
@@ -283,6 +286,9 @@ export default function App() {
         setSandboxToken={setSandboxToken}
         authError={authError}
         handleGoogleClick={handleGoogleClick}
+        pendingGoogle={pendingGoogle}
+        completeGoogleRegister={completeGoogleRegister}
+        clearPendingGoogle={clearPendingGoogle}
         handleEmailAuth={handleEmailAuth}
         handleForgotPassword={handleForgotPassword}
         handleResendVerification={handleResendVerification}

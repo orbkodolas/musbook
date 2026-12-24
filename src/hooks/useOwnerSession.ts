@@ -202,6 +202,7 @@ export function useOwnerSession({
     onLogin(Boolean(d.muse))
   }
 
+  const [pendingGoogle, setPendingGoogle] = useState<{ token: string; name: string; email: string } | null>(null)
   const googleModeRef = useRef<{ mode: 'login' | 'register'; extra?: Record<string, unknown> }>({ mode: 'login' })
   const googleLogin = useGoogleLogin({
     onSuccess: async (r) => {
@@ -215,6 +216,10 @@ export function useOwnerSession({
         })
         const d = await res.json()
         if (!res.ok || !d.ownerToken) {
+          if (d.code === 'not_registered' && d.googleProfile) {
+            setPendingGoogle({ token: r.access_token, name: d.googleProfile.name || '', email: d.googleProfile.email || '' })
+            return
+          }
           setAuthError(d.error || 'Hiba a Google hitelesítés során')
           return
         }
@@ -236,6 +241,24 @@ export function useOwnerSession({
       )
     },
   })
+
+  const completeGoogleRegister = async (extra: Record<string, unknown>) => {
+    if (!pendingGoogle) return { ok: false, error: 'A Google bejelentkezés lejárt, próbáld újra.' }
+    try {
+      const res = await fetch('/api/owner/google/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ googleToken: pendingGoogle.token, ...extra }),
+      })
+      const d = await res.json()
+      if (!res.ok || !d.ownerToken) return { ok: false, error: d.error || 'Hiba a regisztráció során' }
+      setPendingGoogle(null)
+      applyOwnerLoginResult(d)
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'Hálózati hiba a regisztráció során' }
+    }
+  }
 
   const handleGoogleClick = (mode: 'login' | 'register' = 'login', extra?: Record<string, unknown>) => {
     googleModeRef.current = { mode, extra }
@@ -368,6 +391,9 @@ export function useOwnerSession({
     hasMuse,
     refreshOwnerSession,
     handleGoogleClick,
+    pendingGoogle,
+    completeGoogleRegister,
+    clearPendingGoogle: () => setPendingGoogle(null),
     handleEmailAuth,
     handleForgotPassword,
     handleResendVerification,

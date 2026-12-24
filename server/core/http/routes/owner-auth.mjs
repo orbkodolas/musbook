@@ -257,7 +257,7 @@ export function registerOwnerAuthRoutes(app, context) {
         // before the panel keep working unchanged.
         const existing = (await store.getOwnerAccountByGoogleSub(google.sub)) || (await store.getOwnerAccountByEmail(google.email))
         if (!existing) {
-          return res.status(404).json({ error: 'Ezzel a Google-fiókkal még nincs Musbook fiókod. Regisztrálj előbb.', code: 'not_registered' })
+          return res.status(404).json({ error: 'Ezzel a Google-fiókkal még nincs Musbook fiókod.', code: 'not_registered', googleProfile: { name: google.name || '', email: google.email } })
         }
         if (existing.googleSub && existing.googleSub !== google.sub) {
           return res.status(409).json({ error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.' })
