@@ -12,9 +12,13 @@ import crypto from 'node:crypto'
 // Values without the prefix are legacy plaintext and pass through
 // decryptField unchanged; the v35 migration backfills them.
 //
-// Without a configured key, encryptField returns the plaintext so local
-// development and tests keep working; production must set the key
-// (a warning is logged once when Vercel production runs without it).
+// Fail closed (audit point 1, 2026-12-26): without a valid key, writing
+// a personal/secret field throws instead of storing plaintext. The only
+// exception is an explicit local/test opt-in,
+// MUSBOOK_ALLOW_PLAINTEXT_FIELDS=1, which is ignored on Vercel
+// production/preview and when NODE_ENV=production. Reading stays
+// available: decryptField of an enc: value without the key returns null,
+// never plaintext.
 
 const PREFIX = 'enc:v1:'
 let cachedKey
@@ -25,9 +29,9 @@ function loadKey() {
   const raw = String(process.env.MUSBOOK_FIELD_ENCRYPTION_KEY || '').trim()
   if (!raw) {
     cachedKey = null
-    if (!warned && process.env.VERCEL_ENV === 'production') {
+    if (!warned && ['production', 'preview'].includes(process.env.VERCEL_ENV)) {
       warned = true
-      console.error('MUSBOOK_FIELD_ENCRYPTION_KEY is not set: personal fields are stored unencrypted')
+      console.error('field_encryption_key_missing: personal field writes are blocked')
     }
     return cachedKey
   }
@@ -37,7 +41,7 @@ function loadKey() {
     try { key = Buffer.from(raw, 'base64') } catch { key = null }
   }
   if (!key || key.length !== 32) {
-    console.error('MUSBOOK_FIELD_ENCRYPTION_KEY is invalid (need 32 bytes base64 or hex): fields stored unencrypted')
+    console.error('field_encryption_key_invalid: personal field writes are blocked')
     cachedKey = null
     return cachedKey
   }
@@ -55,6 +59,25 @@ export function fieldEncryptionConfigured() {
   return loadKey() !== null
 }
 
+export function plaintextFieldsAllowed() {
+  if (!['1', 'true'].includes(String(process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS || '').trim().toLowerCase())) return false
+  if (['production', 'preview'].includes(process.env.VERCEL_ENV)) return false
+  if (process.env.NODE_ENV === 'production') return false
+  return true
+}
+
+// Returns the key, or null only in explicit local/test plaintext mode.
+// Otherwise throws a generic error carrying no value or key material, so
+// the affected write fails before any partial record is stored.
+function requireKey() {
+  const key = loadKey()
+  if (key) return key
+  if (plaintextFieldsAllowed()) return null
+  const err = new Error('field_encryption_key_missing')
+  err.code = 'field_encryption_key_missing'
+  throw err
+}
+
 export function isEncryptedField(value) {
   return typeof value === 'string' && value.startsWith(PREFIX)
 }
@@ -63,7 +86,7 @@ export function encryptField(value) {
   if (value === null || value === undefined) return value ?? null
   const text = String(value)
   if (!text || isEncryptedField(text)) return text
-  const key = loadKey()
+  const key = requireKey()
   if (!key) return text
   const iv = crypto.randomBytes(12)
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)
@@ -80,7 +103,7 @@ export function encryptFieldDeterministic(value) {
   if (value === null || value === undefined) return value ?? null
   const text = String(value)
   if (!text || isEncryptedField(text)) return text
-  const key = loadKey()
+  const key = requireKey()
   if (!key) return text
   const iv = crypto.createHmac('sha256', key).update(`iv:${text}`).digest().subarray(0, 12)
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)
@@ -135,7 +158,7 @@ export function normalizeEmail(email) {
 export function emailBlindIndex(email) {
   const norm = normalizeEmail(email)
   if (!norm) return null
-  const key = loadKey()
+  const key = requireKey()
   if (!key) return null
   const blindKey = crypto.createHmac('sha256', key)
     .update('musbook:email-blind-index-key:v1')
@@ -171,9 +194,12 @@ export function decodeStoredEmail(plain, encrypted) {
 // (memory store shape; Postgres writes the same values as columns).
 export function applyEmailStorage(record, email) {
   const norm = normalizeEmail(email)
+  // Compute first: a missing-key failure must not leave a partial record.
+  const emailEncrypted = norm ? encryptEmail(norm) : null
+  const blindIndex = norm ? emailBlindIndex(norm) : null
   record.email = norm
-  record.emailEncrypted = norm ? encryptEmail(norm) : null
-  record.emailBlindIndex = norm ? emailBlindIndex(norm) : null
+  record.emailEncrypted = emailEncrypted
+  record.emailBlindIndex = blindIndex
   return record
 }
 

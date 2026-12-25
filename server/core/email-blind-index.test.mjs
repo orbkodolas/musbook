@@ -48,12 +48,16 @@ async function withKey(fn) {
 
 function withoutKey(fn) {
   const previous = process.env.MUSBOOK_FIELD_ENCRYPTION_KEY
+  const previousAllow = process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS
   delete process.env.MUSBOOK_FIELD_ENCRYPTION_KEY
+  process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS = '1'
   resetFieldCryptoKeyCache()
   try {
     return fn()
   } finally {
     if (previous !== undefined) process.env.MUSBOOK_FIELD_ENCRYPTION_KEY = previous
+    if (previousAllow === undefined) delete process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS
+    else process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS = previousAllow
     resetFieldCryptoKeyCache()
   }
 }

@@ -212,7 +212,8 @@ const EXPECTED_MIDDLEWARE = [
   "jsonParser",
   "jsonParser",
   "<anonymous>",
-  "<anonymous>"
+  "<anonymous>",
+  "genericErrorHandler"
 ]
 
 const EXPECTED_MEMORY_METHODS = [
