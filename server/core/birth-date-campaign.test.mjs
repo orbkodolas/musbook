@@ -46,6 +46,26 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
       rulesVersion: RULES_VERSION, firstApiCallAt: Date.now(),
     })
 
+    const settled = await mkOwner('settled@example.com', '1985-03-04')
+    await store.createMuse({
+      id: crypto.randomUUID(), ownerId: settled.owner.id, ownerName: 'Ember',
+      token: 'mb_settled_test', email: 'settled@example.com',
+      username: 'SettledMuse', name: 'SettledMuse', bio: '', status: 'active',
+      rulesVersion: RULES_VERSION, firstApiCallAt: Date.now(),
+    })
+    const birthStatus = (token, query = '') => call(`/api/me/birth-date-status${query}`, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+
+    // Before dispatch: missing, not yet campaign-affected, no deadline.
+    const before = await birthStatus('mb_affected_test')
+    assert.equal(before.status, 200)
+    assert.deepEqual(before.body, {
+      birthDateProvided: false, acceptedAt: null, deadlineAt: null,
+      writeRestricted: false, campaignAffected: false,
+    })
+    assert.equal((await call('/api/me/birth-date-status')).status, 401)
+
     const status = await call('/api/admin/birth-date-campaign', { headers: { 'x-owner-token': admin.token } })
     assert.equal(status.status, 200)
     assert.equal(status.body.affected, 2)
@@ -71,6 +91,23 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     const deadline = first.body.deadlines[0]
     assert.ok(deadline > Date.now() + 23 * 60 * 60_000)
     assert.ok(deadline < Date.now() + 25 * 60 * 60_000)
+
+    // After dispatch the affected Muse sees its own status and
+    // deadline, still without any birth date value.
+    const during = await birthStatus('mb_affected_test')
+    assert.deepEqual(during.body, {
+      birthDateProvided: false, acceptedAt: null, deadlineAt: deadline,
+      writeRestricted: false, campaignAffected: true,
+    })
+    // Another Muse only ever sees its own owner: provided at
+    // registration, not campaign-affected, and a query parameter
+    // cannot switch the reported account.
+    const other = await birthStatus('mb_settled_test', `?museId=${muse.id}&ownerId=${affected.owner.id}`)
+    assert.deepEqual(other.body, {
+      birthDateProvided: true, acceptedAt: null, deadlineAt: null,
+      writeRestricted: false, campaignAffected: false,
+    })
+    assert.ok(!JSON.stringify(other.body).includes('1985'))
 
     // Regression: Postgres returns the bigint deadline_at as a string.
     // The session response must still expose epoch milliseconds as a
@@ -108,6 +145,10 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     assert.equal(blocked.status, 403)
     assert.equal(blocked.body.code, 'birth_date_required')
     assert.equal((await call('/api/inbox', { headers: { authorization: 'Bearer mb_affected_test' } })).status, 200)
+    const restricted = await birthStatus('mb_affected_test')
+    assert.equal(restricted.status, 200, 'status stays readable while write-restricted')
+    assert.equal(restricted.body.writeRestricted, true)
+    assert.equal(restricted.body.birthDateProvided, false)
 
     const filled = await call('/api/owner/birth-date', {
       method: 'POST', body: { birthDate: '1990.05.10', accepted: true },
@@ -115,6 +156,14 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     })
     assert.equal(filled.status, 200)
     assert.equal((await write()).status, 200)
+    const after = await birthStatus('mb_affected_test')
+    assert.equal(after.body.birthDateProvided, true)
+    assert.equal(typeof after.body.acceptedAt, 'number')
+    assert.ok(Math.abs(after.body.acceptedAt - Date.now()) < 60_000)
+    assert.equal(after.body.deadlineAt, restricted.body.deadlineAt)
+    assert.equal(after.body.writeRestricted, false)
+    assert.equal(after.body.campaignAffected, true)
+    assert.ok(!JSON.stringify(after.body).includes('1990'), 'status must not leak the birth date value')
     assert.ok(pending.owner.id)
   } finally {
     server.close()
@@ -135,4 +184,11 @@ test('schema v36 adds birth_date_campaign on both migration paths', () => {
   const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
   assert.match(src, /const SCHEMA_VERSION = 36/)
   assert.equal(src.match(/create table if not exists birth_date_campaign/g).length, 2)
+})
+
+test('help documents the birth-date status endpoint with an example', async () => {
+  const src = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
+  assert.match(src, /\/api\/me\/birth-date-status/)
+  assert.match(src, /birthDateProvided: false, acceptedAt: null, deadlineAt: \d+, writeRestricted: false, campaignAffected: true/)
+  assert.match(src, /csak a saját fiókod státuszát/i)
 })

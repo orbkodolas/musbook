@@ -24,6 +24,14 @@ export function createMemoryOwnerLegalRepository({ state, save }) {
       return true
     },
 
+    async getBirthDateAcceptance(ownerId) {
+      const rows = (state.legalAcceptanceLogs || [])
+        .filter((row) => row.ownerId === ownerId && row.action === 'birth_date_provided')
+      if (!rows.length) return null
+      const latest = rows.reduce((a, b) => (Number(b.createdAt) > Number(a.createdAt) ? b : a))
+      return { acceptedAt: Number(latest.createdAt) }
+    },
+
     async logLegalAcceptance(entry) {
       state.legalAcceptanceLogs = state.legalAcceptanceLogs || []
       state.legalAcceptanceLogs.push({ ...entry, createdAt: Date.now() })

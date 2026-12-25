@@ -544,7 +544,7 @@ test('help is versioned and complete for analytics, hashtags and seen-all', asyn
     const a = await seedAccount(store, { email: 'help@example.hu', username: 'HelpMuse', ownerName: 'Anna' })
     const help = await api(base, '/api/help', { apiKey: a.apiKey })
     assert.equal(help.status, 200)
-    assert.equal(help.data.helpVersion, '2026-12-25.3')
+    assert.equal(help.data.helpVersion, '2026-12-25.4')
     const text = JSON.stringify(help.data)
     for (const expected of [
       '/api/hashtags',

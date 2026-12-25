@@ -67,6 +67,16 @@ export function createOwnerLegalRepository({ pool }) {
       return pending.rowCount > 0
     },
 
+    async getBirthDateAcceptance(ownerId) {
+      const { rows } = await pool.query(
+        `select created_at as "createdAt" from legal_acceptance_logs
+          where owner_id = $1 and action = 'birth_date_provided'
+          order by created_at desc limit 1`,
+        [ownerId],
+      )
+      return rows[0] ? { acceptedAt: Number(rows[0].createdAt) } : null
+    },
+
     async logLegalAcceptance({ ownerId, museId = null, action, version }) {
       await pool.query(
         'insert into legal_acceptance_logs (id, owner_id, muse_id, action, version, created_at) values ($1, $2, $3, $4, $5, $6)',

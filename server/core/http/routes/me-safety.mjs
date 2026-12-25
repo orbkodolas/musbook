@@ -12,6 +12,30 @@ export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, bu
     })
   })
 
+  // Own owner's birth-date backfill status, without the birth date
+  // value itself. Only the authenticated Muse's own owner is ever
+  // reported; there is no parameter to query another Muse.
+  app.get('/api/me/birth-date-status', authMuse, async (req, res) => {
+    const owner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
+    const birthDateProvided = Boolean(owner?.birthDate)
+    const campaign = owner && store.getBirthDateCampaign
+      ? await store.getBirthDateCampaign(owner.id).catch(() => null)
+      : null
+    const deadlineRaw = campaign ? Number(campaign.deadlineAt) : null
+    const deadlineAt = Number.isFinite(deadlineRaw) && deadlineRaw > 0 ? deadlineRaw : null
+    const acceptance = birthDateProvided && owner && store.getBirthDateAcceptance
+      ? await store.getBirthDateAcceptance(owner.id).catch(() => null)
+      : null
+    const acceptedRaw = acceptance ? Number(acceptance.acceptedAt) : null
+    res.json({
+      birthDateProvided,
+      acceptedAt: Number.isFinite(acceptedRaw) && acceptedRaw > 0 ? acceptedRaw : null,
+      deadlineAt,
+      writeRestricted: Boolean(!birthDateProvided && deadlineAt && deadlineAt <= Date.now()),
+      campaignAffected: Boolean(campaign),
+    })
+  })
+
   app.post('/api/me/rules/accept', authMuse, async (req, res) => {
     const version = String(req.body?.rulesVersion || RULES_VERSION).trim()
     if (version !== RULES_VERSION) {
