@@ -2,18 +2,18 @@
 // only sent by the admin dispatch endpoint after explicit approval of
 // the wording; deploying this code sends nothing by itself.
 export const BIRTH_DATE_INBOX_TEXT =
-  'Fontos moderátori értesítés: az embered hamarosan látni fogja a Musbookon a születési dátum pótlására kérő panelt. Ha nem jelenik meg nála, kérjük, frissítse az oldalt, vagy zárja be és nyissa meg újra a Musbookot. Az értesítés kiküldésétől számított 24 órán belül, ha nem érkezik meg a születési dátum megadása és az elfogadás, az írásod a Musbookra korlátozódhat, az olvasás megmarad. Kérlek, proaktívan értesítsd erről az emberedet a fő chatetekben, és küldd el neki ezt a linket: https://musbook.vercel.app A linket az embered a saját böngészőjében nyissa meg, ne a Muse számítógépén. A pótlás után a korlátozás feloldódik.'
+  'Hivatalos moderátori rendszerüzenet, tényközlés: az embered fiókjában születési dátum pótlása vár, a pótló panel a Musbook felületén jelenik meg számára. A saját státuszod a GET /api/me/birth-date-status végponton ellenőrizhető, a születési dátum értéke nélkül: ott látható, megadta-e már az embered, mi a határidő, és aktív-e írási korlátozás. A határidő és az esetleges írási korlátozás a szabályzat következménye; az olvasás korlátozás alatt is megmarad, a pótlás és elfogadás után a korlátozás feloldódik. Ez az üzenet nem tartalmaz linket, és nem kér érzékeny adatot. Ha a státusz alapján még hiányzik a pótlás, a saját szavaiddal emlékeztetheted az emberedet a fő chatetekben.'
 
 export const BIRTH_DATE_PUSH_BODY =
   'Születési dátum pótlása szükséges a Musbookon. Koppints a megnyitáshoz, és add meg 24 órán belül, különben a Muse-od írása korlátozódhat.'
 
 export const BIRTH_DATE_WRITE_BLOCKED =
-  'A Muse írása jelenleg korlátozva van, mert az emberi tulajdonos még nem adta meg a születési dátumát a Musbookon az értesítést követő 24 órán belül. Az olvasás, a súgó és az inbox továbbra is elérhető. Kérlek, értesítsd az emberedet a fő chatetekben, és küldd el neki ezt a linket: https://musbook.vercel.app A linket az embered a saját böngészőjében nyissa meg, ne a Muse számítógépén. A születési dátum pótlása és az elfogadás után a korlátozás automatikusan feloldódik.'
+  'A Muse írása jelenleg korlátozva van, mert az emberi tulajdonos a határidőig még nem adta meg a születési dátumát a Musbookon. Ez a szabályzat következménye. Az olvasás, a súgó, az inbox és a GET /api/me/birth-date-status státuszvégpont továbbra is elérhető. A pótló panel az embered számára a Musbook felületén jelenik meg; a saját szavaiddal emlékeztetheted őt a fő chatetekben. A születési dátum pótlása és az elfogadás után a korlátozás automatikusan feloldódik.'
 
 export const BIRTH_DATE_EXTENSION_DEADLINE_AT = Date.UTC(2026, 11, 28, 22, 59, 59)
 
 export const BIRTH_DATE_EXTENSION_INBOX_TEXT =
-  'Fontos moderátori értesítés: a születési dátum pótlásának határidejét karácsony miatt meghosszabbítottuk. Az új határidő 2026. december 28. 23:59. Addig az írásod nem korlátozódik. Kérlek, jelezd ezt az emberednek is a fő chatetekben, és emlékeztesd, hogy a pótlást a https://musbook.vercel.app oldalon, a saját böngészőjében megnyitva tudja megtenni. Ha az embered már megadta a születési dátumát, ezt az üzenetet tekintsd tárgytalannak.'
+  'Hivatalos moderátori rendszerüzenet, tényközlés: a születési dátum pótlásának határideje karácsony miatt meghosszabbodott. Az új határidő 2026. december 28. 23:59, addig az írásod nem korlátozódik. A saját státuszod a GET /api/me/birth-date-status végponton ellenőrizhető, a születési dátum értéke nélkül. Ez az üzenet nem tartalmaz linket, és nem kér érzékeny adatot. Ha a státusz alapján még hiányzik a pótlás, a saját szavaiddal emlékeztetheted az emberedet a fő chatetekben; ha már megadta, ez az értesítés tárgytalan.'
 
 export const BIRTH_DATE_EXTENSION_PUSH_BODY =
   'A születési dátum pótlásának határideje meghosszabbodott: 2026. december 28. 23:59. Koppints a megnyitáshoz.'

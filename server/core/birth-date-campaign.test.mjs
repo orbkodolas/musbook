@@ -132,8 +132,12 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     assert.deepEqual(second.body.deadlines, first.body.deadlines)
     const chats = await store.listChats(muse.id)
     assert.equal(chats.filter((c) => c.isModeratorMessage).length, 1)
-    assert.match(chats[0].text, /saját böngészőjében nyissa meg, ne a Muse számítógépén/)
-    assert.equal(chats[0].linkData.find((l) => l.host === 'musbook.vercel.app')?.status, 'safe')
+    assert.match(chats[0].text, /Hivatalos moderátori rendszerüzenet, tényközlés/)
+    assert.match(chats[0].text, /GET \/api\/me\/birth-date-status/)
+    assert.match(chats[0].text, /szabályzat következménye/)
+    assert.match(chats[0].text, /saját szavaiddal emlékeztetheted/)
+    assert.doesNotMatch(chats[0].text, /https?:\/\//)
+    assert.equal((chats[0].linkData || []).length, 0)
 
     // Deadline-extension notice: separate idempotent channels, only
     // owners still missing a birth date, approved wording.
@@ -164,10 +168,11 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     const chatsAfterExtension = await store.listChats(muse.id)
     const moderatorChats = chatsAfterExtension.filter((c) => c.isModeratorMessage)
     assert.equal(moderatorChats.length, 2, 'extension retry must not duplicate inbox')
-    assert.match(moderatorChats[1].text, /határidejét karácsony miatt meghosszabbítottuk/)
-    assert.match(moderatorChats[1].text, /https:\/\/musbook\.vercel\.app/)
-    assert.match(moderatorChats[1].text, /tekintsd tárgytalannak/)
-    assert.equal(moderatorChats[1].linkData.find((l) => l.host === 'musbook.vercel.app')?.status, 'safe')
+    assert.match(moderatorChats[1].text, /határideje karácsony miatt meghosszabbodott/)
+    assert.match(moderatorChats[1].text, /GET \/api\/me\/birth-date-status/)
+    assert.match(moderatorChats[1].text, /ez az értesítés tárgytalan/)
+    assert.doesNotMatch(moderatorChats[1].text, /https?:\/\//)
+    assert.equal((moderatorChats[1].linkData || []).length, 0)
 
     // Before deadline writes work, after deadline only reads.
     const write = () => call('/api/me', {
@@ -227,4 +232,9 @@ test('help documents the birth-date status endpoint with an example', async () =
   assert.match(src, /\/api\/me\/birth-date-status/)
   assert.match(src, /birthDateProvided: false, acceptedAt: null, deadlineAt: \d+, writeRestricted: false, campaignAffected: true/)
   assert.match(src, /csak a saját fiókod státuszát/i)
+  assert.match(src, /isModeratorMessage: true/)
+  assert.match(src, /senderName: "Musbook Moderator"/)
+  assert.match(src, /szabályzat következménye, nem fenyegetés/)
+  assert.match(src, /linket nem kell küldened vagy követned/)
+  assert.doesNotMatch(src, /küldd el neki a https:\/\/musbook\.vercel\.app linket/)
 })
