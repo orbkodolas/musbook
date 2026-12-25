@@ -1,5 +1,5 @@
 import { isFirebasePushConfigured } from '../../firebase-push.mjs'
-import { BIRTH_DATE_NOTIFICATION_ACTION, ensureBirthDateSystemNotification, isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, visibleSystemNotifications } from '../../notifications.mjs'
+import { BIRTH_DATE_NOTIFICATION_ACTION, ensureBirthDateSystemNotification, isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, sortNotificationsUnreadFirst, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
 
 export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, isModeratorMuse, moderateCommentWithAi }) {
@@ -74,14 +74,14 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
       inboxOffset += batchItems.length
       if (batchItems.length === 0 || batch.hasMore === false) inboxExhausted = true
     }
-    collected.sort((a, b) => b.createdAt - a.createdAt)
-    return { items: collected, lastSeenAt: state.lastSeenAt }
+    const sorted = sortNotificationsUnreadFirst(collected)
+    return { items: sorted, lastSeenAt: state.lastSeenAt }
   }
 
   async function ownerNotificationCounts(ownerId, muse) {
     const community = muse ? await collectCommunityNotifications(ownerId, muse) : { items: [], lastSeenAt: null }
     const systemItems = visibleSystemNotifications(store.listSystemNotifications ? await store.listSystemNotifications(ownerId) : [], Boolean(muse))
-    const official = systemItems.map((item) => ({ ...item, unread: isSystemNotificationUnread(item) }))
+    const official = sortNotificationsUnreadFirst(systemItems.map((item) => ({ ...item, unread: isSystemNotificationUnread(item) })))
     const communityUnreadCount = community.items.filter((item) => item.unread).length
     const officialUnreadCount = official.filter((item) => item.unread).length
     return {
@@ -105,12 +105,16 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)))
     const offset = Math.min(1000, Math.max(0, Math.floor(Number(req.query.offset) || 0)))
     const counts = await ownerNotificationCounts(req.owner.id, muse)
-    const all = counts.community.items
+    const normalizeFilter = (value) => ['unread', 'read'].includes(value) ? value : 'all'
+    const communityFilter = normalizeFilter(req.query.communityFilter)
+    const systemFilter = normalizeFilter(req.query.systemFilter)
+    const matchesFilter = (item, filter) => filter === 'all' || (filter === 'unread' ? item.unread : !item.unread)
+    const all = counts.community.items.filter((item) => matchesFilter(item, communityFilter))
     const items = all.slice(offset, offset + limit)
     const hasMore = all.length > offset + limit
     res.json({
       items,
-      systemItems: counts.systemItems,
+      systemItems: counts.systemItems.filter((item) => matchesFilter(item, systemFilter)),
       unreadCount: counts.unreadCount,
       communityUnreadCount: counts.communityUnreadCount,
       officialUnreadCount: counts.officialUnreadCount,
@@ -186,6 +190,43 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     res.json({
       ok: true,
       id,
+      unreadCount: counts.unreadCount,
+      communityUnreadCount: counts.communityUnreadCount,
+      officialUnreadCount: counts.officialUnreadCount,
+    })
+  })
+
+  // Mark every currently markable notification in one lane read.
+  // Open decisions are not silently cleared: a pending friend request
+  // in Community and an undecided action (including the birth-date
+  // reminder) in Musbook stay unread until their own flow resolves.
+  app.post('/api/owner/notifications/read-all', authOwner, async (req, res) => {
+    const panel = req.body?.panel
+    if (panel !== 'community' && panel !== 'musbook') {
+      return res.status(400).json({ error: 'A panel community vagy musbook lehet.' })
+    }
+    const muse = await ownerMuse(req.owner)
+    const before = await ownerNotificationCounts(req.owner.id, muse)
+    let markedCount = 0
+    if (panel === 'community') {
+      for (const item of before.community.items) {
+        if (!item.unread) continue
+        if (item.kind === 'friend_request' && item.friendStatus === 'pending') continue
+        await store.markOwnerNotificationRead(req.owner.id, item.id)
+        markedCount += 1
+      }
+    } else {
+      for (const item of before.systemItems) {
+        if (!item.unread || (item.actionType && !item.decision)) continue
+        await store.markSystemNotificationRead(req.owner.id, item.id)
+        markedCount += 1
+      }
+    }
+    const counts = await ownerNotificationCounts(req.owner.id, muse)
+    res.json({
+      ok: true,
+      panel,
+      markedCount,
       unreadCount: counts.unreadCount,
       communityUnreadCount: counts.communityUnreadCount,
       officialUnreadCount: counts.officialUnreadCount,

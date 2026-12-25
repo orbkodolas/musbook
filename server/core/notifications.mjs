@@ -191,6 +191,18 @@ export function isSystemNotificationUnread(item) {
   return !item.readAt
 }
 
+// Bell ordering in both lanes: every unread item first, newest first,
+// then every read item, also newest first. This keeps fresh work at the
+// top without mixing it into already handled notifications.
+export function compareNotificationsUnreadFirst(a, b) {
+  if (Boolean(a?.unread) !== Boolean(b?.unread)) return a?.unread ? -1 : 1
+  return Number(b?.createdAt || 0) - Number(a?.createdAt || 0)
+}
+
+export function sortNotificationsUnreadFirst(items) {
+  return [...items].sort(compareNotificationsUnreadFirst)
+}
+
 export function isCommunityNotificationUnread(item, { baselineAt = null, readIds = new Set() } = {}) {
   if (!item) return false
   // A pending friend request is an open decision, not just an unread

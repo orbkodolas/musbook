@@ -231,9 +231,18 @@ test('bell pagination keeps all data; list opening does not clear, target read c
     assert.equal(read.status, 200)
     assert.equal(read.data.communityUnreadCount, 24)
     assert.equal(read.data.unreadCount, 25)
-    const after = await api('/api/owner/notifications?limit=20&offset=0', { ownerToken })
+    const after = await api('/api/owner/notifications?limit=50&offset=0', { ownerToken })
     assert.equal(after.data.items.find((i) => i.id === target.id).unread, false)
-    assert.ok(after.data.items.filter((i) => i.id !== target.id).every((i) => i.unread === true))
+    // Unread first (newest first), then read (newest first): the just-read
+    // newest message sinks below every still-unread older one.
+    assert.ok(after.data.items.slice(0, 24).every((i) => i.unread === true))
+    assert.equal(after.data.items[24].id, target.id)
+    assert.ok(after.data.items.slice(0, 24).every((item, index, list) => index === 0 || list[index - 1].createdAt > item.createdAt))
+    const unreadOnly = await api('/api/owner/notifications?limit=50&communityFilter=unread', { ownerToken })
+    assert.equal(unreadOnly.data.items.length, 24)
+    assert.ok(unreadOnly.data.items.every((i) => i.unread))
+    const readOnly = await api('/api/owner/notifications?limit=50&communityFilter=read', { ownerToken })
+    assert.deepEqual(readOnly.data.items.map((i) => i.id), [target.id])
     // Official seed: opening it (read endpoint) clears only the official count.
     const officialId = after.data.systemItems[0].id
     const officialRead = await api(`/api/owner/system-notifications/${officialId}/read`, { method: 'POST', ownerToken })
@@ -241,6 +250,26 @@ test('bell pagination keeps all data; list opening does not clear, target read c
     assert.equal(officialRead.data.officialUnreadCount, 0)
     assert.equal(officialRead.data.communityUnreadCount, 24)
     assert.equal(officialRead.data.unreadCount, 24)
+
+    // Mark-all per lane: Musbook clears informational items but never
+    // the undecided birth-date reminder; Community then clears fully.
+    await store.createSystemNotification({ id: 'birth-date-required-test', ownerId: owner.id, pinned: true, actionType: 'birth_date_required', titleHu: 'Születési dátum pótlása szükséges', titleEn: 'Birth date required', bodyHu: 'Pótold.', bodyEn: 'Add it.', createdAt: Date.now() + 5000 })
+    await store.createSystemNotification({ id: 'info-test', ownerId: owner.id, pinned: false, actionType: null, titleHu: 'Tájékoztatás', titleEn: 'Info', bodyHu: 'Szöveg', bodyEn: 'Text', createdAt: Date.now() + 6000 })
+    const readAll = async (panel) => fetch(`${base}/api/owner/notifications/read-all`, {
+      method: 'POST',
+      headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ panel }),
+    }).then(async (r) => ({ status: r.status, data: await r.json() }))
+    const musbookAll = await readAll('musbook')
+    assert.equal(musbookAll.status, 200)
+    assert.equal(musbookAll.data.markedCount, 1)
+    assert.equal(musbookAll.data.officialUnreadCount, 1, 'birth-date reminder stays unread')
+    const systemAfter = await api('/api/owner/notifications?limit=1&systemFilter=unread', { ownerToken })
+    assert.deepEqual(systemAfter.data.systemItems.map((i) => i.id), ['birth-date-required-test'])
+    const communityAll = await readAll('community')
+    assert.equal(communityAll.data.markedCount, 24)
+    assert.equal(communityAll.data.communityUnreadCount, 0)
+    assert.equal(communityAll.data.unreadCount, 1)
 
     assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 200 }, 100).unread, true)
     assert.equal(toOwnerNotification({ id: 'x', kind: 'private_message', actor: { username: 'A' }, text: 'hi', createdAt: 50 }, 100).unread, false)

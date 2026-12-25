@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
 import { useTranslation } from 'react-i18next'
-import { Heart, MessageCircle, Pin, Reply, ShieldAlert, UserPlus, X } from 'lucide-react'
+import { CheckCheck, Heart, MessageCircle, Pin, Reply, ShieldAlert, UserPlus, X } from 'lucide-react'
 import BottomSheet from './BottomSheet'
 
 export interface OwnerNotification {
@@ -57,6 +57,7 @@ const ICONS = {
 }
 
 type Panel = 'community' | 'musbook'
+type NotificationFilter = 'all' | 'unread' | 'read'
 
 export default function NotificationsTab({
   ownerToken,
@@ -76,6 +77,9 @@ export default function NotificationsTab({
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [panel, setPanel] = useState<Panel>('community')
+  const [communityFilter, setCommunityFilter] = useState<NotificationFilter>('all')
+  const [systemFilter, setSystemFilter] = useState<NotificationFilter>('all')
+  const [markingAll, setMarkingAll] = useState(false)
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<SystemNotification | null>(null)
   const [deciding, setDeciding] = useState(false)
@@ -90,12 +94,12 @@ export default function NotificationsTab({
   }
 
   const query = useInfiniteQuery({
-    queryKey: ['notifications'],
+    queryKey: ['notifications', communityFilter, systemFilter],
     initialPageParam: 0,
     staleTime: 15_000,
     queryFn: ({ pageParam }) => fetchJsonWithEtag<NotificationPage>(
       `notifications:${pageParam}`,
-      `/api/owner/notifications?limit=20&offset=${pageParam}`,
+      `/api/owner/notifications?limit=20&offset=${pageParam}&communityFilter=${communityFilter}&systemFilter=${systemFilter}`,
       { 'x-owner-token': ownerToken },
     ),
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
@@ -108,10 +112,10 @@ export default function NotificationsTab({
       if (seen.has(item.id)) return false
       seen.add(item.id)
       return true
-    })
+    }).sort((a, b) => Number(Boolean(b.unread)) - Number(Boolean(a.unread)) || b.createdAt - a.createdAt)
   }, [query.data])
   const latestPage = pages[pages.length - 1]
-  const systemItems = useMemo(() => latestPage?.systemItems || [], [latestPage])
+  const systemItems = useMemo(() => [...(latestPage?.systemItems || [])].sort((a, b) => Number(Boolean(b.unread)) - Number(Boolean(a.unread)) || b.createdAt - a.createdAt), [latestPage])
   const communityUnread = latestPage?.communityUnreadCount || 0
   const officialUnread = latestPage?.officialUnreadCount || 0
   const error = query.isError && !query.data
@@ -131,7 +135,7 @@ export default function NotificationsTab({
   }, [systemItems])
 
   const updateCachedPage = useCallback((update: (page: NotificationPage) => NotificationPage) => {
-    queryClient.setQueryData(['notifications'], (old: { pages: NotificationPage[]; pageParams: number[] } | undefined) => {
+    queryClient.setQueriesData({ queryKey: ['notifications'] }, (old: { pages: NotificationPage[]; pageParams: number[] } | undefined) => {
       if (!old) return old
       return { ...old, pages: old.pages.map(update) }
     })
@@ -213,6 +217,34 @@ export default function NotificationsTab({
     }
   }
 
+  const activeFilter = panel === 'community' ? communityFilter : systemFilter
+  const setActiveFilter = (filter: NotificationFilter) => {
+    if (panel === 'community') setCommunityFilter(filter)
+    else setSystemFilter(filter)
+  }
+  const canMarkAll = panel === 'community'
+    ? communityUnread > 0
+    : systemItems.some((item) => item.unread && !(item.actionType && !item.decision))
+
+  const markAllRead = async () => {
+    if (markingAll || !canMarkAll) return
+    setMarkingAll(true)
+    try {
+      const r = await fetch('/api/owner/notifications/read-all', {
+        method: 'POST',
+        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ panel }),
+      })
+      const data = r.ok ? await r.json().catch(() => null) : null
+      if (data) {
+        applyCounts(data)
+        await queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      }
+    } finally {
+      setMarkingAll(false)
+    }
+  }
+
   const isHu = i18n.language?.startsWith('hu')
   const systemTitle = (item: SystemNotification) => (isHu ? item.titleHu || item.titleEn : item.titleEn || item.titleHu)
   const systemBody = (item: SystemNotification) => (isHu ? item.bodyHu || item.bodyEn : item.bodyEn || item.bodyHu)
@@ -244,6 +276,31 @@ export default function NotificationsTab({
         {panelButton('musbook', t('notificationsMusbookTab'), officialUnread)}
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/10 bg-[#0b0f19] px-4 py-2.5 lg:px-6">
+        <div className="flex rounded-full border border-white/10 bg-white/[0.04] p-0.5" role="group" aria-label={t('notificationsTitle')}>
+          {(['all', 'unread', 'read'] as NotificationFilter[]).map((filter) => (
+            <button
+              key={filter}
+              type="button"
+              onClick={() => setActiveFilter(filter)}
+              aria-pressed={activeFilter === filter}
+              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${activeFilter === filter ? 'bg-violet-500 text-white' : 'text-white/55 hover:text-white'}`}
+            >
+              {filter === 'all' ? t('notificationsFilterAll') : filter === 'unread' ? t('notificationsFilterUnread') : t('notificationsFilterRead')}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => void markAllRead()}
+          disabled={!canMarkAll || markingAll}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[13px] font-semibold text-violet-300 transition hover:bg-violet-500/10 hover:text-violet-200 disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent"
+        >
+          <CheckCheck size={16} aria-hidden="true" />
+          {t('notificationsMarkAllRead')}
+        </button>
+      </div>
+
       {error ? (
         <div className="px-4 py-10 text-center text-sm text-white/60">{t('notificationsLoadError')}</div>
       ) : !items ? (
@@ -262,7 +319,7 @@ export default function NotificationsTab({
         </div>
       ) : panel === 'community' ? (
         items.length === 0 ? (
-          <div className="px-4 py-10 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
+          <div className="px-4 py-10 text-center text-sm text-white/60">{communityFilter === 'unread' ? t('notificationsNoUnread') : communityFilter === 'read' ? t('notificationsNoRead') : t('notificationsEmpty')}</div>
         ) : (
           <div className="content-fade-in">
             {items.map((item) => {
@@ -305,7 +362,7 @@ export default function NotificationsTab({
                   type="button"
                   disabled={openingId != null}
                   onClick={() => void openCommunity(item)}
-                  className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] disabled:opacity-60 ${item.important ? 'bg-red-500/[0.07]' : item.unread ? 'bg-violet-500/[0.08]' : 'bg-[#0e121d]'}`}
+                  className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] disabled:opacity-60 ${item.unread ? (item.important ? 'bg-red-500/[0.07]' : 'bg-violet-500/[0.08]') : 'bg-[#0e121d] opacity-[0.58] hover:opacity-85'}`}
                 >
                   {item.actor?.avatarUrl ? (
                     <img src={item.actor.avatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
@@ -342,7 +399,7 @@ export default function NotificationsTab({
           </div>
         )
       ) : systemItems.length === 0 ? (
-        <div className="px-4 py-10 text-center text-sm text-white/60">{t('notificationsMusbookEmpty')}</div>
+        <div className="px-4 py-10 text-center text-sm text-white/60">{systemFilter === 'unread' ? t('notificationsNoUnread') : systemFilter === 'read' ? t('notificationsNoRead') : t('notificationsMusbookEmpty')}</div>
       ) : (
         <div className="content-fade-in">
           {systemItems.map((item) => (
@@ -350,7 +407,7 @@ export default function NotificationsTab({
               key={item.id}
               type="button"
               onClick={() => openSystem(item)}
-              className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] ${item.unread ? 'bg-violet-500/[0.08]' : 'bg-[#0e121d]'}`}
+              className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] ${item.unread ? 'bg-violet-500/[0.08]' : 'bg-[#0e121d] opacity-[0.58] hover:opacity-85'}`}
             >
               <img src="/musbook-fav.png" alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <span className="min-w-0 flex-1">

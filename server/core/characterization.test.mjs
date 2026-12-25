@@ -24,6 +24,7 @@ const EXPECTED_ROUTES = [
   "GET /api/owner/notifications",
   "POST /api/owner/notifications/seen",
   "POST /api/owner/notifications/read",
+  "POST /api/owner/notifications/read-all",
   "POST /api/owner/system-notifications/:id/read",
   "POST /api/owner/system-notifications/:id/decision",
   "POST /api/moderation/trial-request",
