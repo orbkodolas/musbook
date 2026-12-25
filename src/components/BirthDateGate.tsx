@@ -5,10 +5,14 @@ import { useTranslation } from 'react-i18next'
 export default function BirthDateGate({
   ownerToken,
   deadlineAt,
+  closable = false,
+  onClose,
   onSaved,
 }: {
   ownerToken: string
   deadlineAt?: number | string | null
+  closable?: boolean
+  onClose?: () => void
   onSaved: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -76,11 +80,22 @@ export default function BirthDateGate({
     }
   }
 
+  const close = () => {
+    if (!closable || !onClose) return
+    gsap.to(panelRef.current, { yPercent: 105, duration: 0.35, ease: 'power2.in' })
+    gsap.to(backdropRef.current, { opacity: 0, duration: 0.35, ease: 'power2.in', onComplete: onClose })
+  }
+
   return (
-    <div ref={backdropRef} className="fixed inset-0 z-[200] flex items-end justify-center backdrop-blur-md">
+    <div ref={backdropRef} onClick={(event) => { if (event.target === event.currentTarget) close() }} className="fixed inset-0 z-[200] flex items-end justify-center backdrop-blur-md">
       <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="birth-date-title" className="max-h-[100dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] bg-[#0b1020] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-white will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4">
         <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
-        <h2 id="birth-date-title" className="text-2xl font-semibold">{t('birthDateTitle')}</h2>
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="birth-date-title" className="text-2xl font-semibold">{t('birthDateTitle')}</h2>
+          {closable && (
+            <button type="button" aria-label={t('close')} onClick={close} className="shrink-0 rounded-full bg-white/5 px-3 py-1 text-lg leading-none text-white/80">×</button>
+          )}
+        </div>
         <p className="px-1 pt-1 text-sm text-white/70">{t('birthDateIntro')}</p>
         {deadlineLabel ? (
           <p className="px-1 pt-1 text-sm font-medium text-amber-200">
@@ -162,6 +177,11 @@ export default function BirthDateGate({
         >
           {t('birthDateSave')}
         </button>
+        {closable && (
+          <button type="button" onClick={close} className="mt-2 w-full rounded-full py-2.5 text-sm font-semibold text-white/70 transition hover:bg-white/5 active:scale-95">
+            {t('birthDateLater')}
+          </button>
+        )}
       </section>
       {showWhy && (
         <div className="fixed inset-0 z-[210] flex items-end justify-center backdrop-blur-md">

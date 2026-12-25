@@ -104,7 +104,17 @@ export function createMemoryOwnerNotificationsRepository({state, save}) {
     async createSystemNotification(notification) {
       state.systemNotifications = state.systemNotifications || []
       const existing = state.systemNotifications.find((item) => item.id === notification.id)
-      if (existing) return { ...existing }
+      if (existing) {
+        existing.pinned = Boolean(notification.pinned)
+        existing.actionType = notification.actionType || null
+        existing.titleHu = notification.titleHu || ''
+        existing.titleEn = notification.titleEn || ''
+        existing.bodyHu = notification.bodyHu || ''
+        existing.bodyEn = notification.bodyEn || ''
+        existing.expiresAt = notification.expiresAt == null ? null : Number(notification.expiresAt)
+        save()
+        return { ...existing }
+      }
       const row = {
         id: notification.id,
         ownerId: notification.ownerId || null,

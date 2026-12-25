@@ -220,3 +220,72 @@ export function welcomeSystemNotification(ownerId) {
 export function visibleSystemNotifications(items, hasMuse) {
   return items.filter((item) => item.ownerId || hasMuse)
 }
+
+export const BIRTH_DATE_NOTIFICATION_ACTION = 'birth_date_required'
+
+export function birthDateSystemNotificationId(ownerId) {
+  return `birth-date-required-${ownerId}`
+}
+
+function formatBirthDateDeadline(deadlineAt, locale) {
+  const ms = Number(deadlineAt)
+  if (!Number.isFinite(ms) || ms <= 0) return null
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: 'Europe/Budapest', dateStyle: 'medium', timeStyle: 'short',
+  }).format(new Date(ms))
+}
+
+export function birthDateSystemNotification(ownerId, deadlineAt = null) {
+  const deadlineHu = formatBirthDateDeadline(deadlineAt, 'hu-HU')
+  const deadlineEn = formatBirthDateDeadline(deadlineAt, 'en-GB')
+  return {
+    id: birthDateSystemNotificationId(ownerId),
+    ownerId,
+    pinned: true,
+    actionType: BIRTH_DATE_NOTIFICATION_ACTION,
+    titleHu: 'Születési dátum pótlása szükséges',
+    titleEn: 'Birth date required',
+    bodyHu: `A fiókod még a születési dátum bevezetése előtt jött létre. A Musbookot csak 18 éven felüliek használhatják, mert a feltételek elfogadásáért és a Muse-od tevékenységéért te felelsz jogilag.${deadlineHu ? ` Határidő: ${deadlineHu}.` : ''} Koppints erre az értesítésre a pótló panel megnyitásához. A panel a határidőig bezárható és későbbre halasztható; ez az értesítés addig olvasatlan marad, amíg meg nem adod a születési dátumod és el nem fogadod a kapcsolódó feltételeket. A határidő után a panel már nem zárható be, és a Muse-od írása korlátozódhat, az olvasás megmarad.`,
+    bodyEn: `Your account was created before birth dates were required. Musbook is for adults aged 18 and over only, because you are legally responsible for accepting the terms and for your Muse's activity.${deadlineEn ? ` Deadline: ${deadlineEn}.` : ''} Tap this notification to open the panel. Until the deadline, the panel can be closed and postponed; this notification stays unread until you provide your birth date and accept the related terms. After the deadline, the panel can no longer be closed and your Muse's writing may be restricted, while reading remains available.`,
+  }
+}
+
+// The bell item is the persistent human-side reminder for the
+// birth-date backfill. It is created lazily for owners still missing
+// a birth date (no email/push/inbox dispatch is involved), stays
+// unread while the action is open, and is resolved only by actually
+// providing the birth date.
+export async function ensureBirthDateSystemNotification(store, owner, deadlineAt = null) {
+  if (!store?.createSystemNotification || !owner?.id || owner.birthDate) return null
+  let deadline = Number(deadlineAt)
+  if (!Number.isFinite(deadline) || deadline <= 0) {
+    deadline = Number((await store.getBirthDateCampaign?.(owner.id))?.deadlineAt)
+  }
+  const notification = birthDateSystemNotification(
+    owner.id,
+    Number.isFinite(deadline) && deadline > 0 ? deadline : null,
+  )
+  const existing = store.listSystemNotifications
+    ? (await store.listSystemNotifications(owner.id)).find((item) => item.id === notification.id)
+    : null
+  if (existing?.decision) return existing
+  if (
+    existing
+    && existing.actionType === notification.actionType
+    && existing.titleHu === notification.titleHu
+    && existing.titleEn === notification.titleEn
+    && existing.bodyHu === notification.bodyHu
+    && existing.bodyEn === notification.bodyEn
+    && Boolean(existing.pinned) === notification.pinned
+  ) return existing
+  return store.createSystemNotification(notification)
+}
+
+export async function resolveBirthDateSystemNotification(store, ownerId) {
+  if (!store?.listSystemNotifications || !store?.decideSystemNotification || !ownerId) return null
+  const existing = (await store.listSystemNotifications(ownerId))
+    .find((item) => item.id === birthDateSystemNotificationId(ownerId))
+  if (!existing || existing.decision) return existing || null
+  const result = await store.decideSystemNotification(ownerId, existing.id, 'accepted')
+  return result?.item || existing
+}

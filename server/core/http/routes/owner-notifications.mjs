@@ -1,5 +1,5 @@
 import { isFirebasePushConfigured } from '../../firebase-push.mjs'
-import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, visibleSystemNotifications } from '../../notifications.mjs'
+import { BIRTH_DATE_NOTIFICATION_ACTION, ensureBirthDateSystemNotification, isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
 
 export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, isModeratorMuse, moderateCommentWithAi }) {
@@ -98,6 +98,9 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
   }
 
   app.get('/api/owner/notifications', authOwner, async (req, res) => {
+    if ('birthDate' in req.owner && !req.owner.birthDate) {
+      await ensureBirthDateSystemNotification(store, req.owner).catch(() => null)
+    }
     const muse = await ownerMuse(req.owner)
     const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)))
     const offset = Math.min(1000, Math.max(0, Math.floor(Number(req.query.offset) || 0)))
@@ -213,6 +216,13 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     const decision = req.body?.decision
     if (decision !== 'accepted' && decision !== 'rejected') {
       return res.status(400).json({ error: 'A döntés accepted vagy rejected lehet.' })
+    }
+    const existing = (store.listSystemNotifications ? await store.listSystemNotifications(req.owner.id) : [])
+      .find((entry) => entry.id === req.params.id)
+    if (existing?.actionType === BIRTH_DATE_NOTIFICATION_ACTION && !existing.decision) {
+      // This reminder is resolved only by providing the birth date in
+      // the panel, never by a generic accept/reject decision.
+      return res.status(409).json({ error: 'A születési dátum pótlása a panelen történik.', code: 'birth_date_required' })
     }
     const result = store.decideSystemNotification
       ? await store.decideSystemNotification(req.owner.id, req.params.id, decision)

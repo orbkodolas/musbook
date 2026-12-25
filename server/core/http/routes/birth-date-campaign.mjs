@@ -177,6 +177,11 @@ export function registerBirthDateCampaignRoutes(app, context) {
       let row = await store.ensureBirthDateCampaign(
         target.ownerId, target.museId, BIRTH_DATE_EXTENSION_DEADLINE_AT,
       )
+      if (Number(row.deadlineAt) < BIRTH_DATE_EXTENSION_DEADLINE_AT) {
+        row = await store.updateBirthDateCampaign(target.ownerId, {
+          deadlineAt: BIRTH_DATE_EXTENSION_DEADLINE_AT,
+        })
+      }
       const firstExtensionAttempt = [row.extensionInboxStatus, row.extensionPushStatus, row.extensionEmailStatus]
         .every((status) => !status || status === 'pending' || status === 'no_muse')
       if (firstExtensionAttempt) {

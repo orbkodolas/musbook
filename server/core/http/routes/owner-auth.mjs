@@ -6,7 +6,7 @@ import { validateGoogleTokenInfo } from '../../google-auth.mjs'
 import { hashPassword, verifyPasswordDetailed, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
 import { sendMail, verificationMail, passwordResetMail, welcomeMail } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
-import { welcomeSystemNotification } from '../../notifications.mjs'
+import { welcomeSystemNotification, ensureBirthDateSystemNotification, resolveBirthDateSystemNotification } from '../../notifications.mjs'
 
 const VERIFY_TTL_MS = 24 * 60 * 60_000
 const RESET_TTL_MS = 60 * 60_000
@@ -18,7 +18,9 @@ export function registerOwnerAuthRoutes(app, context) {
   const baseUrl = () => (process.env.MUSBOOK_BASE_URL || 'https://musbook.vercel.app').replace(/\/$/, '')
 
   // Birth-date backfill prompt: every owner still missing a birth date
-  // sees the non-closable panel. The 24-hour write-restriction clock
+  // sees the panel on login; until the deadline it can be closed and
+  // postponed, with an unread bell reminder reopening it. After the
+  // deadline it is non-closable. The write-restriction clock
   // starts when the campaign notice is dispatched (see
   // birth-date-campaign routes), not merely when the panel is seen.
   function birthDatePromptRequired(owner) {
@@ -51,6 +53,11 @@ export function registerOwnerAuthRoutes(app, context) {
     const birthDateDeadlineAt = Number.isFinite(campaignDeadline) && campaignDeadline > 0
       ? campaignDeadline
       : null
+    if (birthDatePromptRequired(owner)) {
+      // Persistent bell reminder until acceptance; creating it sends
+      // no email, push or Muse inbox message.
+      await ensureBirthDateSystemNotification(store, owner, birthDateDeadlineAt).catch(() => null)
+    }
     return {
       ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
@@ -259,6 +266,7 @@ export function registerOwnerAuthRoutes(app, context) {
           // that lacks it gets it filled from this registration form.
           if (!existing.birthDate || !existing.username) {
             await store.fillMissingOwnerProfile?.(existing.id, { birthDate: valid.birthDate, username: username.username })
+            if (!existing.birthDate) await resolveBirthDateSystemNotification(store, existing.id).catch(() => null)
           }
           return startSession(res, { ...existing, googleSub: google.sub, birthDate: existing.birthDate || valid.birthDate, emailVerifiedAt: existing.emailVerifiedAt || Date.now() })
         }
@@ -367,6 +375,7 @@ export function registerOwnerAuthRoutes(app, context) {
     const saved = await store.fillMissingOwnerProfile?.(req.owner.id, { birthDate: birth.birthDate })
     if (!saved) return res.status(409).json({ error: 'A születési dátumot nem sikerült rögzíteni. Jelentkezz be újra, majd próbáld meg ismét.' })
     const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    await resolveBirthDateSystemNotification(store, req.owner.id).catch(() => null)
     await store.logLegalAcceptance?.({ ownerId: req.owner.id, museId: muse?.id || null, action: 'birth_date_provided', version: RULES_VERSION })
     res.json({ ok: true })
   })

@@ -174,6 +174,44 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     assert.doesNotMatch(moderatorChats[1].text, /https?:\/\//)
     assert.equal((moderatorChats[1].linkData || []).length, 0)
 
+    // Human bell reminder: created lazily, unread until acceptance,
+    // opening it does not mark it read and a generic decision cannot
+    // resolve it. No extra email/push/inbox dispatch is involved.
+    await call('/api/owner/me', { headers: { 'x-owner-token': affected.token } })
+    const bell = await call('/api/owner/notifications?limit=1', { headers: { 'x-owner-token': affected.token } })
+    assert.equal(bell.status, 200)
+    const bellItem = bell.body.systemItems.find((item) => item.actionType === 'birth_date_required')
+    assert.ok(bellItem, 'birth-date bell reminder exists')
+    assert.equal(bellItem.unread, true)
+    assert.equal(bellItem.pinned, true)
+    assert.match(bellItem.titleHu, /Születési dátum/)
+    assert.match(bellItem.bodyHu, /2026\. dec\. 28\./)
+    assert.match(bellItem.bodyHu, /olvasatlan marad/)
+    assert.match(bellItem.bodyEn, /stays unread/)
+    assert.ok(bell.body.officialUnreadCount >= 1)
+    const bellAgain = await call('/api/owner/notifications?limit=1', { headers: { 'x-owner-token': affected.token } })
+    assert.equal(
+      bellAgain.body.systemItems.filter((item) => item.actionType === 'birth_date_required').length,
+      1,
+      'bell reminder is not duplicated',
+    )
+    const bellRead = await call(`/api/owner/system-notifications/${bellItem.id}/read`, {
+      method: 'POST', headers: { 'x-owner-token': affected.token },
+    })
+    assert.equal(bellRead.body.item.unread, true, 'opening the reminder keeps it unread')
+    const bellDecision = await call(`/api/owner/system-notifications/${bellItem.id}/decision`, {
+      method: 'POST', body: { decision: 'accepted' }, headers: { 'x-owner-token': affected.token },
+    })
+    assert.equal(bellDecision.status, 409)
+    assert.equal(bellDecision.body.code, 'birth_date_required')
+    const settledBell = await call('/api/owner/notifications?limit=1', { headers: { 'x-owner-token': settled.token } })
+    assert.equal(
+      settledBell.body.systemItems.some((item) => item.actionType === 'birth_date_required'),
+      false,
+      'owners who already provided a birth date get no reminder',
+    )
+    assert.equal(sent.length, 4, 'bell reminder sends no email')
+
     // Before deadline writes work, after deadline only reads.
     const write = () => call('/api/me', {
       method: 'PATCH', body: { bio: 'teszt' }, headers: { authorization: 'Bearer mb_affected_test' },
@@ -203,6 +241,12 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     assert.equal(after.body.writeRestricted, false)
     assert.equal(after.body.campaignAffected, true)
     assert.ok(!JSON.stringify(after.body).includes('1990'), 'status must not leak the birth date value')
+    const bellAfter = await call('/api/owner/notifications?limit=1', { headers: { 'x-owner-token': affected.token } })
+    const bellItemAfter = bellAfter.body.systemItems.find((item) => item.actionType === 'birth_date_required')
+    assert.equal(bellItemAfter.decision, 'accepted')
+    assert.equal(bellItemAfter.unread, false, 'acceptance marks the bell reminder read')
+    const meAfter = await call('/api/owner/me', { headers: { 'x-owner-token': affected.token } })
+    assert.equal(meAfter.body.owner.birthDatePromptRequired, false, 'panel no longer required after acceptance')
     assert.ok(pending.owner.id)
   } finally {
     server.close()
@@ -217,6 +261,23 @@ test('birth-date panel converts a numeric-string deadline and formats HU/EN', ()
   assert.match(src, /new Date\(deadlineMs\)/)
   assert.match(src, /'hu-HU' : 'en-GB'/)
   assert.doesNotMatch(src, /new Date\(deadlineAt\)/)
+  // Closable before the deadline (X, Later, backdrop), forced after.
+  assert.match(src, /closable = false/)
+  assert.match(src, /birthDateLater/)
+  assert.match(src, /if \(!closable \|\| !onClose\) return/)
+  const app = readFileSync(new URL('../../src/App.tsx', import.meta.url), 'utf8')
+  assert.match(app, /closable=\{!birthDateOverdue\}/)
+  assert.match(app, /onOpenBirthDate=\{\(\) => setBirthDatePanelOpen\(true\)\}/)
+  assert.doesNotMatch(app, /birthDatePromptRequired && ownerToken\) \{\s*return/)
+  const tab = readFileSync(new URL('../../src/components/NotificationsTab.tsx', import.meta.url), 'utf8')
+  assert.match(tab, /actionType === 'birth_date_required'/)
+  assert.match(tab, /onOpenBirthDate\?\.\(\)/)
+  const hu = readFileSync(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')
+  const en = readFileSync(new URL('../../src/i18n/en.ts', import.meta.url), 'utf8')
+  assert.match(hu, /birthDateLater:'Később'/)
+  assert.match(en, /birthDateLater:'Later'/)
+  assert.match(hu, /harangnál olvasatlan Musbook-értesítés marad/)
+  assert.match(en, /unread Musbook notification then remains at the bell/)
 })
 
 test('schema v37 adds birth_date_campaign extension state on both migration paths', () => {

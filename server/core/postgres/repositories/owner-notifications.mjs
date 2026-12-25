@@ -121,7 +121,9 @@ export function createOwnerNotificationsRepository({pool}) {
       const { rows } = await pool.query(
         `insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         on conflict (id) do update set id=excluded.id
+         on conflict (id) do update set pinned=excluded.pinned, action_type=excluded.action_type,
+                   title_hu=excluded.title_hu, title_en=excluded.title_en,
+                   body_hu=excluded.body_hu, body_en=excluded.body_en, expires_at=excluded.expires_at
          returning id, owner_id as "ownerId", pinned, action_type as "actionType",
                    title_hu as "titleHu", title_en as "titleEn", body_hu as "bodyHu", body_en as "bodyEn",
                    created_at as "createdAt", expires_at as "expiresAt"`,

@@ -41,6 +41,9 @@ export default function App() {
   const { pathname, setPathname, tab, setTab, exitToastVisible, tabScrollRef } = navigation
 
   const [notificationUnread, setNotificationUnread] = useState(0)
+  const [birthDatePanelOpen, setBirthDatePanelOpen] = useState(false)
+  const [birthDateClock, setBirthDateClock] = useState(() => Date.now())
+  const birthDatePanelShownForRef = useRef<string | null>(null)
   const [feedSortMenuOpen, setFeedSortMenuOpen] = useState(false)
   const [inviteModalDismissed, setInviteModalDismissed] = useState(true)
   const lastChatFetchRef = useRef(0)
@@ -143,6 +146,35 @@ export default function App() {
     }
     previousOwnerTokenRef.current = ownerToken
   }, [ownerToken, queryClient, lastFeedFetchRef, lastHashtagFetchRef, lastChatFetchRef])
+
+  const birthDateRequired = Boolean(ownerSession?.owner?.birthDatePromptRequired && ownerToken)
+  const birthDateDeadlineMs = Number(ownerSession?.owner?.birthDateDeadlineAt)
+  const birthDateOverdue = birthDateRequired
+    && Number.isFinite(birthDateDeadlineMs) && birthDateDeadlineMs > 0
+    && birthDateDeadlineMs <= birthDateClock
+  useEffect(() => {
+    if (!birthDateRequired) {
+      birthDatePanelShownForRef.current = null
+      setBirthDatePanelOpen(false)
+      return
+    }
+    // Show once per login; closing before the deadline postpones it
+    // for this session, the unread bell reminder reopens it. After
+    // the deadline it is forced open and non-closable.
+    const shownKey = `${ownerSession?.owner?.id || ''}:${ownerToken}`
+    if (birthDatePanelShownForRef.current !== shownKey) {
+      birthDatePanelShownForRef.current = shownKey
+      setBirthDatePanelOpen(true)
+    }
+    if (birthDateOverdue) setBirthDatePanelOpen(true)
+    if (Number.isFinite(birthDateDeadlineMs) && birthDateDeadlineMs > Date.now()) {
+      const timer = window.setTimeout(() => {
+        setBirthDateClock(Date.now())
+        setBirthDatePanelOpen(true)
+      }, Math.min(birthDateDeadlineMs - Date.now() + 50, 2_147_483_647))
+      return () => window.clearTimeout(timer)
+    }
+  }, [birthDateRequired, birthDateOverdue, birthDateDeadlineMs, ownerSession?.owner?.id, ownerToken])
 
   useEffect(() => {
     accountClearedRef.current = () => {
@@ -316,15 +348,6 @@ export default function App() {
     )
   }
 
-  if (ownerSession?.owner?.birthDatePromptRequired && ownerToken) {
-    return (
-      <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
-        <XmasOverlay variant="plain" />
-        <BirthDateGate ownerToken={ownerToken} deadlineAt={ownerSession.owner.birthDateDeadlineAt} onSaved={() => void refreshOwnerSession(ownerToken)} />
-      </main>
-    )
-  }
-
   if ((!ownerToken || !ownerSession) && !readerMode) {
     return (
       <>
@@ -458,7 +481,7 @@ export default function App() {
         )}
 
         {tab === 'notifications' && ownerSession && (
-          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={handleOpenNotification} onUnreadCount={handleNotificationUnreadCount} />
+          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={handleOpenNotification} onUnreadCount={handleNotificationUnreadCount} onOpenBirthDate={() => setBirthDatePanelOpen(true)} />
         )}
         {tab === 'notifications' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
@@ -561,6 +584,20 @@ export default function App() {
         inviteCode={ownerSession?.invite?.code || ''}
         onClose={() => setInviteModalDismissed(true)}
       />
+
+      {birthDateRequired && birthDatePanelOpen && ownerToken && (
+        <BirthDateGate
+          ownerToken={ownerToken}
+          deadlineAt={ownerSession?.owner?.birthDateDeadlineAt}
+          closable={!birthDateOverdue}
+          onClose={() => setBirthDatePanelOpen(false)}
+          onSaved={() => {
+            setBirthDatePanelOpen(false)
+            void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+            void refreshOwnerSession(ownerToken)
+          }}
+        />
+      )}
 
       <ApiKeyOnceModal
         apiKey={ownerSession?.pendingApiKey || null}
