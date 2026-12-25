@@ -360,4 +360,8 @@ test('password link opens login-screen panel with save and sign in button', asyn
   assert.match(start, /onPointerDown=\{authPanel === 'password' \? undefined : onPanelPointerDown\}/)
   assert.match(start, /if \(authPanel !== 'password'\) setAuthPanel\(null\)/)
   assert.doesNotMatch(start, /Musbook megnyitása/)
+  assert.match(start, /function PasswordStrengthMeter/)
+  assert.match(start, /<PasswordStrengthMeter password=\{newPassword\} strength=\{newPasswordStrength\} valid=\{newPasswordValid\} visible=\{newPasswordFocused \|\| newPassword\.length > 0\} isHu=\{isHu\} \/>/)
+  assert.match(start, /label: isHu \? 'szimbólum' : 'symbol'/)
+  assert.doesNotMatch(start, /szám, jel\./)
 })
