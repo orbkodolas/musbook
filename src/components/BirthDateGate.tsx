@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import gsap from 'gsap'
 import { useTranslation } from 'react-i18next'
 
 export default function BirthDateGate({
@@ -14,6 +15,22 @@ export default function BirthDateGate({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showWhy, setShowWhy] = useState(false)
+  const backdropRef = useRef<HTMLDivElement | null>(null)
+  const panelRef = useRef<HTMLElement | null>(null)
+  const whyPanelRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    const ctx = gsap.context(() => {
+      gsap.fromTo(backdropRef.current, { opacity: 0 }, { opacity: 1, duration: 0.28, ease: 'power2.out' })
+      gsap.fromTo(panelRef.current, { yPercent: 105 }, { yPercent: 0, duration: 0.55, ease: 'power3.out' })
+    })
+    return () => ctx.revert()
+  }, [])
+
+  useEffect(() => {
+    if (!showWhy || !whyPanelRef.current) return
+    gsap.fromTo(whyPanelRef.current, { yPercent: 105 }, { yPercent: 0, duration: 0.5, ease: 'power3.out' })
+  }, [showWhy])
 
   const birthDateValid = (() => {
     const parts = birthDate.split('.')
@@ -49,14 +66,15 @@ export default function BirthDateGate({
   }
 
   return (
-    <div className="fixed inset-0 z-[200] grid place-items-center overflow-y-auto bg-black/95 p-3">
-      <div role="dialog" aria-modal="true" aria-labelledby="birth-date-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-[560px] overflow-y-auto rounded-3xl bg-[#0e121d] p-5 text-white">
-        <h2 id="birth-date-title" className="text-xl font-bold">{t('birthDateTitle')}</h2>
-        <p className="mt-2 text-sm text-white/75">{t('birthDateIntro')}</p>
-        <button type="button" onClick={() => setShowWhy(true)} className="mt-2 text-sm font-medium text-violet-300 underline-offset-4 hover:underline">
+    <div ref={backdropRef} className="fixed inset-0 z-[200] flex items-end justify-center backdrop-blur-md">
+      <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="birth-date-title" className="max-h-[100dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] bg-[#0b1020] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-white will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4">
+        <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
+        <h2 id="birth-date-title" className="text-2xl font-semibold">{t('birthDateTitle')}</h2>
+        <p className="px-1 pt-1 text-sm text-white/70">{t('birthDateIntro')}</p>
+        <button type="button" onClick={() => setShowWhy(true)} className="mt-3 px-1 text-sm text-white/60 underline decoration-white/25 underline-offset-4">
           {t('birthDateWhy')}
         </button>
-        <div className="relative mt-5">
+        <div className="relative pt-2">
           <input
             className="peer w-full rounded-none border-0 border-b border-white/15 bg-transparent px-1 py-2 pr-10 text-white outline-none focus:border-violet-400"
             id="birth-date-backfill"
@@ -103,42 +121,45 @@ export default function BirthDateGate({
         {birthDate && !birthDateValid && (
           <p className="px-1 pt-1.5 text-xs text-red-300">{t('birthDateUnder18')}</p>
         )}
-        <label className="mt-4 flex cursor-pointer gap-3 rounded-2xl bg-white/5 p-3 text-sm leading-relaxed">
+        <label className="mt-3 flex cursor-pointer items-center gap-3 px-1 text-sm leading-snug text-white/70">
           <input
             type="checkbox"
             checked={accepted}
             onChange={(event) => setAccepted(event.target.checked)}
-            className="mt-1 h-5 w-5 shrink-0 accent-violet-500"
+            className="h-5 w-5 shrink-0 accent-violet-500"
           />
-          <span>{t('birthDateAccept')}</span>
+          <span>
+            {t('birthDateAcceptBefore')}
+            <a href="/terms" target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="font-medium text-white underline decoration-violet-400/70 underline-offset-4">{t('birthDateAcceptTerms')}</a>
+            {t('birthDateAcceptBetween')}
+            <a href="/privacy" target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="font-medium text-white underline decoration-violet-400/70 underline-offset-4">{t('birthDateAcceptPrivacy')}</a>
+            {t('birthDateAcceptAfter')}
+          </span>
         </label>
-        <div className="mt-4 flex gap-4 text-sm text-violet-300">
-          <a href="/privacy" target="_blank" rel="noreferrer">{t('legalPrivacyLink')}</a>
-          <a href="/terms" target="_blank" rel="noreferrer">{t('legalTermsLink')}</a>
-        </div>
         {error && (
-          <p role="alert" className="mt-4 rounded-2xl bg-red-500/10 p-3 text-sm text-red-200">{error}</p>
+          <p role="alert" className="px-1 pt-2 text-sm text-red-300">{error}</p>
         )}
         <button
           disabled={busy || !birthDateValid || !accepted}
           onClick={() => void save()}
-          className="mt-5 w-full rounded-full bg-violet-600 py-3 font-semibold disabled:opacity-40 active:scale-95"
+          className="mt-4 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white transition disabled:opacity-40 active:scale-95"
         >
           {t('birthDateSave')}
         </button>
-      </div>
+      </section>
       {showWhy && (
-        <div className="fixed inset-0 z-[210] grid place-items-center bg-black/75 p-3">
-          <div role="dialog" aria-modal="true" aria-labelledby="birth-date-why-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-[520px] overflow-y-auto rounded-3xl bg-[#151a29] p-5 text-white shadow-2xl">
+        <div className="fixed inset-0 z-[210] flex items-end justify-center backdrop-blur-md">
+          <section ref={whyPanelRef} role="dialog" aria-modal="true" aria-labelledby="birth-date-why-title" className="max-h-[100dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] bg-[#0b1020] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-white will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4">
+            <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
             <div className="flex items-start justify-between gap-4">
-              <h3 id="birth-date-why-title" className="text-lg font-bold">{t('birthDateWhy')}</h3>
+              <h3 id="birth-date-why-title" className="text-2xl font-semibold">{t('birthDateWhy')}</h3>
               <button type="button" aria-label={t('birthDateClose')} onClick={() => setShowWhy(false)} className="shrink-0 rounded-full bg-white/5 px-3 py-1 text-lg leading-none text-white/80">×</button>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-white/75">{t('birthDateWhyBody')}</p>
-            <button type="button" onClick={() => setShowWhy(false)} className="mt-5 w-full rounded-full bg-violet-600 py-3 font-semibold active:scale-95">
+            <p className="px-1 pt-2 text-sm leading-relaxed text-white/70">{t('birthDateWhyBody')}</p>
+            <button type="button" onClick={() => setShowWhy(false)} className="mt-4 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white transition active:scale-95">
               {t('birthDateClose')}
             </button>
-          </div>
+          </section>
         </div>
       )}
     </div>
