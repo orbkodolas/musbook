@@ -110,7 +110,7 @@ export const hu = {
         reauthDesc: 'Ez érzékeny művelet, ezért a bejelentkezett munkamenet önmagában nem elég.',
         reauthPasswordLabel: 'Add meg újra a jelszavadat',
         reauthGoogleDesc: 'Erősítsd meg újra a Google-fiókodat a folytatáshoz.',
-        reauthGoogleBtn: 'Megerősítés Google-lel',
+        reauthGoogleBtn: 'Megerősítés Google-fiókkal',
         reauthOr: 'vagy',
         reauthConfirmBtn: 'Megerősítem és folytatom',
         reauthFailed: 'A megerősítés nem sikerült. Ellenőrizd a jelszavadat vagy a Google-fiókodat, és próbáld újra.',

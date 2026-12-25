@@ -358,7 +358,7 @@ test('password link opens login-screen panel with save and sign in button', asyn
   assert.match(start, /Jelszópanel bezárása/)
   assert.match(start, /Close password panel/)
   assert.match(start, /onPointerDown=\{authPanel === 'password' \? undefined : onPanelPointerDown\}/)
-  assert.match(start, /if \(authPanel !== 'password'\) setAuthPanel\(null\)/)
+  assert.match(start, /if \(authPanel !== 'password'\) closeAuthPanel\(\)/)
   assert.doesNotMatch(start, /Musbook megnyitása/)
   assert.match(start, /function PasswordStrengthMeter/)
   assert.match(start, /<PasswordStrengthMeter password=\{newPassword\} strength=\{newPasswordStrength\} valid=\{newPasswordValid\} visible=\{newPasswordFocused \|\| newPassword\.length > 0\} isHu=\{isHu\} \/>/)
@@ -375,4 +375,22 @@ test('password link opens login-screen panel with save and sign in button', asyn
   // creates a session, so it must also clear the token pathname state
   // instead of leaving the AuthTokenPage mounted until manual navigation.
   assert.match(app, /onLoginResult=\{\(data\) => \{ applyOwnerLoginResult\(data\); navigateTo\('\/'\) \}\}/)
+  // Regression: after Google authentication the registration panel
+  // must not show another "Continue with Google" button, and a stale
+  // Google popup error must not survive a panel switch into the
+  // registration panel as if registration itself were broken.
+  assert.match(start, /const switchAuthPanel = \(next: 'login' \| 'register'\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(next\) \}/)
+  assert.match(start, /const closeAuthPanel = \(\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(null\) \}/)
+  assert.match(start, /onClick=\{\(\) => switchAuthPanel\(authPanel === 'login' \? 'register' : 'login'\)\}/)
+  assert.match(start, /\{!\(pendingGoogle && authPanel === 'register'\) && \(<>\n                <div className="my-2 flex items-center/)
+  assert.match(start, /Folytatás Google-fiókkal/)
+  assert.match(start, /Continue with Google/)
+  assert.doesNotMatch(start, /Folytatás Google-lel/)
+  // Closing the Google window without signing in is a deliberate
+  // step back, not an error: popup_closed stays silent, only real
+  // technical failures show a message.
+  const session = await readFile(new URL('../../src/hooks/useOwnerSession.ts', import.meta.url), 'utf8')
+  assert.match(session, /if \(err\?\.type === 'popup_closed'\) return/)
+  assert.match(session, /popup_failed_to_open/)
 })
+

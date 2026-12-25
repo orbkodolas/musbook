@@ -61,6 +61,7 @@ export default function App() {
     pendingGoogle,
     completeGoogleRegister,
     clearPendingGoogle,
+    clearAuthError,
     handleEmailAuth,
     handleForgotPassword,
     handleResendVerification,
@@ -319,6 +320,7 @@ export default function App() {
         pendingGoogle={pendingGoogle}
         completeGoogleRegister={completeGoogleRegister}
         clearPendingGoogle={clearPendingGoogle}
+        clearAuthError={clearAuthError}
         handleEmailAuth={handleEmailAuth}
         handleForgotPassword={handleForgotPassword}
         handleResendVerification={handleResendVerification}
@@ -385,6 +387,7 @@ export default function App() {
         pendingGoogle={pendingGoogle}
         completeGoogleRegister={completeGoogleRegister}
         clearPendingGoogle={clearPendingGoogle}
+        clearAuthError={clearAuthError}
         handleEmailAuth={handleEmailAuth}
         handleForgotPassword={handleForgotPassword}
         handleResendVerification={handleResendVerification}

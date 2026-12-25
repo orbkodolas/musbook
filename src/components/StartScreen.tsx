@@ -43,6 +43,7 @@ export default function StartScreen({
   pendingGoogle,
   completeGoogleRegister,
   clearPendingGoogle,
+  clearAuthError,
   handleEmailAuth,
   handleForgotPassword,
   handleResendVerification,
@@ -58,6 +59,7 @@ export default function StartScreen({
   pendingGoogle: { name: string; email: string } | null
   completeGoogleRegister: (extra: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>
   clearPendingGoogle: () => void
+  clearAuthError: () => void
   handleEmailAuth: (mode: 'login' | 'register', form: { fullName: string; email: string; password: string; username: string; birthDate: string; legalAccepted: boolean }) => Promise<{ ok: boolean; error?: string; code?: string; emailVerificationRequired?: boolean }>
   handleForgotPassword: (email: string) => Promise<{ ok: boolean; error?: string }>
   handleResendVerification: (email: string) => Promise<void>
@@ -82,6 +84,9 @@ export default function StartScreen({
   const [newPasswordFocused, setNewPasswordFocused] = useState(false)
   const [passwordState, setPasswordState] = useState<'idle' | 'done' | 'error'>('idle')
   const [passwordMessage, setPasswordMessage] = useState('')
+  const clearAuthFeedback = () => { clearAuthError(); setAuthMessage(''); setAuthNotice('') }
+  const switchAuthPanel = (next: 'login' | 'register') => { clearAuthFeedback(); clearPendingGoogle(); setAuthPanel(next) }
+  const closeAuthPanel = () => { clearAuthFeedback(); clearPendingGoogle(); setAuthPanel(null) }
   useEffect(() => {
     if (!passwordToken) return
     try { window.history.replaceState(null, '', '/') } catch { /* ignore */ }
@@ -209,7 +214,7 @@ export default function StartScreen({
     const velocity = first && last && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0
     const dismiss = (drag.y > 120 && velocity > -0.05) || (drag.y > 20 && velocity > 0.5)
     if (dismiss) {
-      gsap.to(panel, { y: panel.offsetHeight, duration: Math.max(0.18, 0.32 - velocity * 0.12), ease: 'power2.in', onComplete: () => setAuthPanel(null) })
+      gsap.to(panel, { y: panel.offsetHeight, duration: Math.max(0.18, 0.32 - velocity * 0.12), ease: 'power2.in', onComplete: () => closeAuthPanel() })
     } else {
       gsap.to(panel, { y: 0, duration: 0.45, ease: 'power3.out' })
     }
@@ -331,14 +336,14 @@ export default function StartScreen({
 
             <button
               type="button"
-              onClick={() => setAuthPanel('login')}
+              onClick={() => switchAuthPanel('login')}
               className="flex w-full items-center justify-center rounded-full border border-white/20 bg-[#141a2a]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1a2238]/95 lg:hidden"
             >
               Bejelentkezés a Musbookra
             </button>
             <p className="text-center text-sm text-white/60 lg:hidden">
               Nincs fiókod?{' '}
-              <button type="button" onClick={() => setAuthPanel('register')} className="ml-1.5 font-semibold text-white underline decoration-white/35 underline-offset-4">
+              <button type="button" onClick={() => switchAuthPanel('register')} className="ml-1.5 font-semibold text-white underline decoration-white/35 underline-offset-4">
                 Regisztrálj
               </button>
             </p>
@@ -409,7 +414,7 @@ export default function StartScreen({
             )}
           </div>
           {authPanel && (
-            <div ref={authBackdropRef} className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={() => { if (authPanel !== 'password') setAuthPanel(null) }}>
+            <div ref={authBackdropRef} className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={() => { if (authPanel !== 'password') closeAuthPanel() }}>
               <section ref={authPanelRef} className={`${authPanel === 'password' ? 'h-auto max-h-[100dvh]' : 'h-[100dvh]'} w-full overflow-y-auto rounded-t-[28px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-[#0b1020] will-change-transform px-5 [@media(max-height:700px)]:px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 ${authPanel === 'password' ? '' : 'touch-none'}`} onClick={(event) => event.stopPropagation()} onPointerDown={authPanel === 'password' ? undefined : onPanelPointerDown} onPointerMove={authPanel === 'password' ? undefined : onPanelPointerMove} onPointerUp={authPanel === 'password' ? undefined : onPanelPointerUp} onPointerCancel={authPanel === 'password' ? undefined : onPanelPointerUp}>
                 <div className="sticky top-0 z-10 -mx-5 bg-[#0b1020] px-5 pb-3 pt-3">
                   {authPanel !== 'password' && <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />}
@@ -426,7 +431,7 @@ export default function StartScreen({
                   <div className="animate-[blurFadeIn_.45s_ease-out] px-1 pt-2">
                     {passwordState === 'done' ? (<>
                       <p className="text-emerald-300">{isHu ? 'Kész, az új jelszavaddal be tudsz jelentkezni.' : 'Done, you can now sign in with your new password.'}</p>
-                      <button type="button" onClick={() => setAuthPanel('login')} className="mt-6 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white">{isHu ? 'Mentés és bejelentkezés' : 'Save and sign in'}</button>
+                      <button type="button" onClick={() => switchAuthPanel('login')} className="mt-6 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white">{isHu ? 'Mentés és bejelentkezés' : 'Save and sign in'}</button>
                     </>) : (<>
                       <label className="relative block pt-2">
                         <input className="peer w-full rounded-none border-0 border-b border-white/15 bg-transparent px-1 py-2 text-white outline-none focus:border-violet-400" id="auth-new-password" name="password" type="password" maxLength={24} autoComplete="new-password" placeholder=" " value={newPassword} onFocus={() => setNewPasswordFocused(true)} onBlur={() => setNewPasswordFocused(false)} onChange={(event) => setNewPassword(event.target.value)} />
@@ -442,13 +447,13 @@ export default function StartScreen({
                     <img src="/muse-icon.png" alt="" className="h-28 w-28 object-contain" />
                     <h3 className="mt-6 text-2xl font-semibold">Köszönjük a regisztrációt!</h3>
                     <p className="mt-3 max-w-sm leading-relaxed text-white/65">A regisztrációd befejezéséhez erősítsd meg a megadott e-mail címed. Elküldtük a megerősítő levelet a(z) <span className="font-medium text-white">{authForm.email.trim()}</span> címre, a levélben lévő link 24 óráig érvényes.</p>
-                    <button type="button" onClick={() => { setAuthRegistered(false); setAuthPanel('login') }} className="mt-8 w-full max-w-sm rounded-full bg-violet-600 py-2.5 font-semibold text-white">Bejelentkezés</button>
+                    <button type="button" onClick={() => { setAuthRegistered(false); switchAuthPanel('login') }} className="mt-8 w-full max-w-sm rounded-full bg-violet-600 py-2.5 font-semibold text-white">Bejelentkezés</button>
                     <button type="button" onClick={async () => { await handleResendVerification(authForm.email.trim()); setAuthNotice('verify-sent') }} className="mt-3 text-sm text-white/60 underline decoration-white/30 underline-offset-4">Nem kaptad meg a levelet? Küldjük újra</button>
                     {authNotice === 'verify-sent' && <p className="mt-2 text-sm text-emerald-300">{t('authVerifyConditional', { email: authForm.email.trim() })}</p>}
                   </div>
                 ) : (<>
                 {authError && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-1 text-sm text-red-300">{authError}</p>}
-                {pendingGoogle && authPanel === 'register' && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-1 text-sm text-white/70">Ezzel a Google-fiókkal még nincs Musbook fiókod. Add meg a születési dátumod, fogadd el a feltételeket, és kész a fiókod, jelszó nem kell.</p>}
+                {pendingGoogle && authPanel === 'register' && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-1 text-sm text-white/70">{isHu ? 'Ezzel a Google-fiókkal még nincs Musbook fiókod. Add meg a születési dátumod, fogadd el a feltételeket, és kész a fiókod, jelszó nem kell.' : 'There is no Musbook account for this Google account yet. Enter your date of birth, accept the terms, and your account is ready, no password needed.'}</p>}
                 <div className="mt-0 space-y-1.5">
                   {authPanel === 'register' && (<label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 outline-none focus:border-violet-400" id="auth-full-name" name="fullName" value={authForm.fullName} onChange={(event) => setAuthForm({ ...authForm, fullName: event.target.value.replace(/(^|[\s-])(\p{L})/gu, (_match, separator, letter) => separator + letter.toLocaleUpperCase('hu-HU')) })} placeholder=" " autoComplete="name" /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">Teljes név</span></label>)}
                   <label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 outline-none focus:border-violet-400" id="auth-email" spellCheck={false} name="email" value={authForm.email} onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })} placeholder=" " type="email" autoComplete="email" /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">E-mail cím</span></label>
@@ -469,7 +474,8 @@ export default function StartScreen({
                 {authNotice === 'verify-sent' && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-2 text-sm text-emerald-300">{t('authVerifyConditional', { email: authForm.email.trim() })}</p>}
                 {authNotice === 'reset-sent' && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-2 text-sm text-emerald-300">{t('authResetConditional', { email: authForm.email.trim() })}</p>}
                 <button type="button" disabled={!authSubmitReady || authBusy} onClick={submitAuth} className="mt-2.5 w-full rounded-full bg-violet-600 py-2 font-semibold text-white transition disabled:opacity-40">{authBusy ? 'Egy pillanat…' : authPanel === 'login' ? 'Bejelentkezés' : 'Fiók létrehozása'}</button>
-                <div className="my-2 flex items-center gap-3 text-xs uppercase tracking-widest text-white/35"><span className="h-px flex-1 bg-white/10" />vagy<span className="h-px flex-1 bg-white/10" /></div>
+                {!(pendingGoogle && authPanel === 'register') && (<>
+                <div className="my-2 flex items-center gap-3 text-xs uppercase tracking-widest text-white/35"><span className="h-px flex-1 bg-white/10" />{isHu ? 'vagy' : 'or'}<span className="h-px flex-1 bg-white/10" /></div>
                 <div className="space-y-2.5">
                   <button type="button" disabled={authPanel === 'register' && (!authLegalAccepted || !authBirthDateValid)} onClick={() => handleGoogleClick(authPanel === 'register' ? 'register' : 'login', authPanel === 'register' ? { fullName: authForm.fullName, username: authForm.username, birthDate: authForm.birthDate, legalAccepted: authLegalAccepted } : undefined)} className="flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-2 font-semibold disabled:opacity-40"><svg width="20" height="20" viewBox="0 0 48 48">
                 <path
@@ -488,12 +494,13 @@ export default function StartScreen({
                   fill="#1976D2"
                   d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.2-2.6-.4-3.9z"
                 />
-              </svg>Folytatás Google-lel</button>
+              </svg>{isHu ? 'Folytatás Google-fiókkal' : 'Continue with Google'}</button>
                   <button type="button" disabled aria-disabled="true" className="flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-[#1877f2]/15 py-2 font-semibold text-blue-100 opacity-40"><svg width="20" height="20" viewBox="0 0 24 24" fill="#1877f2"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047v-2.66c0-3.025 1.792-4.697 4.533-4.697 1.313 0 2.686.236 2.686.236v2.971H15.83c-1.491 0-1.956.93-1.956 1.886v2.264h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>Folytatás Facebookkal · Hamarosan</button>
                 </div>
+                </>)}
                 <p className="mt-2 pb-1 text-center text-sm text-white/60">
                   {authPanel === 'login' ? 'Nincs fiókod?' : 'Már van fiókod?'}
-                  <button type="button" onClick={() => { if (authPanel === 'register') clearPendingGoogle(); setAuthPanel(authPanel === 'login' ? 'register' : 'login') }} className="ml-1.5 font-semibold text-white underline decoration-white/35 underline-offset-4">{authPanel === 'login' ? 'Regisztrálj' : 'Bejelentkezés'}</button>
+                  <button type="button" onClick={() => switchAuthPanel(authPanel === 'login' ? 'register' : 'login')} className="ml-1.5 font-semibold text-white underline decoration-white/35 underline-offset-4">{authPanel === 'login' ? 'Regisztrálj' : 'Bejelentkezés'}</button>
                 </p>
                 {authPanel === 'login' && (<p className="mt-2 pb-1 text-center text-xs text-white/40"><a href="/terms" className="underline underline-offset-2">ÁSZF</a><span className="mx-1.5">·</span><a href="/privacy" className="underline underline-offset-2">Adatkezelési tájékoztató</a></p>)}
                 </>)}
@@ -511,7 +518,7 @@ export default function StartScreen({
           </button>
         </section>
         <div id="musbook-landing" className="snap-start">
-          <LandingSection onRegister={() => setAuthPanel('register')} />
+          <LandingSection onRegister={() => switchAuthPanel('register')} />
         </div>
       </main>
   )

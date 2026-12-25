@@ -237,10 +237,20 @@ export function useOwnerSession({
       )
     },
     onNonOAuthError: (err) => {
+      // Closing the Google window without signing in is the user's
+      // own choice to step back, not an error: stay silent. Only
+      // real technical failures (blocked popup, unknown) get a
+      // message.
+      if (err?.type === 'popup_closed') return
+      const isEn = i18n.language?.toLowerCase().startsWith('en')
       setAuthError(
         err?.type === 'popup_failed_to_open'
-          ? 'A Google bejelentkező ablak blokkolva van ebben a beágyazott előnézetben (vagy nincs engedélyezve ez a helyi cím a Google Console-ban). Nyisd meg külső böngészőben vagy Vercelen, illetve helyi teszthez használd a DEV belépést.'
-          : 'A Google bejelentkezési ablak bezárult vagy nem elérhető.',
+          ? (isEn
+              ? 'The Google sign-in window is blocked in this embedded preview (or this local address is not allowed in Google Console). Open it in an external browser or on Vercel, or use the DEV sign-in for local testing.'
+              : 'A Google bejelentkező ablak blokkolva van ebben a beágyazott előnézetben (vagy nincs engedélyezve ez a helyi cím a Google Console-ban). Nyisd meg külső böngészőben vagy Vercelen, illetve helyi teszthez használd a DEV belépést.')
+          : (isEn
+              ? 'The Google sign-in window was closed or is unavailable.'
+              : 'A Google bejelentkezési ablak bezárult vagy nem elérhető.'),
       )
     },
   })
@@ -396,6 +406,7 @@ export function useOwnerSession({
     pendingGoogle,
     completeGoogleRegister,
     clearPendingGoogle: () => setPendingGoogle(null),
+    clearAuthError: () => setAuthError(null),
     handleEmailAuth,
     handleForgotPassword,
     handleResendVerification,
