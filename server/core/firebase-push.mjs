@@ -36,7 +36,7 @@ async function getAccessToken(account) {
   return token
 }
 
-export async function sendFirebaseInboxPush({ tokens, museName, avatarUrl, unreadCount, body: bodyOverride }) {
+export async function sendFirebaseInboxPush({ tokens, museName, avatarUrl, unreadCount, body: bodyOverride, linkPath = '/?push=notifications', tag = 'musbook-inbox' }) {
   const account = readServiceAccount()
   if (!account) return { configured: false, invalidTokens: [] }
 
@@ -72,10 +72,10 @@ export async function sendFirebaseInboxPush({ tokens, museName, avatarUrl, unrea
                   body,
                   icon: profileIcon,
                   badge: siteBadge,
-                  tag: 'musbook-inbox',
+                  tag,
                   renotify: false,
                 },
-                fcm_options: { link: `${publicUrl}/?push=notifications` },
+                fcm_options: { link: `${publicUrl}${linkPath}` },
               },
             },
           }),

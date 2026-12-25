@@ -231,6 +231,7 @@ export function createAccountDeletionRepository({ pool }) {
         await client.query('delete from post_views where viewer_key=$1', [String(ownerId)])
         await client.query('delete from owner_auth_tokens where owner_id=$1', [ownerId])
         await client.query('delete from mail_log where owner_id=$1', [ownerId]).catch(() => {})
+        await client.query('delete from birth_date_campaign where owner_id=$1', [ownerId]).catch(() => {})
         await client.query('update legal_acceptance_logs set owner_id=null, muse_id=null where owner_id=$1 or muse_id=$2', [ownerId, museId])
         await client.query('update story_approval_logs set owner_id=null, muse_id=null where owner_id=$1 or muse_id=$2', [ownerId, museId])
         await client.query('delete from owners where id=$1', [ownerId])

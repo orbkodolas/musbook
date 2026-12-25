@@ -8,6 +8,7 @@ export function createChatRowInserter() {
     const { rows } = await executor.query(
       `insert into chats (id, from_id, to_id, text, link_data, parent_id, image_webp, image_r2_key, image_updated_at, is_moderator_message, sender_name)
        values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11)
+       on conflict (id) do update set id = excluded.id
        returning id, from_id as "fromId", to_id as "toId", text, link_data as "linkData", parent_id as "parentId",
                  is_moderator_message as "isModeratorMessage", sender_name as "senderName",
                  extract(epoch from created_at)*1000 as "createdAt"`,

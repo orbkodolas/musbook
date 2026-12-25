@@ -42,6 +42,7 @@ export function emptyState() {
     reports: [],
     blocks: [],
     moderationAudit: [],
+    birthDateCampaigns: [],
   }
 }
 

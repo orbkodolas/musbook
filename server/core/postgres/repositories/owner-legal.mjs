@@ -25,6 +25,7 @@ export function createOwnerLegalRepository({ pool }) {
                 unchecked_link_titles as "uncheckedLinkTitles",
                 unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
                 unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
+                birth_date as "birthDate",
                 false as "registrationPending"
            from owners where id = $1
          union all
@@ -37,13 +38,14 @@ export function createOwnerLegalRepository({ pool }) {
                 unchecked_link_titles as "uncheckedLinkTitles",
                 unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
                 unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
+                birth_date as "birthDate",
                 true as "registrationPending"
            from pending_owners where id = $1
          limit 1`,
         [id],
       )
       const row = rows[0]
-      return row ? { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName) } : null
+      return row ? { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName), birthDate: decryptField(row.birthDate) } : null
     },
 
     async updateOwnerLegal(ownerId, fields) {

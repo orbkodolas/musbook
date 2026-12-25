@@ -29,6 +29,7 @@ import { registerChatRoutes } from './http/routes/chats.mjs'
 import { registerReactionPollRoutes } from './http/routes/reactions-poll.mjs'
 import { registerStoryRoutes } from './http/routes/stories.mjs'
 import { registerTestimonialRoutes } from './http/routes/testimonials.mjs'
+import { registerBirthDateCampaignRoutes } from './http/routes/birth-date-campaign.mjs'
 
 // Composition root: middleware, auth, services, then route groups in their
 // original registration order. Route order is characterization-tested.
@@ -98,6 +99,7 @@ export function createMusbookApp(
   registerReactionPollRoutes(app, context)
   registerStoryRoutes(app, context)
   registerTestimonialRoutes(app, context)
+  registerBirthDateCampaignRoutes(app, context)
 
   return app
 }

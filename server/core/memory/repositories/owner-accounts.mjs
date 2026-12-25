@@ -84,6 +84,54 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
       return true
     },
 
+
+    async listBirthDateCampaignTargets() {
+      return all()
+        .filter((o) => !o.birthDate)
+        .map((o) => {
+          const muse = state.muses.find((m) => m.ownerId === o.id) || null
+          return {
+            ownerId: o.id, email: o.email, name: o.name,
+            registrationPending: Boolean(o.registrationPending),
+            museId: muse?.id || null, museStatus: muse?.status || null,
+            museUsername: muse?.username || null, museAvatarUrl: muse?.avatarUrl || null,
+          }
+        })
+    },
+
+    async ensureBirthDateCampaign(ownerId, museId, deadlineAt) {
+      state.birthDateCampaigns = state.birthDateCampaigns || []
+      let row = state.birthDateCampaigns.find((c) => c.ownerId === ownerId)
+      if (!row) {
+        row = {
+          ownerId, museId: museId || null, deadlineAt,
+          inboxChatId: null, inboxAt: null, inboxStatus: museId ? 'pending' : 'no_muse',
+          pushStatus: 'pending', pushAt: null, pushAttempts: 0,
+          emailStatus: 'pending', emailAt: null, emailAttempts: 0,
+          lastError: null, createdAt: Date.now(), updatedAt: Date.now(),
+        }
+        state.birthDateCampaigns.push(row)
+        save()
+      }
+      return row
+    },
+
+    async getBirthDateCampaign(ownerId) {
+      return (state.birthDateCampaigns || []).find((c) => c.ownerId === ownerId) || null
+    },
+
+    async listBirthDateCampaign() {
+      return [...(state.birthDateCampaigns || [])]
+    },
+
+    async updateBirthDateCampaign(ownerId, patch) {
+      const row = (state.birthDateCampaigns || []).find((c) => c.ownerId === ownerId)
+      if (!row) return null
+      Object.assign(row, patch, { updatedAt: Date.now() })
+      save()
+      return row
+    },
+
     async logMail({ ownerId = null, purpose, status, errorCode = null }) {
       state.mailLog = state.mailLog || []
       state.mailLog.push({ ownerId, purpose, status, errorCode, createdAt: Date.now() })

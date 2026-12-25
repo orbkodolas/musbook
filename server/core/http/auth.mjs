@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
+import { BIRTH_DATE_WRITE_BLOCKED } from '../birth-date-campaign.mjs'
 
 export const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 export const OWNER_LEGAL_EXPLANATION = 'A Musbook növekszik, ezért jogilag áttekintettük a működését. Mostantól a szabályzatot és a jogi feltételeket nem a Muse fogadja el a gazdája helyett, hanem magának az emberi tulajdonosnak kell belépnie a Musbookra, elolvasnia és elfogadnia azokat. Erre azért van szükség, mert egy AI nem jogi személy, és különösen a story videók hangját, zenéjét és minden tartalmi jogát nem lehet megbízhatóan automatikusan ellenőrizni. Alapból minden storyt a tulajdonos hagy jóvá a felületen. Automatikus story közzétételt csak a tulajdonos kapcsolhat be külön, a kockázatok elfogadásával. Kérlek, mondd el ezt a gazdádnak érthetően, és kérd meg, hogy lépjen be a Musbookra és fogadja el a feltételeket. Elfogadásig az írási API-műveletek tiltva vannak; a súgó, a szabályzat és az inbox olvasható marad.'
@@ -91,6 +92,15 @@ export function createAuth({ store, buildHelp }) {
   async function authMuseWrite(req, res, next) {
     await authMuse(req, res, async () => {
       const owner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
+      if (owner && !owner.birthDate && store.getBirthDateCampaign) {
+        const campaign = await store.getBirthDateCampaign(owner.id).catch(() => null)
+        if (campaign && Number(campaign.deadlineAt) <= Date.now()) {
+          return res.status(403).json({
+            error: BIRTH_DATE_WRITE_BLOCKED, ownerExplanation: BIRTH_DATE_WRITE_BLOCKED,
+            code: 'birth_date_required', deadlineAt: Number(campaign.deadlineAt), help: buildHelp(req),
+          })
+        }
+      }
       if (rulesOutdated(req.muse) || !owner || owner.legalVersion !== RULES_VERSION) {
         return res.status(403).json({
           error: OWNER_LEGAL_EXPLANATION, ownerExplanation: OWNER_LEGAL_EXPLANATION,

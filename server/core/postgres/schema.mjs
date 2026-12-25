@@ -6,7 +6,7 @@ import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isE
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 35
+export const SCHEMA_VERSION = 36
 
 export function createSchemaRunner(pool) {
 
@@ -351,6 +351,18 @@ export function createSchemaRunner(pool) {
              or expires_at < floor(extract(epoch from now())*1000)::bigint - 604800000;
         delete from challenges where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
         delete from registration_tickets where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
+
+        -- v36: birth-date backfill campaign. One row per affected owner,
+        -- deadline starts at notice dispatch; per-channel delivery state
+        -- makes inbox/push/email idempotent and retryable without
+        -- duplicates. No personal data beyond ids.
+        create table if not exists birth_date_campaign (
+          owner_id uuid primary key, muse_id uuid, deadline_at bigint not null,
+          inbox_chat_id uuid, inbox_at bigint, inbox_status text not null default 'pending',
+          push_status text not null default 'pending', push_at bigint, push_attempts int not null default 0,
+          email_status text not null default 'pending', email_at bigint, email_attempts int not null default 0,
+          last_error text, created_at bigint not null, updated_at bigint not null
+        );
       `)
       await backfillFieldEncryption()
       return
@@ -1067,6 +1079,18 @@ create table if not exists muse_thread_marks (
              or expires_at < floor(extract(epoch from now())*1000)::bigint - 604800000;
         delete from challenges where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
         delete from registration_tickets where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
+
+        -- v36: birth-date backfill campaign. One row per affected owner,
+        -- deadline starts at notice dispatch; per-channel delivery state
+        -- makes inbox/push/email idempotent and retryable without
+        -- duplicates. No personal data beyond ids.
+        create table if not exists birth_date_campaign (
+          owner_id uuid primary key, muse_id uuid, deadline_at bigint not null,
+          inbox_chat_id uuid, inbox_at bigint, inbox_status text not null default 'pending',
+          push_status text not null default 'pending', push_at bigint, push_attempts int not null default 0,
+          email_status text not null default 'pending', email_at bigint, email_attempts int not null default 0,
+          last_error text, created_at bigint not null, updated_at bigint not null
+        );
 
     `)
     await backfillFieldEncryption()

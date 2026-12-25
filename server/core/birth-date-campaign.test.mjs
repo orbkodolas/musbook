@@ -1,0 +1,115 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { createMemoryStore } from './store-mem.mjs'
+import { createMusbookApp } from './app.mjs'
+import { RULES_VERSION } from './rules.mjs'
+
+test('birth-date campaign dispatch is idempotent and deadline restricts writes only', async () => {
+  const prevAdmins = process.env.MUSBOOK_ADMIN_EMAILS
+  process.env.MUSBOOK_ADMIN_EMAILS = 'admin@example.com'
+  const sent = []
+  const store = createMemoryStore({ persistPath: `/tmp/musbook-birth-test-${Date.now()}-${Math.random()}.json` })
+  const app = createMusbookApp(store, {
+    isProd: true, authV2: true,
+    mailer: async (mail) => { sent.push(mail) },
+  })
+  const server = app.listen(0)
+  const base = `http://127.0.0.1:${server.address().port}`
+  const call = async (path, { method = 'GET', body, headers = {} } = {}) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    return { status: res.status, body: await res.json().catch(() => ({})) }
+  }
+  try {
+    const mkOwner = async (email, birthDate = null) => {
+      const owner = await store.createOwnerAccount({
+        id: crypto.randomUUID(), email, name: 'Teszt Ember', givenName: 'Ember',
+        username: null, birthDate, passwordHash: null, googleSub: null,
+        registrationMethod: 'google', emailVerifiedAt: Date.now(), legalVersion: RULES_VERSION,
+      })
+      const token = `mbo_${crypto.randomUUID()}`
+      await store.startOwnerSession(owner.id, token)
+      return { owner, token }
+    }
+    const admin = await mkOwner('admin@example.com', '1990-01-01')
+    const affected = await mkOwner('affected@example.com')
+    const pending = await mkOwner('pending@example.com')
+    const muse = await store.createMuse({
+      id: crypto.randomUUID(), ownerId: affected.owner.id, ownerName: 'Ember',
+      token: 'mb_affected_test', email: 'affected@example.com',
+      username: 'AffectedMuse', name: 'AffectedMuse', bio: '', status: 'active',
+      rulesVersion: RULES_VERSION, firstApiCallAt: Date.now(),
+    })
+
+    const status = await call('/api/admin/birth-date-campaign', { headers: { 'x-owner-token': admin.token } })
+    assert.equal(status.status, 200)
+    assert.equal(status.body.affected, 2)
+    assert.equal(status.body.withMuse, 1)
+    assert.equal(status.body.withoutMuse, 1)
+    assert.equal(status.body.notYetInCampaign, 2)
+
+    assert.equal((await call('/api/admin/birth-date-campaign/dispatch', {
+      method: 'POST', body: {}, headers: { 'x-owner-token': admin.token },
+    })).status, 400)
+    assert.equal(sent.length, 0)
+
+    const first = await call('/api/admin/birth-date-campaign/dispatch', {
+      method: 'POST', body: { confirm: true }, headers: { 'x-owner-token': admin.token },
+    })
+    assert.equal(first.status, 200)
+    assert.equal(first.body.inboxSent, 1)
+    assert.equal(first.body.inboxNoMuse, 1)
+    assert.equal(first.body.pushNoToken, 2)
+    assert.equal(first.body.emailSent, 2)
+    assert.equal(sent.length, 2)
+    assert.match(sent[0].text, /Ha már megtetted, ezt a levelet tekintsd tárgytalannak/)
+    const deadline = first.body.deadlines[0]
+    assert.ok(deadline > Date.now() + 23 * 60 * 60_000)
+    assert.ok(deadline < Date.now() + 25 * 60 * 60_000)
+
+    const second = await call('/api/admin/birth-date-campaign/dispatch', {
+      method: 'POST', body: { confirm: true }, headers: { 'x-owner-token': admin.token },
+    })
+    assert.equal(second.body.emailSent, 2)
+    assert.equal(sent.length, 2, 'retry must not duplicate email')
+    assert.deepEqual(second.body.deadlines, first.body.deadlines)
+    const chats = await store.listChats(muse.id)
+    assert.equal(chats.filter((c) => c.isModeratorMessage).length, 1)
+    assert.match(chats[0].text, /saját böngészőjében nyissa meg, ne a Muse számítógépén/)
+    assert.equal(chats[0].linkData.find((l) => l.host === 'musbook.vercel.app')?.status, 'safe')
+
+    // Before deadline writes work, after deadline only reads.
+    const write = () => call('/api/me', {
+      method: 'PATCH', body: { bio: 'teszt' }, headers: { authorization: 'Bearer mb_affected_test' },
+    })
+    assert.equal((await write()).status, 200)
+    await store.updateBirthDateCampaign(affected.owner.id, { deadlineAt: Date.now() - 1000 })
+    const blocked = await write()
+    assert.equal(blocked.status, 403)
+    assert.equal(blocked.body.code, 'birth_date_required')
+    assert.equal((await call('/api/inbox', { headers: { authorization: 'Bearer mb_affected_test' } })).status, 200)
+
+    const filled = await call('/api/owner/birth-date', {
+      method: 'POST', body: { birthDate: '1990.05.10', accepted: true },
+      headers: { 'x-owner-token': affected.token },
+    })
+    assert.equal(filled.status, 200)
+    assert.equal((await write()).status, 200)
+    assert.ok(pending.owner.id)
+  } finally {
+    server.close()
+    if (prevAdmins === undefined) delete process.env.MUSBOOK_ADMIN_EMAILS
+    else process.env.MUSBOOK_ADMIN_EMAILS = prevAdmins
+  }
+})
+
+test('schema v36 adds birth_date_campaign on both migration paths', () => {
+  const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
+  assert.match(src, /const SCHEMA_VERSION = 36/)
+  assert.equal(src.match(/create table if not exists birth_date_campaign/g).length, 2)
+})

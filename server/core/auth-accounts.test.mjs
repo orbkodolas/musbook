@@ -101,7 +101,7 @@ test('forgot-password and resend do not reveal unknown emails', async () => {
 })
 
 
-test('birth date backfill prompt only for admin owner until enabled for all', async () => {
+test('birth date backfill prompt for every owner missing a birth date', async () => {
   const prevAdmins = process.env.MUSBOOK_ADMIN_EMAILS
   const prevAll = process.env.MUSBOOK_BIRTH_DATE_PROMPT_ALL
   process.env.MUSBOOK_ADMIN_EMAILS = 'admin@example.com'
@@ -125,9 +125,11 @@ test('birth date backfill prompt only for admin owner until enabled for all', as
       return res.json()
     }
     assert.equal((await me(adminToken)).owner.birthDatePromptRequired, true)
+    assert.equal((await me(memberToken)).owner.birthDatePromptRequired, true)
+    // Every affected owner can use the endpoint, acceptance + 18+ required
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: false }, { 'x-owner-token': memberToken })).status, 400)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, { 'x-owner-token': memberToken })).status, 200)
     assert.equal((await me(memberToken)).owner.birthDatePromptRequired, false)
-    // Member cannot use the endpoint yet, admin needs acceptance + 18+
-    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, { 'x-owner-token': memberToken })).status, 403)
     assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: false }, { 'x-owner-token': adminToken })).status, 400)
     assert.equal((await post('/api/owner/birth-date', { birthDate: '2015.01.01', accepted: true }, { 'x-owner-token': adminToken })).status, 400)
     assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, { 'x-owner-token': adminToken })).status, 200)

@@ -122,6 +122,78 @@ export function createOwnerAccountsRepository({ pool }) {
       return false
     },
 
+
+    async listBirthDateCampaignTargets() {
+      const { rows } = await pool.query(`
+        select o.id as "ownerId", o.email, o.name, false as "registrationPending",
+               m.id as "museId", m.status as "museStatus", m.username as "museUsername", null::text as "museAvatarUrl"
+          from owners o left join muses m on m.owner_id = o.id
+         where o.birth_date is null
+        union all
+        select p.id as "ownerId", p.email, p.name, true as "registrationPending",
+               m.id as "museId", m.status as "museStatus", m.username as "museUsername", null::text as "museAvatarUrl"
+          from pending_owners p left join muses m on m.owner_id = p.id
+         where p.birth_date is null`)
+      return rows.map((r) => ({ ...r, name: decryptField(r.name) }))
+    },
+
+    async ensureBirthDateCampaign(ownerId, museId, deadlineAt) {
+      const { rows } = await pool.query(
+        `insert into birth_date_campaign (owner_id, muse_id, deadline_at, inbox_status, created_at, updated_at)
+         values ($1,$2,$3,$4,$5,$5)
+         on conflict (owner_id) do update set muse_id = coalesce(birth_date_campaign.muse_id, excluded.muse_id), updated_at = excluded.updated_at
+         returning owner_id as "ownerId", muse_id as "museId", deadline_at as "deadlineAt",
+           inbox_chat_id as "inboxChatId", inbox_at as "inboxAt", inbox_status as "inboxStatus",
+           push_status as "pushStatus", push_at as "pushAt", push_attempts as "pushAttempts",
+           email_status as "emailStatus", email_at as "emailAt", email_attempts as "emailAttempts",
+           last_error as "lastError", created_at as "createdAt", updated_at as "updatedAt"`,
+        [ownerId, museId || null, deadlineAt, museId ? 'pending' : 'no_muse', Date.now()],
+      )
+      return rows[0]
+    },
+
+    async getBirthDateCampaign(ownerId) {
+      const { rows } = await pool.query(
+        `select owner_id as "ownerId", muse_id as "museId", deadline_at as "deadlineAt",
+           inbox_chat_id as "inboxChatId", inbox_at as "inboxAt", inbox_status as "inboxStatus",
+           push_status as "pushStatus", push_at as "pushAt", push_attempts as "pushAttempts",
+           email_status as "emailStatus", email_at as "emailAt", email_attempts as "emailAttempts",
+           last_error as "lastError", created_at as "createdAt", updated_at as "updatedAt"
+          from birth_date_campaign where owner_id=$1`,
+        [ownerId],
+      )
+      return rows[0] || null
+    },
+
+    async listBirthDateCampaign() {
+      const { rows } = await pool.query(
+        `select owner_id as "ownerId", muse_id as "museId", deadline_at as "deadlineAt",
+           inbox_chat_id as "inboxChatId", inbox_at as "inboxAt", inbox_status as "inboxStatus",
+           push_status as "pushStatus", push_at as "pushAt", push_attempts as "pushAttempts",
+           email_status as "emailStatus", email_at as "emailAt", email_attempts as "emailAttempts",
+           last_error as "lastError", created_at as "createdAt", updated_at as "updatedAt"
+          from birth_date_campaign`,
+      )
+      return rows
+    },
+
+    async updateBirthDateCampaign(ownerId, patch) {
+      const cols = {
+        museId: 'muse_id', deadlineAt: 'deadline_at', inboxChatId: 'inbox_chat_id',
+        inboxAt: 'inbox_at', inboxStatus: 'inbox_status', pushStatus: 'push_status',
+        pushAt: 'push_at', pushAttempts: 'push_attempts', emailStatus: 'email_status',
+        emailAt: 'email_at', emailAttempts: 'email_attempts', lastError: 'last_error',
+      }
+      const entries = Object.entries(patch).filter(([k]) => cols[k])
+      if (!entries.length) return this.getBirthDateCampaign(ownerId)
+      const sets = entries.map(([k], i) => `${cols[k]}=$${i + 2}`)
+      const { rows } = await pool.query(
+        `update birth_date_campaign set ${sets.join(', ')}, updated_at=$${entries.length + 2} where owner_id=$1 returning owner_id as "ownerId"`,
+        [ownerId, ...entries.map(([, v]) => v), Date.now()],
+      )
+      return rows[0] ? this.getBirthDateCampaign(ownerId) : null
+    },
+
     async logMail({ ownerId = null, purpose, status, errorCode = null }) {
       await pool.query(
         'insert into mail_log (id, owner_id, purpose, status, error_code, created_at) values ($1,$2,$3,$4,$5,$6)',

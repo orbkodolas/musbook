@@ -17,12 +17,12 @@ export function registerOwnerAuthRoutes(app, context) {
   const mailer = context.mailer || sendMail
   const baseUrl = () => (process.env.MUSBOOK_BASE_URL || 'https://musbook.vercel.app').replace(/\/$/, '')
 
-  // Birth-date backfill prompt: for now only the platform admin owner
-  // (Zoltán) sees it; set MUSBOOK_BIRTH_DATE_PROMPT_ALL=1 to enable it
-  // for every owner still missing a birth date.
+  // Birth-date backfill prompt: every owner still missing a birth date
+  // sees the non-closable panel. The 24-hour write-restriction clock
+  // starts when the campaign notice is dispatched (see
+  // birth-date-campaign routes), not merely when the panel is seen.
   function birthDatePromptRequired(owner) {
-    const missing = 'birthDate' in owner ? !owner.birthDate : false
-    return missing && (process.env.MUSBOOK_BIRTH_DATE_PROMPT_ALL === '1' || isAdminOwner(owner))
+    return 'birthDate' in owner ? !owner.birthDate : false
   }
 
   async function sessionResponse(owner, sessionToken) {
@@ -47,7 +47,7 @@ export function registerOwnerAuthRoutes(app, context) {
       ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
       isAdmin: isAdminOwner(owner),
-      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner) },
+      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner), birthDateDeadlineAt: birthDatePromptRequired(owner) ? (await store.getBirthDateCampaign?.(owner.id))?.deadlineAt || null : null },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       ...ownerSessionExtras(muse, owner),
@@ -352,7 +352,7 @@ export function registerOwnerAuthRoutes(app, context) {
 
   app.post('/api/owner/birth-date', authOwner, async (req, res) => {
     if (req.owner.birthDate) return res.status(409).json({ error: 'A születési dátum már meg van adva.' })
-    if (!birthDatePromptRequired(req.owner)) return res.status(403).json({ error: 'A születési dátum pótlása ezen a fiókon még nincs engedélyezve.' })
+    if (!birthDatePromptRequired(req.owner)) return res.status(403).json({ error: 'A születési dátum már meg van adva.' })
     if (req.body?.accepted !== true) return res.status(400).json({ error: 'El kell fogadnod az ÁSZF-t és az adatkezelési tájékoztatót a születési dátum megadásával és tárolásával kapcsolatban.' })
     const birth = parseBirthDate(req.body?.birthDate)
     if (!birth.ok) return res.status(400).json({ error: birth.error })

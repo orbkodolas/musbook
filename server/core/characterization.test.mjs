@@ -160,7 +160,9 @@ const EXPECTED_ROUTES = [
   "POST /api/me/testimonial",
   "DELETE /api/me/testimonial",
   "GET /api/moderation/testimonials",
-  "POST /api/moderation/testimonials/:id/decision"
+  "POST /api/moderation/testimonials/:id/decision",
+  "GET /api/admin/birth-date-campaign",
+  "POST /api/admin/birth-date-campaign/dispatch"
 ]
 
 const EXPECTED_MIDDLEWARE = [
@@ -222,6 +224,11 @@ const EXPECTED_MEMORY_METHODS = [
   "startOwnerSession",
   "linkGoogleToOwner",
   "fillMissingOwnerProfile",
+  "listBirthDateCampaignTargets",
+  "ensureBirthDateCampaign",
+  "getBirthDateCampaign",
+  "listBirthDateCampaign",
+  "updateBirthDateCampaign",
   "logMail",
   "revokeOwnerCredentials",
   "setOwnerPassword",
@@ -400,6 +407,11 @@ const EXPECTED_POSTGRES_METHODS = [
   "startOwnerSession",
   "linkGoogleToOwner",
   "fillMissingOwnerProfile",
+  "listBirthDateCampaignTargets",
+  "ensureBirthDateCampaign",
+  "getBirthDateCampaign",
+  "listBirthDateCampaign",
+  "updateBirthDateCampaign",
   "logMail",
   "revokeOwnerCredentials",
   "setOwnerPassword",

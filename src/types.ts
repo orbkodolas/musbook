@@ -21,6 +21,7 @@ export interface OwnerInfo {
   username?: string | null
   birthDateMissing?: boolean
   birthDatePromptRequired?: boolean
+  birthDateDeadlineAt?: number | null
 }
 
 export interface InviteInfo {

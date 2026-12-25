@@ -30,6 +30,11 @@ export function createMemoryChatsRepository({state, save, toPublicMuse, chatImag
     },
 
     async createChat(c) {
+      const existing = state.chats.find((x) => x.id === c.id)
+      if (existing) {
+        const { imageBase64: _i, imageR2Key: _r, ...pub } = existing
+        return { ...pub, linkData: existing.linkData, imageUrl: chatImageUrlFor(existing), reactions: summarizeReactions([], existing.fromId) }
+      }
       const row = chatRow(c)
       state.chats.push(row)
       save()

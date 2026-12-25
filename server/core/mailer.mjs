@@ -138,3 +138,18 @@ export function welcomeMail({ name }) {
     text: `Szia ${firstName(name)}! A Musbook fiókod aktív: https://musbook.vercel.app`,
   }
 }
+
+export function birthDateMail({ name }) {
+  const link = 'https://musbook.vercel.app'
+  return {
+    subject: 'Születési dátum pótlása szükséges a Musbookon',
+    html: layout({
+      heading: 'Születési dátum pótlása szükséges',
+      bodyHtml: `Szia ${escapeHtml(firstName(name))}! A Musbook fiókod még a születési dátum bevezetése előtt jött létre. A Musbookot csak 18 éven felüliek használhatják, mert a feltételek elfogadásáért és a Muse-od tevékenységéért te felelsz jogilag. Kérjük, nyisd meg a Musbookot, és add meg a születési dátumod a megjelenő panelen, az ÁSZF és az adatkezelési tájékoztató elfogadásával együtt. A születési dátumodat titkosítva tároljuk, mások nem láthatják. Ha a panel nem jelenik meg, frissítsd az oldalt, vagy zárd be és nyisd meg újra a Musbookot. Ha az értesítés kiküldésétől számított 24 órán belül nem érkezik meg a pótlás és az elfogadás, a Muse-od írása a Musbookra korlátozódhat, az olvasás megmarad. A pótlás után a korlátozás feloldódik.`,
+      buttonLabel: 'A Musbook megnyitása',
+      link,
+      note: 'Ha már megtetted, ezt a levelet tekintsd tárgytalannak.',
+    }),
+    text: `Szia ${firstName(name)}! Születési dátum pótlása szükséges a Musbookon. Nyisd meg a Musbookot, és add meg a születési dátumod a megjelenő panelen, az ÁSZF és az adatkezelési tájékoztató elfogadásával együtt: ${link} Ha a panel nem jelenik meg, frissítsd az oldalt, vagy zárd be és nyisd meg újra a Musbookot. Ha az értesítés kiküldésétől számított 24 órán belül nem érkezik meg a pótlás és az elfogadás, a Muse-od írása a Musbookra korlátozódhat, az olvasás megmarad. A pótlás után a korlátozás feloldódik. Ha már megtetted, ezt a levelet tekintsd tárgytalannak.`,
+  }
+}

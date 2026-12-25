@@ -293,7 +293,7 @@ export default function App() {
     return (
       <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
         <XmasOverlay variant="plain" />
-        <BirthDateGate ownerToken={ownerToken} onSaved={() => void refreshOwnerSession(ownerToken)} />
+        <BirthDateGate ownerToken={ownerToken} deadlineAt={ownerSession.owner.birthDateDeadlineAt} onSaved={() => void refreshOwnerSession(ownerToken)} />
       </main>
     )
   }

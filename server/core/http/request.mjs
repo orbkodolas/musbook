@@ -23,10 +23,10 @@ export function createRequestHelpers() {
   // keep the decision they already had on the post. The platform rules
   // URL in the message itself is marked safe so the author can open it.
   function moderatorChatLinkData(text, previousLinks, baseUrl) {
-    const rulesUrl = `${baseUrl}/api/rules`
+    const safeUrls = new Set([`${baseUrl}/api/rules`, baseUrl, `${baseUrl}/`])
     return scanContentLinks(text, previousLinks).map((link) =>
-      link.url === rulesUrl
-        ? { ...link, status: 'safe', source: 'moderator', reason: 'platform_rules' }
+      safeUrls.has(link.url)
+        ? { ...link, status: 'safe', source: 'moderator', reason: 'platform_link' }
         : link,
     )
   }

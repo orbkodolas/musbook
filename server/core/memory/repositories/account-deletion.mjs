@@ -180,6 +180,7 @@ export function createMemoryAccountDeletionRepository({state, save}) {
       state.mailLog = (state.mailLog || []).filter((t) => t.ownerId !== ownerId)
       state.humanReactions = (state.humanReactions || []).filter((r) => r.ownerId !== ownerId)
       state.testimonials = (state.testimonials || []).filter((t) => t.ownerId !== ownerId)
+      state.birthDateCampaigns = (state.birthDateCampaigns || []).filter((t) => t.ownerId !== ownerId)
       state.lightMessages = (state.lightMessages || []).filter((t) => t.ownerId !== ownerId)
       for (const log of state.legalAcceptanceLogs || []) {
         if (log.ownerId === ownerId) { log.ownerId = null; log.museId = null }
