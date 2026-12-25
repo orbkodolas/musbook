@@ -294,7 +294,7 @@ export default function App() {
   if ((!ownerToken || !ownerSession) && !readerMode) {
     return (
       <>
-      <XmasOverlay variant="plain" />
+      <XmasOverlay variant="snow" />
       <StartScreen
         communityStats={communityStats}
         sandboxToken={sandboxToken}

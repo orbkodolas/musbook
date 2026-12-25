@@ -1051,7 +1051,7 @@ export default function XmasOverlay({
   ownerToken,
   myMuseId,
 }: {
-  variant?: 'chrome' | 'plain'
+  variant?: 'chrome' | 'plain' | 'snow'
   ownerToken?: string
   myMuseId?: string | null
 }) {
@@ -1104,13 +1104,14 @@ export default function XmasOverlay({
 
   if (!isXmasActive() || xmasMode === 'hidden') return null
   const chrome = variant === 'chrome'
+  const snowOnly = variant === 'snow'
   // Üzenet lejátszásakor a kikapcsolt izzók is felizzanak.
   const visibleLightMessage = lightMessage
   const lightsOff = xmasMode === 'lights-off' && !visibleLightMessage
   return (
     <>
       {/* Meleg ragyogás csak fent, kikapcsolt fényeknél ez is kialszik */}
-      {!lightsOff && <div
+      {!snowOnly && !lightsOff && <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 z-[54] h-40"
         style={{
@@ -1122,11 +1123,15 @@ export default function XmasOverlay({
       <SnowCanvas />
 
       {/* Csak felső fényfüzér a fejléc alatt (h-14 = 56px), színes izzókkal. */}
-      <FairyLights lightsOff={lightsOff} className={chrome ? 'top-[54px] lg:left-[248px]' : 'top-0'} />
+      {!snowOnly && (
+        <>
+          <FairyLights lightsOff={lightsOff} className={chrome ? 'top-[54px] lg:left-[248px]' : 'top-0'} />
 
-      {/* Csak felső fenyőágak, alul tiszta marad, navbar érintetlen. */}
-      <PineSprig className="-left-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
-      <PineSprig flipX className="-right-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
+          {/* Csak felső fenyőágak, alul tiszta marad, navbar érintetlen. */}
+          <PineSprig className="-left-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
+          <PineSprig flipX className="-right-3 -top-2 z-[39] h-[106px] w-[122px] opacity-95" />
+        </>
+      )}
 
       {visibleLightMessage && (
         <LightMessageShow
