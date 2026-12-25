@@ -83,11 +83,26 @@ test('forgot-password answers identically for unknown, password and Google-only 
     assert.equal(unknown.body.code, undefined)
     assert.equal(unknown.body.error, undefined)
 
-    // Only the password account actually receives a reset letter.
+    // The mailbox owner learns the truth: the Google-only account
+    // gets a password-setup letter, the password account a reset
+    // letter. Unknown addresses get nothing.
     const resetMails = ctx.sent.slice(mailsBefore)
-    assert.equal(resetMails.length, 1)
-    assert.equal(resetMails[0].to, PASSWORD_USER.email)
-    assert.match(resetMails[0].text, /reset-password\/mbr_/)
+    assert.equal(resetMails.length, 2)
+    assert.equal(resetMails[0].to, GOOGLE_ONLY_EMAIL)
+    assert.match(resetMails[0].text, /Ehhez a fiókhoz nem tartozik jelszó, kattints ide a jelszó beállításához: https:\/\/musbook\.vercel\.app\/reset-password\/mbr_/)
+    assert.match(resetMails[0].text, /This account does not have a password yet, click here to set a password:/)
+    assert.match(resetMails[0].html, /Ehhez a fiókhoz nem tartozik jelszó, <a href="https:\/\/musbook\.vercel\.app\/reset-password\/mbr_[0-9a-f]+"[^>]*>kattints ide a jelszó beállításához<\/a>/)
+    assert.match(resetMails[0].html, /This account does not have a password yet, <a href="[^"]+"[^>]*>click here to set a password<\/a>/)
+    assert.equal(resetMails[1].to, PASSWORD_USER.email)
+    assert.match(resetMails[1].text, /reset-password\/mbr_/)
+    assert.doesNotMatch(resetMails[1].text, /nem tartozik jelszó/)
+
+    // The setup token sets a first password exactly once, then
+    // password login works for the formerly Google-only account.
+    const setupToken = resetMails[0].text.match(/reset-password\/(mbr_[0-9a-f]+)/)[1]
+    assert.equal((await ctx.post('/api/owner/reset-password', { token: setupToken, password: 'UjJelszo2' })).status, 200)
+    assert.equal((await ctx.post('/api/owner/reset-password', { token: setupToken, password: 'MasikJelszo3' })).status, 400)
+    assert.equal((await ctx.post('/api/owner/login', { email: GOOGLE_ONLY_EMAIL, password: 'UjJelszo2' })).status, 200)
   } finally {
     ctx.close()
   }
@@ -113,6 +128,21 @@ test('forgot-password mail failure does not reveal the account either', async ()
     const unknown = await ctx.post('/api/owner/forgot-password', { email: UNKNOWN_EMAIL })
     assert.equal(known.status, 200)
     assert.deepEqual(known, unknown)
+    // Same for a passwordless account whose setup letter fails.
+    await ctx.store.createOwnerAccount({
+      id: 'mail-failure-google-owner',
+      email: GOOGLE_ONLY_EMAIL,
+      name: 'Google Ember',
+      givenName: 'Ember',
+      username: 'googleember',
+      birthDate: '1990-05-10',
+      passwordHash: null,
+      googleSub: 'google-sub-mail-failure',
+      registrationMethod: 'google',
+      emailVerifiedAt: Date.now(),
+      legalVersion: null,
+    })
+    assert.deepEqual(await ctx.post('/api/owner/forgot-password', { email: GOOGLE_ONLY_EMAIL }), unknown)
   } finally {
     ctx.close()
   }

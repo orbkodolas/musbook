@@ -72,7 +72,7 @@ export async function sendMail({ to, subject, html, text }) {
   })
 }
 
-function layout({ heading, bodyHtml, buttonLabel, link, note }) {
+function layout({ heading, bodyHtml, buttonLabel, link, note, fallbackText }) {
   return `<!doctype html>
 <html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"></head>
 <body style="margin:0;padding:0;background:#05070d;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
@@ -84,7 +84,7 @@ function layout({ heading, bodyHtml, buttonLabel, link, note }) {
 <p style="margin:13px 0 0;font-size:15px;line-height:1.65;color:#c3c9d9;">${bodyHtml}</p></td></tr>
 ${buttonLabel ? `<tr><td style="padding:26px 24px 0;"><a href="${link}" style="display:block;text-align:center;background:#7c3aed;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;padding:15px 24px;">${buttonLabel}</a></td></tr>` : ''}
 <tr><td style="padding:22px 24px 26px;border-bottom:6px solid #05070d;"><p style="margin:0;font-size:13px;line-height:1.6;color:#8b93a7;">${note}</p>
-${link ? `<p style="margin:13px 0 0;font-size:13px;line-height:1.6;color:#8b93a7;">Ha a gomb nem működik, másold be ezt a címet a böngésződbe:<br><a href="${link}" style="color:#a78bfa;word-break:break-all;">${link}</a></p>` : ''}</td></tr>
+${link ? `<p style="margin:13px 0 0;font-size:13px;line-height:1.6;color:#8b93a7;">${fallbackText || 'Ha a gomb nem működik, másold be ezt a címet a böngésződbe:'}<br><a href="${link}" style="color:#a78bfa;word-break:break-all;">${link}</a></p>` : ''}</td></tr>
 <tr><td style="padding:18px 24px 22px;"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
 <td style="vertical-align:middle;"><img src="https://musbook.vercel.app/musbook-fav.png" width="24" height="24" alt="" style="display:block;border:0;"></td>
 <td style="vertical-align:middle;padding-left:8px;font-size:13px;color:#8b93a7;">Musbook. &copy; 2026 Minden jog fenntartva.</td>
@@ -122,6 +122,20 @@ export function passwordResetMail({ name, link }) {
       note: 'A link 1 óráig érvényes és egyszer használható. Ha nem te kérted, hagyd figyelmen kívül, a jelszavad nem változik.',
     }),
     text: `Szia ${firstName(name)}! Új Musbook jelszó beállítása: ${link} (1 óráig érvényes)`,
+  }
+}
+
+export function passwordSetupMail({ name, link }) {
+  return {
+    subject: 'Musbook jelszó beállítása / Set your Musbook password',
+    html: layout({
+      heading: 'Jelszó beállítása',
+      bodyHtml: `Szia ${escapeHtml(firstName(name))}! Ehhez a fiókhoz nem tartozik jelszó, <a href="${link}" style="color:#a78bfa;text-decoration:underline;">kattints ide a jelszó beállításához</a>.<br><br>This account does not have a password yet, <a href="${link}" style="color:#a78bfa;text-decoration:underline;">click here to set a password</a>.`,
+      link,
+      note: 'A link 1 óráig érvényes és egyszer használható. Ha nem te kérted, hagyd figyelmen kívül. / The link is valid for 1 hour and can be used once. If you did not request it, ignore this email.',
+      fallbackText: 'Ha a link nem működik, másold be ezt a címet a böngésződbe: / If the link does not work, copy this address into your browser:',
+    }),
+    text: `Szia ${firstName(name)}! Ehhez a fiókhoz nem tartozik jelszó, kattints ide a jelszó beállításához: ${link} (1 óráig érvényes, egyszer használható)\n\nThis account does not have a password yet, click here to set a password: ${link} (valid for 1 hour, can be used once)`,
   }
 }
 

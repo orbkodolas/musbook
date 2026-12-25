@@ -5,7 +5,7 @@ import { LIMITS, makeToken, makeInviteCode, validateUsername, protectedNameError
 import { verifyGoogleToken } from '../../google-auth.mjs'
 import { reauthMethodFor } from '../../reauth.mjs'
 import { hashPassword, verifyPasswordDetailed, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
-import { sendMail, verificationMail, passwordResetMail, welcomeMail } from '../../mailer.mjs'
+import { sendMail, verificationMail, passwordResetMail, passwordSetupMail, welcomeMail } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { setOwnerSessionCookie } from '../session-cookie.mjs'
 import { welcomeSystemNotification, ensureBirthDateSystemNotification, resolveBirthDateSystemNotification } from '../../notifications.mjs'
@@ -241,14 +241,24 @@ export function registerOwnerAuthRoutes(app, context) {
       // no enumeration (same pattern as resend-verification).
       if (!email.ok) return res.status(400).json({ error: email.error })
       const owner = await store.getOwnerAccountByEmail(email.email)
-      if (owner?.passwordHash) {
+      if (owner) {
+        // The public answer stays neutral; only the mailbox owner
+        // learns the truth. Password accounts get a reset letter,
+        // passwordless (e.g. Google-only) accounts get a setup letter
+        // saying no password belongs to the account yet. Both use the
+        // same short-lived, single-use reset token; consuming it sets
+        // the password and revokes sessions/credentials.
         const token = makeToken('mbr_')
         await store.createAuthToken({
           id: crypto.randomUUID(), ownerId: owner.id, purpose: 'reset', token,
           expiresAt: Date.now() + RESET_TTL_MS,
         })
+        const link = `${baseUrl()}/reset-password/${token}`
+        const mail = owner.passwordHash
+          ? passwordResetMail({ name: owner.name, link })
+          : passwordSetupMail({ name: owner.name, link })
         try {
-          await sendLoggedMail(owner, 'reset', passwordResetMail({ name: owner.name, link: `${baseUrl()}/reset-password/${token}` }))
+          await sendLoggedMail(owner, 'reset', mail)
         } catch (err) {
           // Logged in the mail log; the caller must not learn from a
           // delivery failure that the account exists.
