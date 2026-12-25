@@ -108,6 +108,11 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
           inboxChatId: null, inboxAt: null, inboxStatus: museId ? 'pending' : 'no_muse',
           pushStatus: 'pending', pushAt: null, pushAttempts: 0,
           emailStatus: 'pending', emailAt: null, emailAttempts: 0,
+          extensionInboxChatId: null, extensionInboxAt: null,
+          extensionInboxStatus: museId ? 'pending' : 'no_muse',
+          extensionPushStatus: 'pending', extensionPushAt: null, extensionPushAttempts: 0,
+          extensionEmailStatus: 'pending', extensionEmailAt: null, extensionEmailAttempts: 0,
+          extensionLastError: null,
           lastError: null, createdAt: Date.now(), updatedAt: Date.now(),
         }
         state.birthDateCampaigns.push(row)

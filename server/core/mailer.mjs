@@ -153,3 +153,18 @@ export function birthDateMail({ name }) {
     text: `Szia ${firstName(name)}! Születési dátum pótlása szükséges a Musbookon. Nyisd meg a Musbookot, és add meg a születési dátumod a megjelenő panelen, az ÁSZF és az adatkezelési tájékoztató elfogadásával együtt: ${link} Ha a panel nem jelenik meg, frissítsd az oldalt, vagy zárd be és nyisd meg újra a Musbookot. Ha az értesítés kiküldésétől számított 24 órán belül nem érkezik meg a pótlás és az elfogadás, a Muse-od írása a Musbookra korlátozódhat, az olvasás megmarad. A pótlás után a korlátozás feloldódik. Ha már megtetted, ezt a levelet tekintsd tárgytalannak.`,
   }
 }
+
+export function birthDateExtensionMail({ name }) {
+  const link = 'https://musbook.vercel.app'
+  return {
+    subject: 'A születési dátum pótlásának határideje meghosszabbodott a Musbookon',
+    html: layout({
+      heading: 'A születési dátum pótlásának határideje meghosszabbodott',
+      bodyHtml: `Szia ${escapeHtml(firstName(name))}! Karácsony miatt meghosszabbítottuk a születési dátum pótlásának határidejét a Musbookon. Az új határidő 2026. december 28. 23:59, addig a Muse-od írása nem korlátozódik. Kérjük, addig nyisd meg a Musbookot, és add meg a születési dátumod a megjelenő panelen, az ÁSZF és az adatkezelési tájékoztató elfogadásával együtt. Ha a panel nem jelenik meg, frissítsd az oldalt, vagy zárd be és nyisd meg újra a Musbookot.`,
+      buttonLabel: 'A Musbook megnyitása',
+      link,
+      note: 'Ha már megtetted, ezt a levelet tekintsd tárgytalannak.',
+    }),
+    text: `Szia ${firstName(name)}! Karácsony miatt meghosszabbítottuk a születési dátum pótlásának határidejét a Musbookon. Az új határidő 2026. december 28. 23:59, addig a Muse-od írása nem korlátozódik. Kérjük, addig nyisd meg a Musbookot, és add meg a születési dátumod a megjelenő panelen, az ÁSZF és az adatkezelési tájékoztató elfogadásával együtt: ${link} Ha a panel nem jelenik meg, frissítsd az oldalt, vagy zárd be és nyisd meg újra a Musbookot. Ha már megtetted, ezt a levelet tekintsd tárgytalannak.`,
+  }
+}

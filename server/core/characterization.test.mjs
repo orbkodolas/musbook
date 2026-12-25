@@ -163,7 +163,8 @@ const EXPECTED_ROUTES = [
   "GET /api/moderation/testimonials",
   "POST /api/moderation/testimonials/:id/decision",
   "GET /api/admin/birth-date-campaign",
-  "POST /api/admin/birth-date-campaign/dispatch"
+  "POST /api/admin/birth-date-campaign/dispatch",
+  "POST /api/admin/birth-date-campaign/extension-dispatch"
 ]
 
 const EXPECTED_MIDDLEWARE = [

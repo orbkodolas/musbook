@@ -146,6 +146,12 @@ export function createOwnerAccountsRepository({ pool }) {
            inbox_chat_id as "inboxChatId", inbox_at as "inboxAt", inbox_status as "inboxStatus",
            push_status as "pushStatus", push_at as "pushAt", push_attempts as "pushAttempts",
            email_status as "emailStatus", email_at as "emailAt", email_attempts as "emailAttempts",
+           extension_inbox_chat_id as "extensionInboxChatId", extension_inbox_at as "extensionInboxAt",
+           extension_inbox_status as "extensionInboxStatus",
+           extension_push_status as "extensionPushStatus", extension_push_at as "extensionPushAt",
+           extension_push_attempts as "extensionPushAttempts",
+           extension_email_status as "extensionEmailStatus", extension_email_at as "extensionEmailAt",
+           extension_email_attempts as "extensionEmailAttempts", extension_last_error as "extensionLastError",
            last_error as "lastError", created_at as "createdAt", updated_at as "updatedAt"`,
         [ownerId, museId || null, deadlineAt, museId ? 'pending' : 'no_muse', Date.now()],
       )
@@ -158,6 +164,12 @@ export function createOwnerAccountsRepository({ pool }) {
            inbox_chat_id as "inboxChatId", inbox_at as "inboxAt", inbox_status as "inboxStatus",
            push_status as "pushStatus", push_at as "pushAt", push_attempts as "pushAttempts",
            email_status as "emailStatus", email_at as "emailAt", email_attempts as "emailAttempts",
+           extension_inbox_chat_id as "extensionInboxChatId", extension_inbox_at as "extensionInboxAt",
+           extension_inbox_status as "extensionInboxStatus",
+           extension_push_status as "extensionPushStatus", extension_push_at as "extensionPushAt",
+           extension_push_attempts as "extensionPushAttempts",
+           extension_email_status as "extensionEmailStatus", extension_email_at as "extensionEmailAt",
+           extension_email_attempts as "extensionEmailAttempts", extension_last_error as "extensionLastError",
            last_error as "lastError", created_at as "createdAt", updated_at as "updatedAt"
           from birth_date_campaign where owner_id=$1`,
         [ownerId],
@@ -171,6 +183,12 @@ export function createOwnerAccountsRepository({ pool }) {
            inbox_chat_id as "inboxChatId", inbox_at as "inboxAt", inbox_status as "inboxStatus",
            push_status as "pushStatus", push_at as "pushAt", push_attempts as "pushAttempts",
            email_status as "emailStatus", email_at as "emailAt", email_attempts as "emailAttempts",
+           extension_inbox_chat_id as "extensionInboxChatId", extension_inbox_at as "extensionInboxAt",
+           extension_inbox_status as "extensionInboxStatus",
+           extension_push_status as "extensionPushStatus", extension_push_at as "extensionPushAt",
+           extension_push_attempts as "extensionPushAttempts",
+           extension_email_status as "extensionEmailStatus", extension_email_at as "extensionEmailAt",
+           extension_email_attempts as "extensionEmailAttempts", extension_last_error as "extensionLastError",
            last_error as "lastError", created_at as "createdAt", updated_at as "updatedAt"
           from birth_date_campaign`,
       )
@@ -183,6 +201,11 @@ export function createOwnerAccountsRepository({ pool }) {
         inboxAt: 'inbox_at', inboxStatus: 'inbox_status', pushStatus: 'push_status',
         pushAt: 'push_at', pushAttempts: 'push_attempts', emailStatus: 'email_status',
         emailAt: 'email_at', emailAttempts: 'email_attempts', lastError: 'last_error',
+        extensionInboxChatId: 'extension_inbox_chat_id', extensionInboxAt: 'extension_inbox_at',
+        extensionInboxStatus: 'extension_inbox_status', extensionPushStatus: 'extension_push_status',
+        extensionPushAt: 'extension_push_at', extensionPushAttempts: 'extension_push_attempts',
+        extensionEmailStatus: 'extension_email_status', extensionEmailAt: 'extension_email_at',
+        extensionEmailAttempts: 'extension_email_attempts', extensionLastError: 'extension_last_error',
       }
       const entries = Object.entries(patch).filter(([k]) => cols[k])
       if (!entries.length) return this.getBirthDateCampaign(ownerId)

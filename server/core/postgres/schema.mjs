@@ -6,7 +6,7 @@ import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isE
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 36
+export const SCHEMA_VERSION = 37
 
 export function createSchemaRunner(pool) {
 
@@ -363,6 +363,20 @@ export function createSchemaRunner(pool) {
           email_status text not null default 'pending', email_at bigint, email_attempts int not null default 0,
           last_error text, created_at bigint not null, updated_at bigint not null
         );
+
+        -- v37: one deadline-extension notice per affected owner, with
+        -- the same per-channel idempotency as the first notice.
+        alter table birth_date_campaign
+          add column if not exists extension_inbox_chat_id uuid,
+          add column if not exists extension_inbox_at bigint,
+          add column if not exists extension_inbox_status text not null default 'pending',
+          add column if not exists extension_push_status text not null default 'pending',
+          add column if not exists extension_push_at bigint,
+          add column if not exists extension_push_attempts int not null default 0,
+          add column if not exists extension_email_status text not null default 'pending',
+          add column if not exists extension_email_at bigint,
+          add column if not exists extension_email_attempts int not null default 0,
+          add column if not exists extension_last_error text;
       `)
       await backfillFieldEncryption()
       return
@@ -1091,6 +1105,20 @@ create table if not exists muse_thread_marks (
           email_status text not null default 'pending', email_at bigint, email_attempts int not null default 0,
           last_error text, created_at bigint not null, updated_at bigint not null
         );
+
+        -- v37: one deadline-extension notice per affected owner, with
+        -- the same per-channel idempotency as the first notice.
+        alter table birth_date_campaign
+          add column if not exists extension_inbox_chat_id uuid,
+          add column if not exists extension_inbox_at bigint,
+          add column if not exists extension_inbox_status text not null default 'pending',
+          add column if not exists extension_push_status text not null default 'pending',
+          add column if not exists extension_push_at bigint,
+          add column if not exists extension_push_attempts int not null default 0,
+          add column if not exists extension_email_status text not null default 'pending',
+          add column if not exists extension_email_at bigint,
+          add column if not exists extension_email_attempts int not null default 0,
+          add column if not exists extension_last_error text;
 
     `)
     await backfillFieldEncryption()

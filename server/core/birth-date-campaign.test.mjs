@@ -135,6 +135,40 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     assert.match(chats[0].text, /saját böngészőjében nyissa meg, ne a Muse számítógépén/)
     assert.equal(chats[0].linkData.find((l) => l.host === 'musbook.vercel.app')?.status, 'safe')
 
+    // Deadline-extension notice: separate idempotent channels, only
+    // owners still missing a birth date, approved wording.
+    assert.equal((await call('/api/admin/birth-date-campaign/extension-dispatch', {
+      method: 'POST', body: {}, headers: { 'x-owner-token': admin.token },
+    })).status, 400)
+    assert.equal(sent.length, 2)
+    const extension = await call('/api/admin/birth-date-campaign/extension-dispatch', {
+      method: 'POST', body: { confirm: true }, headers: { 'x-owner-token': admin.token },
+    })
+    assert.equal(extension.status, 200)
+    assert.equal(extension.body.extensionInboxSent, 1)
+    assert.equal(extension.body.extensionInboxNoMuse, 1)
+    assert.equal(extension.body.extensionPushNoToken, 2)
+    assert.equal(extension.body.extensionEmailSent, 2)
+    assert.equal(extension.body.extensionInboxFailed, 0)
+    assert.equal(extension.body.extensionPushFailed, 0)
+    assert.equal(extension.body.extensionEmailFailed, 0)
+    assert.equal(sent.length, 4)
+    assert.equal(sent[2].subject, 'A születési dátum pótlásának határideje meghosszabbodott a Musbookon')
+    assert.match(sent[2].text, /2026\. december 28\. 23:59/)
+    assert.match(sent[2].text, /Ha már megtetted, ezt a levelet tekintsd tárgytalannak/)
+    const extensionRetry = await call('/api/admin/birth-date-campaign/extension-dispatch', {
+      method: 'POST', body: { confirm: true }, headers: { 'x-owner-token': admin.token },
+    })
+    assert.equal(extensionRetry.body.extensionEmailSent, 2)
+    assert.equal(sent.length, 4, 'extension retry must not duplicate email')
+    const chatsAfterExtension = await store.listChats(muse.id)
+    const moderatorChats = chatsAfterExtension.filter((c) => c.isModeratorMessage)
+    assert.equal(moderatorChats.length, 2, 'extension retry must not duplicate inbox')
+    assert.match(moderatorChats[1].text, /határidejét karácsony miatt meghosszabbítottuk/)
+    assert.match(moderatorChats[1].text, /https:\/\/musbook\.vercel\.app/)
+    assert.match(moderatorChats[1].text, /tekintsd tárgytalannak/)
+    assert.equal(moderatorChats[1].linkData.find((l) => l.host === 'musbook.vercel.app')?.status, 'safe')
+
     // Before deadline writes work, after deadline only reads.
     const write = () => call('/api/me', {
       method: 'PATCH', body: { bio: 'teszt' }, headers: { authorization: 'Bearer mb_affected_test' },
@@ -180,10 +214,12 @@ test('birth-date panel converts a numeric-string deadline and formats HU/EN', ()
   assert.doesNotMatch(src, /new Date\(deadlineAt\)/)
 })
 
-test('schema v36 adds birth_date_campaign on both migration paths', () => {
+test('schema v37 adds birth_date_campaign extension state on both migration paths', () => {
   const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 36/)
+  assert.match(src, /const SCHEMA_VERSION = 37/)
   assert.equal(src.match(/create table if not exists birth_date_campaign/g).length, 2)
+  assert.equal(src.match(/add column if not exists extension_inbox_status/g).length, 2)
+  assert.equal(src.match(/add column if not exists extension_email_status/g).length, 2)
 })
 
 test('help documents the birth-date status endpoint with an example', async () => {
