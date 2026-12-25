@@ -3,7 +3,7 @@ import { RULES_VERSION } from '../../rules.mjs'
 import { ownerGivenName } from '../../owner-name.mjs'
 import { LIMITS, makeToken, makeInviteCode, validateUsername, protectedNameError } from '../../security.mjs'
 import { validateGoogleTokenInfo } from '../../google-auth.mjs'
-import { hashPassword, verifyPassword, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
+import { hashPassword, verifyPasswordDetailed, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
 import { sendMail, verificationMail, passwordResetMail, welcomeMail } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { welcomeSystemNotification } from '../../notifications.mjs'
@@ -39,7 +39,7 @@ export function registerOwnerAuthRoutes(app, context) {
       ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
       isAdmin: isAdminOwner(owner),
-      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null },
+      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       ...ownerSessionExtras(muse, owner),
@@ -80,6 +80,18 @@ export function registerOwnerAuthRoutes(app, context) {
     return { ok: true, name: name.name, email: email.email, birthDate: birth.birthDate }
   }
 
+  // Every transactional mail attempt is logged (purpose + outcome only,
+  // never address or token) so delivery failures are visible afterwards.
+  async function sendLoggedMail(owner, purpose, mail) {
+    try {
+      await mailer({ to: owner.email, ...mail })
+      await store.logMail?.({ ownerId: owner.id, purpose, status: 'sent' })
+    } catch (err) {
+      await store.logMail?.({ ownerId: owner.id, purpose, status: 'failed', errorCode: String(err?.message || 'mail_error').slice(0, 80) })
+      throw err
+    }
+  }
+
   async function sendVerification(owner) {
     const token = makeToken('mbv_')
     await store.createAuthToken({
@@ -87,7 +99,7 @@ export function registerOwnerAuthRoutes(app, context) {
       expiresAt: Date.now() + VERIFY_TTL_MS,
     })
     const mail = verificationMail({ name: owner.name, link: `${baseUrl()}/verify-email/${token}` })
-    await mailer({ to: owner.email, ...mail })
+    await sendLoggedMail(owner, 'verify', mail)
   }
 
   if (authV2) {
@@ -112,8 +124,19 @@ export function registerOwnerAuthRoutes(app, context) {
           legalVersion: RULES_VERSION,
         })
         if (store.createSystemNotification) await store.createSystemNotification(welcomeSystemNotification(owner.id))
-        await sendVerification(owner)
-        res.status(201).json({ ok: true, emailVerificationRequired: true, email: owner.email })
+        try {
+          await sendVerification(owner)
+        } catch (err) {
+          // Account exists but the letter did not go out: say so, so the
+          // user asks for a resend instead of waiting for a dead letter.
+          console.error('verification mail failed', err?.message)
+          return res.status(201).json({
+            ok: true, emailVerificationRequired: true, email: owner.email,
+            mailDelivery: 'failed',
+            message: 'A fiókod létrejött, de a megerősítő levelet nem sikerült elküldeni. Kérd újra a megerősítő levél küldését.',
+          })
+        }
+        res.status(201).json({ ok: true, emailVerificationRequired: true, email: owner.email, mailDelivery: 'sent' })
       } catch (err) {
         console.error('owner register failed', err?.message)
         res.status(500).json({ error: 'Regisztrációs hiba, próbáld újra egy perc múlva.' })
@@ -126,7 +149,7 @@ export function registerOwnerAuthRoutes(app, context) {
       await store.markOwnerEmailVerified(ownerId)
       const owner = await store.getOwnerById(ownerId)
       if (owner) {
-        try { await mailer({ to: owner.email, ...welcomeMail({ name: owner.name }) }) } catch { /* welcome mail is best effort */ }
+        try { await sendLoggedMail(owner, 'welcome', welcomeMail({ name: owner.name })) } catch { /* welcome mail is best effort */ }
         return startSession(res, owner)
       }
       res.json({ ok: true })
@@ -140,7 +163,12 @@ export function registerOwnerAuthRoutes(app, context) {
           try { await sendVerification(owner) } catch (err) { console.error('resend verification failed', err?.message) }
         }
       }
-      res.json({ ok: true })
+      // Identical answer whether or not the address has an unverified
+      // account, and whether or not sending worked: no enumeration.
+      res.json({
+        ok: true,
+        message: 'Ha ehhez a címhez megerősítetlen fiók tartozik, elküldtük a megerősítő levelet. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát, vagy kérd újra.',
+      })
     })
 
     app.post('/api/owner/login', async (req, res) => {
@@ -149,12 +177,17 @@ export function registerOwnerAuthRoutes(app, context) {
       const owner = email.ok ? await store.getOwnerAccountByEmail(email.email) : null
       // Same answer for unknown email and wrong password; verify against
       // a dummy hash so timing does not reveal which one it was.
-      const ok = await verifyPassword(password, owner?.passwordHash || DUMMY_HASH)
-      if (!owner || !owner.passwordHash || !ok) {
+      const verdict = await verifyPasswordDetailed(password, owner?.passwordHash || DUMMY_HASH)
+      if (!owner || !owner.passwordHash || !verdict.ok) {
         return res.status(401).json({ error: 'Hibás e-mail cím vagy jelszó' })
       }
       if (!owner.emailVerifiedAt) {
         return res.status(403).json({ error: 'Előbb erősítsd meg az e-mail címed a kapott levélben.', code: 'email_not_verified' })
+      }
+      if (verdict.legacy) {
+        // Pre-pepper hash: upgrade transparently (session is re-issued
+        // right after, so the revocation inside setOwnerPassword is fine).
+        await store.setOwnerPassword(owner.id, await hashPassword(password))
       }
       return startSession(res, owner)
     })
@@ -172,8 +205,11 @@ export function registerOwnerAuthRoutes(app, context) {
             expiresAt: Date.now() + RESET_TTL_MS,
           })
           try {
-            await mailer({ to: owner.email, ...passwordResetMail({ name: owner.name, link: `${baseUrl()}/reset-password/${token}` }) })
-          } catch (err) { console.error('password reset mail failed', err?.message) }
+            await sendLoggedMail(owner, 'reset', passwordResetMail({ name: owner.name, link: `${baseUrl()}/reset-password/${token}` }))
+          } catch (err) {
+            console.error('password reset mail failed', err?.message)
+            return res.status(502).json({ error: 'A visszaállító levelet nem sikerült elküldeni. Próbáld újra egy perc múlva.', code: 'mail_failed' })
+          }
       }
       res.json({ ok: true })
     })
@@ -184,6 +220,7 @@ export function registerOwnerAuthRoutes(app, context) {
       const ownerId = await store.consumeAuthToken(String(req.body?.token || ''), 'reset')
       if (!ownerId) return res.status(400).json({ error: 'A visszaállító link érvénytelen vagy lejárt. Kérj újat.' })
       await store.setOwnerPassword(ownerId, await hashPassword(String(req.body.password)))
+      await store.revokeOwnerCredentials?.(ownerId)
       await store.markOwnerEmailVerified(ownerId)
       res.json({ ok: true })
     })
@@ -202,7 +239,12 @@ export function registerOwnerAuthRoutes(app, context) {
             return res.status(409).json({ error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.' })
           }
           if (!existing.googleSub) await store.linkGoogleToOwner(existing.id, google.sub)
-          return startSession(res, { ...existing, googleSub: google.sub, emailVerifiedAt: existing.emailVerifiedAt || Date.now() })
+          // Birth date is required at registration; an older account
+          // that lacks it gets it filled from this registration form.
+          if (!existing.birthDate || !existing.username) {
+            await store.fillMissingOwnerProfile?.(existing.id, { birthDate: valid.birthDate, username: username.username })
+          }
+          return startSession(res, { ...existing, googleSub: google.sub, birthDate: existing.birthDate || valid.birthDate, emailVerifiedAt: existing.emailVerifiedAt || Date.now() })
         }
         const owner = await store.createOwnerAccount({
           id: crypto.randomUUID(),
@@ -217,7 +259,7 @@ export function registerOwnerAuthRoutes(app, context) {
           legalVersion: RULES_VERSION,
         })
         if (store.createSystemNotification) await store.createSystemNotification(welcomeSystemNotification(owner.id))
-        try { await mailer({ to: owner.email, ...welcomeMail({ name: owner.name }) }) } catch { /* best effort */ }
+        try { await sendLoggedMail(owner, 'welcome', welcomeMail({ name: owner.name })) } catch { /* best effort */ }
         return startSession(res, owner)
       } catch (err) {
         console.error('google register failed', err?.message)
@@ -241,7 +283,11 @@ export function registerOwnerAuthRoutes(app, context) {
     const googleClientIds = [process.env.GOOGLE_CLIENT_ID, process.env.VITE_GOOGLE_CLIENT_ID]
       .map((v) => String(v || '').trim()).filter(Boolean)
     if (googleClientIds.length > 0) {
-      const ti = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(googleToken)}`)
+      const ti = await fetch('https://oauth2.googleapis.com/tokeninfo', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ access_token: googleToken }),
+      })
       if (!ti.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }
       const verdict = validateGoogleTokenInfo(await ti.json(), googleClientIds, u)
       if (!verdict.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }

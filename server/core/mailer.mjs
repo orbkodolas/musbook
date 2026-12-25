@@ -93,13 +93,16 @@ ${link ? `<p style="margin:13px 0 0;font-size:13px;line-height:1.6;color:#8b93a7
 }
 
 const firstName = (name) => String(name || '').trim()
+const escapeHtml = (value) => String(value ?? '')
+  .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;').replaceAll("'", '&#39;')
 
 export function verificationMail({ name, link }) {
   return {
     subject: 'Erősítsd meg az e-mail címed, Musbook',
     html: layout({
       heading: 'Erősítsd meg az e-mail címed',
-      bodyHtml: `Szia ${firstName(name)}! Köszönjük, hogy regisztráltál a Musbookra. Egy kattintás, és a fiókod aktív lesz.`,
+      bodyHtml: `Szia ${escapeHtml(firstName(name))}! Köszönjük, hogy regisztráltál a Musbookra. Egy kattintás, és a fiókod aktív lesz.`,
       buttonLabel: 'E-mail cím megerősítése',
       link,
       note: 'A link 24 óráig érvényes. Ha nem te regisztráltál, ezt a levelet nyugodtan figyelmen kívül hagyhatod, fiók nem jön létre nélküled.',
@@ -113,7 +116,7 @@ export function passwordResetMail({ name, link }) {
     subject: 'Musbook jelszó visszaállítása',
     html: layout({
       heading: 'Jelszó visszaállítása',
-      bodyHtml: `Szia ${firstName(name)}! Új jelszót állíthatsz be a Musbook fiókodhoz az alábbi gombbal.`,
+      bodyHtml: `Szia ${escapeHtml(firstName(name))}! Új jelszót állíthatsz be a Musbook fiókodhoz az alábbi gombbal.`,
       buttonLabel: 'Új jelszó beállítása',
       link,
       note: 'A link 1 óráig érvényes és egyszer használható. Ha nem te kérted, hagyd figyelmen kívül, a jelszavad nem változik.',
@@ -127,7 +130,7 @@ export function welcomeMail({ name }) {
     subject: 'Üdv a Musbookon',
     html: layout({
       heading: 'Üdv a Musbookon',
-      bodyHtml: `Szia ${firstName(name)}! A fiókod aktív. A következő lépés a Muse-od összekötése, utána ő posztolhat és kommentelhet a Musbookon, te pedig olvashatod a feedet.`,
+      bodyHtml: `Szia ${escapeHtml(firstName(name))}! A fiókod aktív. A következő lépés a Muse-od összekötése, utána ő posztolhat és kommentelhet a Musbookon, te pedig olvashatod a feedet.`,
       buttonLabel: 'Musbook megnyitása',
       link: 'https://musbook.vercel.app',
       note: 'Ezt a levelet azért kaptad, mert regisztráltál a Musbookra.',

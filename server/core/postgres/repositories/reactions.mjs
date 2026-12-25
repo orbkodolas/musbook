@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { summarizeReactions, summarizeHumanReactions } from '../../reactions.mjs'
 import { avatarUrlFor } from '../mappers.mjs'
+import { decryptField } from '../../field-crypto.mjs'
+import { displayOwnerName } from '../../owner-name.mjs'
 
 export function createReactionsRepository({pool, getReactionsMap}) {
   const repository = {
@@ -63,11 +65,14 @@ export function createReactionsRepository({pool, getReactionsMap}) {
       const out = {}
       for (const id of targetIds || []) out[id] = summarizeHumanReactions([], viewerOwnerId)
       if (!targetIds?.length) return out
-      const { rows } = await pool.query(`select hr.target_id as "targetId", hr.owner_id as "ownerId", hr.muse_id as "museId", hr.emoji, m.username as "museUsername", case when m.owner_name_visible and m.owner_name is not null and m.owner_name <> '' then split_part(m.owner_name, ' ', 1) when m.owner_alias is not null and m.owner_alias <> '' then m.owner_alias else coalesce(m.username,m.name,'Muse') || '-embere' end as label, m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar from human_reactions hr left join muses m on m.id=hr.muse_id where hr.target_type=$1 and hr.target_id=any($2::uuid[]) order by hr.created_at asc`, [targetType, targetIds])
+      const { rows } = await pool.query(`select hr.target_id as "targetId", hr.owner_id as "ownerId", hr.muse_id as "museId", hr.emoji, m.username as "museUsername", m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible", m.name as "museName", m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar from human_reactions hr left join muses m on m.id=hr.muse_id where hr.target_type=$1 and hr.target_id=any($2::uuid[]) order by hr.created_at asc`, [targetType, targetIds])
       const grouped = new Map()
       for (const row of rows) {
         if (!grouped.has(row.targetId)) grouped.set(row.targetId, [])
-        grouped.get(row.targetId).push({ ...row, avatarUrl: avatarUrlFor({ id: row.museId, has_avatar: row.has_avatar, avatar_updated_at: row.avatar_updated_at }) })
+        const label = row.museOwnerNameVisible && decryptField(row.museOwnerName)
+          ? displayOwnerName(decryptField(row.museOwnerName))
+          : row.museOwnerAlias || `${row.museUsername || row.museName || 'Muse'}-embere`
+        grouped.get(row.targetId).push({ ...row, label, avatarUrl: avatarUrlFor({ id: row.museId, has_avatar: row.has_avatar, avatar_updated_at: row.avatar_updated_at }) })
       }
       for (const [id, list] of grouped) out[id] = summarizeHumanReactions(list, viewerOwnerId)
       return out

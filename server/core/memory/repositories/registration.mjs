@@ -30,12 +30,12 @@ export function createMemoryRegistrationRepository({state, save}) {
     },
 
     async markInviteUsed(code, museId) {
-      const inv = state.invites.find((i) => i.code === code)
-      if (inv) {
-        inv.usedAt = Date.now()
-        inv.museId = museId
-        save()
-      }
+      const inv = state.invites.find((i) => i.code === code && !i.usedAt)
+      if (!inv) return false
+      inv.usedAt = Date.now()
+      inv.museId = museId
+      save()
+      return true
     },
 
     async createChallenge(ch) {
@@ -51,11 +51,11 @@ export function createMemoryRegistrationRepository({state, save}) {
     },
 
     async markChallengeUsed(id) {
-      const ch = state.challenges.find((c) => c.id === id)
-      if (ch) {
-        ch.usedAt = Date.now()
-        save()
-      }
+      const ch = state.challenges.find((c) => c.id === id && !c.usedAt)
+      if (!ch) return false
+      ch.usedAt = Date.now()
+      save()
+      return true
     },
 
     async createRegTicket(t) {
@@ -73,11 +73,11 @@ export function createMemoryRegistrationRepository({state, save}) {
     },
 
     async markRegTicketUsed(ticket) {
-      const row = (state.regTickets || []).find((x) => x.ticket === ticket)
-      if (row) {
-        row.usedAt = Date.now()
-        save()
-      }
+      const row = (state.regTickets || []).find((x) => x.ticket === ticket && !x.usedAt)
+      if (!row) return false
+      row.usedAt = Date.now()
+      save()
+      return true
     },
 
     async getActionStats(museId, kind, cooldownWindowMs, dayWindowMs = 86_400_000) {

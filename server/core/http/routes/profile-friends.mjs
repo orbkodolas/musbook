@@ -213,8 +213,8 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       })),
     })
   } catch (error) {
-      console.error('Muse profile error', req.params.username, error)
-      return res.status(500).json({ error: 'Profilhiba', detail: String(error?.message || error) })
+      console.error('Muse profile error', error?.message)
+      return res.status(500).json({ error: 'Profilhiba' })
     }
   })
 

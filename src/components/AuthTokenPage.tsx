@@ -18,6 +18,8 @@ export default function AuthTokenPage({
   const startedRef = useRef(false)
 
   useEffect(() => {
+    // Remove the one-time token from the address bar/history at once.
+    try { window.history.replaceState(null, '', kind === 'verify' ? '/verify-email' : '/reset-password') } catch { /* ignore */ }
     if (kind !== 'verify' || startedRef.current) return
     startedRef.current = true
     void (async () => {

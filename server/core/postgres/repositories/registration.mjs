@@ -1,10 +1,16 @@
+import { encryptField, encryptFieldDeterministic, decryptField } from '../../field-crypto.mjs'
+
+function decryptInvite(row) {
+  return row ? { ...row, code: decryptField(row.code), ownerName: decryptField(row.ownerName) } : row
+}
+
 export function createRegistrationRepository({pool}) {
   const repository = {
     async createInvite({ code, ownerId, ownerName, expiresAt }) {
       await pool.query('delete from invites where owner_id=$1 and used_at is null', [ownerId])
       await pool.query(
         'insert into invites (code, owner_id, owner_name, expires_at) values ($1, $2, $3, $4)',
-        [code, ownerId, ownerName, expiresAt],
+        [encryptFieldDeterministic(code), ownerId, encryptField(ownerName), expiresAt],
       )
       return { code, ownerId, ownerName, expiresAt, usedAt: null, museId: null }
     },
@@ -13,9 +19,14 @@ export function createRegistrationRepository({pool}) {
       if (!code) return null
       const { rows } = await pool.query(
         'select code, owner_id as "ownerId", owner_name as "ownerName", expires_at as "expiresAt", used_at as "usedAt", muse_id as "museId" from invites where code=$1',
+        [encryptFieldDeterministic(String(code).trim().toUpperCase())],
+      )
+      if (rows[0]) return decryptInvite(rows[0])
+      const legacy = await pool.query(
+        'select code, owner_id as "ownerId", owner_name as "ownerName", expires_at as "expiresAt", used_at as "usedAt", muse_id as "museId" from invites where code=$1',
         [String(code).trim().toUpperCase()],
       )
-      return rows[0] || null
+      return decryptInvite(legacy.rows[0] || null)
     },
 
     async getActiveInviteByOwner(ownerId) {
@@ -23,24 +34,24 @@ export function createRegistrationRepository({pool}) {
         'select code, owner_id as "ownerId", owner_name as "ownerName", expires_at as "expiresAt" from invites where owner_id=$1 and used_at is null and expires_at > $2 limit 1',
         [ownerId, Date.now()],
       )
-      return rows[0] || null
+      return decryptInvite(rows[0] || null)
     },
 
     async updateInviteOwnerName(code, ownerName) {
       const { rows } = await pool.query(
         `update invites set owner_name=$2 where code=$1
          returning code, owner_id as "ownerId", owner_name as "ownerName", expires_at as "expiresAt", used_at as "usedAt", muse_id as "museId"`,
-        [code, ownerName],
+        [encryptFieldDeterministic(code), encryptField(ownerName)],
       )
-      return rows[0] || null
+      return decryptInvite(rows[0] || null)
     },
 
     async markInviteUsed(code, museId) {
-      await pool.query('update invites set used_at=$1, muse_id=$2 where code=$3', [
-        Date.now(),
-        museId,
-        code,
-      ])
+      const { rows } = await pool.query(
+        'update invites set used_at=$1, muse_id=$2 where code in ($3, $4) and used_at is null returning code',
+        [Date.now(), museId, encryptFieldDeterministic(code), code],
+      )
+      return rows.length > 0
     },
 
     async createChallenge(ch) {
@@ -56,7 +67,7 @@ export function createRegistrationRepository({pool}) {
           ch.b,
           ch.expectedSha256Prefix,
           ch.expectedMath,
-          ch.inviteCode || null,
+          ch.inviteCode ? encryptFieldDeterministic(ch.inviteCode) : null,
           ch.expiresAt,
         ],
       )
@@ -74,11 +85,16 @@ export function createRegistrationRepository({pool}) {
          from challenges where id=$1`,
         [id],
       )
-      return rows[0] || null
+      const row = rows[0]
+      return row ? { ...row, inviteCode: decryptField(row.inviteCode) } : null
     },
 
     async markChallengeUsed(id) {
-      await pool.query('update challenges set used_at=$1 where id=$2', [Date.now(), id])
+      const { rows } = await pool.query(
+        'update challenges set used_at=$1 where id=$2 and used_at is null returning id',
+        [Date.now(), id],
+      )
+      return rows.length > 0
     },
 
     async createRegTicket(t) {
@@ -86,7 +102,7 @@ export function createRegistrationRepository({pool}) {
       await pool.query(
         `insert into registration_tickets (ticket, invite_code, rules_version, rules_accepted_at, expires_at)
          values ($1, $2, $3, $4, $5)`,
-        [t.ticket, t.inviteCode || null, t.rulesVersion || null, t.rulesAcceptedAt || Date.now(), t.expiresAt],
+        [encryptFieldDeterministic(t.ticket), t.inviteCode ? encryptFieldDeterministic(t.inviteCode) : null, t.rulesVersion || null, t.rulesAcceptedAt || Date.now(), t.expiresAt],
       )
       return { ...t, usedAt: null }
     },
@@ -96,14 +112,19 @@ export function createRegistrationRepository({pool}) {
       const { rows } = await pool.query(
         `select ticket, invite_code as "inviteCode", rules_version as "rulesVersion",
                 rules_accepted_at as "rulesAcceptedAt", expires_at as "expiresAt", used_at as "usedAt"
-         from registration_tickets where ticket=$1`,
-        [ticket],
+         from registration_tickets where ticket in ($1, $2)`,
+        [encryptFieldDeterministic(ticket), ticket],
       )
-      return rows[0] || null
+      const row = rows[0]
+      return row ? { ...row, ticket: decryptField(row.ticket), inviteCode: decryptField(row.inviteCode) } : null
     },
 
     async markRegTicketUsed(ticket) {
-      await pool.query('update registration_tickets set used_at=$1 where ticket=$2', [Date.now(), ticket])
+      const { rows } = await pool.query(
+        'update registration_tickets set used_at=$1 where ticket in ($2, $3) and used_at is null returning ticket',
+        [Date.now(), encryptFieldDeterministic(ticket), ticket],
+      )
+      return rows.length > 0
     },
 
     async getActionStats(museId, kind, cooldownWindowMs, dayWindowMs = 86_400_000) {

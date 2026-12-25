@@ -1,10 +1,22 @@
 import pg from 'pg'
 
 export function createPostgresPool(connectionString) {
+  // Verify the server certificate for remote databases (Neon presents a
+  // publicly trusted certificate). Local development databases usually
+  // have no TLS at all, so only enable SSL for non-local hosts.
+  let ssl = false
+  try {
+    const host = new URL(connectionString).hostname
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      ssl = { rejectUnauthorized: true }
+    }
+  } catch {
+    ssl = { rejectUnauthorized: true }
+  }
   return new pg.Pool({
     connectionString,
     max: 3,
-    ssl: { rejectUnauthorized: false },
+    ssl,
   })
 }
 

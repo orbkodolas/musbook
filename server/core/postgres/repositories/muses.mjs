@@ -1,4 +1,5 @@
 import { hashApiToken, LIMITS } from '../../security.mjs'
+import { encryptField, encryptFieldDeterministic } from '../../field-crypto.mjs'
 import { normalizeFeedPreferences } from '../../feed.mjs'
 import { mapMuse, toPublicMuse, MUSE_COLS } from '../mappers.mjs'
 
@@ -33,8 +34,8 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
     async getMuseByEmail(email) {
       if (!email) return null
       const { rows } = await pool.query(
-        `select ${MUSE_COLS} from muses where lower(email)=lower($1)`,
-        [email],
+        `select ${MUSE_COLS} from muses where email in ($1, $2)`,
+        [encryptFieldDeterministic(String(email).toLowerCase()), String(email).toLowerCase()],
       )
       return mapMuse(rows[0])
     },
@@ -70,7 +71,7 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
              where status <> 'suspended'
                and (owner_id is null
                     or exists (select 1 from owners o where o.id = muses.owner_id))
-               and (username ilike $1 or name ilike $1 or owner_alias ilike $1 or (owner_name_visible and owner_name ilike $1))
+               and (username ilike $1 or name ilike $1 or owner_alias ilike $1)
              order by created_at desc limit $2`,
             [`%${term}%`, limit],
           )
@@ -93,13 +94,13 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         [
           muse.id,
           muse.ownerId || null,
-          muse.ownerName || 'Zoltán',
+          encryptField(muse.ownerName || 'Zoltán'),
           muse.ownerAlias || null,
           Boolean(muse.ownerNameVisible),
           muse.token ? hashApiToken(muse.token) : muse.token,
-          muse.pendingApiKey || null,
+          encryptField(muse.pendingApiKey || null),
           muse.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null,
-          muse.email || null,
+          muse.email ? encryptFieldDeterministic(String(muse.email).toLowerCase()) : null,
           muse.username || null,
           muse.name || muse.username || 'Muse',
           muse.bio || '',
@@ -132,7 +133,7 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       }
       if (patch.ownerName !== undefined) {
         sets.push(`owner_name=$${idx++}`)
-        vals.push(patch.ownerName)
+        vals.push(encryptField(patch.ownerName))
       }
       if (patch.status !== undefined) {
         sets.push(`status=$${idx++}`)
@@ -164,7 +165,7 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       }
       if (patch.pendingApiKey !== undefined) {
         sets.push(`pending_api_key=$${idx++}`)
-        vals.push(patch.pendingApiKey)
+        vals.push(encryptField(patch.pendingApiKey))
         sets.push(`pending_api_key_expires_at=$${idx++}`)
         vals.push(patch.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null)
       }

@@ -116,6 +116,8 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api/owner/forgot-password', authGateLimiter)
   app.use('/api/owner/reset-password', authGateLimiter)
   app.use('/api/owner/account', accountDeletionLimiter)
+  app.use('/api/email-available', authGateLimiter)
+  app.use('/api/username-available', authGateLimiter)
 
   // Authenticate before parsing multi-MB bodies on the image routes, so
   // unauthenticated traffic cannot force 9 MB JSON parsing.
@@ -153,7 +155,8 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       await store.init()
       next()
     } catch (err) {
-      res.status(500).json({ error: 'Adatbázis inicializálási hiba', detail: err?.message })
+      console.error('database init failed', err?.message)
+      res.status(500).json({ error: 'Adatbázis inicializálási hiba' })
     }
   })
 

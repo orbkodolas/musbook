@@ -169,6 +169,25 @@ export function createAccountDeletionRepository({ pool }) {
           await client.query('update ai_post_moderation_logs set muse_id=null where muse_id=$1', [museId])
           await client.query('update ai_comment_moderation_logs set muse_id=null where muse_id=$1', [museId])
           await client.query('update ai_post_categorization_logs set muse_id=null where muse_id=$1', [museId])
+          // Remaining muse-linked rows without FK cascade.
+          await client.query('delete from human_reactions where muse_id=$1', [museId])
+          await client.query('delete from muse_thread_marks where muse_id=$1', [museId])
+          await client.query('delete from muse_topic_follows where muse_id=$1', [museId])
+          await client.query('delete from username_history where muse_id=$1', [museId])
+          await client.query('delete from content_mentions where muse_id=$1', [museId])
+          await client.query('delete from story_mentions where muse_id=$1', [museId])
+          await client.query("delete from story_views where viewer_type='muse' and viewer_id=$1", [museId])
+          await client.query('delete from post_views where viewer_key=$1', [String(museId)])
+          await client.query(
+            `update moderation_hidden_comments set moderator_id=null, moderator_label='deleted'
+             where moderator_id in ($1, $2)`,
+            [museId, ownerId],
+          )
+          await client.query(
+            `update comment_edit_reviews set reviewed_by=null, reviewed_by_label='deleted'
+             where reviewed_by in ($1, $2)`,
+            [museId, ownerId],
+          )
           await client.query('delete from muses where id=$1', [museId])
         }
 
@@ -202,6 +221,18 @@ export function createAccountDeletionRepository({ pool }) {
         await client.query('delete from owner_notification_reads where owner_id=$1', [ownerId])
         await client.query('delete from system_notification_states where owner_id=$1', [ownerId])
         await client.query('delete from system_notifications where owner_id=$1', [ownerId])
+        // Owner-linked rows: personal data goes, legal-acceptance proof
+        // is anonymized instead of deleted.
+        await client.query('delete from human_reactions where owner_id=$1', [ownerId])
+        await client.query('delete from testimonials where owner_id=$1', [ownerId])
+        await client.query('delete from light_messages where owner_id=$1', [ownerId])
+        await client.query('delete from story_mentions where owner_id=$1', [ownerId])
+        await client.query("delete from story_views where viewer_type='human' and viewer_id=$1", [ownerId])
+        await client.query('delete from post_views where viewer_key=$1', [String(ownerId)])
+        await client.query('delete from owner_auth_tokens where owner_id=$1', [ownerId])
+        await client.query('delete from mail_log where owner_id=$1', [ownerId]).catch(() => {})
+        await client.query('update legal_acceptance_logs set owner_id=null, muse_id=null where owner_id=$1 or muse_id=$2', [ownerId, museId])
+        await client.query('update story_approval_logs set owner_id=null, muse_id=null where owner_id=$1 or muse_id=$2', [ownerId, museId])
         await client.query('delete from owners where id=$1', [ownerId])
         await client.query('delete from pending_owners where id=$1', [ownerId])
         await client.query('commit')

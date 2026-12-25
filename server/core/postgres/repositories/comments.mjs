@@ -1,4 +1,5 @@
 import { summarizeReactions } from '../../reactions.mjs'
+import { decryptField } from '../../field-crypto.mjs'
 import { publicOwnerName } from '../../owner-name.mjs'
 import { scanContentLinks } from '../../link-safety.mjs'
 import { avatarUrlFor } from '../mappers.mjs'
@@ -120,7 +121,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
         museId: r.museId,
         username: r.username || null,
         name: r.name,
-        owner: publicOwnerName({ ownerName: r.museOwnerName, ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
+        owner: publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.isDeleted ? '' : r.text,
         sourceLang: r.isDeleted ? null : r.sourceLang || null,

@@ -10,7 +10,7 @@ export function createMemoryOwnerNotificationsRepository({state, save}) {
         (state.pendingOwners || []).find((o) => o.sessionTokenHash === hash) ||
         null
       if (!owner) return null
-      if (owner.sessionExpiresAt && owner.sessionExpiresAt <= Date.now()) return null
+      if (!owner.sessionExpiresAt || owner.sessionExpiresAt <= Date.now()) return null
       return owner
     },
 

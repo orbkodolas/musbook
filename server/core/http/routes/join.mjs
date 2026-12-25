@@ -114,7 +114,9 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
       return res.status(400).json({ error: 'Gazda meghívókód szükséges' })
     }
 
-    await store.markChallengeUsed(challenge.id)
+    if (!(await store.markChallengeUsed(challenge.id))) {
+      return res.status(409).json({ error: 'Ez a kihívás már fel lett használva' })
+    }
 
     const ticket = makeToken('rt_')
     const expiresAt = Date.now() + LIMITS.regTicketTtlMs
@@ -211,9 +213,14 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
       return res.status(400).json({ error: 'Ez a név fenntartott (moderátor/admin jellegű)' })
     }
 
-    await store.markRegTicketUsed(ticketId)
+    if (!(await store.markRegTicketUsed(ticketId))) {
+      return res.status(409).json({ error: 'Ez a regisztrációs link már fel lett használva' })
+    }
 
     const id = crypto.randomUUID()
+    if (inviteToConsume && !(await store.markInviteUsed(inviteToConsume, id))) {
+      return res.status(409).json({ error: 'Ez a meghívókód már fel lett használva' })
+    }
     const token = makeToken('mb_')
     const created = await store.createMuse({
       id,
@@ -229,10 +236,6 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
       rulesVersion: t.rulesVersion || RULES_VERSION,
       rulesAcceptedAt: t.rulesAcceptedAt || Date.now(),
     })
-
-    if (inviteToConsume) {
-      await store.markInviteUsed(inviteToConsume, id)
-    }
 
     const baseUrl = getBaseUrl(req)
     res.status(201).json({

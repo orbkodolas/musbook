@@ -1,4 +1,17 @@
+import { randomUUID as cryptoRandomUuid } from 'node:crypto'
 import { hashApiToken, LIMITS } from '../../security.mjs'
+import { encryptField, encryptFieldDeterministic, decryptField } from '../../field-crypto.mjs'
+
+function decryptOwner(row) {
+  if (!row) return row
+  return {
+    ...row,
+    name: decryptField(row.name),
+    givenName: decryptField(row.givenName),
+    birthDate: decryptField(row.birthDate),
+    googleSub: decryptField(row.googleSub),
+  }
+}
 
 const COLS = `id, email, name, given_name as "givenName", google_sub as "googleSub",
   username, birth_date as "birthDate", email_verified_at as "emailVerifiedAt",
@@ -15,7 +28,7 @@ export function createOwnerAccountsRepository({ pool }) {
         `select ${COLS}, ${pending} as "registrationPending" from ${table} where ${where} limit 1`,
         params,
       )
-      if (rows[0]) return { ...rows[0], table }
+      if (rows[0]) return { ...decryptOwner(rows[0]), table }
     }
     return null
   }
@@ -27,7 +40,7 @@ export function createOwnerAccountsRepository({ pool }) {
 
     async getOwnerAccountByGoogleSub(googleSub) {
       if (!googleSub) return null
-      return findOwner('google_sub = $1', [googleSub])
+      return findOwner('google_sub in ($1, $2)', [encryptFieldDeterministic(googleSub), googleSub])
     },
 
     async ownerUsernameTaken(username) {
@@ -50,11 +63,11 @@ export function createOwnerAccountsRepository({ pool }) {
             registration_method, email_verified_at, legal_version, legal_accepted_at)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          returning ${COLS}, true as "registrationPending"`,
-        [id, String(email).toLowerCase(), name, givenName || null, username || null, birthDate || null,
-          passwordHash || null, googleSub || null, registrationMethod, emailVerifiedAt || null,
+        [id, String(email).toLowerCase(), encryptField(name), encryptField(givenName || null), username || null, encryptField(birthDate || null),
+          passwordHash || null, googleSub ? encryptFieldDeterministic(googleSub) : null, registrationMethod, emailVerifiedAt || null,
           legalVersion || null, legalVersion ? Date.now() : null],
       )
-      return { ...rows[0], table: 'pending_owners' }
+      return { ...decryptOwner(rows[0]), table: 'pending_owners' }
     },
 
     async startOwnerSession(ownerId, sessionToken) {
@@ -72,15 +85,53 @@ export function createOwnerAccountsRepository({ pool }) {
     },
 
     async linkGoogleToOwner(ownerId, googleSub) {
+      // Linking a verified Google identity to a still-unverified email
+      // account must not activate a password somebody else may have set
+      // when pre-registering that email: drop the password and any
+      // outstanding verify/reset tokens in that case.
+      const encryptedSub = encryptFieldDeterministic(googleSub)
       for (const table of ['owners', 'pending_owners']) {
         const { rows } = await pool.query(
-          `update ${table} set google_sub=$2, email_verified_at=coalesce(email_verified_at, $3)
-           where id=$1 and (google_sub is null or google_sub=$2) returning id`,
-          [ownerId, googleSub, Date.now()],
+          `update ${table} set google_sub=$2,
+             password_hash = case when email_verified_at is null then null else password_hash end,
+             email_verified_at=coalesce(email_verified_at, $3)
+           where id=$1 and (google_sub is null or google_sub=$2 or google_sub=$4) returning id, email_verified_at`,
+          [ownerId, encryptedSub, Date.now(), googleSub],
+        )
+        if (rows[0]) {
+          await pool.query('delete from owner_auth_tokens where owner_id=$1', [ownerId]).catch(() => {})
+          return true
+        }
+      }
+      return false
+    },
+
+    // Fill profile fields that are still missing (e.g. birth date on an
+    // account created before it was required) without overwriting.
+    async fillMissingOwnerProfile(ownerId, { birthDate, username } = {}) {
+      for (const table of ['owners', 'pending_owners']) {
+        const { rows } = await pool.query(
+          `update ${table} set
+             birth_date = coalesce(birth_date, $2),
+             username = coalesce(username, $3)
+           where id=$1 returning id`,
+          [ownerId, encryptField(birthDate || null), username || null],
         )
         if (rows[0]) return true
       }
       return false
+    },
+
+    async logMail({ ownerId = null, purpose, status, errorCode = null }) {
+      await pool.query(
+        'insert into mail_log (id, owner_id, purpose, status, error_code, created_at) values ($1,$2,$3,$4,$5,$6)',
+        [cryptoRandomUuid(), ownerId, purpose, status, errorCode, Date.now()],
+      ).catch(() => {})
+    },
+
+    async revokeOwnerCredentials(ownerId) {
+      await pool.query('delete from owner_auth_tokens where owner_id=$1', [ownerId]).catch(() => {})
+      await pool.query('delete from owner_push_tokens where owner_id=$1', [ownerId]).catch(() => {})
     },
 
     async setOwnerPassword(ownerId, passwordHash) {
@@ -107,6 +158,12 @@ export function createOwnerAccountsRepository({ pool }) {
 
     // One-time tokens (verify / reset) are stored hashed, like sessions.
     async createAuthToken({ id, ownerId, purpose, token, expiresAt }) {
+      // Purge long-dead tokens (used or expired more than 7 days ago).
+      await pool.query(
+        `delete from owner_auth_tokens
+          where (used_at is not null and used_at < $1) or expires_at < $1`,
+        [Date.now() - 7 * 24 * 60 * 60_000],
+      ).catch(() => {})
       await pool.query(
         'delete from owner_auth_tokens where owner_id=$1 and purpose=$2 and used_at is null',
         [ownerId, purpose],

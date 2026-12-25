@@ -166,7 +166,7 @@ test('postgres schema has comment moderation tables', async () => {
   assert.match(src, /alter table comments add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_comments/)
   assert.match(src, /create table if not exists comment_edit_reviews/)
-  assert.match(src, /SCHEMA_VERSION = 34/)
+  assert.match(src, /SCHEMA_VERSION = 35/)
   assert.match(src, /moderation_hidden=false\) as "commentCount"/)
   assert.match(src, /hidden_comment_count/)
 })

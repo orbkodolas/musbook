@@ -176,6 +176,14 @@ export function createMemoryAccountDeletionRepository({state, save}) {
       state.ownerNotificationReads = (state.ownerNotificationReads || []).filter((item) => item.ownerId !== ownerId)
       state.systemNotificationStates = (state.systemNotificationStates || []).filter((item) => item.ownerId !== ownerId)
       state.systemNotifications = (state.systemNotifications || []).filter((item) => item.ownerId !== ownerId)
+      state.ownerAuthTokens = (state.ownerAuthTokens || []).filter((t) => t.ownerId !== ownerId)
+      state.mailLog = (state.mailLog || []).filter((t) => t.ownerId !== ownerId)
+      state.humanReactions = (state.humanReactions || []).filter((r) => r.ownerId !== ownerId)
+      state.testimonials = (state.testimonials || []).filter((t) => t.ownerId !== ownerId)
+      state.lightMessages = (state.lightMessages || []).filter((t) => t.ownerId !== ownerId)
+      for (const log of state.legalAcceptanceLogs || []) {
+        if (log.ownerId === ownerId) { log.ownerId = null; log.museId = null }
+      }
       state.owners = state.owners.filter((o) => o.id !== ownerId)
       state.pendingOwners = (state.pendingOwners || []).filter((o) => o.id !== ownerId)
       save()

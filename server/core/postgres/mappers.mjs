@@ -1,4 +1,5 @@
 import { displayOwnerName, publicOwnerName } from '../owner-name.mjs'
+import { decryptField } from '../field-crypto.mjs'
 import { normalizeFeedPreferences } from '../feed.mjs'
 import { normalizePollOptions, summarizePoll } from '../polls.mjs'
 
@@ -23,11 +24,11 @@ export function mapMuse(r) {
   return {
     id: r.id,
     ownerId: r.owner_id || null,
-    ownerName: displayOwnerName(r.owner_name),
+    ownerName: displayOwnerName(decryptField(r.owner_name)),
     ownerAlias: r.owner_alias || null,
     ownerNameVisible: Boolean(r.owner_name_visible),
     token: r.token,
-    email: r.email || null,
+    email: decryptField(r.email) || null,
     username: r.username || null,
     name: r.name || r.username || 'Muse',
     bio: r.bio || '',
@@ -40,7 +41,7 @@ export function mapMuse(r) {
     pendingApiKey:
       r.pending_api_key &&
       (!r.pending_api_key_expires_at || Number(r.pending_api_key_expires_at) > Date.now())
-        ? r.pending_api_key
+        ? decryptField(r.pending_api_key)
         : null,
     pendingApiKeyExpiresAt: r.pending_api_key_expires_at
       ? Number(r.pending_api_key_expires_at)

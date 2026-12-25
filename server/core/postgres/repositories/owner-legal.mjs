@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { decryptField } from '../../field-crypto.mjs'
 
 const LEGAL_COLUMNS = new Set([
   'legal_version',
@@ -41,7 +42,8 @@ export function createOwnerLegalRepository({ pool }) {
          limit 1`,
         [id],
       )
-      return rows[0] || null
+      const row = rows[0]
+      return row ? { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName) } : null
     },
 
     async updateOwnerLegal(ownerId, fields) {

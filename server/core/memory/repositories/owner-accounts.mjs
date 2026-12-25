@@ -65,10 +65,35 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
     async linkGoogleToOwner(ownerId, googleSub) {
       const owner = all().find((o) => o.id === ownerId)
       if (!owner || (owner.googleSub && owner.googleSub !== googleSub)) return false
+      // Same rule as Postgres: linking Google to an unverified email
+      // account drops any pre-set password and outstanding tokens.
+      if (!owner.emailVerifiedAt) owner.passwordHash = null
       owner.googleSub = googleSub
       owner.emailVerifiedAt = owner.emailVerifiedAt || Date.now()
+      state.ownerAuthTokens = (state.ownerAuthTokens || []).filter((t) => t.ownerId !== ownerId)
       save()
       return true
+    },
+
+    async fillMissingOwnerProfile(ownerId, { birthDate, username } = {}) {
+      const owner = all().find((o) => o.id === ownerId)
+      if (!owner) return false
+      if (!owner.birthDate && birthDate) owner.birthDate = birthDate
+      if (!owner.username && username) owner.username = username
+      save()
+      return true
+    },
+
+    async logMail({ ownerId = null, purpose, status, errorCode = null }) {
+      state.mailLog = state.mailLog || []
+      state.mailLog.push({ ownerId, purpose, status, errorCode, createdAt: Date.now() })
+      save()
+    },
+
+    async revokeOwnerCredentials(ownerId) {
+      state.ownerAuthTokens = (state.ownerAuthTokens || []).filter((t) => t.ownerId !== ownerId)
+      state.ownerPushTokens = (state.ownerPushTokens || []).filter((t) => t.ownerId !== ownerId)
+      save()
     },
 
     async setOwnerPassword(ownerId, passwordHash) {
@@ -90,8 +115,10 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
     },
 
     async createAuthToken({ id, ownerId, purpose, token, expiresAt }) {
+      const purgeBefore = Date.now() - 7 * 24 * 60 * 60_000
       state.ownerAuthTokens = (state.ownerAuthTokens || []).filter(
-        (t) => !(t.ownerId === ownerId && t.purpose === purpose && !t.usedAt),
+        (t) => !(t.ownerId === ownerId && t.purpose === purpose && !t.usedAt) &&
+          !((t.usedAt && t.usedAt < purgeBefore) || t.expiresAt < purgeBefore),
       )
       state.ownerAuthTokens.push({
         id, ownerId, purpose, tokenHash: hashApiToken(token), expiresAt, usedAt: null, createdAt: Date.now(),

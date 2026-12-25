@@ -18,18 +18,34 @@ export async function hashPassword(password) {
   return ['scrypt', PARAMS.N, PARAMS.r, PARAMS.p, salt.toString('base64'), Buffer.from(derived).toString('base64')].join('$')
 }
 
-export async function verifyPassword(password, stored) {
+async function verifyAgainst(password, stored) {
+  const [scheme, n, r, p, saltB64, hashB64] = String(stored || '').split('$')
+  if (scheme !== 'scrypt') return false
+  const expected = Buffer.from(hashB64, 'base64')
+  if (!expected.length) return false
+  const derived = Buffer.from(await scrypt(password, Buffer.from(saltB64, 'base64'), expected.length, {
+    N: Number(n), r: Number(r), p: Number(p), maxmem: PARAMS.maxmem,
+  }))
+  return derived.length === expected.length && crypto.timingSafeEqual(derived, expected)
+}
+
+// Hashes created before the pepper was configured must keep working:
+// try the peppered form first, then the legacy unpeppered form, and
+// report `legacy` so the caller can transparently rehash on login.
+export async function verifyPasswordDetailed(password, stored) {
   try {
-    const [scheme, n, r, p, saltB64, hashB64] = String(stored || '').split('$')
-    if (scheme !== 'scrypt') return false
-    const expected = Buffer.from(hashB64, 'base64')
-    const derived = Buffer.from(await scrypt(peppered(password), Buffer.from(saltB64, 'base64'), expected.length, {
-      N: Number(n), r: Number(r), p: Number(p), maxmem: PARAMS.maxmem,
-    }))
-    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected)
+    if (await verifyAgainst(peppered(password), stored)) return { ok: true, legacy: false }
+    if (process.env.MUSBOOK_PASSWORD_PEPPER && await verifyAgainst(password, stored)) {
+      return { ok: true, legacy: true }
+    }
+    return { ok: false, legacy: false }
   } catch {
-    return false
+    return { ok: false, legacy: false }
   }
+}
+
+export async function verifyPassword(password, stored) {
+  return (await verifyPasswordDetailed(password, stored)).ok
 }
 
 // Panel rule (2026-12-24): 6-24 chars, five requirements, any four pass,

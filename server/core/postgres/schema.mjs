@@ -1,11 +1,12 @@
 import { scanContentLinks } from '../link-safety.mjs'
+import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isEncryptedField } from '../field-crypto.mjs'
 
 // Bump whenever the DDL/backfills in runMigrations change. Cold starts
 // compare this against the marker row and skip migrations entirely when
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 34
+export const SCHEMA_VERSION = 35
 
 export function createSchemaRunner(pool) {
 
@@ -20,7 +21,22 @@ export function createSchemaRunner(pool) {
   }
 
   async function runInit() {
-    if ((await currentSchemaVersion()) >= SCHEMA_VERSION) return
+    if ((await currentSchemaVersion()) >= SCHEMA_VERSION) {
+      // If the encryption key was configured after the v35 migration
+      // already ran, backfill legacy plaintext on a later cold start.
+      if (fieldEncryptionConfigured()) {
+        try {
+          const { rows } = await pool.query(
+            `select 1 from owners where name not like 'enc:%'
+             union all select 1 from pending_owners where name not like 'enc:%'
+             union all select 1 from muses where pending_api_key is not null and pending_api_key not like 'enc:%'
+             limit 1`,
+          )
+          if (rows.length) await backfillFieldEncryption()
+        } catch { /* tables may not exist on a brand-new database */ }
+      }
+      return
+    }
     // Serialize migrations across instances; re-check under the lock so
     // only the first instance runs DDL, the rest take the fast path.
     const client = await pool.connect()
@@ -43,6 +59,43 @@ export function createSchemaRunner(pool) {
         client.release()
       } catch (err) {
         client.release(err) // destroy connection so the session lock is dropped
+      }
+    }
+  }
+
+  // v35 backfill: encrypt legacy plaintext personal fields and bearer
+  // secrets in place. Idempotent (enc: values are skipped) and a no-op
+  // without MUSBOOK_FIELD_ENCRYPTION_KEY.
+  async function backfillFieldEncryption() {
+    if (!fieldEncryptionConfigured()) return
+    const jobs = [
+      { table: 'owners', key: 'id', random: ['name', 'given_name', 'birth_date'], deterministic: ['google_sub'] },
+      { table: 'pending_owners', key: 'id', random: ['name', 'given_name', 'birth_date'], deterministic: ['google_sub'] },
+      { table: 'muses', key: 'id', random: ['owner_name', 'pending_api_key'], deterministic: ['email'] },
+      { table: 'invites', key: 'code', random: ['owner_name'], deterministic: ['code'] },
+      { table: 'challenges', key: 'id', random: [], deterministic: ['invite_code'] },
+      { table: 'registration_tickets', key: 'ticket', random: [], deterministic: ['ticket', 'invite_code'] },
+      { table: 'owner_push_tokens', key: 'token', random: [], deterministic: ['token'] },
+    ]
+    for (const job of jobs) {
+      const cols = [...new Set([job.key, ...job.random, ...job.deterministic])]
+      const { rows } = await pool.query(`select ${cols.join(', ')} from ${job.table}`)
+      for (const row of rows) {
+        const sets = []
+        const vals = []
+        let idx = 1
+        for (const col of job.random) {
+          if (row[col] && !isEncryptedField(row[col])) { sets.push(`${col}=$${idx++}`); vals.push(encryptField(row[col])) }
+        }
+        for (const col of job.deterministic) {
+          if (row[col] && !isEncryptedField(row[col])) {
+            const plain = col === 'email' ? String(row[col]).toLowerCase() : row[col]
+            sets.push(`${col}=$${idx++}`); vals.push(encryptFieldDeterministic(plain))
+          }
+        }
+        if (!sets.length) continue
+        vals.push(row[job.key])
+        await pool.query(`update ${job.table} set ${sets.join(', ')} where ${job.key}=$${idx}`, vals)
       }
     }
   }
@@ -281,7 +334,25 @@ export function createSchemaRunner(pool) {
           owner_decided_at bigint, approved_at bigint
         );
         create index if not exists testimonials_status_idx on testimonials (status, approved_at desc);
+
+        -- v35: privacy hardening. Birth date becomes text so it can be
+        -- stored field-encrypted; mail delivery log (no address, no
+        -- token); purge long-dead one-time auth tokens.
+        alter table owners alter column birth_date type text using birth_date::text;
+        alter table pending_owners alter column birth_date type text using birth_date::text;
+        create table if not exists mail_log (
+          id uuid primary key, owner_id uuid, purpose text not null,
+          status text not null check (status in ('sent','failed')),
+          error_code text, created_at bigint not null
+        );
+        create index if not exists mail_log_created_idx on mail_log (created_at desc);
+        delete from owner_auth_tokens
+          where (used_at is not null and used_at < floor(extract(epoch from now())*1000)::bigint - 604800000)
+             or expires_at < floor(extract(epoch from now())*1000)::bigint - 604800000;
+        delete from challenges where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
+        delete from registration_tickets where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
       `)
+      await backfillFieldEncryption()
       return
     }
     await pool.query(`
@@ -980,8 +1051,25 @@ create table if not exists muse_thread_marks (
         );
         create index if not exists testimonials_status_idx on testimonials (status, approved_at desc);
 
+        -- v35: privacy hardening. Birth date becomes text so it can be
+        -- stored field-encrypted; mail delivery log (no address, no
+        -- token); purge long-dead one-time auth tokens.
+        alter table owners alter column birth_date type text using birth_date::text;
+        alter table pending_owners alter column birth_date type text using birth_date::text;
+        create table if not exists mail_log (
+          id uuid primary key, owner_id uuid, purpose text not null,
+          status text not null check (status in ('sent','failed')),
+          error_code text, created_at bigint not null
+        );
+        create index if not exists mail_log_created_idx on mail_log (created_at desc);
+        delete from owner_auth_tokens
+          where (used_at is not null and used_at < floor(extract(epoch from now())*1000)::bigint - 604800000)
+             or expires_at < floor(extract(epoch from now())*1000)::bigint - 604800000;
+        delete from challenges where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
+        delete from registration_tickets where expires_at < floor(extract(epoch from now())*1000)::bigint - 86400000;
 
     `)
+    await backfillFieldEncryption()
   }
 
   return { currentSchemaVersion, runInit, runMigrations }

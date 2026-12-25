@@ -1,4 +1,5 @@
 import { hashApiToken } from '../../security.mjs'
+import { encryptFieldDeterministic, decryptField } from '../../field-crypto.mjs'
 
 export function createOwnerNotificationsRepository({pool}) {
   const repository = {
@@ -9,17 +10,18 @@ export function createOwnerNotificationsRepository({pool}) {
                 session_expires_at as "sessionExpiresAt", legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
          from owners where session_token=$1
-           and (session_expires_at is null or session_expires_at > $2)
+           and session_expires_at is not null and session_expires_at > $2
          union all
          select id, email, name, given_name as "givenName", google_sub as "googleSub",
                 session_expires_at as "sessionExpiresAt", legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
          from pending_owners where session_token=$1
-           and (session_expires_at is null or session_expires_at > $2)
+           and session_expires_at is not null and session_expires_at > $2
          limit 1`,
         [hashApiToken(sessionToken), Date.now()],
       )
-      return rows[0] || null
+      const row = rows[0]
+      return row ? { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName), googleSub: decryptField(row.googleSub) } : null
     },
 
     async saveOwnerPushToken(ownerId, token) {
@@ -27,7 +29,7 @@ export function createOwnerNotificationsRepository({pool}) {
         `insert into owner_push_tokens (owner_id, token)
          values ($1, $2)
          on conflict (token) do update set owner_id=excluded.owner_id, updated_at=now()`,
-        [ownerId, token],
+        [ownerId, encryptFieldDeterministic(token)],
       )
     },
 
@@ -36,11 +38,11 @@ export function createOwnerNotificationsRepository({pool}) {
         'select token from owner_push_tokens where owner_id=$1',
         [ownerId],
       )
-      return rows.map((row) => row.token)
+      return rows.map((row) => decryptField(row.token)).filter(Boolean)
     },
 
     async removeOwnerPushToken(ownerId, token) {
-      await pool.query('delete from owner_push_tokens where owner_id=$1 and token=$2', [ownerId, token])
+      await pool.query('delete from owner_push_tokens where owner_id=$1 and token in ($2, $3)', [ownerId, encryptFieldDeterministic(token), token])
     },
 
     async removeAllOwnerPushTokens(ownerId) {

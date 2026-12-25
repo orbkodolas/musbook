@@ -1,4 +1,10 @@
 import { hashApiToken, LIMITS } from '../../security.mjs'
+import { encryptField, encryptFieldDeterministic, decryptField } from '../../field-crypto.mjs'
+
+function decryptOwnerRow(row) {
+  if (!row) return row
+  return { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName), googleSub: decryptField(row.googleSub) }
+}
 
 export function createOwnerIdentityRepository({pool}) {
   const repository = {
@@ -28,12 +34,12 @@ export function createOwnerIdentityRepository({pool}) {
              session_token = $4, session_expires_at = $5,
              google_sub = coalesce(google_sub, $6::text),
              email = case when $6::text is not null and google_sub = $6::text then $1 else email end${activity}
-           where ($6::text is not null and google_sub = $6::text)
-              or (email = $1 and (google_sub is null or $6::text is null or google_sub = $6::text))
+           where ($6::text is not null and (google_sub = $6::text or google_sub = $7::text))
+              or (email = $1 and (google_sub is null or $6::text is null or google_sub = $6::text or google_sub = $7::text))
            returning ${cols}, ${pending} as "registrationPending"`,
-          [normEmail, name || '', givenName || '', sessionHash, sessionExpiresAt, googleSub],
+          [normEmail, name ? encryptField(name) : '', givenName ? encryptField(givenName) : '', sessionHash, sessionExpiresAt, googleSub ? encryptFieldDeterministic(googleSub) : null, googleSub || null],
         )
-        if (rows[0]) return { ...rows[0], sessionToken }
+        if (rows[0]) return { ...decryptOwnerRow(rows[0]), sessionToken }
       }
       if (googleSub) {
         const { rows: conflict } = await pool.query(
@@ -58,7 +64,7 @@ export function createOwnerIdentityRepository({pool}) {
            session_expires_at = excluded.session_expires_at,
            google_sub = coalesce(${table}.google_sub, excluded.google_sub)
          returning ${cols}, ${!completed} as "registrationPending"`,
-        [id, normEmail, name || 'Gazda', givenName || null, sessionHash, sessionExpiresAt, googleSub],
+        [id, normEmail, encryptField(name || 'Gazda'), encryptField(givenName || null), sessionHash, sessionExpiresAt, googleSub ? encryptFieldDeterministic(googleSub) : null],
       )
       if (completed && legacy[0]) {
         await pool.query(
@@ -68,7 +74,7 @@ export function createOwnerIdentityRepository({pool}) {
           [rows[0].id, legacy[0].id],
         )
       }
-      return { ...rows[0], sessionToken }
+      return { ...decryptOwnerRow(rows[0]), sessionToken }
     },
 
     async ownerEmailExists(email) {

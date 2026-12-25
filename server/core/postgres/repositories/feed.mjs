@@ -1,4 +1,5 @@
 import { computePostPriorityScore, summarizeReactions } from '../../reactions.mjs'
+import { decryptField } from '../../field-crypto.mjs'
 import { publicOwnerName } from '../../owner-name.mjs'
 import {
   classifyPostType,
@@ -442,7 +443,7 @@ export function createFeedRepository({
           museId: r.museId,
           username: r.username || null,
           name: r.name,
-          owner: publicOwnerName({ ownerName: r.museOwnerName, ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
+          owner: publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
           avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
           text: r.text,
           sourceLang: r.sourceLang || null,
