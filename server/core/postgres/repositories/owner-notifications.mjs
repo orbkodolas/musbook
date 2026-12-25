@@ -6,13 +6,13 @@ export function createOwnerNotificationsRepository({pool}) {
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
       const { rows } = await pool.query(
-        `select id, email, name, given_name as "givenName", google_sub as "googleSub",
+        `select id, email, name, given_name as "givenName", google_sub as "googleSub", username, birth_date as "birthDate",
                 session_expires_at as "sessionExpiresAt", legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
          from owners where session_token=$1
            and session_expires_at is not null and session_expires_at > $2
          union all
-         select id, email, name, given_name as "givenName", google_sub as "googleSub",
+         select id, email, name, given_name as "givenName", google_sub as "googleSub", username, birth_date as "birthDate",
                 session_expires_at as "sessionExpiresAt", legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
          from pending_owners where session_token=$1
@@ -21,7 +21,7 @@ export function createOwnerNotificationsRepository({pool}) {
         [hashApiToken(sessionToken), Date.now()],
       )
       const row = rows[0]
-      return row ? { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName), googleSub: decryptField(row.googleSub) } : null
+      return row ? { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName), googleSub: decryptField(row.googleSub), birthDate: decryptField(row.birthDate) } : null
     },
 
     async saveOwnerPushToken(ownerId, token) {
