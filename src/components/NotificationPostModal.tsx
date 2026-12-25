@@ -20,7 +20,7 @@ export default function NotificationPostModal({
   myMuseId,
   closeNotificationPostModal,
   handleOpenNotification,
-  ownerToken,
+  ownerSessionActive,
   openComments,
   commentsByPost,
   loadingComments,
@@ -36,7 +36,7 @@ export default function NotificationPostModal({
   myMuseId: string | null
   closeNotificationPostModal: (useHistory?: boolean) => void
   handleOpenNotification: (item: OwnerNotification, nonce?: number, returnScrollY?: number) => Promise<boolean>
-  ownerToken: string
+  ownerSessionActive: boolean
   openComments: Record<string, boolean>
   commentsByPost: Record<string, CommentItem[]>
   loadingComments: Record<string, boolean>
@@ -107,7 +107,7 @@ export default function NotificationPostModal({
             ) : (
               <PostCard
                 post={notificationPostModal.post}
-                ownerToken={ownerToken}
+                ownerSessionActive={ownerSessionActive}
                 myMuseId={myMuseId}
                 isOpen={Boolean(openComments[notificationPostModal.post.id])}
                 comments={commentsByPost[notificationPostModal.post.id] ?? []}

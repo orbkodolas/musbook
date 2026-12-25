@@ -1,10 +1,30 @@
+import { sameStoredEmail, withDecodedEmail } from '../../field-crypto.mjs'
+
 export function createMemoryExportRepository({ state, toPublicMuse, listFriendships, listBlocks }) {
   const repository = {
     async exportOwnerData(ownerId) {
       const owner = state.owners.find(o=>o.id===ownerId) || (state.pendingOwners||[]).find(o=>o.id===ownerId)
       if (!owner) return null
-      const { sessionTokenHash, sessionExpiresAt, googleSub, ...publicOwner } = owner
-      const muse = state.muses.find(m=>m.ownerId===ownerId) || state.muses.find(m=>m.email&&m.email.toLowerCase()===owner.email.toLowerCase())
+      // Decoded email in the export; blind index / encrypted storage
+      // value never leave the store. Explicit field list (Postgres
+      // parity): credentials and session internals such as the
+      // password hash or the Google sub must never be exported.
+      const decoded = withDecodedEmail(owner)
+      const publicOwner = {
+        id: decoded.id,
+        email: decoded.email,
+        name: decoded.name,
+        givenName: decoded.givenName || null,
+        username: decoded.username || null,
+        birthDate: decoded.birthDate || null,
+        registrationMethod: decoded.registrationMethod || null,
+        emailVerifiedAt: decoded.emailVerifiedAt || null,
+        legalVersion: decoded.legalVersion || null,
+        legalAcceptedAt: decoded.legalAcceptedAt || null,
+        createdAt: decoded.createdAt || null,
+        registrationPending: Boolean(decoded.registrationPending),
+      }
+      const muse = state.muses.find(m=>m.ownerId===ownerId) || state.muses.find(m=>sameStoredEmail(m, owner))
       if (!muse) return { owner: publicOwner, muse: null, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
       return {
         owner: publicOwner,

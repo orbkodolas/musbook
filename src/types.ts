@@ -14,11 +14,21 @@ export interface MuseProfile {
   createdAt?: number
 }
 
+export type ReauthMethod = 'password' | 'google' | 'none'
+
+export interface ReauthPayload {
+  password?: string
+  googleToken?: string
+}
+
 export interface OwnerInfo {
   id: string
   email: string
   name: string
   username?: string | null
+  // How sensitive actions ask for reauthentication; absent on sessions
+  // issued before this field existed (the UI then offers both ways).
+  reauthMethod?: ReauthMethod
   birthDateMissing?: boolean
   birthDatePromptRequired?: boolean
   // Epoch milliseconds; tolerate a numeric string from older backends.

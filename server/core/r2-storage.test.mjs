@@ -6,6 +6,7 @@ import { createR2Storage } from './r2-storage.mjs'
 import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
+import { hashPassword } from './password.mjs'
 
 function makeTinyPngDataUrl() {
   const raw = Buffer.from([0, 80, 160, 255, 255, 80, 160, 255, 255, 0, 80, 160, 255, 255, 80, 160, 255, 255])
@@ -244,9 +245,11 @@ test('new images use private R2 after moderation and are cleaned up on deletion'
     assert.equal(deletedPost.status, 200)
     assert.equal(objects.size, 2)
 
+    await store.setOwnerPassword(author.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await store.startOwnerSession(author.owner.id, author.ownerToken)
     const deletedAccount = await api(base, '/api/owner/account', {
       method: 'DELETE', ownerToken: author.ownerToken,
-      body: { email: 'r2author@example.com' },
+      body: { email: 'r2author@example.com', password: 'Teszt-Jelszo1' },
     })
     assert.equal(deletedAccount.status, 200)
     assert.equal(objects.size, 0)

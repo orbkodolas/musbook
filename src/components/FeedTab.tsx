@@ -8,7 +8,7 @@ import type { TabId } from '../hooks/useAppNavigation'
 export default function FeedTab({
   hasMuse,
   switchTab,
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
   setSelectedMuseId,
   searchQuery,
@@ -32,7 +32,7 @@ export default function FeedTab({
 }: {
   hasMuse: boolean
   switchTab: (tab: TabId) => void
-  ownerToken: string
+  ownerSessionActive: boolean
   myMuseId: string | null
   setSelectedMuseId: (id: string | null) => void
   searchQuery: string
@@ -80,7 +80,7 @@ export default function FeedTab({
         )}
         {hasMuse && (
           <>
-            {!searchQuery.trim() && <Stories ownerToken={ownerToken} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} onOpenPost={onOpenPost} />}
+            {!searchQuery.trim() && <Stories ownerSessionActive={ownerSessionActive} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} onOpenPost={onOpenPost} />}
             {!postsLoadedOnce && !searchQuery.trim() ? (
               <div aria-label={t('loadingMore')}><PostSkeleton count={3} /></div>
             ) : (searchPosts ?? posts).length === 0 ? (
@@ -95,7 +95,7 @@ export default function FeedTab({
                 <PostCard
                   key={post.id}
                   post={post}
-                  ownerToken={ownerToken}
+                  ownerSessionActive={ownerSessionActive}
                   myMuseId={myMuseId}
                   isOpen={Boolean(openComments[post.id])}
                   comments={commentsByPost[post.id] ?? []}

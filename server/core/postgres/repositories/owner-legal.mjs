@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { decryptField } from '../../field-crypto.mjs'
+import { decryptField, decodeStoredEmail } from '../../field-crypto.mjs'
 
 const LEGAL_COLUMNS = new Set([
   'legal_version',
@@ -16,7 +16,7 @@ export function createOwnerLegalRepository({ pool }) {
   const repository = {
     async getOwnerById(id) {
       const { rows } = await pool.query(
-        `select id, email, name, given_name as "givenName",
+        `select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName",
                 legal_version as "legalVersion",
                 legal_accepted_at as "legalAcceptedAt",
                 auto_story_approved as "autoStoryApproved",
@@ -29,7 +29,7 @@ export function createOwnerLegalRepository({ pool }) {
                 false as "registrationPending"
            from owners where id = $1
          union all
-         select id, email, name, given_name as "givenName",
+         select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName",
                 legal_version as "legalVersion",
                 legal_accepted_at as "legalAcceptedAt",
                 auto_story_approved as "autoStoryApproved",
@@ -45,7 +45,9 @@ export function createOwnerLegalRepository({ pool }) {
         [id],
       )
       const row = rows[0]
-      return row ? { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName), birthDate: decryptField(row.birthDate) } : null
+      if (!row) return null
+      const { emailEncrypted, ...rest } = row
+      return { ...rest, email: decodeStoredEmail(row.email, emailEncrypted), name: decryptField(row.name), givenName: decryptField(row.givenName), birthDate: decryptField(row.birthDate) }
     },
 
     async updateOwnerLegal(ownerId, fields) {

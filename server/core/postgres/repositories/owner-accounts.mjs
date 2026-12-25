@@ -1,11 +1,14 @@
 import { randomUUID as cryptoRandomUuid } from 'node:crypto'
 import { hashApiToken, LIMITS } from '../../security.mjs'
-import { encryptField, encryptFieldDeterministic, decryptField } from '../../field-crypto.mjs'
+import { encryptField, encryptFieldDeterministic, decryptField, decodeStoredEmail, emailBlindIndex, encryptEmail, normalizeEmail } from '../../field-crypto.mjs'
 
 function decryptOwner(row) {
   if (!row) return row
+  const { emailEncrypted, ...rest } = row
   return {
-    ...row,
+    ...rest,
+    // Decoded from email_encrypted; plaintext column is phase-1 fallback.
+    email: decodeStoredEmail(row.email, emailEncrypted),
     name: decryptField(row.name),
     givenName: decryptField(row.givenName),
     birthDate: decryptField(row.birthDate),
@@ -13,7 +16,7 @@ function decryptOwner(row) {
   }
 }
 
-const COLS = `id, email, name, given_name as "givenName", google_sub as "googleSub",
+const COLS = `id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub",
   username, birth_date as "birthDate", email_verified_at as "emailVerifiedAt",
   registration_method as "registrationMethod", password_hash as "passwordHash",
   legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt",
@@ -35,7 +38,11 @@ export function createOwnerAccountsRepository({ pool }) {
 
   return {
     async getOwnerAccountByEmail(email) {
-      return findOwner('lower(email) = $1', [String(email || '').toLowerCase()])
+      const norm = normalizeEmail(email)
+      if (!norm) return null
+      // Blind index first; plaintext fallback covers rows an old
+      // instance inserted during the phase-1 rollout.
+      return findOwner('(email_blind_index = $1 or lower(email) = $2)', [emailBlindIndex(norm), norm])
     },
 
     async getOwnerAccountByGoogleSub(googleSub) {
@@ -59,11 +66,13 @@ export function createOwnerAccountsRepository({ pool }) {
     async createOwnerAccount({ id, email, name, givenName, username, birthDate, passwordHash, googleSub, registrationMethod, emailVerifiedAt, legalVersion }) {
       const { rows } = await pool.query(
         `insert into pending_owners
-           (id, email, name, given_name, username, birth_date, password_hash, google_sub,
+           (id, email, email_encrypted, email_blind_index, name, given_name, username, birth_date, password_hash, google_sub,
             registration_method, email_verified_at, legal_version, legal_accepted_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
          returning ${COLS}, true as "registrationPending"`,
-        [id, String(email).toLowerCase(), encryptField(name), encryptField(givenName || null), username || null, encryptField(birthDate || null),
+        // Plaintext email stays dual-written in phase 1 (rollback /
+        // old instances); phase 2 clears it. See field-crypto.mjs.
+        [id, normalizeEmail(email), encryptEmail(email), emailBlindIndex(email), encryptField(name), encryptField(givenName || null), username || null, encryptField(birthDate || null),
           passwordHash || null, googleSub ? encryptFieldDeterministic(googleSub) : null, registrationMethod, emailVerifiedAt || null,
           legalVersion || null, legalVersion ? Date.now() : null],
       )
@@ -125,16 +134,19 @@ export function createOwnerAccountsRepository({ pool }) {
 
     async listBirthDateCampaignTargets() {
       const { rows } = await pool.query(`
-        select o.id as "ownerId", o.email, o.name, false as "registrationPending",
+        select o.id as "ownerId", o.email, o.email_encrypted as "emailEncrypted", o.name, false as "registrationPending",
                m.id as "museId", m.status as "museStatus", m.username as "museUsername", null::text as "museAvatarUrl"
           from owners o left join muses m on m.owner_id = o.id
          where o.birth_date is null
         union all
-        select p.id as "ownerId", p.email, p.name, true as "registrationPending",
+        select p.id as "ownerId", p.email, p.email_encrypted as "emailEncrypted", p.name, true as "registrationPending",
                m.id as "museId", m.status as "museStatus", m.username as "museUsername", null::text as "museAvatarUrl"
           from pending_owners p left join muses m on m.owner_id = p.id
          where p.birth_date is null`)
-      return rows.map((r) => ({ ...r, name: decryptField(r.name) }))
+      return rows.map((r) => {
+        const { emailEncrypted, ...rest } = r
+        return { ...rest, email: decodeStoredEmail(r.email, emailEncrypted), name: decryptField(r.name) }
+      })
     },
 
     async ensureBirthDateCampaign(ownerId, museId, deadlineAt) {

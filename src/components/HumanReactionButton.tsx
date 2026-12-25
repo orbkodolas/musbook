@@ -9,14 +9,14 @@ const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '😡']
 export default function HumanReactionButton({
   targetType,
   targetId,
-  ownerToken,
+  ownerSessionActive,
   summary,
   size = 'sm',
   variant = 'pill',
 }: {
   targetType: 'post' | 'comment'
   targetId: string
-  ownerToken?: string
+  ownerSessionActive?: boolean
   summary?: HumanReactionsSummary | null
   size?: 'xs' | 'sm'
   variant?: 'pill' | 'icon'
@@ -30,7 +30,7 @@ export default function HumanReactionButton({
     setCurrent(summary || { total: 0, items: [], myReaction: null })
   }, [summary])
 
-  if (!ownerToken) return null
+  if (!ownerSessionActive) return null
 
   const choose = async (emoji: string) => {
     if (busy) return
@@ -39,7 +39,7 @@ export default function HumanReactionButton({
       const removing = current.myReaction === emoji
       const response = await fetch(`/api/owner/${targetType === 'post' ? 'posts' : 'comments'}/${targetId}/human-reactions`, {
         method: removing ? 'DELETE' : 'POST',
-        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: removing ? undefined : JSON.stringify({ emoji }),
       })
       const data = await response.json()

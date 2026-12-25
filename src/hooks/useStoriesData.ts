@@ -79,17 +79,17 @@ function normalizeGroups(raw: unknown): StoryGroup[] {
     .filter((group) => group.stories.length > 0)
 }
 
-export function useStoriesData(ownerToken: string, playerOpenRef: MutableRefObject<boolean>) {
+export function useStoriesData(ownerSessionActive: boolean, playerOpenRef: MutableRefObject<boolean>) {
   const queryClient = useQueryClient()
   const storiesQuery = useQuery({
     queryKey: ['stories'],
-    enabled: Boolean(ownerToken),
+    enabled: Boolean(ownerSessionActive),
     staleTime: 30_000,
     refetchInterval: () => (playerOpenRef.current ? false : 60_000),
     queryFn: async () => {
       const [groupsData, pendingData] = await Promise.all([
-        fetchJsonWithEtag<unknown>('stories', '/api/owner/stories', { 'x-owner-token': ownerToken }),
-        fetchJsonWithEtag<{ stories?: StoryItem[] }>('stories-pending', '/api/owner/stories/pending', { 'x-owner-token': ownerToken }).catch(() => ({ stories: [] })),
+        fetchJsonWithEtag<unknown>('stories', '/api/owner/stories', {}),
+        fetchJsonWithEtag<{ stories?: StoryItem[] }>('stories-pending', '/api/owner/stories/pending', {}).catch(() => ({ stories: [] })),
       ])
       return { groups: normalizeGroups(groupsData), pendingStories: pendingData.stories || [] }
     },

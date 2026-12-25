@@ -36,7 +36,7 @@ export default function AuthTokenPage({
           return
         }
         setState('done')
-        if (data.ownerToken) onLoginResult(data)
+        if (data.owner) onLoginResult(data)
       } catch {
         setState('error')
         setMessage('Hálózati hiba, próbáld újra.')

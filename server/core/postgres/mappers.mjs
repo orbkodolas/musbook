@@ -1,5 +1,5 @@
 import { displayOwnerName, publicOwnerName } from '../owner-name.mjs'
-import { decryptField } from '../field-crypto.mjs'
+import { decryptField, decodeStoredEmail } from '../field-crypto.mjs'
 import { normalizeFeedPreferences } from '../feed.mjs'
 import { normalizePollOptions, summarizePoll } from '../polls.mjs'
 
@@ -28,7 +28,7 @@ export function mapMuse(r) {
     ownerAlias: r.owner_alias || null,
     ownerNameVisible: Boolean(r.owner_name_visible),
     token: r.token,
-    email: decryptField(r.email) || null,
+    email: decodeStoredEmail(r.email, r.email_encrypted) || null,
     username: r.username || null,
     name: r.name || r.username || 'Muse',
     bio: r.bio || '',
@@ -148,7 +148,7 @@ export function mapCommentEditReview(r) {
 }
 
 export const MUSE_COLS = `
-  id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, username, name, bio,
+  id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, email_encrypted, username, name, bio,
   (avatar_webp is not null or avatar_r2_key is not null) as has_avatar, avatar_r2_key, avatar_updated_at,
   status, moderator_role, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
 `

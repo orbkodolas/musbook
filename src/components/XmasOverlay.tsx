@@ -1048,11 +1048,11 @@ function LightMessageShow({
 
 export default function XmasOverlay({
   variant = 'chrome',
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
 }: {
   variant?: 'chrome' | 'plain' | 'snow'
-  ownerToken?: string
+  ownerSessionActive?: boolean
   myMuseId?: string | null
 }) {
   const [lightMessage, setLightMessage] = useState<LightMessage | null>(null)
@@ -1063,7 +1063,7 @@ export default function XmasOverlay({
   // Az üzenet megvárja, amíg az ember felmegy a Musbookra; ha már fent
   // van, a ritka ellenőrzés akkor is észreveszi.
   useEffect(() => {
-    if (variant !== 'chrome' || !ownerToken || !myMuseId) return
+    if (variant !== 'chrome' || !ownerSessionActive || !myMuseId) return
     if (!isXmasActive()) return
     // Teljesen eltüntetett dizájnnál üzenet sem játszódik le, függőben
     // marad. Kikapcsolt fényeknél viszont felizzhat, az a lényeg.
@@ -1081,7 +1081,6 @@ export default function XmasOverlay({
       if (stopped || playingRef.current || document.hidden) return
       try {
         const r = await fetch('/api/owner/light-message', {
-          headers: { 'x-owner-token': ownerToken },
         })
         if (!r.ok) return
         const data = await r.json()
@@ -1100,7 +1099,7 @@ export default function XmasOverlay({
       window.clearTimeout(first)
       window.clearInterval(interval)
     }
-  }, [variant, ownerToken, myMuseId, xmasMode])
+  }, [variant, ownerSessionActive, myMuseId, xmasMode])
 
   if (!isXmasActive() || xmasMode === 'hidden') return null
   const chrome = variant === 'chrome'
@@ -1141,10 +1140,9 @@ export default function XmasOverlay({
             const playedId = visibleLightMessage.id
             setLightMessage(null)
             playingRef.current = false
-            if (ownerToken) {
+            if (ownerSessionActive) {
               void fetch(`/api/owner/light-message/${playedId}/played`, {
                 method: 'POST',
-                headers: { 'x-owner-token': ownerToken },
               }).catch(() => {})
             }
           }}

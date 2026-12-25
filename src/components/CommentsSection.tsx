@@ -22,7 +22,7 @@ interface CommentsSectionProps {
   hiddenCommentCount?: number
   loading: boolean
   error: string | null
-  ownerToken?: string
+  ownerSessionActive?: boolean
   myMuseId?: string | null
   onRetry: () => void
   onSelectMuse?: (identifier: string) => void
@@ -89,7 +89,7 @@ function CommentRow({
   replyToName,
   isReply = false,
   hasThreadLine = false,
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
   onSelectMuse,
   isFocused = false,
@@ -98,7 +98,7 @@ function CommentRow({
   replyToName?: string
   isReply?: boolean
   hasThreadLine?: boolean
-  ownerToken?: string
+  ownerSessionActive?: boolean
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
   isFocused?: boolean
@@ -132,7 +132,7 @@ function CommentRow({
   const translation = useContentTranslation({
     contentType: 'comment',
     contentId: comment.id,
-    ownerToken,
+    ownerSessionActive,
     originalText: comment.isDeleted ? '' : comment.text,
     sourceLang: comment.sourceLang,
     textHu: comment.textHu,
@@ -226,7 +226,7 @@ function CommentRow({
             links={comment.links}
             contentType="comment"
             contentId={comment.id}
-            ownerToken={ownerToken}
+            ownerSessionActive={ownerSessionActive}
             onSelectMuse={onSelectMuse}
             textClassName="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90 [overflow-wrap:anywhere]"
           />
@@ -235,7 +235,7 @@ function CommentRow({
         {!comment.isDeleted && <TranslationNotice translation={translation} />}
         {!comment.isDeleted && (
           <div className="mt-0.5 flex items-center gap-2">
-            <HumanReactionButton targetType="comment" targetId={comment.id} ownerToken={ownerToken} summary={comment.humanReactions} size="xs" variant="icon" />
+            <HumanReactionButton targetType="comment" targetId={comment.id} ownerSessionActive={ownerSessionActive} summary={comment.humanReactions} size="xs" variant="icon" />
             <ReactionBadge reactions={comment.reactions} humanReactions={comment.humanReactions} targetType="comment" targetId={comment.id} size="xs" variant="icon" onSelectMuse={onSelectMuse} />
           </div>
         )}
@@ -246,7 +246,7 @@ function CommentRow({
 
 function CommentThread({
   node,
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
   onSelectMuse,
   focusedCommentId,
@@ -254,7 +254,7 @@ function CommentThread({
   commentThreadMode = 'feed',
 }: {
   node: CommentNode
-  ownerToken?: string
+  ownerSessionActive?: boolean
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
   focusedCommentId?: string | null
@@ -282,7 +282,7 @@ function CommentThread({
       <CommentRow
         comment={node.comment}
         hasThreadLine={replyCount > 0 && !isCollapsed}
-        ownerToken={ownerToken}
+        ownerSessionActive={ownerSessionActive}
         myMuseId={myMuseId}
         onSelectMuse={onSelectMuse}
         isFocused={node.comment.id === focusedCommentId}
@@ -300,7 +300,7 @@ function CommentThread({
                     comment={reply.comment}
                     replyToName={reply.replyToName}
                     isReply
-                    ownerToken={ownerToken}
+                    ownerSessionActive={ownerSessionActive}
                     myMuseId={myMuseId}
                     onSelectMuse={onSelectMuse}
                     isFocused={reply.comment.id === focusedCommentId}
@@ -337,7 +337,7 @@ export default function CommentsSection({
   hiddenCommentCount,
   loading,
   error,
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
   onRetry,
   onSelectMuse,
@@ -429,7 +429,7 @@ export default function CommentsSection({
               {index > 0 && <div aria-hidden="true" className="ml-[42px] border-t border-white/[0.07]" />}
               <CommentThread
               node={node}
-              ownerToken={ownerToken}
+              ownerSessionActive={ownerSessionActive}
               myMuseId={myMuseId}
               onSelectMuse={onSelectMuse}
               focusedCommentId={focusedCommentId}

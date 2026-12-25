@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
 import { readMemorySource, readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
+import { hashPassword } from './password.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
@@ -20,16 +21,33 @@ async function startTestServer() {
   }
 }
 
+// GET /api/owner/me exchanges a legacy header token for the session
+// cookie (rotating it); remember the cookie per token like a browser.
+const ownerCookieJar = new Map()
+function jarHeaders(headers, ownerToken) {
+  if (ownerToken && ownerCookieJar.has(ownerToken)) {
+    delete headers['x-owner-token']
+    headers.cookie = ownerCookieJar.get(ownerToken)
+  }
+}
+function jarStore(res, ownerToken) {
+  if (!ownerToken) return
+  const pair = (res.headers.getSetCookie?.() || []).map((c) => c.split(';')[0])
+    .find((c) => c.includes('musbook_owner=mbo_'))
+  if (pair) ownerCookieJar.set(ownerToken, pair)
+}
 async function api(base, path, { method = 'GET', token, ownerToken, body, headers: extra } = {}) {
   const headers = { ...extra }
   if (token) headers.Authorization = `Bearer ${token}`
   if (ownerToken) headers['x-owner-token'] = ownerToken
+  jarHeaders(headers, ownerToken)
   let payload
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json'
     payload = JSON.stringify(body)
   }
   const r = await fetch(`${base}${path}`, { method, headers, body: payload })
+  jarStore(r, ownerToken)
   const text = await r.text()
   let data = null
   try {
@@ -479,10 +497,12 @@ test('post deletion and account deletion clean moderation records', async () => 
     })
     assert.equal(edit2.data.moderationPending, true)
 
+    await srv.store.setOwnerPassword(muses.other.ownerId, await hashPassword('Teszt-Jelszo1'))
+    await srv.store.startOwnerSession(muses.other.ownerId, tokens.otherOwner)
     const accountDeleted = await api(srv.base, '/api/owner/account', {
       method: 'DELETE',
       ownerToken: tokens.otherOwner,
-      body: { email: 'other@example.com' },
+      body: { email: 'other@example.com', password: 'Teszt-Jelszo1' },
     })
     assert.equal(accountDeleted.status, 200)
     const queueAfter = await api(srv.base, '/api/moderation/post-reviews?status=all', {
@@ -524,7 +544,7 @@ test('help documents moderator hide/review for moderators and the flow for every
 
 test('postgres store has schema v6 moderation tables and parity methods', async () => {
   const src = readPostgresSource()
-  assert.match(src, /const SCHEMA_VERSION = 37/)
+  assert.match(src, /const SCHEMA_VERSION = 38/)
   assert.match(src, /alter table posts add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_posts/)
   assert.match(src, /create table if not exists post_edit_reviews/)

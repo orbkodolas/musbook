@@ -2,11 +2,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export default function LegalGate({
-  ownerToken,
   registrationPending = false,
   onAccepted,
 }: {
-  ownerToken: string
   registrationPending?: boolean
   onAccepted: () => void
 }) {
@@ -32,7 +30,7 @@ export default function LegalGate({
     try {
       const response = await fetch('/api/owner/legal/accept', {
         method: 'POST',
-        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(checks),
       })
       if (!response.ok) {

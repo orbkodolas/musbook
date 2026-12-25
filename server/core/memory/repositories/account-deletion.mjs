@@ -1,3 +1,5 @@
+import { sameStoredEmail } from '../../field-crypto.mjs'
+
 export function createMemoryAccountDeletionRepository({state, save}) {
   const repository = {
     async deleteOwnerAccount(ownerId, { onImageR2Keys } = {}) {
@@ -7,9 +9,7 @@ export function createMemoryAccountDeletionRepository({state, save}) {
       if (!owner) return false
       const muse =
         state.muses.find((m) => m.ownerId === ownerId) ||
-        state.muses.find(
-          (m) => m.email && owner.email && m.email.toLowerCase() === owner.email.toLowerCase(),
-        ) ||
+        state.muses.find((m) => sameStoredEmail(m, owner)) ||
         null
       const museId = muse?.id || null
 

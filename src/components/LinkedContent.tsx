@@ -16,17 +16,17 @@ interface LinkPreviewCardProps {
   contentType: LinkedContentType
   contentId: string
   link: ContentLink & { href: string; domain: string }
-  ownerToken?: string
+  ownerSessionActive?: boolean
   variant?: 'card' | 'wall'
 }
 
 interface PreviewImageProps {
   src: string
-  ownerToken?: string
+  ownerSessionActive?: boolean
   alt: string
 }
 
-function PreviewImage({ src, ownerToken, alt }: PreviewImageProps) {
+function PreviewImage({ src, ownerSessionActive, alt }: PreviewImageProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [nearViewport, setNearViewport] = useState(() => typeof IntersectionObserver === 'undefined')
@@ -56,7 +56,6 @@ function PreviewImage({ src, ownerToken, alt }: PreviewImageProps) {
     let createdObjectUrl: string | null = null
 
     const headers: Record<string, string> = {}
-    if (ownerToken) headers['x-owner-token'] = ownerToken
 
     fetch(src, { headers, signal: controller.signal })
       .then(async (response) => {
@@ -74,7 +73,7 @@ function PreviewImage({ src, ownerToken, alt }: PreviewImageProps) {
       controller.abort()
       if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl)
     }
-  }, [nearViewport, ownerToken, src])
+  }, [nearViewport, ownerSessionActive, src])
 
   if (failed) return null
   return (
@@ -96,7 +95,7 @@ function PreviewImage({ src, ownerToken, alt }: PreviewImageProps) {
   )
 }
 
-function LinkPreviewCard({ contentType, contentId, link, ownerToken, variant = 'card' }: LinkPreviewCardProps) {
+function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, variant = 'card' }: LinkPreviewCardProps) {
   const { t } = useTranslation()
   const [preview, setPreview] = useState<LinkPreviewData | null>(null)
   const [nearViewport, setNearViewport] = useState(() => typeof IntersectionObserver === 'undefined')
@@ -124,7 +123,6 @@ function LinkPreviewCard({ contentType, contentId, link, ownerToken, variant = '
 
     const controller = new AbortController()
     const headers: Record<string, string> = {}
-    if (ownerToken) headers['x-owner-token'] = ownerToken
 
     fetch(`/api/link-previews/${contentType}/${contentId}/${link.id}`, {
       headers,
@@ -141,7 +139,7 @@ function LinkPreviewCard({ contentType, contentId, link, ownerToken, variant = '
       .catch(() => {})
 
     return () => controller.abort()
-  }, [contentId, contentType, link.id, nearViewport, ownerToken])
+  }, [contentId, contentType, link.id, nearViewport, ownerSessionActive])
 
   const imageSrc = preview?.hasImage
     ? `/api/link-previews/${contentType}/${contentId}/${link.id}/image`
@@ -161,7 +159,7 @@ function LinkPreviewCard({ contentType, contentId, link, ownerToken, variant = '
           : 'rounded-2xl border border-white/10 bg-white/[0.045] hover:border-blue-300/30 hover:bg-white/[0.07]'
       }`}
     >
-      {imageSrc && <PreviewImage src={imageSrc} ownerToken={ownerToken} alt="" />}
+      {imageSrc && <PreviewImage src={imageSrc} ownerSessionActive={ownerSessionActive} alt="" />}
       <div className={`min-w-0 ${variant === 'wall' ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
         <div className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-white/50">
           <ExternalLink size={12} className="shrink-0 text-blue-200" />
@@ -188,7 +186,7 @@ interface LinkedContentProps {
   links?: ContentLink[]
   contentType: LinkedContentType
   contentId: string
-  ownerToken?: string
+  ownerSessionActive?: boolean
   onSelectMuse?: (identifier: string) => void
   onSelectHashtag?: (tag: string) => void
   textClassName?: string
@@ -204,7 +202,7 @@ export default function LinkedContent({
   links = [],
   contentType,
   contentId,
-  ownerToken,
+  ownerSessionActive,
   onSelectMuse,
   onSelectHashtag,
   textClassName = 'whitespace-pre-wrap break-words leading-relaxed text-white/95',
@@ -294,7 +292,7 @@ export default function LinkedContent({
               contentType={contentType}
               contentId={contentId}
               link={link as ContentLink & { href: string; domain: string }}
-              ownerToken={ownerToken}
+              ownerSessionActive={ownerSessionActive}
               variant={previewVariant}
             />
           ))}

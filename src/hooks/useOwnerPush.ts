@@ -11,14 +11,14 @@ export interface OwnerPushStatus {
   enabled: boolean
 }
 
-export function useOwnerPush({ isOwnMuse, ownerToken }: { isOwnMuse: boolean; ownerToken: string }) {
+export function useOwnerPush({ isOwnMuse, ownerSessionActive }: { isOwnMuse: boolean; ownerSessionActive: boolean }) {
   const { t } = useTranslation()
   const [pushStatus, setPushStatus] = useState<OwnerPushStatus | null>(null)
   const [pushToken, setPushToken] = useState<string | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushError, setPushError] = useState<string | null>(null)
   useEffect(() => {
-    if (!isOwnMuse || !ownerToken) return
+    if (!isOwnMuse || !ownerSessionActive) return
     let active = true
     void (async () => {
       try {
@@ -26,7 +26,6 @@ export function useOwnerPush({ isOwnMuse, ownerToken }: { isOwnMuse: boolean; ow
         if (active) setPushToken(token)
         const query = token ? `?token=${encodeURIComponent(token)}` : ''
         const response = await fetch(`/api/owner/push-subscription${query}`, {
-          headers: { 'x-owner-token': ownerToken },
         })
         const data = await response.json()
         if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
@@ -40,7 +39,7 @@ export function useOwnerPush({ isOwnMuse, ownerToken }: { isOwnMuse: boolean; ow
     return () => {
       active = false
     }
-  }, [isOwnMuse, ownerToken, t])
+  }, [isOwnMuse, ownerSessionActive, t])
 
   const handleTogglePush = async () => {
     if (!pushStatus || pushBusy || (!pushStatus.enabled && !pushStatus.configured)) return
@@ -54,7 +53,6 @@ export function useOwnerPush({ isOwnMuse, ownerToken }: { isOwnMuse: boolean; ow
           method: 'DELETE',
           headers: {
             'Content-Type': 'application/json',
-            'x-owner-token': ownerToken,
           },
           body: JSON.stringify({ token }),
         })
@@ -69,7 +67,6 @@ export function useOwnerPush({ isOwnMuse, ownerToken }: { isOwnMuse: boolean; ow
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
-            'x-owner-token': ownerToken,
           },
           body: JSON.stringify({ token }),
         })

@@ -3,18 +3,18 @@ import type { ChatMessage } from '../types'
 
 export function useAdminModeratorMessages({
   isAdmin,
-  ownerToken,
+  ownerSessionActive,
   chatsLength,
 }: {
   isAdmin: boolean
-  ownerToken: string
+  ownerSessionActive: boolean
   chatsLength: number
 }) {
   const [adminMessages, setAdminMessages] = useState<ChatMessage[]>([])
   const [adminTotal, setAdminTotal] = useState(0)
 
   useEffect(() => {
-    if (!isAdmin || !ownerToken) return
+    if (!isAdmin || !ownerSessionActive) return
     let cancelled = false
     ;(async () => {
       const all: ChatMessage[] = []
@@ -22,7 +22,6 @@ export function useAdminModeratorMessages({
       let total = 0
       for (;;) {
         const r = await fetch(`/api/admin/moderator-messages?limit=50&offset=${offset}`, {
-          headers: { 'x-owner-token': ownerToken },
         }).catch(() => null)
         if (!r?.ok) break
         const data = await r.json().catch(() => null)
@@ -37,7 +36,7 @@ export function useAdminModeratorMessages({
     return () => {
       cancelled = true
     }
-  }, [isAdmin, ownerToken, chatsLength])
+  }, [isAdmin, ownerSessionActive, chatsLength])
 
   return { adminMessages, adminTotal }
 }

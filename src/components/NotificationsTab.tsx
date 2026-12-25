@@ -60,13 +60,11 @@ type Panel = 'community' | 'musbook'
 type NotificationFilter = 'all' | 'unread' | 'read'
 
 export default function NotificationsTab({
-  ownerToken,
   myMuseId = null,
   onOpen,
   onUnreadCount,
   onOpenBirthDate,
 }: {
-  ownerToken: string
   myMuseId?: string | null
   onOpenBirthDate?: () => void
   // Resolves true only when the target was actually opened and the
@@ -100,7 +98,7 @@ export default function NotificationsTab({
     queryFn: ({ pageParam }) => fetchJsonWithEtag<NotificationPage>(
       `notifications:${pageParam}`,
       `/api/owner/notifications?limit=20&offset=${pageParam}&communityFilter=${communityFilter}&systemFilter=${systemFilter}`,
-      { 'x-owner-token': ownerToken },
+      {},
     ),
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
   })
@@ -185,7 +183,6 @@ export default function NotificationsTab({
     // unread until a decision, which the server also enforces.
     void fetch(`/api/owner/system-notifications/${encodeURIComponent(item.id)}/read`, {
       method: 'POST',
-      headers: { 'x-owner-token': ownerToken },
     })
       .then(async (r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -203,7 +200,7 @@ export default function NotificationsTab({
     try {
       const r = await fetch(`/api/owner/system-notifications/${encodeURIComponent(selectedSystem.id)}/decision`, {
         method: 'POST',
-        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision }),
       })
       const data = r.ok ? await r.json().catch(() => null) : null
@@ -232,7 +229,7 @@ export default function NotificationsTab({
     try {
       const r = await fetch('/api/owner/notifications/read-all', {
         method: 'POST',
-        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ panel }),
       })
       const data = r.ok ? await r.json().catch(() => null) : null

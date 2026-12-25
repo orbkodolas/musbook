@@ -52,7 +52,7 @@ interface AnalyticsData {
 
 const PERIODS = [1, 7, 30] as const
 
-export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
+export default function AnalyticsTab() {
   const { t, i18n } = useTranslation()
   const [days, setDays] = useState<number>(7)
   const [sort, setSort] = useState('views')
@@ -66,7 +66,7 @@ export default function AnalyticsTab({ ownerToken }: { ownerToken: string }) {
     queryFn: () => fetchJsonWithEtag<AnalyticsData>(
       `analytics:${days}:${sort}:${page}`,
       `/api/owner/analytics?days=${days}&sort=${sort}&page=${page}`,
-      { 'x-owner-token': ownerToken },
+      {},
     ),
   })
   const data = query.data ?? null

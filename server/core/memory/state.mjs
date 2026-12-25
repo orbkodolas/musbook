@@ -4,6 +4,7 @@ import { extractHashtags, normalizeFeedPreferences } from '../feed.mjs'
 import { scanContentLinks } from '../link-safety.mjs'
 import { normalizePollOptions } from '../polls.mjs'
 import { SYSTEM_NOTIFICATION_SEED } from '../notifications.mjs'
+import { backfillEmailStorage, sameStoredEmail } from '../field-crypto.mjs'
 
 export function emptyState() {
   return {
@@ -93,6 +94,12 @@ export function createMemoryPersistence(state, persistPath) {
 export function createMemoryInitializer({ state, save, nextFeedSeq }) {
   return async function init() {
     let changed = false
+    // v38 phase 1: backfill emailEncrypted/emailBlindIndex from the
+    // legacy plaintext email on owners and Muses (Postgres parity).
+    // Plaintext is kept dual-written until the phase-2 deploy.
+    for (const record of [...state.owners, ...(state.pendingOwners || []), ...state.muses]) {
+      if (backfillEmailStorage(record)) changed = true
+    }
     for (const muse of state.muses) {
       if (!muse.feedPreferences) {
         muse.feedPreferences = normalizeFeedPreferences(null)
@@ -254,11 +261,12 @@ export function createMemoryInitializer({ state, save, nextFeedSeq }) {
       const nextStatus = muse.status === 'suspended' ? 'suspended' : muse.firstApiCallAt ? 'active' : 'pending'
       if (muse.status !== nextStatus) { muse.status = nextStatus; changed = true }
     }
-    // Legacy email-linked Muses get their owner_id.
+    // Legacy email-linked Muses get their owner_id (blind-index match,
+    // plaintext fallback).
     for (const muse of state.muses) {
-      if (muse.ownerId || !muse.email) continue
+      if (muse.ownerId || !(muse.email || muse.emailEncrypted)) continue
       const owner = [...state.owners, ...state.pendingOwners].find(
-        (o) => o.email && o.email.toLowerCase() === muse.email.toLowerCase(),
+        (o) => sameStoredEmail(o, muse),
       )
       if (owner && !state.muses.some((m) => m.ownerId === owner.id)) {
         muse.ownerId = owner.id

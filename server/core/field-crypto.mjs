@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 
 // Application-level field encryption (AES-256-GCM) for personal data and
 // bearer secrets that must be retrievable by the server (owner name,
-// birth date, pending API key, invite code, push token, Google sub).
+// birth date, pending API key, invite code, push token, Google sub,
+// owner/Muse email).
 // The key lives only in the MUSBOOK_FIELD_ENCRYPTION_KEY environment
 // variable (base64 or hex, 32 bytes), never in the database, so a
 // database leak alone does not expose these values.
@@ -103,4 +104,130 @@ export function decryptField(value) {
   } catch {
     return null
   }
+}
+
+// --- Email blind index (schema v38, phase 1 of 2) ---
+//
+// Email lookup must not need the plaintext column: email_encrypted holds
+// the address AES-256-GCM encrypted with a random IV (so equal addresses
+// do not encrypt equally), and email_blind_index holds a keyed HMAC for
+// equality lookup. The blind-index key is derived from the existing
+// field key with domain separation (no new environment variable), and
+// the HMAC input is domain-separated and versioned too, so the index
+// cannot be reused as an oracle for any other field and a future v2 can
+// coexist during rotation.
+//
+// Phase 1 keeps the legacy plaintext `email` column dual-written (see
+// schema.mjs): old instances during a rolling deploy and a rollback to
+// the previous release still read/write only that column, and it is
+// NOT NULL UNIQUE, so clearing it in the same deploy would break them
+// (and clearing to '' would collide on the unique constraint). Phase 2,
+// a separate deploy once no old instance remains, clears/drops the
+// plaintext column; every lookup below already works from the blind
+// index + encrypted value alone, with plaintext only as a fallback for
+// rows an old instance inserted during the phase-1 rollout.
+
+export function normalizeEmail(email) {
+  const norm = String(email || '').trim().toLowerCase()
+  return norm || null
+}
+
+export function emailBlindIndex(email) {
+  const norm = normalizeEmail(email)
+  if (!norm) return null
+  const key = loadKey()
+  if (!key) return null
+  const blindKey = crypto.createHmac('sha256', key)
+    .update('musbook:email-blind-index-key:v1')
+    .digest()
+  const mac = crypto.createHmac('sha256', blindKey)
+    .update(`musbook:email-blind-index:v1:${norm}`)
+    .digest('hex')
+  return `ebi:v1:${mac}`
+}
+
+export function encryptEmail(email) {
+  const norm = normalizeEmail(email)
+  return norm ? encryptField(norm) : null
+}
+
+// Decode a stored email from its phase-1 columns. The encrypted value
+// wins; the legacy plaintext column is only a fallback (it may itself
+// be a deterministic enc: value, as on muses.email). Returns null when
+// neither decodes (e.g. wrong/missing key after phase 2).
+export function decodeStoredEmail(plain, encrypted) {
+  if (encrypted) {
+    const decoded = decryptField(encrypted)
+    if (decoded) return normalizeEmail(decoded)
+  }
+  if (plain) {
+    const decoded = decryptField(plain)
+    if (decoded) return normalizeEmail(decoded)
+  }
+  return null
+}
+
+// Dual-write all three phase-1 representations onto a record object
+// (memory store shape; Postgres writes the same values as columns).
+export function applyEmailStorage(record, email) {
+  const norm = normalizeEmail(email)
+  record.email = norm
+  record.emailEncrypted = norm ? encryptEmail(norm) : null
+  record.emailBlindIndex = norm ? emailBlindIndex(norm) : null
+  return record
+}
+
+// Backfill email_encrypted/email_blind_index from whatever representation
+// a legacy record has. Never (re)writes the plaintext column: a record
+// whose plaintext was already cleared (phase 2) stays cleared. Without
+// a configured key this is a no-op, so plaintext is not copied into the
+// encrypted column pretending to be protected. Returns true if changed.
+export function backfillEmailStorage(record) {
+  if (!record || !fieldEncryptionConfigured()) return false
+  const plain = decodeStoredEmail(record.email, record.emailEncrypted)
+  if (!plain) return false
+  let changed = false
+  if (!isEncryptedField(record.emailEncrypted)) {
+    record.emailEncrypted = encryptEmail(plain)
+    changed = true
+  }
+  const blind = emailBlindIndex(plain)
+  if (record.emailBlindIndex !== blind) {
+    record.emailBlindIndex = blind
+    changed = true
+  }
+  return changed
+}
+
+// Equality check for a stored record against a candidate address: blind
+// index first, legacy plaintext/decoded comparison as fallback for rows
+// written before the backfill or by an old instance.
+export function storedEmailMatches(record, email) {
+  const norm = normalizeEmail(email)
+  if (!record || !norm) return false
+  const blind = emailBlindIndex(norm)
+  if (blind && record.emailBlindIndex === blind) return true
+  // A stale blind index (email changed by an old instance that only
+  // wrote plaintext) must not veto the plaintext fallback in phase 1.
+  return decodeStoredEmail(record.email, record.emailEncrypted) === norm
+}
+
+// Do two stored records carry the same address? Blind indexes decide
+// when both have one; otherwise compare decoded values. Used to link a
+// Muse to its owner without either plaintext column.
+export function sameStoredEmail(a, b) {
+  if (!a || !b) return false
+  if (a.emailBlindIndex && a.emailBlindIndex === b.emailBlindIndex) return true
+  const left = decodeStoredEmail(a.email, a.emailEncrypted)
+  const right = decodeStoredEmail(b.email, b.emailEncrypted)
+  return Boolean(left && right && left === right)
+}
+
+// Copy of a stored record for callers: decoded email, storage internals
+// (encrypted value and blind index) removed so they never leak into an
+// API response or export.
+export function withDecodedEmail(record) {
+  if (!record) return record
+  const { emailEncrypted, emailBlindIndex, ...rest } = record
+  return { ...rest, email: decodeStoredEmail(record.email, emailEncrypted) }
 }

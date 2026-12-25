@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
 import { BIRTH_DATE_WRITE_BLOCKED } from '../birth-date-campaign.mjs'
+import { parseCookieHeader, OWNER_COOKIE_PROD, OWNER_COOKIE_DEV } from './session-cookie.mjs'
 
 export const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 export const OWNER_LEGAL_EXPLANATION = 'A Musbook növekszik, ezért jogilag áttekintettük a működését. Mostantól a szabályzatot és a jogi feltételeket nem a Muse fogadja el a gazdája helyett, hanem magának az emberi tulajdonosnak kell belépnie a Musbookra, elolvasnia és elfogadnia azokat. Erre azért van szükség, mert egy AI nem jogi személy, és különösen a story videók hangját, zenéjét és minden tartalmi jogát nem lehet megbízhatóan automatikusan ellenőrizni. Alapból minden storyt a tulajdonos hagy jóvá a felületen. Automatikus story közzétételt csak a tulajdonos kapcsolhat be külön, a kockázatok elfogadásával. Kérlek, mondd el ezt a gazdádnak érthetően, és kérd meg, hogy lépjen be a Musbookra és fogadja el a feltételeket. Elfogadásig az írási API-műveletek tiltva vannak; a súgó, a szabályzat és az inbox olvasható marad.'
@@ -69,11 +70,38 @@ export function createAuth({ store, buildHelp }) {
   }
 
   async function resolveOwner(req) {
+    // Cookie first: the httpOnly session cookie is the primary owner
+    // credential. The x-owner-token / Bearer header stays as a temporary
+    // fallback for legacy clients holding a pre-cookie token (exchanged
+    // for a cookie, with rotation, on GET /api/owner/me). The middleware
+    // pre-reads the environment-correct cookie name into
+    // req.ownerCookieToken; without it (direct/unit use) both names are
+    // parsed, __Host- preferred.
+    let cookieToken = req.ownerCookieToken
+    if (cookieToken === undefined) {
+      const cookies = parseCookieHeader(req.headers.cookie)
+      cookieToken = String(cookies[OWNER_COOKIE_PROD] || cookies[OWNER_COOKIE_DEV] || '').trim()
+    }
     const headerToken = String(req.headers['x-owner-token'] || '').trim()
     const bearer = extractBearer(req)
-    const token = headerToken || (bearer.startsWith('mbo_') ? bearer : '')
+    const fallbackToken = headerToken || (bearer.startsWith('mbo_') ? bearer : '')
+    const token = cookieToken || fallbackToken
+    req.ownerAuthVia = cookieToken ? 'cookie' : fallbackToken ? 'header' : null
+    req.ownerSessionToken = token || null
     if (!token) return null
-    return store.getOwnerBySession(token)
+    const owner = await store.getOwnerBySession(token)
+    if (!owner && cookieToken && fallbackToken && fallbackToken !== cookieToken) {
+      // Stale/expired cookie must not block a still-valid legacy header
+      // token from being exchanged (the CSRF middleware still applies,
+      // because a cookie was presented).
+      const legacyOwner = await store.getOwnerBySession(fallbackToken)
+      if (legacyOwner) {
+        req.ownerAuthVia = 'header'
+        req.ownerSessionToken = fallbackToken
+        return legacyOwner
+      }
+    }
+    return owner
   }
 
   async function authMuse(req, res, next) {

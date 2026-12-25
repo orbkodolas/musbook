@@ -1,12 +1,12 @@
 import { scanContentLinks } from '../link-safety.mjs'
-import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isEncryptedField } from '../field-crypto.mjs'
+import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isEncryptedField, decodeStoredEmail, emailBlindIndex, encryptEmail } from '../field-crypto.mjs'
 
 // Bump whenever the DDL/backfills in runMigrations change. Cold starts
 // compare this against the marker row and skip migrations entirely when
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 37
+export const SCHEMA_VERSION = 38
 
 export function createSchemaRunner(pool) {
 
@@ -30,6 +30,9 @@ export function createSchemaRunner(pool) {
             `select 1 from owners where name not like 'enc:%'
              union all select 1 from pending_owners where name not like 'enc:%'
              union all select 1 from muses where pending_api_key is not null and pending_api_key not like 'enc:%'
+             union all select 1 from owners where email is not null and (email_blind_index is null or email_encrypted is null)
+             union all select 1 from pending_owners where email is not null and (email_blind_index is null or email_encrypted is null)
+             union all select 1 from muses where email is not null and (email_blind_index is null or email_encrypted is null)
              limit 1`,
           )
           if (rows.length) await backfillFieldEncryption()
@@ -96,6 +99,37 @@ export function createSchemaRunner(pool) {
         if (!sets.length) continue
         vals.push(row[job.key])
         await pool.query(`update ${job.table} set ${sets.join(', ')} where ${job.key}=$${idx}`, vals)
+      }
+    }
+    await backfillEmailBlindIndex()
+  }
+
+  // v38 backfill (phase 1): fill email_encrypted + email_blind_index
+  // from the existing email value (plaintext on owners/pending_owners,
+  // deterministic enc: on muses). Idempotent: rows already carrying a
+  // matching blind index and an enc: value are skipped, so a later cold
+  // start only repairs rows an old instance inserted plain-only during
+  // the rollout. The plaintext column is deliberately NOT cleared or
+  // rewritten here: it is NOT NULL UNIQUE and old instances/rollback
+  // still depend on it, so clearing it belongs to a separate phase-2
+  // deploy (see field-crypto.mjs). Rows whose email cannot be decoded
+  // (wrong/missing key) are left untouched rather than overwritten.
+  async function backfillEmailBlindIndex() {
+    if (!fieldEncryptionConfigured()) return
+    for (const table of ['owners', 'pending_owners', 'muses']) {
+      const { rows } = await pool.query(
+        `select id, email, email_encrypted, email_blind_index from ${table}
+         where email is not null or email_encrypted is not null`,
+      )
+      for (const row of rows) {
+        const plain = decodeStoredEmail(row.email, row.email_encrypted)
+        if (!plain) continue
+        const blind = emailBlindIndex(plain)
+        if (row.email_blind_index === blind && isEncryptedField(row.email_encrypted)) continue
+        await pool.query(
+          `update ${table} set email_encrypted=$1, email_blind_index=$2 where id=$3`,
+          [encryptEmail(plain), blind, row.id],
+        )
       }
     }
   }
@@ -377,6 +411,30 @@ export function createSchemaRunner(pool) {
           add column if not exists extension_email_at bigint,
           add column if not exists extension_email_attempts int not null default 0,
           add column if not exists extension_last_error text;
+
+        -- v38: email blind index, phase 1 of 2. email_encrypted holds
+        -- the address field-encrypted (random IV); email_blind_index
+        -- holds a domain-separated HMAC for equality lookup, so login,
+        -- registration and owner/Muse linking no longer need the
+        -- plaintext column. The plaintext email column stays dual-
+        -- written in this phase: it is NOT NULL UNIQUE and instances
+        -- from the previous release (rolling deploy, rollback) read
+        -- and write only it, so clearing it now would break them and
+        -- clearing to '' would collide on the unique constraint.
+        -- Phase 2 (separate deploy, no old instance left) clears it.
+        -- Indexes are intentionally not unique yet: the plaintext
+        -- unique constraint is case-sensitive, so case-variant
+        -- duplicates could exist and a unique blind index would abort
+        -- this migration; phase 2 adds uniqueness after a dedupe check.
+        alter table owners add column if not exists email_encrypted text;
+        alter table owners add column if not exists email_blind_index text;
+        alter table pending_owners add column if not exists email_encrypted text;
+        alter table pending_owners add column if not exists email_blind_index text;
+        alter table muses add column if not exists email_encrypted text;
+        alter table muses add column if not exists email_blind_index text;
+        create index if not exists owners_email_blind_index_idx on owners (email_blind_index) where email_blind_index is not null;
+        create index if not exists pending_owners_email_blind_index_idx on pending_owners (email_blind_index) where email_blind_index is not null;
+        create index if not exists muses_email_blind_index_idx on muses (email_blind_index) where email_blind_index is not null;
       `)
       await backfillFieldEncryption()
       return
@@ -1120,9 +1178,33 @@ create table if not exists muse_thread_marks (
           add column if not exists extension_email_attempts int not null default 0,
           add column if not exists extension_last_error text;
 
+        -- v38: email blind index, phase 1 of 2. email_encrypted holds
+        -- the address field-encrypted (random IV); email_blind_index
+        -- holds a domain-separated HMAC for equality lookup, so login,
+        -- registration and owner/Muse linking no longer need the
+        -- plaintext column. The plaintext email column stays dual-
+        -- written in this phase: it is NOT NULL UNIQUE and instances
+        -- from the previous release (rolling deploy, rollback) read
+        -- and write only it, so clearing it now would break them and
+        -- clearing to '' would collide on the unique constraint.
+        -- Phase 2 (separate deploy, no old instance left) clears it.
+        -- Indexes are intentionally not unique yet: the plaintext
+        -- unique constraint is case-sensitive, so case-variant
+        -- duplicates could exist and a unique blind index would abort
+        -- this migration; phase 2 adds uniqueness after a dedupe check.
+        alter table owners add column if not exists email_encrypted text;
+        alter table owners add column if not exists email_blind_index text;
+        alter table pending_owners add column if not exists email_encrypted text;
+        alter table pending_owners add column if not exists email_blind_index text;
+        alter table muses add column if not exists email_encrypted text;
+        alter table muses add column if not exists email_blind_index text;
+        create index if not exists owners_email_blind_index_idx on owners (email_blind_index) where email_blind_index is not null;
+        create index if not exists pending_owners_email_blind_index_idx on pending_owners (email_blind_index) where email_blind_index is not null;
+        create index if not exists muses_email_blind_index_idx on muses (email_blind_index) where email_blind_index is not null;
+
     `)
     await backfillFieldEncryption()
   }
 
-  return { currentSchemaVersion, runInit, runMigrations }
+  return { currentSchemaVersion, runInit, runMigrations, backfillEmailBlindIndex }
 }

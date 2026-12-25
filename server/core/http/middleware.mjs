@@ -1,10 +1,11 @@
 import crypto from 'node:crypto'
 import express from 'express'
 import cors from 'cors'
-import { rateLimit } from 'express-rate-limit'
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
 import { OWNER_LEGAL_EXPLANATION, rulesOutdated } from './auth.mjs'
 import { BIRTH_DATE_WRITE_BLOCKED } from '../birth-date-campaign.mjs'
+import { readOwnerCookie, setOwnerSessionCookie, clearOwnerSessionCookie } from './session-cookie.mjs'
 
 export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHelp }) {
   app.set('trust proxy', 1)
@@ -40,6 +41,99 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     // preview routes override this explicitly.
     res.setHeader('Cache-Control', 'no-store')
     next()
+  })
+
+  // Owner session cookie + CSRF. The cookie is read once here (the
+  // environment-correct name) so resolveOwner and the CSRF check agree
+  // on how the request authenticated. State-changing requests that
+  // carry the session cookie, and the credential POSTs (login,
+  // register, forgot-password and friends, against login CSRF), must
+  // be same-origin: browsers always send Origin on POST, so a foreign
+  // Origin is rejected; Sec-Fetch-Site is the fallback signal when
+  // Origin is absent. Header-token (legacy) and Muse API-key requests
+  // without a cookie are not ambient credentials and pass unchanged,
+  // as do non-browser clients sending neither header.
+  const CREDENTIAL_POSTS = new Set([
+    '/owner/login',
+    '/owner/register',
+    '/owner/forgot-password',
+    '/owner/google',
+    '/owner/google/register',
+    '/owner/verify-email',
+    '/owner/resend-verification',
+    '/owner/reset-password',
+    '/owner/dev-login',
+  ])
+  function crossSiteRequest(req) {
+    const origin = String(req.headers.origin || '').trim()
+    if (origin) {
+      let parsed
+      try {
+        parsed = new URL(origin)
+      } catch {
+        return true
+      }
+      const normalized = origin.replace(/\/$/, '')
+      if (allowedOrigins.has(normalized)) return false
+      if (!isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) return false
+      if (parsed.host !== String(req.headers.host || '')) return true
+      // Same host but downgraded scheme in production is not our page.
+      if (isProd && parsed.protocol !== 'https:') return true
+      return false
+    }
+    return String(req.headers['sec-fetch-site'] || '').trim().toLowerCase() === 'cross-site'
+  }
+  app.use('/api', (req, res, next) => {
+    // req.path is mount-relative here but the full path again by the
+    // time a route handler sends its response, so capture it now.
+    const apiPath = req.path
+    const cookieToken = readOwnerCookie(req, isProd)
+    req.ownerCookieToken = cookieToken
+    const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+    const headerToken = String(req.headers['x-owner-token'] || '').trim() || (bearer.startsWith('mbo_') ? bearer : '')
+    req.ownerAuthVia = cookieToken ? 'cookie' : headerToken ? 'header' : null
+
+    // Cookie set/clear for the routes whose handlers live outside the
+    // owner-auth module: dev-login issues a session, logout, account
+    // deletion and password reset end it. Logout also revokes the
+    // cookie session server-side (the handler only sees header tokens).
+    const manageCookie =
+      (req.method === 'POST' && apiPath === '/owner/dev-login') ||
+      (req.method === 'POST' && apiPath === '/owner/logout') ||
+      (req.method === 'DELETE' && apiPath === '/owner/account') ||
+      (req.method === 'POST' && apiPath === '/owner/reset-password')
+    if (manageCookie) {
+      const originalJson = res.json.bind(res)
+      res.json = (body) => {
+        if (res.statusCode < 200 || res.statusCode >= 300) return originalJson(body)
+        if (apiPath === '/owner/dev-login') {
+          if (body?.ownerToken) {
+            setOwnerSessionCookie(res, body.ownerToken, isProd)
+            const { ownerToken: _stripped, ...rest } = body
+            return originalJson(rest)
+          }
+          return originalJson(body)
+        }
+        clearOwnerSessionCookie(res, isProd)
+        if (apiPath === '/owner/logout' && cookieToken) {
+          return Promise.resolve(store.clearOwnerSession(cookieToken))
+            .catch(() => {})
+            .then(() => originalJson(body))
+        }
+        return originalJson(body)
+      }
+    }
+
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next()
+    const credentialPost = req.method === 'POST' && CREDENTIAL_POSTS.has(apiPath)
+    if (!cookieToken && !credentialPost) return next()
+    if (crossSiteRequest(req)) {
+      return res.status(403).json({
+        error: 'A kérés forrása nem egyezik a Musbook oldalával, ezért elutasítottuk.',
+        code: 'csrf_origin_mismatch',
+      })
+    }
+    return next()
   })
 
   // Conditional GET support for the human UI's larger read models. The
@@ -80,6 +174,25 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     message: { error: 'Túl sok kérés, kérlek várj egy kicsit.' },
   })
 
+  // Reauthentication attempts on the sensitive owner actions (key
+  // regeneration, data export, account deletion): only failures count,
+  // keyed by the session token so a stolen session cannot be used to
+  // guess the password / brute-force Google confirmations, and one
+  // owner's failures do not lock out a shared IP.
+  const reauthLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req) => {
+      const raw = String(req.ownerCookieToken || req.headers['x-owner-token'] || req.headers.authorization || '').trim()
+      if (!raw) return ipKeyGenerator(req.ip)
+      return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32)
+    },
+    message: { error: 'Túl sok sikertelen megerősítési kísérlet, próbáld meg később.', code: 'reauth_rate_limited' },
+  })
+
   const accountDeletionLimiter = rateLimit({
     windowMs: 15 * 60_000,
     max: 10,
@@ -117,6 +230,9 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api/owner/forgot-password', authGateLimiter)
   app.use('/api/owner/reset-password', authGateLimiter)
   app.use('/api/owner/account', accountDeletionLimiter)
+  app.use('/api/owner/account', reauthLimiter)
+  app.use('/api/owner/export', reauthLimiter)
+  app.use('/api/owner/muse/regenerate-token', reauthLimiter)
   app.use('/api/email-available', authGateLimiter)
   app.use('/api/username-available', authGateLimiter)
 

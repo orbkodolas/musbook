@@ -75,7 +75,7 @@ function sampleDominantColors(img: HTMLImageElement): Rgb[] {
 
 interface PostImageViewerProps {
   src: string
-  ownerToken: string
+  ownerSessionActive: boolean
   avatarUrl?: string | null
   name: string
   timeLabel?: string
@@ -87,7 +87,7 @@ interface PostImageViewerProps {
 
 export default function PostImageViewer({
   src,
-  ownerToken,
+  ownerSessionActive,
   avatarUrl,
   name,
   timeLabel,
@@ -113,7 +113,7 @@ export default function PostImageViewer({
   useEffect(() => {
     let active = true
     let url = ''
-    fetch(src, ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
+    fetch(src, undefined)
       .then((r) => (r.ok ? r.blob() : null))
       .then((blob) => {
         if (!active || !blob) return
@@ -125,7 +125,7 @@ export default function PostImageViewer({
       active = false
       if (url) URL.revokeObjectURL(url)
     }
-  }, [src, ownerToken])
+  }, [src, ownerSessionActive])
 
   useEffect(() => {
     dialogRef.current?.focus()

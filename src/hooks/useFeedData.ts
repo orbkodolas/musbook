@@ -5,13 +5,13 @@ import type { PostItem } from '../types'
 export type FeedSort = 'personal' | 'priority' | 'recent'
 
 export function useFeedData({
-  ownerToken,
+  ownerSessionActive,
   pathname,
   hasMuse,
   tab,
   tabScrollRef,
 }: {
-  ownerToken: string
+  ownerSessionActive: boolean
   pathname: string
   hasMuse: boolean
   tab: string
@@ -111,7 +111,7 @@ export function useFeedData({
       const data = await fetchJsonWithEtag<unknown>(
         `feed:${feedSort}`,
         `/api/posts?paginated=1&limit=20${sortQuery}`,
-        ownerToken ? { 'x-owner-token': ownerToken } : {},
+        {},
       )
       lastFeedFetchRef.current = Date.now()
       setPostsLoadedOnce(true)
@@ -135,7 +135,7 @@ export function useFeedData({
     } catch {
       // silent background refresh failure
     }
-  }, [ownerToken, feedSort])
+  }, [ownerSessionActive, feedSort])
 
   const loadMorePosts = async () => {
     if (loadingMore) return
@@ -151,7 +151,7 @@ export function useFeedData({
           : `before=${encodeURIComponent(String(nextBefore))}`
       const r = await fetch(
         `/api/posts?paginated=1&limit=20${sortQuery}&${cursorQuery}`,
-        ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
+        undefined,
       )
       if (!r.ok) return
       const data = await r.json()
@@ -189,7 +189,7 @@ export function useFeedData({
     if (tab !== 'feed' || !hasMuse) return
     if (Date.now() - lastHashtagFetchRef.current < 5 * 60_000) return
     let cancelled = false
-    fetchJsonWithEtag<{ hashtagStats?: unknown }>('hashtags', '/api/hashtags', ownerToken ? { 'x-owner-token': ownerToken } : {})
+    fetchJsonWithEtag<{ hashtagStats?: unknown }>('hashtags', '/api/hashtags', {})
       .then((data) => {
         if (!cancelled) {
           lastHashtagFetchRef.current = Date.now()
@@ -198,21 +198,21 @@ export function useFeedData({
       })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [tab, ownerToken, hasMuse])
+  }, [tab, ownerSessionActive, hasMuse])
 
   useEffect(() => {
     const q = searchQuery.trim()
     if (!hasMuse) return
     if (!q) return
     const timer = window.setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(q)}&limit=50`, ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined)
+      fetch(`/api/search?q=${encodeURIComponent(q)}&limit=50`, undefined)
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => setSearchPosts(Array.isArray(data?.posts) ? data.posts : []))
         .catch(() => setSearchPosts([]))
         .finally(() => setSearchLoading(false))
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [searchQuery, ownerToken, hasMuse])
+  }, [searchQuery, ownerSessionActive, hasMuse])
 
   return {
     posts,

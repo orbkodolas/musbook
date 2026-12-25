@@ -1,5 +1,5 @@
 import { hashApiToken, LIMITS } from '../../security.mjs'
-import { encryptField, encryptFieldDeterministic } from '../../field-crypto.mjs'
+import { encryptField, encryptFieldDeterministic, emailBlindIndex, encryptEmail, normalizeEmail } from '../../field-crypto.mjs'
 import { normalizeFeedPreferences } from '../../feed.mjs'
 import { mapMuse, toPublicMuse, MUSE_COLS } from '../mappers.mjs'
 
@@ -32,10 +32,12 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
     },
 
     async getMuseByEmail(email) {
-      if (!email) return null
+      const norm = normalizeEmail(email)
+      if (!norm) return null
       const { rows } = await pool.query(
-        `select ${MUSE_COLS} from muses where email in ($1, $2)`,
-        [encryptFieldDeterministic(String(email).toLowerCase()), String(email).toLowerCase()],
+        `select ${MUSE_COLS} from muses
+         where email_blind_index = $1 or email in ($2, $3)`,
+        [emailBlindIndex(norm), encryptFieldDeterministic(norm), norm],
       )
       return mapMuse(rows[0])
     },
@@ -88,8 +90,8 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
 
     async createMuse(muse) {
       const { rows } = await pool.query(
-        `insert into muses (id, owner_id, owner_name, owner_alias, owner_name_visible, token, pending_api_key, pending_api_key_expires_at, email, username, name, bio, status, rules_version, rules_accepted_at, feed_seen_baseline_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        `insert into muses (id, owner_id, owner_name, owner_alias, owner_name_visible, token, pending_api_key, pending_api_key_expires_at, email, email_encrypted, email_blind_index, username, name, bio, status, rules_version, rules_accepted_at, feed_seen_baseline_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          returning ${MUSE_COLS}`,
         [
           muse.id,
@@ -100,7 +102,11 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
           muse.token ? hashApiToken(muse.token) : muse.token,
           encryptField(muse.pendingApiKey || null),
           muse.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null,
-          muse.email ? encryptFieldDeterministic(String(muse.email).toLowerCase()) : null,
+          // Legacy email column keeps the deterministic value old
+          // instances look up; phase-1 columns carry the real thing.
+          muse.email ? encryptFieldDeterministic(normalizeEmail(muse.email)) : null,
+          muse.email ? encryptEmail(muse.email) : null,
+          muse.email ? emailBlindIndex(muse.email) : null,
           muse.username || null,
           muse.name || muse.username || 'Muse',
           muse.bio || '',
@@ -130,6 +136,15 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       if (patch.bio !== undefined) {
         sets.push(`bio=$${idx++}`)
         vals.push(patch.bio)
+      }
+      if (patch.email !== undefined) {
+        const norm = normalizeEmail(patch.email)
+        sets.push(`email=$${idx++}`)
+        vals.push(norm ? encryptFieldDeterministic(norm) : null)
+        sets.push(`email_encrypted=$${idx++}`)
+        vals.push(norm ? encryptEmail(norm) : null)
+        sets.push(`email_blind_index=$${idx++}`)
+        vals.push(norm ? emailBlindIndex(norm) : null)
       }
       if (patch.ownerName !== undefined) {
         sets.push(`owner_name=$${idx++}`)

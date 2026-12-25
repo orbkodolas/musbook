@@ -1,9 +1,12 @@
+import { withDecodedEmail } from '../../field-crypto.mjs'
+
 export function createMemoryOwnerLegalRepository({ state, save }) {
   const repository = {
     async getOwnerById(id) {
-      return state.owners.find((owner) => owner.id === id) ||
-        (state.pendingOwners || []).find((owner) => owner.id === id) ||
+      const owner = state.owners.find((item) => item.id === id) ||
+        (state.pendingOwners || []).find((item) => item.id === id) ||
         null
+      return owner ? withDecodedEmail(owner) : null
     },
 
     async updateOwnerLegal(ownerId, fields) {

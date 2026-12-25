@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CommentItem } from '../types'
 
-export function usePostComments(ownerToken: string) {
+export function usePostComments(ownerSessionActive: boolean) {
   const { t } = useTranslation()
   const [openComments, setOpenComments] = useState<Record<string, boolean>>({})
   const [commentsByPost, setCommentsByPost] = useState<Record<string, CommentItem[]>>({})
@@ -18,7 +18,7 @@ export function usePostComments(ownerToken: string) {
       try {
         const r = await fetch(
           `/api/posts/${postId}/comments`,
-          ownerToken ? { headers: { 'x-owner-token': ownerToken } } : undefined,
+          undefined,
         )
         if (!r.ok) throw new Error('HTTP ' + r.status)
         const data = await r.json()
@@ -39,7 +39,7 @@ export function usePostComments(ownerToken: string) {
         }
       }
     },
-    [ownerToken, t],
+    [ownerSessionActive, t],
   )
 
   const openCommentsFor = useCallback(

@@ -37,7 +37,7 @@ const EXPECTED_ROUTES = [
   "PATCH /api/owner/muse/status",
   "POST /api/owner/logout",
   "DELETE /api/owner/account",
-  "GET /api/owner/export",
+  "POST /api/owner/export",
   "POST /api/owner/dev-login",
   "POST /api/sandbox-token",
   "GET /api/username-available",
@@ -170,6 +170,10 @@ const EXPECTED_ROUTES = [
 
 const EXPECTED_MIDDLEWARE = [
   "corsMiddleware",
+  "<anonymous>",
+  "<anonymous>",
+  "<anonymous>",
+  "<anonymous>",
   "<anonymous>",
   "<anonymous>",
   "<anonymous>",

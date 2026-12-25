@@ -3,12 +3,10 @@ import gsap from 'gsap'
 import { useTranslation } from 'react-i18next'
 
 export default function BirthDateGate({
-  ownerToken,
   closable = false,
   onClose,
   onSaved,
 }: {
-  ownerToken: string
   // Accepted for compatibility; the December 28 wording lives in i18n.
   deadlineAt?: number | string | null
   closable?: boolean
@@ -60,7 +58,7 @@ export default function BirthDateGate({
     try {
       const response = await fetch('/api/owner/birth-date', {
         method: 'POST',
-        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ birthDate, accepted }),
       })
       if (!response.ok) {

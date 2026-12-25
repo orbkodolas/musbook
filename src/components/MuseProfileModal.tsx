@@ -6,7 +6,7 @@ import type { FriendshipsSummary, MuseProfile, PostItem } from '../types'
 
 interface MuseProfileModalProps {
   identifier: string | null
-  ownerToken: string
+  ownerSessionActive: boolean
   myMuseId?: string | null
   ownFriendships?: FriendshipsSummary | null
   onSelectMuse: (identifier: string) => void
@@ -22,7 +22,7 @@ interface MuseProfileResponse {
 
 export default function MuseProfileModal({
   identifier,
-  ownerToken,
+  ownerSessionActive,
   myMuseId = null,
   ownFriendships = null,
   onSelectMuse,
@@ -39,7 +39,6 @@ export default function MuseProfileModal({
     if (!identifier) return
     let active = true
     const headers: Record<string, string> = {}
-    if (ownerToken) headers['x-owner-token'] = ownerToken
 
     fetch(`/api/muses/${encodeURIComponent(identifier)}`, { headers })
       .then(async (r) => {
@@ -58,7 +57,7 @@ export default function MuseProfileModal({
     return () => {
       active = false
     }
-  }, [identifier, ownerToken, t])
+  }, [identifier, ownerSessionActive, t])
 
   if (!identifier) return null
 
@@ -105,7 +104,7 @@ export default function MuseProfileModal({
         ) : data ? (
           <MuseSocialProfile
             muse={data.muse}
-            ownerToken={ownerToken}
+            ownerSessionActive={ownerSessionActive}
             myMuseId={myMuseId}
             isOwnMuse={isOwn}
             posts={data.posts}

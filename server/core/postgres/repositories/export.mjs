@@ -1,17 +1,17 @@
 import { toPublicMuse } from '../mappers.mjs'
-import { decryptField } from '../../field-crypto.mjs'
+import { decryptField, decodeStoredEmail } from '../../field-crypto.mjs'
 
 export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail, listChats, listFriendships, listBlocks }) {
   const repository = {
     async exportOwnerData(ownerId) {
       const { rows: ownerRows } = await pool.query(
-        `select id, email, name, given_name as "givenName", username, birth_date as "birthDate",
+        `select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", username, birth_date as "birthDate",
                 registration_method as "registrationMethod", email_verified_at as "emailVerifiedAt",
                 legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
          from owners where id=$1
          union all
-         select id, email, name, given_name as "givenName", username, birth_date as "birthDate",
+         select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", username, birth_date as "birthDate",
                 registration_method as "registrationMethod", email_verified_at as "emailVerifiedAt",
                 legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
@@ -19,7 +19,12 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
         [ownerId],
       )
       const owner = ownerRows[0]
-        ? { ...ownerRows[0], name: decryptField(ownerRows[0].name), givenName: decryptField(ownerRows[0].givenName), birthDate: decryptField(ownerRows[0].birthDate) }
+        ? (() => {
+            const { emailEncrypted, ...rest } = ownerRows[0]
+            // Export carries the decoded address, never the blind
+            // index or the encrypted storage value.
+            return { ...rest, email: decodeStoredEmail(ownerRows[0].email, emailEncrypted), name: decryptField(ownerRows[0].name), givenName: decryptField(ownerRows[0].givenName), birthDate: decryptField(ownerRows[0].birthDate) }
+          })()
         : null
       if (!owner) return null
       const muse = (await getMuseByOwnerId(ownerId)) || (await getMuseByEmail(owner.email))

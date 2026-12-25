@@ -1,6 +1,7 @@
 import { hashApiToken, LIMITS } from '../../security.mjs'
 import { normalizeFeedPreferences } from '../../feed.mjs'
 import { publicOwnerName } from '../../owner-name.mjs'
+import { applyEmailStorage, storedEmailMatches } from '../../field-crypto.mjs'
 
 export function createMemoryMusesRepository({state, save, expirePendingMuse, nextFeedSeq, toPublicMuse}) {
   const repository = {
@@ -25,8 +26,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
 
     async getMuseByEmail(email) {
       if (!email) return null
-      const lower = String(email).toLowerCase()
-      return expirePendingMuse(state.muses.find((m) => m.email && m.email.toLowerCase() === lower) || null)
+      return expirePendingMuse(state.muses.find((m) => storedEmailMatches(m, email)) || null)
     },
 
     async getMuseByOwnerId(ownerId) {
@@ -72,7 +72,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         token: muse.token ? hashApiToken(muse.token) : muse.token,
         pendingApiKey: muse.pendingApiKey || null,
         pendingApiKeyExpiresAt: muse.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null,
-        email: muse.email || null,
+        ...applyEmailStorage({}, muse.email || null),
         username: muse.username || null,
         name: muse.name || muse.username || 'Muse',
         bio: muse.bio || '',
@@ -103,6 +103,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
       if (patch.username !== undefined) m.username = patch.username
       if (patch.name !== undefined) m.name = patch.name
       if (patch.bio !== undefined) m.bio = patch.bio
+      if (patch.email !== undefined) applyEmailStorage(m, patch.email)
       if (patch.ownerName !== undefined) m.ownerName = patch.ownerName
       if (patch.status !== undefined) m.status = patch.status
       if (patch.moderatorRole !== undefined) m.moderatorRole = patch.moderatorRole

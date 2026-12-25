@@ -1,16 +1,16 @@
 import { hashApiToken, LIMITS } from '../../security.mjs'
+import { applyEmailStorage, storedEmailMatches, withDecodedEmail, decodeStoredEmail } from '../../field-crypto.mjs'
 
 export function createMemoryOwnerAccountsRepository({ state, save }) {
   const all = () => [...state.owners, ...(state.pendingOwners || [])]
   const view = (owner) => owner ? {
-    ...owner,
+    ...withDecodedEmail(owner),
     table: owner.registrationPending ? 'pending_owners' : 'owners',
   } : null
 
   return {
     async getOwnerAccountByEmail(email) {
-      const norm = String(email || '').toLowerCase()
-      return view(all().find((o) => o.email && o.email.toLowerCase() === norm))
+      return view(all().find((o) => storedEmailMatches(o, email)))
     },
 
     async getOwnerAccountByGoogleSub(googleSub) {
@@ -28,7 +28,9 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
       state.pendingOwners = state.pendingOwners || []
       const owner = {
         id,
-        email: String(email).toLowerCase(),
+        // Phase-1 dual write: plaintext + emailEncrypted +
+        // emailBlindIndex, exactly like the Postgres columns.
+        ...applyEmailStorage({}, email),
         name,
         givenName: givenName || null,
         username: username || null,
@@ -91,7 +93,7 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
         .map((o) => {
           const muse = state.muses.find((m) => m.ownerId === o.id) || null
           return {
-            ownerId: o.id, email: o.email, name: o.name,
+            ownerId: o.id, email: decodeStoredEmail(o.email, o.emailEncrypted), name: o.name,
             registrationPending: Boolean(o.registrationPending),
             museId: muse?.id || null, museStatus: muse?.status || null,
             museUsername: muse?.username || null, museAvatarUrl: muse?.avatarUrl || null,
