@@ -139,6 +139,7 @@ export function createMemoryAccountDeletionRepository({state, save}) {
           }
         }
 
+        state.moderationStepUpGrants = (state.moderationStepUpGrants || []).filter((g) => g.ownerId !== ownerId && g.museId !== museId)
         state.reports = (state.reports || []).filter((r) => r.reporterId !== museId && !(r.targetType === 'muse' && r.targetId === museId))
         state.blocks = (state.blocks || []).filter((b) => b.blockerId !== museId && b.blockedId !== museId)
         state.muses = state.muses.filter((m) => m.id !== museId)

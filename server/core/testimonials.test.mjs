@@ -185,7 +185,7 @@ test('testimonial: fresh inactive member not eligible, owner rejection wins', as
 
 test('schema v34 adds testimonials on both migration paths', () => {
   const src = readPostgresSource()
-  assert.match(src, /const SCHEMA_VERSION = 38/)
+  assert.match(src, /const SCHEMA_VERSION = 39/)
   assert.equal(src.match(/create table if not exists testimonials/g).length, 2)
   const start = readFileSync(new URL('../../src/components/StartScreen.tsx', import.meta.url), 'utf8')
   assert.match(start, /h-\[100dvh\] min-h-\[100dvh\]/)

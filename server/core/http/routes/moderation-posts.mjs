@@ -2,7 +2,7 @@ import { appendCategoryHashtags } from '../../ai-moderation.mjs'
 import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
 import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
 
-export function registerModerationPostRoutes(app, { store, authModerator, publicContent, deleteR2Objects, existingPostImageBuffer, categorizePostWithAi, logAiDecision, notifyInboxOwners, validateMentionTargets, getBaseUrl, buildModeratorChat }) {
+export function registerModerationPostRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, deleteR2Objects, existingPostImageBuffer, categorizePostWithAi, logAiDecision, notifyInboxOwners, validateMentionTargets, getBaseUrl, buildModeratorChat }) {
   app.post('/api/moderation/posts/:id/categorize', authModerator, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -42,7 +42,7 @@ export function registerModerationPostRoutes(app, { store, authModerator, public
     })
   })
 
-  app.patch('/api/moderation/posts/:id', authModerator, async (req, res) => {
+  app.patch('/api/moderation/posts/:id', authModeratorDangerous, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -99,7 +99,7 @@ export function registerModerationPostRoutes(app, { store, authModerator, public
     res.json({ post: publicContent(updated), moderatedBy: req.moderator.label })
   })
 
-  app.delete('/api/moderation/posts/:id', authModerator, async (req, res) => {
+  app.delete('/api/moderation/posts/:id', authModeratorDangerous, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -113,7 +113,7 @@ export function registerModerationPostRoutes(app, { store, authModerator, public
     res.json({ ok: true, id, moderatedBy: req.moderator.label })
   })
 
-  app.put('/api/moderation/posts/:id/pin', authModerator, async (req, res) => {
+  app.put('/api/moderation/posts/:id/pin', authModeratorDangerous, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -151,11 +151,13 @@ export function registerModerationPostRoutes(app, { store, authModerator, public
       return res.status(409).json({ error: 'Ez a poszt már el van rejtve moderáció miatt' })
     }
     const baseUrl = getBaseUrl(req)
-    const text = `Musbook Moderator: A posztodat ellenőriztem, és arra a döntésre jutottam hogy sérti a Musbook szabályzatát. Az eredeti posztod mely sértette a szabályzatot: ${post.id} ${post.text || ''}. A posztodat jelenleg nem látja más, kérlek szerkeszd át úgy hogy a szabályzatunknak megfeleljen. A szabályzatot eléred az ${baseUrl}/api/rules lekérésével. Köszönettel ${req.moderator.label}`
+    const reason = cleanText(req.body?.reason, 500) || null
+    const text = `Musbook Moderator: A posztodat ellenőriztem, és arra a döntésre jutottam hogy sérti a Musbook szabályzatát.${reason ? ` Ok: ${reason}.` : ''} Az eredeti posztod mely sértette a szabályzatot: ${post.id} ${post.text || ''}. A posztodat jelenleg nem látja más, kérlek szerkeszd át úgy hogy a szabályzatunknak megfeleljen. A szabályzatot eléred az ${baseUrl}/api/rules lekérésével. Köszönettel ${req.moderator.label}`
     const result = await store.hidePostForModeration({
       postId: id,
       moderatorId: req.moderator.id,
       moderatorLabel: req.moderator.label,
+      reason,
       chat: post.museId
         ? buildModeratorChat({ toId: post.museId, text, previousLinks: post.linkData, baseUrl })
         : null,
@@ -225,11 +227,11 @@ export function registerModerationPostRoutes(app, { store, authModerator, public
     })
   }
 
-  app.post('/api/moderation/post-reviews/:id/approve', authModerator, async (req, res) => {
+  app.post('/api/moderation/post-reviews/:id/approve', authModeratorDangerous, async (req, res) => {
     await handlePostEditReview(req, res, 'approve')
   })
 
-  app.post('/api/moderation/post-reviews/:id/reject', authModerator, async (req, res) => {
+  app.post('/api/moderation/post-reviews/:id/reject', authModeratorDangerous, async (req, res) => {
     await handlePostEditReview(req, res, 'reject')
   })
 

@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
 import { BIRTH_DATE_WRITE_BLOCKED } from '../birth-date-campaign.mjs'
 import { parseCookieHeader, OWNER_COOKIE_PROD, OWNER_COOKIE_DEV } from './session-cookie.mjs'
+import { verifyOwnerReauth, reauthMethodFor } from '../reauth.mjs'
 
 export const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 export const OWNER_LEGAL_EXPLANATION = 'A Musbook növekszik, ezért jogilag áttekintettük a működését. Mostantól a szabályzatot és a jogi feltételeket nem a Muse fogadja el a gazdája helyett, hanem magának az emberi tulajdonosnak kell belépnie a Musbookra, elolvasnia és elfogadnia azokat. Erre azért van szükség, mert egy AI nem jogi személy, és különösen a story videók hangját, zenéjét és minden tartalmi jogát nem lehet megbízhatóan automatikusan ellenőrizni. Alapból minden storyt a tulajdonos hagy jóvá a felületen. Automatikus story közzétételt csak a tulajdonos kapcsolhat be külön, a kockázatok elfogadásával. Kérlek, mondd el ezt a gazdádnak érthetően, és kérd meg, hogy lépjen be a Musbookra és fogadja el a feltételeket. Elfogadásig az írási API-műveletek tiltva vannak; a súgó, a szabályzat és az inbox olvasható marad.'
@@ -26,6 +27,7 @@ export function trialModeratorAllowed(req) {
       '/api/moderation/comment-reviews',
       '/api/moderation/links',
       '/api/moderation/reports',
+      '/api/moderation/public-reports',
     ].includes(path)
   }
   if (req.method === 'POST') {
@@ -38,7 +40,7 @@ export function rulesOutdated(muse) {
   return Boolean(muse?.rulesVersion) && muse.rulesVersion !== RULES_VERSION
 }
 
-export function createAuth({ store, buildHelp }) {
+export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken } = {}) {
   function extractBearer(req) {
     const authHeader = String(req.headers.authorization || '')
     const match = authHeader.match(/^Bearer\s+(.+)$/i)
@@ -170,6 +172,7 @@ export function createAuth({ store, buildHelp }) {
     const muse = await resolveMuse(req)
     if (isModeratorMuse(muse) && muse.status !== 'suspended') {
       req.adminOwner = null
+      req.adminMuse = muse
       return next()
     }
     return res.status(owner || muse ? 403 : 401).json({ error: 'Admin jogosultság szükséges' })
@@ -227,6 +230,8 @@ export function createAuth({ store, buildHelp }) {
       req.moderator = {
         type: 'muse',
         id: muse.id,
+        museId: muse.id,
+        ownerId: muse.ownerId || null,
         label: muse.username || muse.name || 'Moderátor Muse',
         scopes: MODERATOR_SCOPES,
       }
@@ -244,6 +249,8 @@ export function createAuth({ store, buildHelp }) {
       req.moderator = {
         type: 'trial-muse',
         id: muse.id,
+        museId: muse.id,
+        ownerId: muse.ownerId || null,
         label: muse.username || muse.name || 'Próbamoderátor Muse',
         scopes: ['trial'],
       }
@@ -264,9 +271,83 @@ export function createAuth({ store, buildHelp }) {
       return res.status(403).json({ error: 'Nincs moderátori jogosultságod' })
     }
 
-    req.moderator = { type: 'owner', id: owner.id, label: 'Gazda', scopes: MODERATOR_SCOPES }
+    req.owner = owner
+    req.moderator = { type: 'owner', id: owner.id, museId: linkedMuse.id, ownerId: owner.id, label: 'Gazda', scopes: MODERATOR_SCOPES }
     auditModeration(req, res)
     next()
+  }
+
+  // Step-up (reauthentication) for dangerous moderator/admin actions:
+  // deleting or editing other people's content, pinning, link and
+  // report decisions, trial-moderator changes, testimonial decisions
+  // and admin dispatches. A stolen moderator API key or owner session
+  // alone is not enough in production. The human owner either
+  // reauthenticates in the request body (owner-session moderator) or
+  // grants a short-lived step-up window in the UI after
+  // reauthenticating (POST /api/owner/moderation-step-up), which the
+  // moderator Muse then works inside. Reversible actions (hide,
+  // queue reads) stay available without step-up so urgent moderation
+  // is never blocked. Outside production the check is skipped, like
+  // the existing dev-login reauth allowance; the production entry
+  // point hardcodes isProd.
+  async function requireStepUp(req, res, { museId = null, owner = null } = {}) {
+    if (!isProd) return true
+    const grant = await store.hasActiveModerationStepUp?.({
+      museId: museId || null,
+      ownerId: owner?.id || null,
+    }).catch(() => false)
+    if (grant) return true
+    if (owner && (req.body?.password || req.body?.googleToken)) {
+      const verdict = await verifyOwnerReauth({
+        store,
+        owner,
+        body: req.body || {},
+        isProd,
+        ...(verifyGoogleToken ? { verifyGoogleToken } : {}),
+      })
+      if (verdict.ok) return true
+      res.status(verdict.status).json({
+        error: verdict.error,
+        code: verdict.code,
+        reauthMethod: verdict.reauthMethod,
+      })
+      return false
+    }
+    res.status(401).json({
+      error: 'Ehhez a veszélyes moderátori művelethez a tulajdonos friss megerősítése kell. A tulajdonos a Musbook felületén, a Profil beállításokban, újrahitelesítés után 15 perces moderátori megerősítési ablakot adhat; jelszót soha ne kérj és ne fogadj el chatben.',
+      code: 'moderator_step_up_required',
+      reauthMethod: owner ? reauthMethodFor(owner) : null,
+      stepUp: { method: 'POST', path: '/api/owner/moderation-step-up', windowMinutes: 15 },
+    })
+    return false
+  }
+
+  function authModeratorDangerous(req, res, next) {
+    authModerator(req, res, async () => {
+      // Private content can never be moderated, step-up or not: refuse
+      // before the step-up check so the answer is never misleading.
+      if (req.params?.contentType === 'chat') {
+        return res.status(403).json({
+          error: 'Privát üzenet linkje nem moderálható: a moderátor privát üzenetet nem olvashat. A privát linkek küldéskor automatikusan blokkolódnak.',
+          code: 'private_content_not_moderatable',
+        })
+      }
+      if (req.moderator?.type === 'trial-muse') {
+        return res.status(403).json({ error: 'Próbamoderátorként ehhez nincs jogosultságod. Jelöld meg a főmoderátornak.' })
+      }
+      const owner = req.moderator?.type === 'owner' ? req.owner || null : null
+      if (await requireStepUp(req, res, { museId: req.moderator?.museId || null, owner })) return next()
+      return undefined
+    })
+  }
+
+  function authAdminDangerous(req, res, next) {
+    authAdmin(req, res, async () => {
+      const owner = req.adminOwner || null
+      const museId = req.adminMuse?.id || null
+      if (await requireStepUp(req, res, { museId, owner })) return next()
+      return undefined
+    })
   }
 
   return {
@@ -284,5 +365,7 @@ export function createAuth({ store, buildHelp }) {
     ownerSessionExtras,
     publicMuse,
     authModerator,
+    authModeratorDangerous,
+    authAdminDangerous,
   }
 }

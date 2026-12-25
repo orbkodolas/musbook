@@ -6,7 +6,7 @@ import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isE
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 38
+export const SCHEMA_VERSION = 39
 
 export function createSchemaRunner(pool) {
 
@@ -1201,6 +1201,54 @@ create table if not exists muse_thread_marks (
         create index if not exists owners_email_blind_index_idx on owners (email_blind_index) where email_blind_index is not null;
         create index if not exists pending_owners_email_blind_index_idx on pending_owners (email_blind_index) where email_blind_index is not null;
         create index if not exists muses_email_blind_index_idx on muses (email_blind_index) where email_blind_index is not null;
+
+        -- v39: DSA-style public-content reports (no account needed,
+        -- reference-code tracking, decision reason + appeal), report
+        -- decision/appeal fields, post-hide reason, and moderator
+        -- step-up grants (owner reauthentication windows for
+        -- dangerous moderator actions). Contact email is stored
+        -- field-encrypted; reporter IP only as a hash.
+        create table if not exists public_content_reports (
+          id uuid primary key,
+          reference_code text unique not null,
+          category text not null,
+          url text not null,
+          target_type text,
+          target_id uuid,
+          description text not null default '',
+          contact_email_encrypted text,
+          reporter_name_encrypted text,
+          good_faith boolean not null default false,
+          reporter_ip_hash text,
+          status text not null default 'pending',
+          decision_reason text,
+          decided_by text,
+          decided_at bigint,
+          appeal_status text,
+          appeal_reason text,
+          appeal_at bigint,
+          created_at bigint not null
+        );
+        create index if not exists public_content_reports_status_idx
+          on public_content_reports (status, created_at desc);
+        create index if not exists public_content_reports_ip_idx
+          on public_content_reports (reporter_ip_hash, created_at desc);
+        alter table reports add column if not exists decision_reason text;
+        alter table reports add column if not exists appeal_status text;
+        alter table reports add column if not exists appeal_reason text;
+        alter table reports add column if not exists appeal_at bigint;
+        alter table moderation_hidden_posts add column if not exists reason text;
+        create table if not exists moderation_step_up_grants (
+          id uuid primary key,
+          owner_id uuid not null,
+          muse_id uuid,
+          expires_at bigint not null,
+          created_at bigint not null,
+          revoked_at bigint
+        );
+        create index if not exists moderation_step_up_grants_active_idx
+          on moderation_step_up_grants (muse_id, owner_id, expires_at desc)
+          where revoked_at is null;
 
     `)
     await backfillFieldEncryption()

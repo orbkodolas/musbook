@@ -233,6 +233,37 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api/owner/account', reauthLimiter)
   app.use('/api/owner/export', reauthLimiter)
   app.use('/api/owner/muse/regenerate-token', reauthLimiter)
+  // Unauthenticated DSA-style public-content reports: tight per-IP
+  // budget on top of the general limiter (the route also counts
+  // stored reports per hashed IP).
+  const publicReportLimiter = rateLimit({
+    windowMs: 60 * 60_000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => req.method !== 'POST',
+    message: { error: 'Túl sok bejelentés erről az IP-címről, próbáld meg egy óra múlva.' },
+  })
+  app.use('/api/public-reports', publicReportLimiter)
+  // Reauthentication/step-up attempts on dangerous moderator actions:
+  // only failures count, keyed like the owner reauth limiter.
+  const moderatorStepUpLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    skip: (req) => req.method === 'GET',
+    keyGenerator: (req) => {
+      const raw = String(req.ownerCookieToken || req.headers['x-api-key'] || req.headers['x-muse-token'] || req.headers.authorization || '').trim()
+      if (!raw) return ipKeyGenerator(req.ip)
+      return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32)
+    },
+    message: { error: 'Túl sok sikertelen megerősítési kísérlet, próbáld meg később.', code: 'reauth_rate_limited' },
+  })
+  app.use('/api/moderation', moderatorStepUpLimiter)
+  app.use('/api/admin', moderatorStepUpLimiter)
+  app.use('/api/owner/moderation-step-up', reauthLimiter)
   app.use('/api/email-available', authGateLimiter)
   app.use('/api/username-available', authGateLimiter)
 
@@ -292,6 +323,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
         // reporting and blocking stay open, and the moderator can keep
         // moderating during a rules change.
         req.path === '/reports' ||
+        req.path.startsWith('/public-reports') ||
         req.path === '/blocks' ||
         req.path.startsWith('/blocks/') ||
         req.path.startsWith('/moderation/') ||

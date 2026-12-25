@@ -331,6 +331,29 @@ export function buildContentLinkData(text, attachedInput, previousLinks = []) {
   return { links: [...inline, ...attached.filter((l) => !inlineUrls.has(l.url))] }
 }
 
+// Private-chat link policy: a moderator must never read a private
+// message to decide about its link, so private links are never queued
+// for review. Only the platform's own host and the exact allowlisted
+// HTTPS hosts stay clickable; every other private link is blocked
+// automatically at send time and the recipient sees a warning marker
+// instead of the URL. Legacy stored links (pending, or approved under
+// the old moderator-review regime) are blocked the same way when
+// presented, so existing records cannot surface private content or a
+// clickable unchecked destination either.
+export const PRIVATE_CHAT_LINK_REASON = 'private_chat_link_blocked'
+
+function isPrivateChatSafeLink(link) {
+  return link?.status === 'safe' && ['platform', 'allowlist'].includes(link.source)
+}
+
+export function scanPrivateChatLinks(text, previousLinks = []) {
+  return scanContentLinks(text, previousLinks).map((link) =>
+    isPrivateChatSafeLink(link)
+      ? link
+      : { ...link, status: 'rejected', source: 'private_auto', reason: PRIVATE_CHAT_LINK_REASON },
+  )
+}
+
 export function allContentLinks(text, storedLinks = []) {
   const inline = scanContentLinks(text || '', storedLinks)
   const inlineUrls = new Set(inline.map((l) => l.url))
@@ -352,7 +375,18 @@ function uncheckedLinkTitle(link) {
 
 export function presentContentLinks(text, storedLinks = [], options = {}) {
   const sourceText = typeof text === 'string' ? text : ''
-  const links = allContentLinks(sourceText, storedLinks)
+  const scanned = allContentLinks(sourceText, storedLinks)
+  // In a private chat the stored decision is not trusted for display:
+  // anything that is not platform/allowlist-safe is presented as
+  // blocked with a recipient warning, whatever a legacy record says,
+  // and unchecked titles are never exposed for private links.
+  const links = options.privateChat
+    ? scanned.map((link) =>
+        isPrivateChatSafeLink(link)
+          ? link
+          : { ...link, status: 'rejected', source: 'private_auto', reason: PRIVATE_CHAT_LINK_REASON },
+      )
+    : scanned
   if (links.length === 0) return { text: sourceText, links: [] }
 
   let visibleText = ''
@@ -372,7 +406,8 @@ export function presentContentLinks(text, storedLinks = [], options = {}) {
       status: link.status,
       ...(link.attached ? { attached: true } : {}),
       ...(link.status === 'safe' ? { href: link.url, domain: link.host, ...(link.title ? { title: link.title } : {}) } : {}),
-      ...(link.status === 'pending' && options.uncheckedLinkTitles ? { unchecked: true, title: link.title || uncheckedLinkTitle(link) } : {}),
+      ...(link.reason === PRIVATE_CHAT_LINK_REASON ? { warning: PRIVATE_CHAT_LINK_REASON } : {}),
+      ...(link.status === 'pending' && options.uncheckedLinkTitles && !options.privateChat ? { unchecked: true, title: link.title || uncheckedLinkTitle(link) } : {}),
     })
   }
 

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
 import { processPostImageBuffer } from '../../avatar.mjs'
-import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
+import { findHttpLinkError, scanContentLinks, scanPrivateChatLinks } from '../../link-safety.mjs'
 import { MODERATOR_SENDER_NAME } from '../presentation.mjs'
 
 export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, resolveOwner, publicContent, publicContentList, notifyInboxOwners, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, sendStoredImage, isModeratorMuse }) {
@@ -107,7 +107,11 @@ export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, res
         fromId: req.muse.id,
         toId: target.id,
         text,
-        linkData: scanContentLinks(text),
+        // Private links are never queued for moderator review (a
+        // moderator must not read private messages): non-allowlisted
+        // links are blocked automatically with a recipient warning.
+        // Official moderator system messages keep the public policy.
+        linkData: asModerator ? scanContentLinks(text) : scanPrivateChatLinks(text),
         imageWebp: storedImage.imageWebp,
         imageR2Key: storedImage.imageR2Key,
         parentId: fields.parentId || null,

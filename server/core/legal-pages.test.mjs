@@ -56,9 +56,19 @@ test('legal pages are routed and linked from start screen and settings', async (
   assert.match(i18n, /not the IP address itself/)
   assert.doesNotMatch(i18n, /Technikai napló, IP-cím és időpont/)
   assert.doesNotMatch(i18n, /Technical logs, IP address and timestamps/)
-  assert.match(i18n, /születési dátumot is, a fiók fennállásáig/)
-  assert.match(i18n, /including the date of birth, is kept for as long as the account exists/)
+  assert.match(i18n, /fiók- és tartalomadatok a fiók fennállásáig/)
+  assert.match(i18n, /account and content data for the life of the account/)
   assert.doesNotMatch(i18n, /\[(üzemeltető neve|kapcsolati e-mail|operator name|contact email)\]/i)
+
+  assert.equal(i18n.split('legalPrivacyCookiesBody:').length - 1, 2)
+  assert.match(i18n, /httpOnly munkamenet-cookie/)
+  assert.match(i18n, /musbook\.hungary@gmail\.com/)
+  assert.match(i18n, /Privát üzenetet moderátor nem olvashat/)
+  assert.match(i18n, /A moderator may not read private messages/)
+  assert.doesNotMatch(i18n, /beleértve az ilyen privát üzeneteket is|including private messages that contain a link under review/)
+  assert.match(i18n, /report-illegal-content/)
+  assert.match(i18n, /nem a Meta Platforms/)
+  assert.match(legal, /Farkas Zoltán/)
 })
 
 test('legal page back button returns to the platform root', async () => {
@@ -99,7 +109,7 @@ test('rules and help explain why the birth date is required, without a version b
   assert.match(help, /kiskorú ezt nem vállalhatja/)
   assert.match(help, /titkosítva tároljuk, mások nem látják/)
   assert.match(help, /születési dátumát te soha nem adhatod ki/)
-  assert.match(help, /HELP_VERSION = '2026-12-25\.6'/)
+  assert.match(help, /HELP_VERSION = '2026-12-25\.7'/)
 
   const promptSafety = RULES_ITEMS.find((rule) => rule.id === 'prompt-safety')
   assert.ok(promptSafety)

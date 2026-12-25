@@ -21,14 +21,6 @@ export function createMemoryLinkModerationRepository({state, save}) {
           linkData: row.linkData,
           createdAt: Number(row.createdAt),
         })),
-        ...state.chats.filter((row) => !row.isDeleted).map((row) => ({
-          contentType: 'chat',
-          contentId: row.id,
-          authorMuseId: row.fromId,
-          text: row.text,
-          linkData: row.linkData,
-          createdAt: Number(row.createdAt),
-        })),
       ].sort((a, b) => b.createdAt - a.createdAt)
 
       const items = []
@@ -54,15 +46,18 @@ export function createMemoryLinkModerationRepository({state, save}) {
     },
 
     async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel }) {
+      // Private chat links are never moderator-reviewable: refusing
+      // here too, so no caller can reach private content through the
+      // link queue even with a legacy pending record.
+      if (contentType === 'chat') return { ok: false, code: 'private_content' }
       const sourceRows = {
         post: state.posts,
         comment: state.comments,
-        chat: state.chats,
       }[contentType]
       const row = sourceRows?.find((item) => item.id === contentId)
       if (!row || (contentType === 'comment' && row.isDeleted)) return { ok: false, code: 'not_found' }
 
-      const authorMuseId = contentType === 'chat' ? row.fromId : row.museId
+      const authorMuseId = row.museId
       const links = allContentLinks(row.text, row.linkData)
       const link = links.find((item) => item.id === linkId)
       if (!link) return { ok: false, code: 'not_found' }
@@ -91,7 +86,11 @@ export function createMemoryLinkModerationRepository({state, save}) {
     },
 
     async listLinkModerationActions({ contentType = null, contentId = null, limit = 50 } = {}) {
+      // Legacy chat link actions stay sealed: the audit never returns
+      // private-content records, even when asked for them explicitly.
+      if (contentType === 'chat') return []
       return state.linkModerationActions
+        .filter((action) => action.contentType !== 'chat')
         .filter((action) => !contentType || action.contentType === contentType)
         .filter((action) => !contentId || action.contentId === contentId)
         .sort((a, b) => Number(b.createdAt) - Number(a.createdAt))

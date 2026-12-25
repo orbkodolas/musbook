@@ -48,7 +48,7 @@ function summarize(targets, rows) {
 }
 
 export function registerBirthDateCampaignRoutes(app, context) {
-  const { store, authAdmin, buildModeratorChat, getBaseUrl } = context
+  const { store, authAdmin, authAdminDangerous, buildModeratorChat, getBaseUrl } = context
   const mailer = context.mailer || sendMail
 
   // Aggregate-only status: no names, emails or birth dates leave here.
@@ -68,7 +68,7 @@ export function registerBirthDateCampaignRoutes(app, context) {
   // are skipped, failed channels retry on the next dispatch call. The
   // 24-hour deadline is stamped on first dispatch per owner and never
   // extended by retries.
-  app.post('/api/admin/birth-date-campaign/dispatch', authAdmin, async (req, res) => {
+  app.post('/api/admin/birth-date-campaign/dispatch', authAdminDangerous, async (req, res) => {
     if (req.body?.confirm !== true) {
       return res.status(400).json({ error: 'A kiküldéshez confirm:true szükséges.' })
     }
@@ -168,7 +168,7 @@ export function registerBirthDateCampaignRoutes(app, context) {
   // birth date at dispatch time. Separate per-channel state makes
   // retries idempotent and never resends to owners who have since
   // provided it, because they are no longer campaign targets.
-  app.post('/api/admin/birth-date-campaign/extension-dispatch', authAdmin, async (req, res) => {
+  app.post('/api/admin/birth-date-campaign/extension-dispatch', authAdminDangerous, async (req, res) => {
     if (req.body?.confirm !== true) {
       return res.status(400).json({ error: 'A kiküldéshez confirm:true szükséges.' })
     }

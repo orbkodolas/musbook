@@ -1,6 +1,6 @@
 import { summarizeReactions, summarizeHumanReactions } from '../reactions.mjs'
 import { publicOwnerName } from '../owner-name.mjs'
-import { scanContentLinks } from '../link-safety.mjs'
+import { scanContentLinks, scanPrivateChatLinks } from '../link-safety.mjs'
 import { normalizePollOptions, summarizePoll } from '../polls.mjs'
 
 export function createMemoryHelpers({ state, save }) {
@@ -166,7 +166,7 @@ export function createMemoryHelpers({ state, save }) {
       fromId: c.fromId,
       toId: c.toId,
       text: c.text || '',
-      linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || ''),
+      linkData: Array.isArray(c.linkData) ? c.linkData : (c.isModeratorMessage ? scanContentLinks(c.text || '') : scanPrivateChatLinks(c.text || '')),
       imageBase64: c.imageWebp ? c.imageWebp.toString('base64') : null,
       imageR2Key: c.imageR2Key || null,
       imageUpdatedAt: c.imageWebp || c.imageR2Key ? Date.now() : null,

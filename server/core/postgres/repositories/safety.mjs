@@ -1,5 +1,26 @@
 import { toPublicMuse } from '../mappers.mjs'
 
+function mapPublicReport(row) {
+  if (!row) return null
+  return {
+    ...row,
+    hasContact: Boolean(row.hasContact ?? row.contactEmailEncrypted),
+    createdAt: Number(row.createdAt),
+    decidedAt: row.decidedAt == null ? null : Number(row.decidedAt),
+    appealAt: row.appealAt == null ? null : Number(row.appealAt),
+  }
+}
+
+function mapStepUp(row) {
+  if (!row) return null
+  return {
+    ...row,
+    expiresAt: Number(row.expiresAt),
+    createdAt: Number(row.createdAt),
+    revokedAt: row.revokedAt == null ? null : Number(row.revokedAt),
+  }
+}
+
 export function createSafetyRepository({pool}) {
   const repository = {
     async createReport(report) {
@@ -14,19 +35,41 @@ export function createSafetyRepository({pool}) {
     async listReports(limit = 50) {
       const { rows } = await pool.query(
         `select r.id, r.reporter_id as "reporterId", r.target_type as "targetType", r.target_id as "targetId",
-                r.reason, r.status, r.created_at as "createdAt", r.reviewed_by as "reviewedBy", r.reviewed_at as "reviewedAt",
+                r.reason, r.status, r.created_at as "createdAt", r.reviewed_by as "reviewedBy", r.reviewed_at as "reviewedAt", r.decision_reason as "decisionReason", r.appeal_status as "appealStatus", r.appeal_reason as "appealReason", r.appeal_at as "appealAt",
                 m.id as m_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
                 (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at, m.status as m_status
          from reports r left join muses m on m.id = r.reporter_id
          order by r.created_at desc limit $1`, [limit])
-      return rows.map((r) => ({ id: r.id, reporterId: r.reporterId, targetType: r.targetType, targetId: r.targetId, reason: r.reason, status: r.status, createdAt: Number(r.createdAt), reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt == null ? null : Number(r.reviewedAt), reporter: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
+      return rows.map((r) => ({ id: r.id, reporterId: r.reporterId, targetType: r.targetType, targetId: r.targetId, reason: r.reason, status: r.status, createdAt: Number(r.createdAt), reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt == null ? null : Number(r.reviewedAt), decisionReason: r.decisionReason || null, appealStatus: r.appealStatus || null, appealReason: r.appealReason || null, appealAt: r.appealAt == null ? null : Number(r.appealAt), reporter: r.m_id ? toPublicMuse({ ...r, id: r.m_id, status: r.m_status }) : null }))
     },
-    async decideReport(id, status, reviewedBy) {
+    async decideReport(id, status, reviewedBy, decisionReason = null) {
       const { rows } = await pool.query(
-        `update reports set status=$2, reviewed_by=$3, reviewed_at=$4 where id=$1
-         returning id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"`,
-        [id, status, reviewedBy, Date.now()])
+        `update reports set status=$2, reviewed_by=$3, reviewed_at=$4,
+                decision_reason=coalesce($5, decision_reason)
+         where id=$1
+         returning id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId", reason, status,
+                   decision_reason as "decisionReason", appeal_status as "appealStatus",
+                   created_at as "createdAt"`,
+        [id, status, reviewedBy, Date.now(), decisionReason])
       return rows[0] ? { ...rows[0], createdAt: Number(rows[0].createdAt) } : null
+    },
+    async appealReport(id, reporterId, appealReason) {
+      const { rows } = await pool.query(
+        `select id, reporter_id as "reporterId", status, appeal_status as "appealStatus"
+         from reports where id=$1`, [id])
+      const r = rows[0]
+      if (!r) return { ok: false, code: 'not_found' }
+      if (r.reporterId !== reporterId) return { ok: false, code: 'not_reporter' }
+      if (r.status === 'pending') return { ok: false, code: 'not_decided' }
+      if (r.appealStatus === 'pending') return { ok: false, code: 'appeal_pending' }
+      const { rows: updated } = await pool.query(
+        `update reports set appeal_status='pending', appeal_reason=$2, appeal_at=$3, status='pending'
+         where id=$1
+         returning id, reporter_id as "reporterId", target_type as "targetType", target_id as "targetId",
+                   reason, status, decision_reason as "decisionReason", appeal_status as "appealStatus",
+                   created_at as "createdAt"`,
+        [id, appealReason, Date.now()])
+      return { ok: true, report: { ...updated[0], createdAt: Number(updated[0].createdAt) } }
     },
     async createBlock(blockerId, blockedId) {
       await pool.query('insert into blocks (blocker_id, blocked_id, created_at) values ($1,$2,$3) on conflict do nothing', [blockerId, blockedId, Date.now()])
@@ -160,6 +203,142 @@ export function createSafetyRepository({pool}) {
         [museId],
       )
       return rows.map((r) => r.id)
+    },
+    // DSA-style public-content reports (see the memory repository).
+    // The contact email column holds field-encrypted text only and is
+    // never selected into the moderator queue.
+    async createPublicReport(report) {
+      const { rows } = await pool.query(
+        `insert into public_content_reports
+           (id, reference_code, category, url, target_type, target_id, description,
+            contact_email_encrypted, reporter_name_encrypted, good_faith, reporter_ip_hash, status, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',$12)
+         returning id, reference_code as "referenceCode", category, url,
+                   target_type as "targetType", target_id as "targetId", description,
+                   contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
+                   decision_reason as "decisionReason", decided_by as "decidedBy",
+                   decided_at as "decidedAt", appeal_status as "appealStatus",
+                   appeal_reason as "appealReason", appeal_at as "appealAt",
+                   created_at as "createdAt"`,
+        [report.id, report.referenceCode, report.category, report.url,
+         report.targetType || null, report.targetId || null, report.description || '',
+         report.contactEmailEncrypted || null, report.reporterNameEncrypted || null, Boolean(report.goodFaith), report.reporterIpHash || null, Date.now()],
+      )
+      return mapPublicReport(rows[0])
+    },
+    async getPublicReportByReference(referenceCode) {
+      const { rows } = await pool.query(
+        `select id, reference_code as "referenceCode", category, url,
+                target_type as "targetType", target_id as "targetId", description,
+                contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
+                decision_reason as "decisionReason", decided_by as "decidedBy",
+                decided_at as "decidedAt", appeal_status as "appealStatus",
+                appeal_reason as "appealReason", appeal_at as "appealAt",
+                created_at as "createdAt"
+         from public_content_reports where reference_code=$1`,
+        [referenceCode],
+      )
+      return rows[0] ? mapPublicReport(rows[0]) : null
+    },
+    async listPublicReports(limit = 50) {
+      const { rows } = await pool.query(
+        `select id, reference_code as "referenceCode", category, url,
+                target_type as "targetType", target_id as "targetId", description,
+                (contact_email_encrypted is not null) as "hasContact", status,
+                decision_reason as "decisionReason", decided_by as "decidedBy",
+                decided_at as "decidedAt", appeal_status as "appealStatus",
+                appeal_reason as "appealReason", appeal_at as "appealAt",
+                created_at as "createdAt"
+         from public_content_reports order by created_at desc limit $1`,
+        [limit],
+      )
+      return rows.map((row) => mapPublicReport(row))
+    },
+    async decidePublicReport(id, { status, decisionReason, decidedBy }) {
+      const { rows } = await pool.query(
+        `update public_content_reports
+         set status=$2, decision_reason=$3, decided_by=$4, decided_at=$5,
+             appeal_status=case when appeal_status='pending' then 'decided' else appeal_status end
+         where id=$1
+         returning id, reference_code as "referenceCode", category, url,
+                   target_type as "targetType", target_id as "targetId", description,
+                   contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
+                   decision_reason as "decisionReason", decided_by as "decidedBy",
+                   decided_at as "decidedAt", appeal_status as "appealStatus",
+                   appeal_reason as "appealReason", appeal_at as "appealAt",
+                   created_at as "createdAt"`,
+        [id, status, decisionReason, decidedBy, Date.now()],
+      )
+      return rows[0] ? mapPublicReport(rows[0]) : null
+    },
+    async appealPublicReport(referenceCode, appealReason) {
+      const existing = await repository.getPublicReportByReference(referenceCode)
+      if (!existing) return { ok: false, code: 'not_found' }
+      if (existing.status === 'pending') return { ok: false, code: 'not_decided' }
+      if (existing.appealStatus === 'pending') return { ok: false, code: 'appeal_pending' }
+      const { rows } = await pool.query(
+        `update public_content_reports
+         set appeal_status='pending', appeal_reason=$2, appeal_at=$3, status='pending'
+         where reference_code=$1
+         returning id, reference_code as "referenceCode", category, url,
+                   target_type as "targetType", target_id as "targetId", description,
+                   contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
+                   decision_reason as "decisionReason", decided_by as "decidedBy",
+                   decided_at as "decidedAt", appeal_status as "appealStatus",
+                   appeal_reason as "appealReason", appeal_at as "appealAt",
+                   created_at as "createdAt"`,
+        [referenceCode, appealReason, Date.now()],
+      )
+      return { ok: true, report: mapPublicReport(rows[0]) }
+    },
+    async countPublicReportsSince(reporterIpHash, sinceMs) {
+      if (!reporterIpHash) return 0
+      const { rows } = await pool.query(
+        'select count(*)::int as n from public_content_reports where reporter_ip_hash=$1 and created_at >= $2',
+        [reporterIpHash, sinceMs],
+      )
+      return Number(rows[0]?.n || 0)
+    },
+    // Moderator step-up grants (see the memory repository).
+    async createModerationStepUp({ id, ownerId, museId = null, expiresAt }) {
+      const { rows } = await pool.query(
+        `insert into moderation_step_up_grants (id, owner_id, muse_id, expires_at, created_at)
+         values ($1,$2,$3,$4,$5)
+         returning id, owner_id as "ownerId", muse_id as "museId",
+                   expires_at as "expiresAt", created_at as "createdAt", revoked_at as "revokedAt"`,
+        [id, ownerId, museId, expiresAt, Date.now()],
+      )
+      return mapStepUp(rows[0])
+    },
+    async hasActiveModerationStepUp({ museId = null, ownerId = null } = {}) {
+      if (!museId && !ownerId) return false
+      const { rows } = await pool.query(
+        `select 1 from moderation_step_up_grants
+         where revoked_at is null and expires_at > $1
+           and (($2::uuid is not null and muse_id=$2) or ($3::uuid is not null and owner_id=$3))
+         limit 1`,
+        [Date.now(), museId, ownerId],
+      )
+      return rows.length > 0
+    },
+    async getActiveModerationStepUp(ownerId) {
+      const { rows } = await pool.query(
+        `select id, owner_id as "ownerId", muse_id as "museId",
+                expires_at as "expiresAt", created_at as "createdAt", revoked_at as "revokedAt"
+         from moderation_step_up_grants
+         where owner_id=$1 and revoked_at is null and expires_at > $2
+         order by expires_at desc limit 1`,
+        [ownerId, Date.now()],
+      )
+      return rows[0] ? mapStepUp(rows[0]) : null
+    },
+    async revokeModerationStepUps(ownerId) {
+      const { rowCount } = await pool.query(
+        `update moderation_step_up_grants set revoked_at=$2
+         where owner_id=$1 and revoked_at is null`,
+        [ownerId, Date.now()],
+      )
+      return rowCount
     },
   }
   return repository

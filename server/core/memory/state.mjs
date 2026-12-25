@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { hashApiToken, LIMITS } from '../security.mjs'
 import { extractHashtags, normalizeFeedPreferences } from '../feed.mjs'
-import { scanContentLinks } from '../link-safety.mjs'
+import { scanContentLinks, scanPrivateChatLinks } from '../link-safety.mjs'
 import { normalizePollOptions } from '../polls.mjs'
 import { SYSTEM_NOTIFICATION_SEED } from '../notifications.mjs'
 import { backfillEmailStorage, sameStoredEmail } from '../field-crypto.mjs'
@@ -41,6 +41,8 @@ export function emptyState() {
     systemNotifications: [],
     systemNotificationStates: [],
     reports: [],
+    publicContentReports: [],
+    moderationStepUpGrants: [],
     blocks: [],
     moderationAudit: [],
     birthDateCampaigns: [],
@@ -156,7 +158,7 @@ export function createMemoryInitializer({ state, save, nextFeedSeq }) {
     }
     if (!Array.isArray(state.moderationHiddenComments)) { state.moderationHiddenComments = []; changed = true }
     if (!Array.isArray(state.commentEditReviews)) { state.commentEditReviews = []; changed = true }
-    for (const content of [...state.posts, ...state.comments, ...state.chats]) {
+    for (const content of [...state.posts, ...state.comments]) {
       if (!Array.isArray(content.linkData)) {
         content.linkData = scanContentLinks(content.text)
         changed = true
@@ -164,6 +166,21 @@ export function createMemoryInitializer({ state, save, nextFeedSeq }) {
         const links = scanContentLinks(content.text)
         if (links.length > 0) {
           content.linkData = links
+          changed = true
+        }
+      }
+    }
+    // Private chats: missing link data is rebuilt under the private
+    // policy (automatic block), never as moderator-reviewable pending.
+    for (const chat of state.chats) {
+      const scan = chat.isModeratorMessage ? scanContentLinks : scanPrivateChatLinks
+      if (!Array.isArray(chat.linkData)) {
+        chat.linkData = scan(chat.text)
+        changed = true
+      } else if (chat.linkData.length === 0) {
+        const links = scan(chat.text)
+        if (links.length > 0) {
+          chat.linkData = links
           changed = true
         }
       }

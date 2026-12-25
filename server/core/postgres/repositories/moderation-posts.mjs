@@ -4,7 +4,7 @@ import { mapPostEditReview, POST_EDIT_REVIEW_SELECT } from '../mappers.mjs'
 
 export function createModerationPostsRepository({pool, nextFeedSeq, markPostsSeen, insertChatRow}) {
   const repository = {
-    async hidePostForModeration({ postId, moderatorId, moderatorLabel, chat = null }) {
+    async hidePostForModeration({ postId, moderatorId, moderatorLabel, reason = null, chat = null }) {
       const client = await pool.connect()
       try {
         await client.query('begin')
@@ -21,18 +21,19 @@ export function createModerationPostsRepository({pool, nextFeedSeq, markPostsSee
         await client.query('update posts set moderation_hidden=true where id=$1', [postId])
         const { rows: hiddenRows } = await client.query(
           `insert into moderation_hidden_posts
-             (post_id, moderator_id, moderator_label, original_text, hidden_at, status)
-           values ($1, $2, $3, $4, $5, 'hidden')
+             (post_id, moderator_id, moderator_label, original_text, reason, hidden_at, status)
+           values ($1, $2, $3, $4, $5, $6, 'hidden')
            on conflict (post_id) do update
              set moderator_id=excluded.moderator_id,
                  moderator_label=excluded.moderator_label,
                  original_text=excluded.original_text,
+                 reason=excluded.reason,
                  hidden_at=excluded.hidden_at,
                  status='hidden'
            returning post_id as "postId", moderator_id as "moderatorId",
                      moderator_label as "moderatorLabel", original_text as "originalText",
-                     hidden_at as "hiddenAt", status`,
-          [postId, moderatorId || null, moderatorLabel || null, post.text || '', now],
+                     reason, hidden_at as "hiddenAt", status`,
+          [postId, moderatorId || null, moderatorLabel || null, post.text || '', reason || null, now],
         )
         const chatMessage = chat ? await insertChatRow(client, chat) : null
         await client.query('commit')

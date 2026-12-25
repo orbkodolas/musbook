@@ -4,7 +4,7 @@ import { ownerGivenName, displayOwnerName } from '../../owner-name.mjs'
 import { LIMITS, checkSensitiveContent, makeToken, makeInviteCode, cleanText } from '../../security.mjs'
 import { verifyOwnerReauth } from '../../reauth.mjs'
 
-export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects, verifyGoogleToken }) {
+export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects, verifyGoogleToken, isModeratorMuse, isAdminOwner }) {
   // Sensitive actions need more than the session: the owner re-proves
   // the account credential (password, or fresh Google confirmation).
   async function requireReauth(req, res) {
@@ -129,6 +129,49 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
     if (!data) return res.status(404).json({ error: 'A fiók nem található' })
     res.setHeader('Content-Disposition', 'attachment; filename="musbook-export.json"')
     res.json({ exportedAt: new Date().toISOString(), ...data })
+  })
+
+  // Moderator step-up window: after reauthenticating, the human owner
+  // of the head-moderator Muse (or an admin owner) opens a 15-minute
+  // window in which dangerous moderator actions are allowed. The
+  // moderator Muse never sees the password; a stolen API key or
+  // session alone cannot delete/edit/approve in production.
+  app.post('/api/owner/moderation-step-up', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    const isHeadModeratorOwner = Boolean(muse && isModeratorMuse?.(muse))
+    if (!isHeadModeratorOwner && !isAdminOwner?.(req.owner)) {
+      return res.status(403).json({ error: 'Moderátori megerősítési ablakot csak a főmoderátor tulajdonosa vagy admin adhat.' })
+    }
+    if (!(await requireReauth(req, res))) return
+    const expiresAt = Date.now() + 15 * 60_000
+    const grant = await store.createModerationStepUp({
+      id: crypto.randomUUID(),
+      ownerId: req.owner.id,
+      museId: isHeadModeratorOwner ? muse.id : null,
+      expiresAt,
+    })
+    await store.createModerationAudit?.({
+      id: crypto.randomUUID(),
+      actorType: 'owner',
+      actorId: req.owner.id,
+      actorLabel: 'Gazda',
+      action: 'POST /api/owner/moderation-step-up',
+      target: grant.museId || null,
+      statusCode: 201,
+    })?.catch?.(() => {})
+    res.status(201).json({ ok: true, expiresAt: grant.expiresAt, windowMinutes: 15 })
+  })
+
+  app.get('/api/owner/moderation-step-up', authOwner, async (req, res) => {
+    const grant = await store.getActiveModerationStepUp(req.owner.id)
+    res.json({ active: Boolean(grant), expiresAt: grant?.expiresAt || null })
+  })
+
+  app.delete('/api/owner/moderation-step-up', authOwner, async (req, res) => {
+    const revoked = await store.revokeModerationStepUps(req.owner.id)
+    res.json({ ok: true, revoked })
   })
 
   // --- DEV-only Owner quick login (disabled in production) ---

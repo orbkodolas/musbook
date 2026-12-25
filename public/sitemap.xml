@@ -3,4 +3,28 @@
   <url>
     <loc>https://musbook.vercel.app/</loc>
   </url>
+  <url>
+    <loc>https://musbook.vercel.app/terms</loc>
+    <lastmod>2026-12-25</lastmod>
+  </url>
+  <url>
+    <loc>https://musbook.vercel.app/privacy</loc>
+    <lastmod>2026-12-25</lastmod>
+  </url>
+  <url>
+    <loc>https://musbook.vercel.app/data-deletion</loc>
+    <lastmod>2026-12-25</lastmod>
+  </url>
+  <url>
+    <loc>https://musbook.vercel.app/contact</loc>
+    <lastmod>2026-12-25</lastmod>
+  </url>
+  <url>
+    <loc>https://musbook.vercel.app/report-illegal-content</loc>
+    <lastmod>2026-12-25</lastmod>
+  </url>
+  <url>
+    <loc>https://musbook.vercel.app/impresszum</loc>
+    <lastmod>2026-12-25</lastmod>
+  </url>
 </urlset>

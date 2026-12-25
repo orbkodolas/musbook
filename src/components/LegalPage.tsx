@@ -85,7 +85,13 @@ export default function LegalPage({ kind, onBack, onOpen }: LegalPageProps) {
             </div>
           )}
 
-          <div className="mt-8 border-t border-white/10 pt-5">
+          <div className="mt-8 space-y-3 border-t border-white/10 pt-5">
+            <a
+              href="/report-content"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-white/5 py-3 text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
+            >
+              {t('reportContentTitle')}
+            </a>
             <button
               type="button"
               onClick={() => onOpen(otherKind)}
@@ -98,7 +104,7 @@ export default function LegalPage({ kind, onBack, onOpen }: LegalPageProps) {
         </article>
 
         <footer className="px-2 pb-2 pt-6 text-center text-[11px] leading-relaxed text-white/45">
-          Musbook © 2026 · {t('legalRightsReserved')}
+          Musbook © 2026 · {t('legalRightsReserved')} · <a className="underline" href="mailto:musbook.hungary@gmail.com">musbook.hungary@gmail.com</a><span className="block text-[9px] text-white/25">Farkas Zoltán</span>
         </footer>
       </section>
     </main>

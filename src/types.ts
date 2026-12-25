@@ -116,6 +116,7 @@ export interface ContentLink {
   attached?: boolean
   title?: string
   unchecked?: boolean
+  warning?: string
 }
 
 export interface PollOption {

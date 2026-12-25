@@ -51,6 +51,7 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
       return { owner, token }
     }
     const admin = await mkOwner('admin@example.com', '1990-01-01')
+    await store.createModerationStepUp({ id: crypto.randomUUID(), ownerId: admin.owner.id, museId: null, expiresAt: Date.now() + 15 * 60_000 })
     const affected = await mkOwner('affected@example.com')
     const pending = await mkOwner('pending@example.com')
     const muse = await store.createMuse({
@@ -323,7 +324,7 @@ test('birth-date panel has December 28 wording, no X, backdrop tap and drag-down
 
 test('schema v37 adds birth_date_campaign extension state on both migration paths', () => {
   const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 38/)
+  assert.match(src, /const SCHEMA_VERSION = 39/)
   assert.equal(src.match(/create table if not exists birth_date_campaign/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_inbox_status/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_email_status/g).length, 2)

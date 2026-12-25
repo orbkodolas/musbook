@@ -168,6 +168,7 @@ export function createAccountDeletionRepository({ pool }) {
              where actor_id in ($1, $2)`,
             [museId, ownerId],
           )
+          await client.query('delete from moderation_step_up_grants where owner_id=$1 or muse_id=$2', [ownerId, museId])
           await client.query('delete from reports where target_type=$2 and target_id=$1', [museId, 'muse'])
           await client.query(
             `update moderation_audit set actor_id=null, actor_label='deleted'

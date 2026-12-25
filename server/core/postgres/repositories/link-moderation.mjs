@@ -12,10 +12,6 @@ export function createLinkModerationRepository({pool}) {
          select 'comment'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
                 text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
          from comments where is_deleted=false and (text ~* '(https://|www[.])' or link_data @> '[{"status":"pending"}]'::jsonb)
-         union all
-         select 'chat'::text as "contentType", id as "contentId", from_id as "authorMuseId",
-                text, link_data as "linkData", extract(epoch from created_at)*1000 as "createdAt"
-         from chats where is_deleted=false and (text ~* '(https://|www[.])' or link_data @> '[{"status":"pending"}]'::jsonb)
          order by "createdAt" desc`,
       )
       const items = []
@@ -41,10 +37,12 @@ export function createLinkModerationRepository({pool}) {
     },
 
     async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel }) {
+      // Private chat links are never moderator-reviewable (see the
+      // memory repository); legacy pending chat records stay sealed.
+      if (contentType === 'chat') return { ok: false, code: 'private_content' }
       const contentTables = {
         post: { table: 'posts', authorColumn: 'muse_id', activeClause: '' },
         comment: { table: 'comments', authorColumn: 'muse_id', activeClause: ' and is_deleted=false' },
-        chat: { table: 'chats', authorColumn: 'from_id', activeClause: '' },
       }
       const config = contentTables[contentType]
       if (!config) return { ok: false, code: 'not_found' }
@@ -98,8 +96,10 @@ export function createLinkModerationRepository({pool}) {
     },
 
     async listLinkModerationActions({ contentType = null, contentId = null, limit = 50 } = {}) {
+      // Legacy chat link actions stay sealed in the audit as well.
+      if (contentType === 'chat') return []
       const params = []
-      const where = []
+      const where = ["content_type <> 'chat'"]
       if (contentType) {
         params.push(contentType)
         where.push(`content_type=$${params.length}`)

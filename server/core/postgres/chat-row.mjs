@@ -1,9 +1,9 @@
-import { scanContentLinks } from '../link-safety.mjs'
+import { scanContentLinks, scanPrivateChatLinks } from '../link-safety.mjs'
 
 export function createChatRowInserter() {
   async function insertChatRow(executor, c) {
     const imageUpdatedAt = c.imageWebp || c.imageR2Key ? Date.now() : null
-    const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text || '')
+    const linkData = Array.isArray(c.linkData) ? c.linkData : (c.isModeratorMessage ? scanContentLinks(c.text || '') : scanPrivateChatLinks(c.text || ''))
     const isModeratorMessage = Boolean(c.isModeratorMessage)
     const { rows } = await executor.query(
       `insert into chats (id, from_id, to_id, text, link_data, parent_id, image_webp, image_r2_key, image_updated_at, is_moderator_message, sender_name)

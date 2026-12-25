@@ -1,7 +1,7 @@
 import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
 import { allContentLinks, canApproveLink, findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
 
-export function registerModerationCommentLinkRoutes(app, { store, authModerator, publicContent, notifyInboxOwners, validateMentionTargets, getBaseUrl, buildModeratorChat }) {
+export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, notifyInboxOwners, validateMentionTargets, getBaseUrl, buildModeratorChat }) {
   app.post('/api/moderation/comments/:id/hide', authModerator, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -78,15 +78,15 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     res.json({ ok: true, review: result.review, comment: updated ? publicContent(updated) : null, moderatedBy: req.moderator.label })
   }
 
-  app.post('/api/moderation/comment-reviews/:id/approve', authModerator, async (req, res) => {
+  app.post('/api/moderation/comment-reviews/:id/approve', authModeratorDangerous, async (req, res) => {
     await handleCommentEditReview(req, res, 'approve')
   })
 
-  app.post('/api/moderation/comment-reviews/:id/reject', authModerator, async (req, res) => {
+  app.post('/api/moderation/comment-reviews/:id/reject', authModeratorDangerous, async (req, res) => {
     await handleCommentEditReview(req, res, 'reject')
   })
 
-  app.patch('/api/moderation/comments/:id', authModerator, async (req, res) => {
+  app.patch('/api/moderation/comments/:id', authModeratorDangerous, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
@@ -120,7 +120,7 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     res.json({ comment: publicContent(updated), moderatedBy: req.moderator.label })
   })
 
-  app.delete('/api/moderation/comments/:id', authModerator, async (req, res) => {
+  app.delete('/api/moderation/comments/:id', authModeratorDangerous, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
@@ -140,11 +140,20 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     res.json({ items })
   })
 
-  app.put('/api/moderation/links/:contentType/:contentId/:linkId', authModerator, async (req, res) => {
+  app.put('/api/moderation/links/:contentType/:contentId/:linkId', authModeratorDangerous, async (req, res) => {
     const { contentType, contentId } = req.params
     const linkId = String(req.params.linkId || '').toLowerCase()
-    if (!['post', 'comment', 'chat'].includes(contentType)) {
-      return res.status(400).json({ error: 'A contentType értéke post, comment vagy chat lehet' })
+    // Private messages are never moderator-readable, not even for link
+    // review: refuse before any content lookup. Private links are
+    // blocked automatically at send time instead.
+    if (contentType === 'chat') {
+      return res.status(403).json({
+        error: 'Privát üzenet linkje nem moderálható: a moderátor privát üzenetet nem olvashat. A privát linkek küldéskor automatikusan blokkolódnak.',
+        code: 'private_content_not_moderatable',
+      })
+    }
+    if (!['post', 'comment'].includes(contentType)) {
+      return res.status(400).json({ error: 'A contentType értéke post vagy comment lehet' })
     }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) {
       return res.status(400).json({ error: 'A tartalomazonosító formátuma érvénytelen' })
@@ -162,9 +171,7 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
 
     const target = contentType === 'post'
       ? await store.getPostById(contentId)
-      : contentType === 'comment'
-        ? await store.getCommentById(contentId)
-        : await store.getChatById(contentId)
+      : await store.getCommentById(contentId)
     if (!target || target.isDeleted) return res.status(404).json({ error: 'Tartalom nem található' })
 
     const link = allContentLinks(target.text, target.linkData).find((item) => item.id === linkId)
@@ -199,8 +206,10 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
   app.get('/api/moderation/link-audit', authModerator, async (req, res) => {
     const contentType = req.query.contentType == null ? null : String(req.query.contentType)
     if (contentType && !['post', 'comment', 'chat'].includes(contentType)) {
-      return res.status(400).json({ error: 'A contentType értéke post, comment vagy chat lehet' })
+      return res.status(400).json({ error: 'A contentType értéke post vagy comment lehet' })
     }
+    // Legacy private-chat link records stay sealed in the audit too.
+    if (contentType === 'chat') return res.json({ items: [] })
     const contentId = req.query.contentId == null ? null : String(req.query.contentId)
     if (contentId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) {
       return res.status(400).json({ error: 'A tartalomazonosító formátuma érvénytelen' })

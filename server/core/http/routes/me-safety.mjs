@@ -3,7 +3,7 @@ import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../../rules.mjs'
 import { checkSensitiveContent, cleanText } from '../../security.mjs'
 import { OWNER_LEGAL_EXPLANATION } from '../auth.mjs'
 
-export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, buildHelp, publicMuse, isModeratorMuse }) {
+export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, authModeratorDangerous, buildHelp, publicMuse, isModeratorMuse }) {
   app.get('/api/me', authMuse, async (req, res) => {
     const friendCount = await store.getFriendCount(req.muse.id)
     res.json({
@@ -82,14 +82,32 @@ export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, bu
     res.json({ reports: await store.listReports(limit) })
   })
 
-  app.put('/api/moderation/reports/:id', authModerator, async (req, res) => {
+  app.put('/api/moderation/reports/:id', authModeratorDangerous, async (req, res) => {
     const status = String(req.body?.status || '').trim()
     if (!['reviewed', 'dismissed', 'pending'].includes(status)) {
       return res.status(400).json({ error: 'A status értéke reviewed, dismissed vagy pending lehet.' })
     }
-    const report = await store.decideReport(req.params.id, status, req.moderator.id)
+    const decisionReason = cleanText(req.body?.decisionReason, 1000) || null
+    if (status !== 'pending' && !decisionReason) {
+      return res.status(400).json({ error: 'A döntés indokolása kötelező (decisionReason).' })
+    }
+    const report = await store.decideReport(req.params.id, status, req.moderator.id, decisionReason)
     if (!report) return res.status(404).json({ error: 'Jelentés nem található.' })
     res.json({ ok: true, report })
+  })
+
+  // Reporter appeal: reopens a decided report once per decision.
+  app.post('/api/reports/:id/appeal', authMuse, async (req, res) => {
+    const reason = cleanText(req.body?.reason, 1000)
+    if (!reason) return res.status(400).json({ error: 'A fellebbezés indoka kötelező (reason).' })
+    const sensitive = checkSensitiveContent(reason)
+    if (sensitive) return res.status(400).json({ error: sensitive })
+    const result = await store.appealReport(req.params.id, req.muse.id, reason)
+    if (!result.ok && result.code === 'not_found') return res.status(404).json({ error: 'Jelentés nem található.' })
+    if (!result.ok && result.code === 'not_reporter') return res.status(403).json({ error: 'Csak a bejelentő fellebbezhet.' })
+    if (!result.ok && result.code === 'not_decided') return res.status(409).json({ error: 'Erről a jelentésről még nem született döntés.' })
+    if (!result.ok) return res.status(409).json({ error: 'Ehhez a jelentéshez már folyamatban van fellebbezés.' })
+    res.json({ ok: true, report: result.report })
   })
 
   app.get('/api/moderation/audit', authModerator, async (req, res) => {

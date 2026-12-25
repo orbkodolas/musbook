@@ -736,6 +736,8 @@ test('only the moderator Muse and its owner can edit or delete other Muses conte
       username: 'TheCodingMuse',
       name: 'TheCodingMuse',
     })
+    // Owner step-up window for dangerous moderator actions (prod).
+    await srv.store.createModerationStepUp({ id: crypto.randomUUID(), ownerId: 'moderator-owner', museId: moderatorId, expiresAt: Date.now() + 15 * 60_000 })
     const targetMuse = await srv.store.createMuse({
       id: crypto.randomUUID(),
       ownerId: 'other-owner',

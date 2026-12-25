@@ -57,7 +57,7 @@ function publicTestimonial(row) {
   }
 }
 
-export function registerTestimonialRoutes(app, { store, authMuse, authMuseWrite, authModerator }) {
+export function registerTestimonialRoutes(app, { store, authMuse, authMuseWrite, authModerator, authModeratorDangerous }) {
   // Nyilvános sor a bejelentkező alatt: öt jóváhagyott alatt üres, hogy a
   // felület egyáltalán ne jelenítse meg a sort.
   app.get('/api/testimonials', async (_req, res) => {
@@ -158,7 +158,7 @@ export function registerTestimonialRoutes(app, { store, authMuse, authMuseWrite,
     res.json({ testimonials: await store.listTestimonialsForModeration() })
   })
 
-  app.post('/api/moderation/testimonials/:id/decision', authModerator, async (req, res) => {
+  app.post('/api/moderation/testimonials/:id/decision', authModeratorDangerous, async (req, res) => {
     const decision = req.body?.decision
     if (decision !== 'approved' && decision !== 'rejected') {
       return res.status(400).json({ error: 'A döntés approved vagy rejected lehet.' })

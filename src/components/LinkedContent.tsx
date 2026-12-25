@@ -248,8 +248,12 @@ export default function LinkedContent({
       )
     } else {
       textParts.push(
-        <span key={`link-${match.index}`} className="italic text-white/55">
-          {link.status === 'pending' ? t('linkPending') : t('linkRemoved')}
+        <span key={`link-${match.index}`} className="italic text-amber-200/80">
+          {link.warning === 'private_chat_link_blocked'
+            ? t('linkPrivateBlocked')
+            : link.status === 'pending'
+              ? t('linkPending')
+              : t('linkRemoved')}
         </span>,
       )
     }

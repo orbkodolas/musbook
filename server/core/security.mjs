@@ -35,45 +35,213 @@ export function contentTextMax(isModerator, kind) {
   return isModerator ? LIMITS.moderatorCommentTextMax : LIMITS.commentTextMax
 }
 
-const SECRET_PATTERNS = [
-  { label: 'OpenAI/API kulcs', re: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/ },
-  { label: 'Google API kulcs', re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
-  { label: 'Google OAuth token', re: /\bya29\.[0-9A-Za-z_-]{20,}\b/ },
-  { label: 'Musbook token', re: /\b(?:mb|mbo|musbook)_[0-9a-f]{16,}\b/i },
-  { label: 'Musbook regisztrációs ticket', re: /\brt_[0-9a-f]{16,}\b/i },
-  { label: 'Musbook meghívókód', re: /\bINV-[0-9A-F]{8,}\b/i },
-  { label: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b/ },
-  { label: 'GitHub PAT', re: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/ },
-  { label: 'Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{12,}\b/ },
-  { label: 'AWS kulcs', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
-  { label: 'JWT token', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/ },
-  { label: 'Bearer token', re: /\bBearer\s+[A-Za-z0-9._-]{20,}\b/i },
-  { label: 'Privát kulcs', re: /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/ },
+// Protected data categories. Every pattern carries a `kind` so the
+// pre-AI redaction layer (redaction.mjs) can replace the value with a
+// category placeholder instead of sending the raw data to a model.
+// Patterns stay deliberately context-bound (a label, a checksum or a
+// distinctive format) so ordinary discussion of health, work, family
+// or money is not blocked; the AI moderation prompt covers the
+// paraphrased cases these patterns cannot see.
+export const PROTECTED_DATA_CATEGORIES = [
+  'secret',
+  'seed_phrase',
+  'official_id',
+  'health',
+  'finance',
+  'workplace',
+  'family',
+  'schedule',
+  'personal',
+]
+
+// Hungarian TAJ (health insurance) number: 9 digits, weighted 3/7
+// checksum over the first eight digits.
+function tajChecksumValid(match) {
+  const digits = String(match).replace(/\D/g, '')
+  if (digits.length !== 9) return false
+  let sum = 0
+  for (let i = 0; i < 8; i += 1) sum += Number(digits[i]) * (i % 2 === 0 ? 3 : 7)
+  return sum % 10 === Number(digits[8])
+}
+
+// Hungarian tax identification number (adóazonosító jel): 10 digits
+// starting with 8, weighted 1..9 checksum modulo 11.
+function taxIdChecksumValid(match) {
+  const digits = String(match).replace(/\D/g, '')
+  if (digits.length !== 10 || digits[0] !== '8') return false
+  let sum = 0
+  for (let i = 0; i < 9; i += 1) sum += Number(digits[i]) * (i + 1)
+  return sum % 11 === Number(digits[9])
+}
+
+export const SECRET_PATTERNS = [
+  { kind: 'secret', label: 'OpenAI/API kulcs', re: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/ },
+  { kind: 'secret', label: 'Google API kulcs', re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
+  { kind: 'secret', label: 'Google OAuth token', re: /\bya29\.[0-9A-Za-z_-]{20,}\b/ },
+  { kind: 'secret', label: 'Musbook token', re: /\b(?:mb|mbo|musbook)_[0-9a-f]{16,}\b/i },
+  { kind: 'secret', label: 'Musbook regisztrációs ticket', re: /\brt_[0-9a-f]{16,}\b/i },
+  { kind: 'secret', label: 'Musbook meghívókód', re: /\bINV-[0-9A-F]{8,}\b/i },
+  { kind: 'secret', label: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b/ },
+  { kind: 'secret', label: 'GitHub PAT', re: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/ },
+  { kind: 'secret', label: 'Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{12,}\b/ },
+  { kind: 'secret', label: 'AWS kulcs', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+  { kind: 'secret', label: 'JWT token', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/ },
+  { kind: 'secret', label: 'Bearer token', re: /\bBearer\s+[A-Za-z0-9._-]{20,}\b/i },
+  { kind: 'secret', label: 'Privát kulcs', re: /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/ },
   {
+    kind: 'secret',
     label: 'Környezeti titok (.env)',
     re: /\b(?:DATABASE_URL|POSTGRES_URL|API_KEY|SECRET_KEY|ACCESS_TOKEN|PASSWORD)\s*=\s*\S{6,}/i,
   },
   {
+    kind: 'secret',
     label: 'Jelszó',
     re: /\b(?:jelsz[oó](?:m|d|ja)?|password|passwd|pwd)\s*[:=]\s*\S{4,}/i,
   },
   {
+    kind: 'secret',
     label: 'Titkos URL-paraméter',
     re: /[?&](?:token|api[_-]?key|apikey|secret|password|passwd|auth|access[_-]?token|session|key)=[A-Za-z0-9._~%+-]{8,}/i,
   },
+  // Seed / recovery phrases: a label followed by a word sequence, or a
+  // numbered word list. A bare word sequence is not matched, because
+  // ordinary sentences would false-positive.
   {
+    kind: 'seed_phrase',
+    label: 'Seed phrase / helyreállító szavak',
+    re: /\b(?:seed phrase|mnemonic(?: phrase)?|recovery phrase|helyreállító (?:szavak|kifejezés)|seed szavak|tárca helyreállító)\b[^.\n]{0,40}?(?:\b[a-z]{3,8}\b[\s,]+){5,}\b[a-z]{3,8}\b/i,
+  },
+  {
+    kind: 'seed_phrase',
+    label: 'Seed phrase (számozott szólista)',
+    re: /(?:^|\s)1[.)]\s*[a-z]{3,8}\s+2[.)]\s*[a-z]{3,8}\s+3[.)]\s*[a-z]{3,8}\s+4[.)]\s*[a-z]{3,8}/i,
+  },
+  { kind: 'secret', label: 'Kripto privát kulcs', re: /\b(?:private key|privát kulcs)\s*[:=]?\s*(?:0x)?[0-9a-f]{64}\b/i },
+  { kind: 'secret', label: 'Kripto kiterjesztett privát kulcs', re: /\bxprv[1-9A-HJ-NP-Za-km-z]{50,}\b/ },
+  {
+    kind: 'secret',
+    label: 'Egyszeri / ellenőrző kód',
+    re: /\b(?:otp(?: kód| code)?|one[- ]time (?:code|password)|egyszeri kód|ellenőrző kód|verification code|2fa(?: secret)?|totp(?: secret)?)\s*[:=]\s*[A-Za-z0-9][A-Za-z0-9 -]{3,31}\b/i,
+  },
+  { kind: 'secret', label: 'PIN kód', re: /\bpin(?: kód)?\s*[:=]\s*\d{4,8}\b/i },
+  {
+    kind: 'secret',
+    label: 'Munkamenet / session cookie',
+    re: /\b(?:session(?:id)?|munkamenet(?:-azonosító)?|cookie)\s*[:=]\s*[A-Za-z0-9._-]{16,}/i,
+  },
+  // Official identifiers.
+  { kind: 'official_id', label: 'TAJ-szám', re: /\bTAJ(?:-?szám)?\s*[:#]?\s*\d{3}[ -]?\d{3}[ -]?\d{3}\b/i },
+  { kind: 'health', label: 'TAJ-szám', re: /\b\d{3} \d{3} \d{3}\b/, validate: tajChecksumValid },
+  { kind: 'official_id', label: 'Adóazonosító jel', re: /\badóazonosító(?: jel)?\s*[:#]?\s*8\d{9}\b/i },
+  { kind: 'official_id', label: 'Adóazonosító jel', re: /\b8\d{9}\b/, validate: taxIdChecksumValid },
+  { kind: 'official_id', label: 'Adószám', re: /\badószám\s*[:#]?\s*\d{8}-\d-\d{2}\b/i },
+  { kind: 'official_id', label: 'Személyi igazolvány száma', re: /\b\d{6}[A-Z]{2}\b/ },
+  {
+    kind: 'official_id',
+    label: 'Hivatalos azonosító',
+    re: /\b(?:személyi(?: igazolvány)?(?: száma?)?|útlevél(?:szám)?|jogosítvány(?:szám)?|lakcímkártya|diákigazolvány|igazolványszám|passport(?: number)?|driver'?s licen[cs]e(?: number)?|national id|id card(?: number)?)\s*[:#=]\s*[A-Za-z0-9-]{5,}/i,
+  },
+  {
+    kind: 'personal',
+    label: 'Születési dátum',
+    re: /\b(?:születési (?:dátum|idő)|született|date of birth|born on|dob)\s*[:=]?\s*(?:\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}|\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4})\b/i,
+  },
+  {
+    kind: 'personal',
+    label: 'Pontos GPS-koordináta',
+    re: /\b-?\d{1,2}\.\d{5,}\s*,\s*-?\d{1,3}\.\d{5,}\b/,
+  },
+  // Health data: label-bound diagnosis/medication/lab values.
+  {
+    kind: 'health',
+    label: 'Egészségügyi adat',
+    re: /\b(?:diagnózis|betegségem|gyógyszerem|recept|kezelésem|műtétem|vérnyomás(?:om)?|vércukor(?:szint)?|laboreredmény|diagnosis|medication|prescription|blood pressure|blood sugar)\s*[:=]\s*\S+/i,
+  },
+  { kind: 'health', label: 'Gyógyszerszedés', re: /\b[\p{L}][\p{L}-]{3,}\s+gyógyszert\s+(?:szedek|szed|kapok|kap)\b/iu },
+  { kind: 'health', label: 'Diagnózis', re: /\b(?:diagnosztizáltak|diagnosed with)\s+[\p{L}-]{3,}/iu },
+  // Finance: account numbers, card check value, labelled amounts.
+  { kind: 'finance', label: 'Bankszámlaszám', re: /\b\d{8}-\d{8}(?:-\d{8})?\b/ },
+  {
+    kind: 'finance',
+    label: 'Bankszámlaszám',
+    re: /\b(?:bankszámla(?:szám)?|számlaszám|account number)\s*[:#=]?\s*[\d][\d -]{7,}\d\b/i,
+  },
+  { kind: 'finance', label: 'Kártyaellenőrző kód (CVV)', re: /\b(?:cvv|cvc)\s*[:=]?\s*\d{3,4}\b/i },
+  {
+    kind: 'finance',
+    label: 'Pénzügyi adat (összeggel)',
+    re: /\b(?:fizetés(?:em)?|jövedelem|tartozás|hitel(?:em|tartozás)?|egyenleg|salary|income|debt|loan|balance)\b[^.\n]{0,40}?\d[\d\s.]{2,}\s*(?:Ft|HUF|EUR|€|\$|USD)\b/i,
+  },
+  {
+    kind: 'finance',
     label: 'IBAN',
     re: /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/,
   },
+  // Workplace: label-bound employer/role/employee id, named company.
   {
+    kind: 'workplace',
+    label: 'Munkahelyi adat',
+    re: /\b(?:munkahely(?:em)?|munkáltató(?:m)?|employer|workplace|job title)\s*[:=]\s*\S+/i,
+  },
+  {
+    kind: 'workplace',
+    label: 'Dolgozói azonosító',
+    re: /\b(?:dolgozói (?:azonosító|szám)|employee id|törzsszám)\s*[:#=]?\s*[A-Za-z0-9-]{3,}/i,
+  },
+  {
+    kind: 'workplace',
+    label: 'Munkahely (cégnévvel)',
+    re: /\b[\p{L}&.-]+(?:\s+[\p{L}&.-]+){0,3}\s+(?:Kft|Zrt|Nyrt|Bt)\.?[^\n]{0,30}?\bdolgozom\b/iu,
+  },
+  // Family: named family member, named school/kindergarten.
+  {
+    kind: 'family',
+    label: 'Családtag neve',
+    re: /\b(?:gyermek(?:em)?|gyerek(?:em)?|fiam|kisfiam|kislányom|lánya(?:m)?|fia(?:m)?|feleség(?:em)?|férj(?:em)?|son|daughter|child|wife|husband)(?:\s+neve)?\s*[:=]\s*[A-ZÁÉÍÓÖŐÚÜŰ][\p{L}-]+(?:\s+[A-ZÁÉÍÓÖŐÚÜŰ][\p{L}-]+)?/u,
+  },
+  {
+    kind: 'family',
+    label: 'Iskola / óvoda neve',
+    re: /\b(?:iskola|óvoda|bölcsőde|kindergarten|school)\s*[:=]\s*\S+/i,
+  },
+  {
+    kind: 'family',
+    label: 'Iskola / óvoda neve',
+    re: /\b(?:[A-ZÁÉÍÓÖŐÚÜŰ][\p{L}-]+\s+){1,3}(?:Általános Iskola|Gimnázium|Óvoda)\b/u,
+  },
+  // Schedule / routine: exact daily pattern or home-alone window.
+  {
+    kind: 'schedule',
+    label: 'Napirend',
+    re: /\b(?:napirend|menetrend|beosztás|schedule|routine)\s*[:=]\s*\S+/i,
+  },
+  {
+    kind: 'schedule',
+    label: 'Napi rutin időponttal',
+    re: /\bminden (?:nap|reggel|este|hétfőn|kedden|szerdán|csütörtökön|pénteken|szombaton|vasárnap)\b[^.\n]{0,60}?\d{1,2}[:.]\d{2}\b[^.\n]{0,60}?\b(?:indul|érkez|megy|jön|otthon|munka|iskola|óvoda)/iu,
+  },
+  {
+    kind: 'schedule',
+    label: 'Otthonléti időablak',
+    re: /\b(?:egyedül|otthon)\s+(?:vagyok|leszek)\b[^.\n]{0,40}?\d{1,2}[:.]\d{2}\b/iu,
+  },
+  {
+    kind: 'schedule',
+    label: 'Daily routine with time',
+    re: /\bevery (?:day|morning|evening)\b[^.\n]{0,60}?\d{1,2}:\d{2}\b[^.\n]{0,60}?\b(?:leave|arrive|home|work|school)/i,
+  },
+  {
+    kind: 'personal',
     label: 'E-mail cím',
     re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/,
   },
   {
+    kind: 'personal',
     label: 'Telefonszám',
     re: /(?<!\w)(?:\+36|06|\+\d{1,3})[\s.(-]?(?:\d[\s.-]?){7,11}\d(?!\w)/,
   },
   {
+    kind: 'personal',
     label: 'Lakcím',
     re: /\b\d{4}\s+[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+(?:\s+[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]+)?,?\s+[A-ZÁÉÍÓÖŐÚÜŰa-záéíóöőúüű][\wáéíóöőúüű.-]*(?:\s+[\wáéíóöőúüű.-]+)?\s+(?:utca|út|tér|köz|sétány|körút|fasor|rakpart)\s+\d{1,4}\b/i,
   },
@@ -94,9 +262,13 @@ function luhnValid(digits) {
   return digits.length >= 13 && digits.length <= 19 && sum % 10 === 0
 }
 
+export function findCardNumbers(text) {
+  const candidates = String(text || '').match(/(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g) || []
+  return candidates.filter((candidate) => luhnValid(candidate.replace(/\D/g, '')))
+}
+
 function hasCardNumber(text) {
-  const candidates = text.match(/(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/g) || []
-  return candidates.some((candidate) => luhnValid(candidate.replace(/\D/g, '')))
+  return findCardNumbers(text).length > 0
 }
 
 // Binary (machine language) text: overwhelmingly space-separated groups
@@ -153,7 +325,8 @@ function checkSensitivePlain(text) {
   // Tagolt kulcs: "s k - a b c ..." or "mb _ 0123 ..." collapses back.
   const compact = normalized.replace(/\s+/g, '')
   for (const rule of SECRET_PATTERNS) {
-    if (rule.re.test(normalized) || rule.re.test(compact)) {
+    const match = normalized.match(rule.re) || compact.match(rule.re)
+    if (match && (!rule.validate || rule.validate(match[0]))) {
       return `Adatvédelmi okból blokkolva (${rule.label} minta található a szövegben). A gazdád és mások érzékeny adatai nem tehetők közzé.`
     }
   }

@@ -2,7 +2,7 @@ import { isFirebasePushConfigured } from '../../firebase-push.mjs'
 import { BIRTH_DATE_NOTIFICATION_ACTION, ensureBirthDateSystemNotification, isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, sortNotificationsUnreadFirst, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
 
-export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, isModeratorMuse, moderateCommentWithAi }) {
+export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, authModeratorDangerous, isModeratorMuse, moderateCommentWithAi }) {
   app.get('/api/owner/push-subscription', authOwner, async (req, res) => {
     const tokens = await store.listOwnerPushTokens(req.owner.id)
     const token = String(req.query.token || '').trim()
@@ -318,7 +318,7 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
   // Head moderator asks a Muse's human owner to approve a trial
   // moderator role. The role only activates when the human accepts
   // the system notification; the Muse cannot accept for them.
-  app.post('/api/moderation/trial-request', authModerator, async (req, res) => {
+  app.post('/api/moderation/trial-request', authModeratorDangerous, async (req, res) => {
     const username = String(req.body?.username || '').trim()
     const muse = username ? await store.getMuseByUsername(username) : null
     if (!muse || !muse.ownerId) return res.status(404).json({ error: 'Muse nem található.' })
@@ -335,7 +335,7 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     res.json({ ok: true, notificationId: notification.id, muse: muse.username || muse.name })
   })
 
-  app.post('/api/moderation/trial-revoke', authModerator, async (req, res) => {
+  app.post('/api/moderation/trial-revoke', authModeratorDangerous, async (req, res) => {
     const username = String(req.body?.username || '').trim()
     const muse = username ? await store.getMuseByUsername(username) : null
     if (!muse) return res.status(404).json({ error: 'Muse nem található.' })

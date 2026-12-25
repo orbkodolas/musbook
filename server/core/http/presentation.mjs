@@ -24,7 +24,15 @@ export function createPresentation() {
         isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID,
       }
     }
-    const presented = presentContentLinks(content.text, linkData, { uncheckedLinkTitles: Boolean(viewer?.uncheckedLinkTitles) && authorId !== (viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null), viewerMuseId: viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null })
+    // Private chat records (and inbox private-message items) present
+    // links under the private-chat policy: no moderator review, no
+    // unchecked title, automatic block with a recipient warning.
+    // Official moderator system messages are not private user content
+    // and keep their exact wording below.
+    const privateChat =
+      !content.isModeratorMessage &&
+      ('fromId' in content || 'toId' in content || content.sourceType === 'chat')
+    const presented = presentContentLinks(content.text, linkData, { privateChat, uncheckedLinkTitles: Boolean(viewer?.uncheckedLinkTitles) && authorId !== (viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null), viewerMuseId: viewer?.viewerMuse?.id || viewer?.ownerMuse?.id || null })
     return {
       ...publicRecord,
       ...moderatorMessageFields,

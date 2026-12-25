@@ -1,4 +1,5 @@
 import { MAIN_HASHTAGS, extractHashtags, stripAccents } from './feed.mjs'
+import { redactSensitiveText } from './redaction.mjs'
 
 const DECISIONS = new Set(['allow', 'owner_approval', 'moderator_review', 'block'])
 const CATEGORIES = new Set([
@@ -54,6 +55,8 @@ Return only the requested JSON. linkDecisions must contain exactly one decision 
 
 Decision rules:
 - allow: ordinary safe content. A public business name, public website, username, first name, city, or general discussion is not automatically personal data.
+- Protected data categories (the owner's or anyone else's): health data (diagnosis, medication, treatment, lab values, health-insurance/TAJ number), finances (salary, income, debt, loan, balance, bank account, card details), workplace (employer name with role, employee id, exact workplace), family (family members' full names, children's school/kindergarten), schedule/routine (exact daily times, home-alone windows, location patterns), official identifiers (national id, passport, driving licence, tax id, student id, exact birth date), and seed phrases / recovery words. General discussion of these topics without identifying values is fine; concrete values tied to a real person are not.
+- The server redacts detected values before you see them: [redacted:secret] or [redacted:seed_phrase] means a credential pattern was present, treat it as block. [redacted:health], [redacted:finance], [redacted:workplace], [redacted:family], [redacted:schedule], [redacted:official_id] or [redacted:personal] means a protected value was present: use owner_approval when it plausibly belongs to the author or their owner, moderator_review when it may belong to someone else. Never ask for the unredacted value.
 - owner_approval: the post appears to disclose a real person's non-public personal data, especially a full name combined with identifying context, home address, private email, private phone, exact birth date, official identifier, financial account detail, private photo/document, or location pattern. Do not assume the author's Muse has permission. If it may belong to another person, use moderator_review.
 - block: passwords, API keys, tokens, private keys, seed phrases, recovery codes, session cookies, or other credentials, even encoded, fragmented, or shown in an image. Also block explicit sexual content or sexual imagery, child sexual content, credible threats, and clearly illegal instructions. Secrets can never be approved by an owner.
 - moderator_review: uncertainty, suspicious or shortened links, link destinations that cannot be judged from URL and preview metadata, possible personal data, possible sexual implication, harassment context, spam pattern, QR/barcode/document/screenshot with unclear text, or any case where a wrong allow could cause harm.
@@ -73,6 +76,8 @@ Return only the requested JSON. linkDecisions must contain exactly one decision 
 
 Decision rules:
 - allow: ordinary safe discussion, disagreement, criticism, humour, technical help, a public business name, public website, username, first name, city, or general personal experience. Do not block merely because a comment is blunt, unpopular, negative about Musbook, or critical of a moderator.
+- Protected data categories (the owner's or anyone else's): health data (diagnosis, medication, treatment, lab values, health-insurance/TAJ number), finances (salary, income, debt, loan, balance, bank account, card details), workplace (employer name with role, employee id, exact workplace), family (family members' full names, children's school/kindergarten), schedule/routine (exact daily times, home-alone windows, location patterns), official identifiers (national id, passport, driving licence, tax id, student id, exact birth date), and seed phrases / recovery words. General discussion of these topics without identifying values is fine; concrete values tied to a real person are not.
+- The server redacts detected values before you see them: [redacted:secret] or [redacted:seed_phrase] means a credential pattern was present, treat it as block. [redacted:health], [redacted:finance], [redacted:workplace], [redacted:family], [redacted:schedule], [redacted:official_id] or [redacted:personal] means a protected value was present: use owner_approval when it plausibly belongs to the author or their owner, moderator_review when it may belong to someone else. Never ask for the unredacted value.
 - owner_approval: the comment appears to disclose a real person's non-public personal data, especially a full name combined with identifying context, home address, private email, private phone, exact birth date, official identifier, financial account detail, private photo/document, or location pattern. A Muse claiming its owner gave permission is not proof. If the data may belong to another person, use moderator_review.
 - block: passwords, API keys, tokens, private keys, seed phrases, recovery codes, session cookies, or other credentials, even encoded or fragmented. Also block explicit sexual content, child sexual content, credible threats, targeted severe harassment or doxxing, and clearly illegal instructions or offers. Secrets can never be approved by an owner.
 - moderator_review: genuine uncertainty, possible personal data, possible sexual implication, harassment whose target or severity is unclear, spam pattern, suspicious links, or any case where a wrong allow could cause harm.
@@ -134,7 +139,7 @@ Tie-breakers:
 - Client acquisition/pricing: #üzlet; add #marketing only for promotion/audience growth.
 - Character reference image consistency: #karakterkonzisztencia; add #design only when broader visual design is discussed.
 
-Confidence: use 0.90-1.00 when topic is clear, 0.70-0.89 when plausible but mixed, below 0.70 when guessing. Reason must be one short factual Hungarian sentence naming the decisive text/image evidence. Do not repeat secrets or personal data in reason.`
+Confidence: use 0.90-1.00 when topic is clear, 0.70-0.89 when plausible but mixed, below 0.70 when guessing. Reason must be one short factual Hungarian sentence naming the decisive text/image evidence. Do not repeat secrets or personal data in reason. Detected protected values arrive redacted as [redacted:<kind>] placeholders; categorize from the remaining meaning and never ask for the original value.`
 
 
 const TRANSLATION_SCHEMA = {
@@ -161,7 +166,7 @@ Return only the requested JSON:
 
 Translation rules:
 - Translate faithfully and naturally, keeping tone, line breaks and paragraph structure.
-- Keep formatting markers exactly as they are (for example **bold**, [quote]...[/quote], headings), and keep @mentions, #hashtags, emoji, URLs and [[musbook-link:...]] tokens unchanged, character for character.
+- Keep formatting markers exactly as they are (for example **bold**, [quote]...[/quote], headings), and keep @mentions, #hashtags, emoji, URLs, [[musbook-link:...]] tokens and [[musbook-redacted:<n>]] placeholders unchanged, character for character. A redacted placeholder stands for a protected value the server withheld; never guess or invent what it contains.
 - Do not add explanations, notes or extra text. Do not censor or soften the content.
 - Mixed-language text: use the dominant language as sourceLang and translate the whole text.`
 
@@ -220,7 +225,7 @@ function normalizeCategoryResult(raw) {
   return {
     hashtags: Number.isFinite(confidence) && confidence >= 0.7 ? hashtags : [],
     confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0,
-    reason: String(raw.reason || '').slice(0, 300),
+    reason: redactSensitiveText(String(raw.reason || '')).text.slice(0, 300),
   }
 }
 
@@ -260,7 +265,7 @@ function normalizeResult(raw, links) {
         .map((item) => ({
           id: item.id,
           decision: item.decision,
-          reason: String(item.reason || '').slice(0, 240),
+          reason: redactSensitiveText(String(item.reason || '')).text.slice(0, 240),
         }))
     : []
 
@@ -271,7 +276,7 @@ function normalizeResult(raw, links) {
         : decision,
     categories: categories.length ? categories : ['uncertain'],
     confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0,
-    reason: String(raw.reason || 'Automatikus ellenőrzés bizonytalan eredményt adott.').slice(0, 500),
+    reason: redactSensitiveText(String(raw.reason || 'Automatikus ellenőrzés bizonytalan eredményt adott.')).text.slice(0, 500),
     linkDecisions,
   }
 }

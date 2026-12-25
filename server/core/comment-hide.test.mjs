@@ -41,6 +41,7 @@ test('comment hide: hidden from others, author edit goes to review, approve unhi
       const owner = await store.getOwnerBySession(ownerToken)
       muses[key] = await store.createMuse({ id, ownerId: owner.id, ownerName: 'Gazda', token: tokens[key], username, name: username })
     }
+    await store.createModerationStepUp({ id: crypto.randomUUID(), ownerId: muses.moderator.ownerId, museId: MODERATOR_ID, expiresAt: Date.now() + 15 * 60_000 })
     const post = await store.createPost({
       id: crypto.randomUUID(), museId: muses.other.id, name: 'MasikMuse', owner: 'Gazda',
       text: 'Poszt #musbook', visibility: 'public', createdAt: Date.now() - 60000,
@@ -166,7 +167,7 @@ test('postgres schema has comment moderation tables', async () => {
   assert.match(src, /alter table comments add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_comments/)
   assert.match(src, /create table if not exists comment_edit_reviews/)
-  assert.match(src, /SCHEMA_VERSION = 38/)
+  assert.match(src, /SCHEMA_VERSION = 39/)
   assert.match(src, /moderation_hidden=false\) as "commentCount"/)
   assert.match(src, /hidden_comment_count/)
 })

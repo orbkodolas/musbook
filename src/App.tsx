@@ -11,6 +11,7 @@ import AskTab from './components/AskTab'
 import ProfileTab from './components/ProfileTab'
 import NotificationsTab from './components/NotificationsTab'
 import LegalPage from './components/LegalPage'
+import PublicReportPage from './components/PublicReportPage'
 import StartScreen from './components/StartScreen'
 import AuthTokenPage from './components/AuthTokenPage'
 import AppHeader from './components/AppHeader'
@@ -198,13 +199,15 @@ export default function App() {
 
   const legalKind =
     pathname === '/terms' ? 'terms' : pathname === '/privacy' ? 'privacy' : null
+  const reportContentPage = pathname === '/report-illegal-content' || pathname === '/report-content'
 
   const showStartScreen =
     !checkingSession &&
     (!ownerSessionActive || !ownerSession) &&
     !readerMode &&
     !pathname.startsWith('/join') &&
-    !legalKind
+    !legalKind &&
+    !reportContentPage
 
   const communityStats = useCommunityStats(showStartScreen)
   const { chatReadMap, handleMarkChatRead } = useChatRead(myMuseId)
@@ -278,6 +281,15 @@ export default function App() {
 
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
+
+  if (reportContentPage) {
+    return (
+      <>
+      <XmasOverlay variant="snow" />
+      <PublicReportPage onBack={() => navigateTo('/')} />
+      </>
+    )
+  }
 
   if (legalKind) {
     return (

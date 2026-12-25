@@ -1,5 +1,5 @@
 import { hasMention } from '../../mentions.mjs'
-import { scanContentLinks } from '../../link-safety.mjs'
+import { scanContentLinks, scanPrivateChatLinks } from '../../link-safety.mjs'
 
 export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFor, chatImageUrlFor}) {
   const repository = {
@@ -223,7 +223,7 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
           postId: null,
           parentId: chat.parentId || null,
           text: chat.text || null,
-          linkData: Array.isArray(chat.linkData) ? chat.linkData : scanContentLinks(chat.text),
+          linkData: Array.isArray(chat.linkData) ? chat.linkData : (chat.isModeratorMessage ? scanContentLinks(chat.text) : scanPrivateChatLinks(chat.text)),
           imageUrl: chatImageUrlFor(chat),
           moderationHidden: false,
           isModeratorMessage: Boolean(chat.isModeratorMessage),

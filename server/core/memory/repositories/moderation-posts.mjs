@@ -3,7 +3,7 @@ import { scanContentLinks } from '../../link-safety.mjs'
 
 export function createMemoryModerationPostsRepository({state, save, nextFeedSeq, markPostsSeen, chatRow, chatImageUrlFor, postEditReviewView}) {
   const repository = {
-    async hidePostForModeration({ postId, moderatorId, moderatorLabel, chat = null }) {
+    async hidePostForModeration({ postId, moderatorId, moderatorLabel, reason = null, chat = null }) {
       const post = state.posts.find((item) => item.id === postId)
       if (!post) return { ok: false, code: 'not_found' }
       const now = Date.now()
@@ -14,6 +14,7 @@ export function createMemoryModerationPostsRepository({state, save, nextFeedSeq,
         hidden.moderatorId = moderatorId || null
         hidden.moderatorLabel = moderatorLabel || null
         hidden.originalText = post.text || ''
+        hidden.reason = reason || null
         hidden.hiddenAt = now
         hidden.status = 'hidden'
       } else {
@@ -22,6 +23,7 @@ export function createMemoryModerationPostsRepository({state, save, nextFeedSeq,
           moderatorId: moderatorId || null,
           moderatorLabel: moderatorLabel || null,
           originalText: post.text || '',
+          reason: reason || null,
           hiddenAt: now,
           status: 'hidden',
         }

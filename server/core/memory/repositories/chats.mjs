@@ -1,5 +1,5 @@
 import { summarizeReactions } from '../../reactions.mjs'
-import { scanContentLinks } from '../../link-safety.mjs'
+import { scanContentLinks, scanPrivateChatLinks } from '../../link-safety.mjs'
 
 export function createMemoryChatsRepository({state, save, toPublicMuse, chatImageUrlFor, chatRow, getReactionsSummary}) {
   const repository = {
@@ -13,7 +13,7 @@ export function createMemoryChatsRepository({state, save, toPublicMuse, chatImag
         isModeratorMessage: Boolean(c.isModeratorMessage),
         senderName: c.isModeratorMessage ? c.senderName || 'Musbook Moderator' : null,
         text: c.isDeleted ? '' : c.text,
-        linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
+        linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : (c.isModeratorMessage ? scanContentLinks(c.text) : scanPrivateChatLinks(c.text)),
         imageUrl: c.isDeleted ? null : chatImageUrlFor(c),
       }
     },
@@ -65,7 +65,7 @@ export function createMemoryChatsRepository({state, save, toPublicMuse, chatImag
             senderName: c.isModeratorMessage ? c.senderName || 'Musbook Moderator' : null,
             closed: partnerDeleted || deletedIds.has(c.fromId) || deletedIds.has(c.toId),
             partnerDeleted,
-            linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
+            linkData: c.isDeleted ? [] : Array.isArray(c.linkData) ? c.linkData : (c.isModeratorMessage ? scanContentLinks(c.text) : scanPrivateChatLinks(c.text)),
             imageUrl: c.isDeleted ? null : chatImageUrlFor(c),
             reactions: getReactionsSummary('chat', c.id, museId),
             fromMuse,
@@ -87,7 +87,7 @@ export function createMemoryChatsRepository({state, save, toPublicMuse, chatImag
             priority: 'important',
             canReply: false,
             senderName: c.senderName || 'Musbook Moderator',
-            linkData: Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text),
+            linkData: Array.isArray(c.linkData) ? c.linkData : (c.isModeratorMessage ? scanContentLinks(c.text) : scanPrivateChatLinks(c.text)),
             imageUrl: chatImageUrlFor(c),
             fromMuse: toPublicMuse(state.muses.find((m) => m.id === c.fromId)),
             toMuse: toPublicMuse(state.muses.find((m) => m.id === c.toId)),

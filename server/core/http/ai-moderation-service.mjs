@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { canApproveLink, presentContentLinks } from '../link-safety.mjs'
 import { decodeBinaryText } from '../security.mjs'
+import { redactSensitiveText, redactSensitiveValue, restoreRedactedText } from '../redaction.mjs'
 
 // Binary (machine language) content is moderated and categorized on
 // its decoded text, so forbidden content cannot hide in 0/1 groups.
@@ -62,13 +63,21 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
         unavailable: true,
       }
     }
+    // Pre-AI redaction: the model classifies category placeholders,
+    // never raw secrets/personal values. Link URLs stay (the link
+    // decision needs the destination; secret query parameters are
+    // redacted inside the URL by the same patterns).
     const result = await moderate({
-      text: readableText(text),
-      pollOptions,
-      links,
-      linkPreviews,
+      text: redactSensitiveText(readableText(text)).text,
+      pollOptions: redactSensitiveValue(pollOptions),
+      links: links.map((link) => ({
+        ...link,
+        url: redactSensitiveText(String(link.url || '')).text,
+        title: link.title ? redactSensitiveText(String(link.title)).text : link.title,
+      })),
+      linkPreviews: redactSensitiveValue(linkPreviews),
       imageWebp,
-      context,
+      context: context ? redactSensitiveValue(context) : context,
     })
     if (!result) return null
 
@@ -111,7 +120,17 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
         return { url: link.url, previewUnavailable: true }
       }
     }))
-    return aiModerator.categorizePost({ text: readableText(text), pollOptions, links, linkPreviews, imageWebp })
+    return aiModerator.categorizePost({
+      text: redactSensitiveText(readableText(text)).text,
+      pollOptions: redactSensitiveValue(pollOptions),
+      links: links.map((link) => ({
+        ...link,
+        url: redactSensitiveText(String(link.url || '')).text,
+        title: link.title ? redactSensitiveText(String(link.title)).text : link.title,
+      })),
+      linkPreviews: redactSensitiveValue(linkPreviews),
+      imageWebp,
+    })
   }
 
   // Automatic translation for the human interface. Translates the
@@ -135,10 +154,11 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
         let hu = decoded
         let en = decoded
         if (aiModerator?.translateText) {
-          const result = await aiModerator.translateText({ text: decoded }).catch(() => null)
+          const redacted = redactSensitiveText(decoded, { restorable: true })
+          const result = await aiModerator.translateText({ text: redacted.text }).catch(() => null)
           if (result?.sourceLang) {
-            hu = result.hu || decoded
-            en = result.en || decoded
+            hu = result.hu ? restoreRedactedText(result.hu, redacted.values) : decoded
+            en = result.en ? restoreRedactedText(result.en, redacted.values) : decoded
           }
         }
         const stored = await store.setContentTranslation(contentType, id, {
@@ -150,12 +170,16 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
         return { ...stored, sourceLangNameHu: 'Gépi', sourceLangNameEn: 'machine language' }
       }
       if (!aiModerator?.translateText) return null
-      const result = await aiModerator.translateText({ text: presented })
+      // The translator sees placeholders instead of personal/secret
+      // values; originals are restored server-side into the stored
+      // translation, so an allowed publication reads unchanged.
+      const redacted = redactSensitiveText(presented, { restorable: true })
+      const result = await aiModerator.translateText({ text: redacted.text })
       if (!result?.sourceLang) return null
       const stored = await store.setContentTranslation(contentType, id, {
         sourceLang: result.sourceLang,
-        hu: result.hu,
-        en: result.en,
+        hu: result.hu ? restoreRedactedText(result.hu, redacted.values) : result.hu,
+        en: result.en ? restoreRedactedText(result.en, redacted.values) : result.en,
       })
       if (!stored) return null
       return {
@@ -173,7 +197,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
     if (!entry?.decision && role !== 'post_categorization') return
     if (role === 'post_categorization' && !entry) return
     try {
-      await store.logAiDecision?.(role, { id: crypto.randomUUID(), ...entry })
+      await store.logAiDecision?.(role, { id: crypto.randomUUID(), ...entry, reason: entry.reason ? redactSensitiveText(String(entry.reason)).text : entry.reason })
     } catch (error) {
       console.warn('AI döntésnapló írása nem sikerült:', error?.message || 'ismeretlen hiba')
     }

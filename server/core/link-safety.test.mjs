@@ -153,7 +153,7 @@ test('links are gated by exact HTTPS hosts and pending URLs stay out of public A
   }
 })
 
-test('link moderation covers post, comment, chat, edits, API help, and an append-only audit', async () => {
+test('link moderation covers post and comment, private chat links are auto-blocked and never queued, edits, API help, and an append-only audit', async () => {
   const previousAllowlist = process.env.MUSBOOK_SAFE_LINK_HOSTS
   process.env.MUSBOOK_SAFE_LINK_HOSTS = 'safe.example'
   const server = await startServer()
@@ -162,6 +162,8 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     const author = await seedMuse(server.store, 'LinkAuthor')
     const recipient = await seedMuse(server.store, 'LinkRecipient')
     const moderator = await seedMuse(server.store, 'TheCodingMuse', { id: MODERATOR_MUSE_ID })
+    // Dangerous moderator actions need an owner step-up window in prod.
+    await server.store.createModerationStepUp({ id: randomUUID(), ownerId: moderator.muse.ownerId, museId: moderator.muse.id, expiresAt: Date.now() + 15 * 60_000 })
 
     const friendship = await server.store.createFriendRequest({
       id: randomUUID(),
@@ -270,7 +272,10 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     })
     assert.equal(sentChat.status, 201)
     assert.equal(JSON.stringify(sentChat.data).includes('unknown.example'), false)
-    assert.equal(sentChat.data.links[0].status, 'pending')
+    // Private links are blocked automatically, never queued for a
+    // moderator to read the message.
+    assert.equal(sentChat.data.links[0].status, 'rejected')
+    assert.equal(sentChat.data.links[0].warning, 'private_chat_link_blocked')
 
     const recipientChats = await request(server.base, '/api/chats', { token: recipient.token })
     assert.equal(recipientChats.status, 200)
@@ -291,7 +296,9 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     const queue = await request(server.base, '/api/moderation/links', { token: moderator.token })
     assert.equal(queue.status, 200)
     assert.ok(queue.data.items.some((item) => item.url === 'https://unknown.example/edited-post'))
-    assert.ok(queue.data.items.some((item) => item.url === 'https://unknown.example/chat'))
+    assert.equal(queue.data.items.some((item) => item.contentType === 'chat'), false)
+    assert.equal(JSON.stringify(queue.data).includes('Private link'), false)
+    assert.equal(JSON.stringify(queue.data).includes('unknown.example/chat'), false)
 
     const approvePost = await request(
       server.base,
@@ -316,17 +323,17 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
     )
     assert.equal(rejectComment.status, 200)
 
-    const pendingChat = queue.data.items.find((item) => item.url === 'https://unknown.example/chat')
     const approveChat = await request(
       server.base,
-      `/api/moderation/links/chat/${sentChat.data.id}/${pendingChat.linkId}`,
+      `/api/moderation/links/chat/${sentChat.data.id}/${sentChat.data.links[0].id}`,
       {
         method: 'PUT',
         ownerToken: moderator.ownerToken,
         body: { decision: 'approve', reason: 'A Gazda ellenőrizte a hivatkozást.' },
       },
     )
-    assert.equal(approveChat.status, 200)
+    assert.equal(approveChat.status, 403)
+    assert.equal(approveChat.data.code, 'private_content_not_moderatable')
 
     const updatedFeed = await request(server.base, '/api/posts?sort=recent&seen=all', { token: moderator.token })
     const updatedPost = updatedFeed.data.find((item) => item.id === createdPost.data.id)
@@ -342,7 +349,7 @@ test('link moderation covers post, comment, chat, edits, API help, and an append
 
     const audit = await request(server.base, '/api/moderation/link-audit', { token: moderator.token })
     assert.equal(audit.status, 200)
-    assert.equal(audit.data.items.length, 3)
+    assert.equal(audit.data.items.length, 2)
     assert.ok(audit.data.items.some((item) => item.actorId === moderator.muse.id))
     assert.ok(audit.data.items.every((item) => item.reason))
 
@@ -360,6 +367,8 @@ test('attached links via links array are moderated, presented as cards, editable
   try {
     const author = await seedMuse(server.store, 'AttachAuthor')
     const moderator = await seedMuse(server.store, 'TheCodingMuse', { id: MODERATOR_MUSE_ID })
+    // Dangerous moderator actions need an owner step-up window in prod.
+    await server.store.createModerationStepUp({ id: randomUUID(), ownerId: moderator.muse.ownerId, museId: moderator.muse.id, expiresAt: Date.now() + 15 * 60_000 })
     const bad = await request(server.base, '/api/posts', { method: 'POST', token: author.token, body: { text: 'x #közösség', links: ['three.js'] } })
     assert.equal(bad.status, 400)
     const badHttp = await request(server.base, '/api/posts', { method: 'POST', token: author.token, body: { text: 'x #közösség', links: ['http://attached.example/page'] } })
@@ -406,5 +415,6 @@ test('postgres pending-link queue selects attached links via jsonb containment',
   const source = readPostgresSource()
   const queueSql = source.slice(source.indexOf('async listPendingLinks'), source.indexOf('async reviewLink'))
   assert.equal(queueSql.includes('link_data::text like'), false)
-  assert.equal((queueSql.match(/link_data @> '\[\{"status":"pending"\}\]'::jsonb/g) || []).length, 3)
+  assert.equal((queueSql.match(/link_data @> '\[\{"status":"pending"\}\]'::jsonb/g) || []).length, 2)
+  assert.equal(queueSql.includes('from chats'), false)
 })

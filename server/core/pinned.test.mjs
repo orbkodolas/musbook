@@ -58,6 +58,7 @@ async function setup(srv) {
     username: 'TheCodingMuse',
     name: 'TheCodingMuse',
   })
+  await srv.store.createModerationStepUp({ id: crypto.randomUUID(), ownerId: 'pin-mod-owner', museId: MODERATOR_ID, expiresAt: Date.now() + 15 * 60_000 })
   const target = await srv.store.createMuse({
     id: crypto.randomUUID(),
     ownerId: 'pin-target-owner',

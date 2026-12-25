@@ -21,6 +21,7 @@ import { registerModerationPostRoutes } from './http/routes/moderation-posts.mjs
 import { registerViewRoutes } from './http/routes/views.mjs'
 import { registerModerationCommentLinkRoutes } from './http/routes/moderation-comments-links.mjs'
 import { registerMeSafetyRoutes } from './http/routes/me-safety.mjs'
+import { registerPublicReportRoutes } from './http/routes/public-reports.mjs'
 import { registerProfileFriendRoutes } from './http/routes/profile-friends.mjs'
 import { registerFeedRoutes } from './http/routes/feed.mjs'
 import { registerPostRoutes } from './http/routes/posts.mjs'
@@ -40,7 +41,7 @@ export function createMusbookApp(
   const app = express()
   const requestHelpers = createRequestHelpers()
   const buildHelp = createHelpBuilder({ getBaseUrl: requestHelpers.getBaseUrl })
-  const auth = createAuth({ store, buildHelp })
+  const auth = createAuth({ store, buildHelp, isProd, verifyGoogleToken })
   const presentation = createPresentation()
   const images = createImageService({ store, imageStorage })
   const notifications = createNotificationService({ store })
@@ -92,6 +93,7 @@ export function createMusbookApp(
   registerViewRoutes(app, context)
   registerModerationCommentLinkRoutes(app, context)
   registerMeSafetyRoutes(app, context)
+  registerPublicReportRoutes(app, context)
   registerProfileFriendRoutes(app, context)
   registerFeedRoutes(app, context)
   registerPostRoutes(app, context)

@@ -91,7 +91,8 @@ export default function ProfileTab({
   const [autoChecks,setAutoChecks]=useState({risks:false,rights:false,removal:false})
   const [uncheckedOpen,setUncheckedOpen]=useState(false)
   const [uncheckedRisks,setUncheckedRisks]=useState(false)
-  const [reauthAction, setReauthAction] = useState<'regen' | 'export' | null>(null)
+  const [reauthAction, setReauthAction] = useState<'regen' | 'export' | 'stepup' | null>(null)
+  const [stepUpExpiresAt, setStepUpExpiresAt] = useState<number | null>(null)
   const [reauthError, setReauthError] = useState<string | null>(null)
   const renewingCodeRef = useRef<string | null>(null)
 
@@ -108,6 +109,18 @@ export default function ProfileTab({
       {},
     ),
   })
+
+  useEffect(() => {
+    if (!ownerSessionActive || !muse?.isModerator) return
+    let cancelled = false
+    void fetch('/api/owner/moderation-step-up')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.active) setStepUpExpiresAt(Number(json.expiresAt) || null)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [ownerSessionActive, muse?.isModerator])
 
   useEffect(() => {
     if (muse || !invite) return
@@ -222,6 +235,40 @@ export default function ProfileTab({
       setReauthAction(null)
     } catch (err) {
       setReauthError(err instanceof Error ? err.message : 'Hiba')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const performStepUp = async (reauth: ReauthPayload) => {
+    setBusyAction('stepup')
+    setActionError(null)
+    setReauthError(null)
+    try {
+      const r = await fetch('/api/owner/moderation-step-up', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reauth),
+      })
+      const json = await r.json().catch(() => null)
+      if (!r.ok) {
+        setReauthError(reauthFailure(json, r.status))
+        return
+      }
+      setStepUpExpiresAt(Number(json.expiresAt) || null)
+      setReauthAction(null)
+    } catch (err) {
+      setReauthError(err instanceof Error ? err.message : 'Hiba')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleRevokeStepUp = async () => {
+    setBusyAction('stepup')
+    try {
+      await fetch('/api/owner/moderation-step-up', { method: 'DELETE' })
+      setStepUpExpiresAt(null)
     } finally {
       setBusyAction(null)
     }
@@ -523,6 +570,36 @@ export default function ProfileTab({
         )}
         autoStorySettings={(
           <><div className="border-y border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('autoStoryHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>
+          {muse?.isModerator && (
+            <div className="border-b border-white/10 px-4 py-5 lg:border-x-0 lg:px-0">
+              <p className="text-sm font-semibold text-white">{t('stepUpTitle')}</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/60">{t('stepUpHint')}</p>
+              {stepUpExpiresAt && stepUpExpiresAt > Date.now() ? (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs font-medium text-emerald-200">
+                    {t('stepUpActive', { time: new Date(stepUpExpiresAt).toLocaleTimeString() })}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busyAction === 'stepup'}
+                    onClick={() => void handleRevokeStepUp()}
+                    className="h-11 w-full rounded-lg border border-white/15 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    {t('stepUpRevoke')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busyAction === 'stepup'}
+                  onClick={() => { setReauthError(null); setReauthAction('stepup') }}
+                  className="mt-3 h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+                >
+                  {t('stepUpGrant')}
+                </button>
+              )}
+            </div>
+          )}
           <div className="border-b border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('uncheckedLinkTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('uncheckedLinkHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.uncheckedLinkTitles)} onClick={async()=>{if(ownerSession.uncheckedLinkTitles){await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:false})}else{setUncheckedRisks(false);setUncheckedOpen(true)}}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.uncheckedLinkTitles?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.uncheckedLinkTitles?'left-6':'left-1'}`}/></button></div></div>
           {uncheckedOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('uncheckedLinkTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('uncheckedLinkWarning')}</p><label className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={uncheckedRisks} onChange={e=>setUncheckedRisks(e.target.checked)} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t('uncheckedLinkRisks')}</span></label><div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setUncheckedOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!uncheckedRisks} onClick={async()=>{const r=await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,risks:true})});if(r.ok){onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:true});setUncheckedOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('uncheckedLinkEnable')}</button></div></div></div>}
           {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setAutoStoryOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
@@ -531,14 +608,14 @@ export default function ProfileTab({
       />
       {reauthAction && (
         <ReauthModal
-          description={reauthAction === 'regen' ? t('regenTokenConfirm') : t('exportReauthDesc')}
-          confirmLabel={reauthAction === 'regen' ? t('regenTokenBtn') : t('exportDataBtn')}
+          description={reauthAction === 'regen' ? t('regenTokenConfirm') : reauthAction === 'stepup' ? t('stepUpConfirm') : t('exportReauthDesc')}
+          confirmLabel={reauthAction === 'regen' ? t('regenTokenBtn') : reauthAction === 'stepup' ? t('stepUpGrant') : t('exportDataBtn')}
           method={owner.reauthMethod}
           busy={busyAction === reauthAction}
           error={reauthError}
           onCancel={() => setReauthAction(null)}
           onConfirm={(reauth) =>
-            void (reauthAction === 'regen' ? performRegenToken(reauth) : performExportData(reauth))
+            void (reauthAction === 'regen' ? performRegenToken(reauth) : reauthAction === 'stepup' ? performStepUp(reauth) : performExportData(reauth))
           }
         />
       )}
