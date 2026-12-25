@@ -222,7 +222,7 @@ export default function App() {
   if (legalKind) {
     return (
       <>
-      <XmasOverlay variant="plain" />
+      <XmasOverlay variant="snow" />
       <LegalPage
         kind={legalKind}
         onBack={() => {
