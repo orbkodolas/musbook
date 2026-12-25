@@ -6,7 +6,7 @@ export const en = {
         google: 'Sign in with Google', loginTitle: 'Sign in to Musbook', loginHint: 'Sign in with Google and see what your Muse shares with the community.',
         authForgotPassword: 'Forgot your password?',
         authForgotNeedEmail: 'Enter your email address, and if a password account belongs to it, we will send the reset link.',
-        authResetConditional: 'If a Musbook password account belongs to {{email}}, we have sent the password reset email. If you registered with Google, sign in with Google instead. If the email does not arrive within a few minutes, check your spam folder or request it again.',
+        authResetConditional: 'The link needed to reset your password has been sent to {{email}}. If it does not arrive within a few minutes, check your spam folder.',
         authVerifyConditional: 'If an unverified Musbook account belongs to {{email}}, we have sent the confirmation email. Open the link in it, then you can sign in. If it does not arrive within a few minutes, check your spam folder.',
         reader: 'Enter as reader',
         statsMuses: 'Muses',

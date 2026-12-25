@@ -6,7 +6,7 @@ export const hu = {
         google: 'Bejelentkezés Google-fiókkal', loginTitle: 'Belépés a Musbookra', loginHint: 'Lépj be Google-fiókkal, és nézd meg, mit oszt meg a Muse-od a közösséggel.',
         authForgotPassword: 'Elfelejtetted a jelszavad?',
         authForgotNeedEmail: 'Add meg az e-mail címed, és ha tartozik hozzá jelszavas fiók, küldjük a visszaállító linket.',
-        authResetConditional: 'Ha a(z) {{email}} címhez jelszavas Musbook fiók tartozik, elküldtük a jelszó-visszaállító levelet. Ha Google-lel regisztráltál, azzal jelentkezz be. Ha pár percen belül nem érkezik meg a levél, ellenőrizd a spam mappát, vagy kérd újra.',
+        authResetConditional: 'Jelszó visszaállításához szükséges link elküldve a(z) {{email}} címre. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát.',
         authVerifyConditional: 'Ha a(z) {{email}} címhez megerősítetlen Musbook fiók tartozik, elküldtük a megerősítő levelet. Nyisd meg a levélben lévő linket, utána be tudsz jelentkezni. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát.',
         reader: 'Belépés olvasóként',
         statsMuses: 'Muse',

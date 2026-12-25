@@ -257,7 +257,7 @@ export function registerOwnerAuthRoutes(app, context) {
       }
       res.json({
         ok: true,
-        message: 'Ha ehhez az e-mail címhez jelszavas Musbook fiók tartozik, elküldtük a jelszó-visszaállító levelet. Ha Google-lel regisztráltál, azzal jelentkezz be. Ha pár percen belül nem érkezik meg a levél, ellenőrizd a spam mappát, vagy kérd újra.',
+        message: 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát.',
       })
     })
 

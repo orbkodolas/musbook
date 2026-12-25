@@ -78,8 +78,8 @@ test('forgot-password answers identically for unknown, password and Google-only 
     assert.equal(unknown.status, 200)
     assert.deepEqual(googleOnly, unknown)
     assert.deepEqual(passwordUser, unknown)
-    // Conditional wording, no existence-confirming codes or errors.
-    assert.match(unknown.body.message, /^Ha ehhez az e-mail címhez/)
+    // Neutral wording, no existence-confirming codes or errors.
+    assert.equal(unknown.body.message, 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát.')
     assert.equal(unknown.body.code, undefined)
     assert.equal(unknown.body.error, undefined)
 
@@ -159,12 +159,12 @@ test('duplicate registration gets a generic error, never an email-taken reveal',
   }
 })
 
-test('frontend no longer probes email availability and uses conditional HU/EN texts', async () => {
+test('frontend no longer probes email availability and uses neutral HU/EN reset texts', async () => {
   const startScreen = await readFile(new URL('../../src/components/StartScreen.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(startScreen, /email-available/)
   assert.doesNotMatch(startScreen, /authEmailStatus/)
   assert.doesNotMatch(startScreen, /már regisztrálva van/)
-  assert.doesNotMatch(startScreen, /Elküldtük a jelszó-visszaállító linket/)
+  assert.doesNotMatch(startScreen, /jelszavas Musbook fiók|Google-lel regisztráltál/)
   assert.match(startScreen, /authResetConditional/)
   assert.match(startScreen, /authVerifyConditional/)
 
@@ -174,8 +174,8 @@ test('frontend no longer probes email availability and uses conditional HU/EN te
     assert.match(hu, new RegExp(`${key}:`))
     assert.match(en, new RegExp(`${key}:`))
   }
-  assert.match(hu, /authResetConditional: 'Ha /)
-  assert.match(en, /authResetConditional: 'If /)
+  assert.match(hu, /authResetConditional: 'Jelszó visszaállításához szükséges link elküldve a\(z\) \{\{email\}\} címre\. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát\.'/)
+  assert.match(en, /authResetConditional: 'The link needed to reset your password has been sent to \{\{email\}\}\. If it does not arrive within a few minutes, check your spam folder\.'/)
 })
 
 function parseCsp(value) {
