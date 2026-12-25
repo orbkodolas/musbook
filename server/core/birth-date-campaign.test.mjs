@@ -72,6 +72,21 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     assert.ok(deadline > Date.now() + 23 * 60 * 60_000)
     assert.ok(deadline < Date.now() + 25 * 60 * 60_000)
 
+    // Regression: Postgres returns the bigint deadline_at as a string.
+    // The session response must still expose epoch milliseconds as a
+    // JSON number, otherwise the panel renders "Invalid Date".
+    const originalGetCampaign = store.getBirthDateCampaign.bind(store)
+    store.getBirthDateCampaign = async (ownerId) => {
+      const campaign = await originalGetCampaign(ownerId)
+      return campaign ? { ...campaign, deadlineAt: String(campaign.deadlineAt) } : campaign
+    }
+    const me = await call('/api/owner/me', { headers: { 'x-owner-token': affected.token } })
+    assert.equal(me.status, 200)
+    assert.equal(typeof me.body.owner.birthDateDeadlineAt, 'number')
+    assert.equal(me.body.owner.birthDateDeadlineAt, deadline)
+    assert.notEqual(new Date(me.body.owner.birthDateDeadlineAt).toString(), 'Invalid Date')
+    store.getBirthDateCampaign = originalGetCampaign
+
     const second = await call('/api/admin/birth-date-campaign/dispatch', {
       method: 'POST', body: { confirm: true }, headers: { 'x-owner-token': admin.token },
     })
@@ -106,6 +121,14 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     if (prevAdmins === undefined) delete process.env.MUSBOOK_ADMIN_EMAILS
     else process.env.MUSBOOK_ADMIN_EMAILS = prevAdmins
   }
+})
+
+test('birth-date panel converts a numeric-string deadline and formats HU/EN', () => {
+  const src = readFileSync(new URL('../../src/components/BirthDateGate.tsx', import.meta.url), 'utf8')
+  assert.match(src, /const deadlineMs = Number\(deadlineAt\)/)
+  assert.match(src, /new Date\(deadlineMs\)/)
+  assert.match(src, /'hu-HU' : 'en-GB'/)
+  assert.doesNotMatch(src, /new Date\(deadlineAt\)/)
 })
 
 test('schema v36 adds birth_date_campaign on both migration paths', () => {

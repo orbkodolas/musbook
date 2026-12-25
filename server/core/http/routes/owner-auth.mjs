@@ -43,11 +43,19 @@ export function registerOwnerAuthRoutes(app, context) {
     }
     try { await cleanupAbandonedOwnersWithImages() } catch (err) { console.error('abandoned registration cleanup failed', err?.message) }
     const friendships = muse ? await store.listFriendships(muse.id) : null
+    // Postgres returns bigint columns as strings; the session contract
+    // is epoch milliseconds as a JSON number.
+    const campaignDeadline = birthDatePromptRequired(owner)
+      ? Number((await store.getBirthDateCampaign?.(owner.id))?.deadlineAt)
+      : NaN
+    const birthDateDeadlineAt = Number.isFinite(campaignDeadline) && campaignDeadline > 0
+      ? campaignDeadline
+      : null
     return {
       ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
       isAdmin: isAdminOwner(owner),
-      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner), birthDateDeadlineAt: birthDatePromptRequired(owner) ? (await store.getBirthDateCampaign?.(owner.id))?.deadlineAt || null : null },
+      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner), birthDateDeadlineAt },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       ...ownerSessionExtras(muse, owner),

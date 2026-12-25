@@ -21,7 +21,8 @@ export interface OwnerInfo {
   username?: string | null
   birthDateMissing?: boolean
   birthDatePromptRequired?: boolean
-  birthDateDeadlineAt?: number | null
+  // Epoch milliseconds; tolerate a numeric string from older backends.
+  birthDateDeadlineAt?: number | string | null
 }
 
 export interface InviteInfo {

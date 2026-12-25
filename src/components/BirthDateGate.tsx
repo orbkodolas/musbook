@@ -8,10 +8,19 @@ export default function BirthDateGate({
   onSaved,
 }: {
   ownerToken: string
-  deadlineAt?: number | null
+  deadlineAt?: number | string | null
   onSaved: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  // Postgres bigint values can arrive as numeric strings; never pass
+  // them straight to Date, which would render "Invalid Date".
+  const deadlineMs = Number(deadlineAt)
+  const deadlineLabel = Number.isFinite(deadlineMs) && deadlineMs > 0
+    ? new Date(deadlineMs).toLocaleString(
+        i18n.language?.toLowerCase().startsWith('hu') ? 'hu-HU' : 'en-GB',
+        { dateStyle: 'medium', timeStyle: 'short' },
+      )
+    : null
   const [birthDate, setBirthDate] = useState('')
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -73,9 +82,9 @@ export default function BirthDateGate({
         <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
         <h2 id="birth-date-title" className="text-2xl font-semibold">{t('birthDateTitle')}</h2>
         <p className="px-1 pt-1 text-sm text-white/70">{t('birthDateIntro')}</p>
-        {deadlineAt ? (
+        {deadlineLabel ? (
           <p className="px-1 pt-1 text-sm font-medium text-amber-200">
-            {t('birthDateDeadline', { date: new Date(deadlineAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) })}
+            {t('birthDateDeadline', { date: deadlineLabel })}
           </p>
         ) : null}
         <button type="button" onClick={() => setShowWhy(true)} className="mt-3 px-1 text-sm text-white/60 underline decoration-white/25 underline-offset-4">
