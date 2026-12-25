@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test server/core/*.test.mjs"
+    "test": "MUSBOOK_ALLOW_PLAINTEXT_FIELDS=1 node --test server/core/*.test.mjs"
   },
   "dependencies": {
     "@react-oauth/google": "^0.13.5",

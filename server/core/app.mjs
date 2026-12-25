@@ -104,5 +104,15 @@ export function createMusbookApp(
   registerTestimonialRoutes(app, context)
   registerBirthDateCampaignRoutes(app, context)
 
+  // Generic error surface: log only the error code, never values, and
+  // never leak stack traces or internal messages to the client. A
+  // missing field-encryption key lands here as a plain 500 after the
+  // affected write has already been refused before storing anything.
+  app.use(function genericErrorHandler(err, _req, res, _next) {
+    console.error('request_failed', err?.code || err?.name || 'error')
+    if (res.headersSent) return
+    res.status(500).json({ error: 'Szerverhiba, próbáld újra egy perc múlva.' })
+  })
+
   return app
 }

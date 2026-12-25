@@ -25,7 +25,17 @@ test('field encryption roundtrip, deterministic lookup, legacy passthrough', () 
     delete process.env.MUSBOOK_FIELD_ENCRYPTION_KEY
     resetFieldCryptoKeyCache()
   }
+  // Explicit local/test plaintext opt-in (set by npm test) still works.
   assert.equal(encryptField('no key'), 'no key')
+  const prevAllow = process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS
+  delete process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS
+  resetFieldCryptoKeyCache()
+  try {
+    assert.throws(() => encryptField('no key'), /field_encryption_key_missing/)
+  } finally {
+    if (prevAllow !== undefined) process.env.MUSBOOK_ALLOW_PLAINTEXT_FIELDS = prevAllow
+    resetFieldCryptoKeyCache()
+  }
 })
 
 test('pepper legacy hash verifies and reports legacy', async () => {

@@ -70,7 +70,12 @@ export function createSchemaRunner(pool) {
   // secrets in place. Idempotent (enc: values are skipped) and a no-op
   // without MUSBOOK_FIELD_ENCRYPTION_KEY.
   async function backfillFieldEncryption() {
-    if (!fieldEncryptionConfigured()) return
+    if (!fieldEncryptionConfigured()) {
+      if (['production', 'preview'].includes(process.env.VERCEL_ENV)) {
+        console.error('field_encryption_key_missing: encryption backfill skipped, personal field writes are blocked')
+      }
+      return
+    }
     const jobs = [
       { table: 'owners', key: 'id', random: ['name', 'given_name', 'birth_date'], deterministic: ['google_sub'] },
       { table: 'pending_owners', key: 'id', random: ['name', 'given_name', 'birth_date'], deterministic: ['google_sub'] },
@@ -115,7 +120,12 @@ export function createSchemaRunner(pool) {
   // deploy (see field-crypto.mjs). Rows whose email cannot be decoded
   // (wrong/missing key) are left untouched rather than overwritten.
   async function backfillEmailBlindIndex() {
-    if (!fieldEncryptionConfigured()) return
+    if (!fieldEncryptionConfigured()) {
+      if (['production', 'preview'].includes(process.env.VERCEL_ENV)) {
+        console.error('field_encryption_key_missing: email blind-index backfill skipped')
+      }
+      return
+    }
     for (const table of ['owners', 'pending_owners', 'muses']) {
       const { rows } = await pool.query(
         `select id, email, email_encrypted, email_blind_index from ${table}
