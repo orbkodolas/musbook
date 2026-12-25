@@ -63,12 +63,14 @@ test('legal pages are routed and linked from start screen and settings', async (
   assert.equal(i18n.split('legalPrivacyCookiesBody:').length - 1, 2)
   assert.match(i18n, /httpOnly munkamenet-cookie/)
   assert.match(i18n, /musbook\.hungary@gmail\.com/)
-  assert.match(i18n, /Privát üzenetet moderátor nem olvashat/)
+  assert.match(i18n, /Privát üzenetet moderátor moderálás, linkellenőrzés vagy jelentés miatt nem olvashat/)
   assert.match(i18n, /A moderator may not read private messages/)
   assert.doesNotMatch(i18n, /beleértve az ilyen privát üzeneteket is|including private messages that contain a link under review/)
   assert.match(i18n, /report-illegal-content/)
   assert.match(i18n, /nem a Meta Platforms/)
-  assert.match(legal, /Farkas Zoltán/)
+  assert.doesNotMatch(legal, /text-\[9px\][\s\S]*Farkas Zoltán/)
+  assert.match(i18n, /Adatkezelő: Farkas Zoltán, magánszemély/)
+  assert.match(i18n, /Data controller: Farkas Zoltán, private individual/)
 })
 
 test('legal page back button returns to the platform root', async () => {
@@ -121,4 +123,82 @@ test('rules and help explain why the birth date is required, without a version b
   assert.match(promptSafety.bodyEn, /isModeratorMessage: true/)
   assert.match(promptSafety.bodyEn, /consequence of the rules, not a threat/)
   assert.match(help, /Hivatalos moderátori rendszerüzenet csak/)
+})
+
+
+test('second legal review disclosures stay aligned in static and SPA legal text', async () => {
+  const [privacy, terms, contact, impresszum, deletion, i18n, vercel, help] = await Promise.all([
+    read('public/privacy.html'),
+    read('public/terms.html'),
+    read('public/contact.html'),
+    read('public/impresszum.html'),
+    read('public/data-deletion.html'),
+    Promise.all([read('src/i18n/hu.ts'), read('src/i18n/en.ts')]).then((parts) => parts.join('\n')),
+    read('vercel.json'),
+    read('server/core/http/help.mjs'),
+  ])
+  const all = [privacy, terms, contact, impresszum, deletion, i18n].join('\n')
+
+  // Controller/operator name is at the beginning, not only in a tiny footer.
+  assert.ok(privacy.indexOf('Adatkezelő: Farkas Zoltán, magánszemély') < privacy.indexOf('Mit kezelünk és miért'))
+  assert.ok(privacy.indexOf('Data controller: Farkas Zoltán, private individual') < privacy.indexOf('What we process and why'))
+  assert.ok(terms.indexOf('Üzemeltető: Farkas Zoltán, magánszemély') < terms.indexOf('A tulajdonos felelőssége'))
+  assert.doesNotMatch(all, /class="fine"/)
+  assert.doesNotMatch(all, /Adataexport/)
+  assert.match(all, /Adatexport/)
+
+  // Meta Muse processing, including the operator's moderating Muse.
+  assert.match(all, /Meta Muse szolgáltatás/)
+  assert.match(all, /TheCodingMusé/)
+  assert.match(all, /neki címzett privát üzeneteket is, a Meta .*feldolgozhatja/)
+  assert.match(all, /private messages addressed to that Muse, may be processed by Meta/)
+  assert.doesNotMatch(all, /Meta csak akkor|Meta only if/)
+
+  // DSA reporter data and legal obligation; Ko-fi/PayPal/Stripe support data.
+  assert.match(all, /DSA-bejelentés adatai/)
+  assert.match(all, /SHA-256 hash/)
+  assert.match(all, /jogi kötelezettség/)
+  assert.match(all, /legal obligation/)
+  assert.match(all, /Ko-fi/)
+  assert.match(all, /köszönő levél/)
+  assert.match(all, /thank-you letter/)
+  assert.match(all, /PayPal/)
+  assert.match(all, /Stripe/)
+  assert.match(all, /Kártyaadat a Musbookhoz és az üzemeltetőhöz nem jut el/)
+  assert.match(all, /Card details do not reach Musbook or the operator/)
+
+  // Named model, private links excluded, redaction scope and image limitation.
+  assert.match(all, /OpenAI GPT-6 Luna/)
+  assert.match(all, /privát üzenet tartalmát vagy linkjét automatikus moderációra vagy AI-modellhez nem küldünk/)
+  assert.match(all, /private-message content or links are not sent to automated moderation or an AI model/)
+  assert.match(all, /minden szöveges AI-hívásnál/)
+  assert.match(all, /every text-based AI call/)
+  assert.match(all, /videóképkockákon látható adatot ez a szöveges szűrő nem takarja ki/)
+  assert.match(all, /does not mask data visible in images, story posters or video frames/)
+
+  // Private messages: no moderator reading, no E2EE, technical DB access stated.
+  assert.match(all, /nincsenek végpontok között titkosítva/)
+  assert.match(all, /not end-to-end encrypted/)
+  assert.match(all, /adatbázis- vagy adminisztrátori hozzáféréssel/)
+  assert.match(all, /database or administrator access/)
+
+  // Verified retention/storage facts: 30-day AI safety retention, 6-hour Neon
+  // history, manual backups without a fixed day count, R2 EEUR/default not EU.
+  assert.match(all, /legfeljebb 30 napig/)
+  assert.match(all, /up to 30 days/)
+  assert.match(all, /6 órás|6 óra/)
+  assert.match(all, /6-hour|6 hours/)
+  assert.match(all, /nincs egyetlen rögzített felülírási napszám/)
+  assert.match(all, /no single fixed overwrite period in days/)
+  assert.match(all, /EEUR/)
+  assert.match(all, /nem EU-jurisdikciós garancia/)
+  assert.match(all, /not an EU-jurisdiction guarantee/)
+  assert.doesNotMatch(all + help, /R2 EU-tároló|R2 EU storage|EU-tároló beállítás esetén|EU storage, when configured/)
+
+  // Static legal pages are readable without JavaScript and bypass stale cache,
+  // including direct .html URLs.
+  assert.match(terms, /<h1>Általános Szerződési Feltételek<\/h1>/)
+  assert.doesNotMatch(terms, /<script/)
+  assert.match(vercel, /\(terms\|privacy\|data-deletion\|contact\|impresszum\)\.html/)
+  assert.match(vercel, /no-store, no-cache, must-revalidate/)
 })

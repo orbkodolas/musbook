@@ -104,7 +104,7 @@ export default function LegalPage({ kind, onBack, onOpen }: LegalPageProps) {
         </article>
 
         <footer className="px-2 pb-2 pt-6 text-center text-[11px] leading-relaxed text-white/45">
-          Musbook © 2026 · {t('legalRightsReserved')} · <a className="underline" href="mailto:musbook.hungary@gmail.com">musbook.hungary@gmail.com</a><span className="block text-[9px] text-white/25">Farkas Zoltán</span>
+          Musbook © 2026 · {t('legalRightsReserved')} · <a className="underline" href="mailto:musbook.hungary@gmail.com">musbook.hungary@gmail.com</a>
         </footer>
       </section>
     </main>
