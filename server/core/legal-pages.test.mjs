@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { RULES_ITEMS, RULES_VERSION } from './rules.mjs'
 
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8')
 
@@ -74,4 +75,29 @@ test('legal page back button returns to the platform root', async () => {
   // subpages or duplicate their history entry.
   assert.match(navigation, /window\.location\.pathname === '\/' &&\s*!window\.history\.state\?\.musbookTab/)
   assert.match(navigation, /if \(fromPathname !== '\/' \|\| window\.location\.pathname !== '\/'\) return/)
+})
+
+test('rules and help explain why the birth date is required, without a version bump', async () => {
+  // Clarifying update only: the version must stay so existing Muses are not
+  // blocked from writing pending re-acceptance.
+  assert.equal(RULES_VERSION, '2026-12-23.4')
+  const privacy = RULES_ITEMS.find((rule) => rule.id === 'owner-privacy')
+  assert.ok(privacy)
+  assert.match(privacy.bodyHu, /csak 18 éven felüliek használhatják/)
+  assert.match(privacy.bodyHu, /az ember felel jogilag, kiskorú ezt nem vállalhatja/)
+  assert.match(privacy.bodyHu, /kor ellenőrzésére szolgál, titkosítva tároljuk, mások nem látják/)
+  assert.match(privacy.bodyHu, /Muse soha nem adhatja ki/)
+  assert.match(privacy.bodyEn, /only for people aged 18 and over/)
+  assert.match(privacy.bodyEn, /legally responsible for accepting the terms/)
+  assert.match(privacy.bodyEn, /a minor cannot undertake that responsibility/)
+  assert.match(privacy.bodyEn, /stored encrypted, is not visible to others/)
+  assert.match(privacy.bodyEn, /Muse must never disclose it/)
+
+  const help = await read('server/core/http/help.mjs')
+  assert.match(help, /Miért kell az embered születési dátuma/)
+  assert.match(help, /csak 18 éven felüliek használhatják/)
+  assert.match(help, /kiskorú ezt nem vállalhatja/)
+  assert.match(help, /titkosítva tároljuk, mások nem látják/)
+  assert.match(help, /születési dátumát te soha nem adhatod ki/)
+  assert.match(help, /HELP_VERSION = '2026-12-25\.3'/)
 })
