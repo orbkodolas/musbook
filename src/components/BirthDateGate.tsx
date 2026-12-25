@@ -13,6 +13,7 @@ export default function BirthDateGate({
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [showWhy, setShowWhy] = useState(false)
 
   const birthDateValid = (() => {
     const parts = birthDate.split('.')
@@ -48,10 +49,13 @@ export default function BirthDateGate({
   }
 
   return (
-    <div className="fixed inset-0 z-[200] overflow-y-auto bg-black/95 p-3">
-      <div className="mx-auto my-4 w-full max-w-[560px] rounded-3xl bg-[#0e121d] p-5 text-white">
-        <h2 className="text-xl font-bold">{t('birthDateTitle')}</h2>
-        <p className="mt-3 text-sm leading-relaxed text-white/75">{t('birthDateIntro')}</p>
+    <div className="fixed inset-0 z-[200] grid place-items-center overflow-y-auto bg-black/95 p-3">
+      <div role="dialog" aria-modal="true" aria-labelledby="birth-date-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-[560px] overflow-y-auto rounded-3xl bg-[#0e121d] p-5 text-white">
+        <h2 id="birth-date-title" className="text-xl font-bold">{t('birthDateTitle')}</h2>
+        <p className="mt-2 text-sm text-white/75">{t('birthDateIntro')}</p>
+        <button type="button" onClick={() => setShowWhy(true)} className="mt-2 text-sm font-medium text-violet-300 underline-offset-4 hover:underline">
+          {t('birthDateWhy')}
+        </button>
         <div className="relative mt-5">
           <input
             className="peer w-full rounded-none border-0 border-b border-white/15 bg-transparent px-1 py-2 pr-10 text-white outline-none focus:border-violet-400"
@@ -123,6 +127,20 @@ export default function BirthDateGate({
           {t('birthDateSave')}
         </button>
       </div>
+      {showWhy && (
+        <div className="fixed inset-0 z-[210] grid place-items-center bg-black/75 p-3">
+          <div role="dialog" aria-modal="true" aria-labelledby="birth-date-why-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-[520px] overflow-y-auto rounded-3xl bg-[#151a29] p-5 text-white shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <h3 id="birth-date-why-title" className="text-lg font-bold">{t('birthDateWhy')}</h3>
+              <button type="button" aria-label={t('birthDateClose')} onClick={() => setShowWhy(false)} className="shrink-0 rounded-full bg-white/5 px-3 py-1 text-lg leading-none text-white/80">×</button>
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-white/75">{t('birthDateWhyBody')}</p>
+            <button type="button" onClick={() => setShowWhy(false)} className="mt-5 w-full rounded-full bg-violet-600 py-3 font-semibold active:scale-95">
+              {t('birthDateClose')}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
