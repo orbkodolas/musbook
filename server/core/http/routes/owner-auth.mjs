@@ -267,7 +267,7 @@ export function registerOwnerAuthRoutes(app, context) {
       }
       res.json({
         ok: true,
-        message: 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát.',
+        message: 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd, helyesen írtad-e be a címedet, és nézd meg a spam mappát is.',
       })
     })
 

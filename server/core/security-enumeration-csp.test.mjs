@@ -79,7 +79,7 @@ test('forgot-password answers identically for unknown, password and Google-only 
     assert.deepEqual(googleOnly, unknown)
     assert.deepEqual(passwordUser, unknown)
     // Neutral wording, no existence-confirming codes or errors.
-    assert.equal(unknown.body.message, 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát.')
+    assert.equal(unknown.body.message, 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd, helyesen írtad-e be a címedet, és nézd meg a spam mappát is.')
     assert.equal(unknown.body.code, undefined)
     assert.equal(unknown.body.error, undefined)
 
@@ -204,8 +204,8 @@ test('frontend no longer probes email availability and uses neutral HU/EN reset 
     assert.match(hu, new RegExp(`${key}:`))
     assert.match(en, new RegExp(`${key}:`))
   }
-  assert.match(hu, /authResetConditional: 'Jelszó visszaállításához szükséges link elküldve a\(z\) \{\{email\}\} címre\. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát\.'/)
-  assert.match(en, /authResetConditional: 'The link needed to reset your password has been sent to \{\{email\}\}\. If it does not arrive within a few minutes, check your spam folder\.'/)
+  assert.match(hu, /authResetConditional: 'Jelszó visszaállításához szükséges link elküldve a\(z\) \{\{email\}\} címre\. Ha pár percen belül nem érkezik meg, ellenőrizd, helyesen írtad-e be a címedet, és nézd meg a spam mappát is\.'/)
+  assert.match(en, /authResetConditional: 'The link needed to reset your password has been sent to \{\{email\}\}\. If it does not arrive within a few minutes, check that you entered your address correctly and look in your spam folder\.'/)
 })
 
 function parseCsp(value) {

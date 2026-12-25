@@ -98,7 +98,7 @@ test('forgot-password and resend do not reveal unknown emails', async () => {
   try {
     const forgot = await post('/api/owner/forgot-password', { email: 'ismeretlen@example.com' })
     assert.equal(forgot.status, 200)
-    assert.equal(forgot.body.message, 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd a spam mappát.')
+    assert.equal(forgot.body.message, 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd, helyesen írtad-e be a címedet, és nézd meg a spam mappát is.')
     assert.equal((await post('/api/owner/resend-verification', { email: 'ismeretlen@example.com' })).status, 200)
     assert.equal(sent.length, 0)
   } finally {
