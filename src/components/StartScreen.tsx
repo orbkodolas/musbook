@@ -175,6 +175,13 @@ export default function StartScreen({
       gsap.to(panel, { y: 0, duration: 0.45, ease: 'power3.out' })
     }
   }
+  const closePasswordPanel = () => {
+    if (authBusy) return
+    const panel = authPanelRef.current
+    if (!panel) { setAuthPanel(null); return }
+    gsap.to(authBackdropRef.current, { opacity: 0, duration: 0.28, ease: 'power2.in' })
+    gsap.to(panel, { y: panel.offsetHeight, duration: 0.32, ease: 'power2.in', onComplete: () => setAuthPanel(null) })
+  }
   return (
       <main className="relative h-[100dvh] snap-y snap-proximity overflow-y-auto overflow-x-hidden bg-[#05070d] text-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
@@ -363,11 +370,18 @@ export default function StartScreen({
             )}
           </div>
           {authPanel && (
-            <div ref={authBackdropRef} className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={() => setAuthPanel(null)}>
-              <section ref={authPanelRef} className="h-[100dvh] w-full overflow-y-auto rounded-t-[28px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-[#0b1020] will-change-transform px-5 [@media(max-height:700px)]:px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 touch-none" onClick={(event) => event.stopPropagation()} onPointerDown={onPanelPointerDown} onPointerMove={onPanelPointerMove} onPointerUp={onPanelPointerUp} onPointerCancel={onPanelPointerUp}>
+            <div ref={authBackdropRef} className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={() => { if (authPanel !== 'password') setAuthPanel(null) }}>
+              <section ref={authPanelRef} className={`${authPanel === 'password' ? 'h-auto max-h-[100dvh]' : 'h-[100dvh]'} w-full overflow-y-auto rounded-t-[28px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-[#0b1020] will-change-transform px-5 [@media(max-height:700px)]:px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 ${authPanel === 'password' ? '' : 'touch-none'}`} onClick={(event) => event.stopPropagation()} onPointerDown={authPanel === 'password' ? undefined : onPanelPointerDown} onPointerMove={authPanel === 'password' ? undefined : onPanelPointerMove} onPointerUp={authPanel === 'password' ? undefined : onPanelPointerUp} onPointerCancel={authPanel === 'password' ? undefined : onPanelPointerUp}>
                 <div className="sticky top-0 z-10 -mx-5 bg-[#0b1020] px-5 pb-3 pt-3">
-                  <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
-                  <h2 className="text-2xl font-semibold">{authPanel === 'password' ? (isHu ? 'Jelszó beállítása' : 'Set password') : authPanel === 'login' ? 'Bejelentkezés' : 'Regisztráció'}</h2>
+                  {authPanel !== 'password' && <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />}
+                  <div className="flex items-start justify-between gap-4">
+                    <h2 className="text-2xl font-semibold">{authPanel === 'password' ? (isHu ? 'Jelszó beállítása' : 'Set password') : authPanel === 'login' ? 'Bejelentkezés' : 'Regisztráció'}</h2>
+                    {authPanel === 'password' && (
+                      <button type="button" disabled={authBusy} onClick={closePasswordPanel} aria-label={isHu ? 'Jelszópanel bezárása' : 'Close password panel'} title={isHu ? 'Bezárás' : 'Close'} className="-mr-1 -mt-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/70 transition hover:bg-white/10 hover:text-white disabled:opacity-40">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {authPanel === 'password' ? (
                   <div className="animate-[blurFadeIn_.45s_ease-out] px-1 pt-2">
