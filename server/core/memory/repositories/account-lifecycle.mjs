@@ -1,3 +1,5 @@
+import { sameStoredEmail } from '../../field-crypto.mjs'
+
 export function createMemoryAccountLifecycleRepository({state, save}) {
   const repository = {
     async isDeletedMuse(id) {
@@ -17,11 +19,7 @@ export function createMemoryAccountLifecycleRepository({state, save}) {
         Number(invite.createdAt || (invite.expiresAt ? invite.expiresAt - 15 * 60_000 : 0))
       const museOf = (owner) =>
         state.muses.find((m) => m.ownerId === owner.id) ||
-        (owner.email
-          ? state.muses.find(
-              (m) => m.email && m.email.toLowerCase() === owner.email.toLowerCase(),
-            )
-          : null) ||
+        state.muses.find((m) => sameStoredEmail(m, owner)) ||
         null
       const doomed = state.pendingOwners.filter((owner) => {
         const muse = museOf(owner)

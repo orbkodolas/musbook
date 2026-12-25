@@ -6,6 +6,7 @@ import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { RULES_VERSION } from './rules.mjs'
+import { hashPassword } from './password.mjs'
 
 function makeTinyPngBuffer() {
   const width = 2
@@ -76,6 +77,21 @@ async function startTestServer({ isProd = true } = {}) {
   }
 }
 
+// GET /api/owner/me exchanges a legacy header token for the session
+// cookie (rotating it); remember the cookie per token like a browser.
+const ownerCookieJar = new Map()
+function jarHeaders(headers, ownerToken) {
+  if (ownerToken && ownerCookieJar.has(ownerToken)) {
+    delete headers['x-owner-token']
+    headers.cookie = ownerCookieJar.get(ownerToken)
+  }
+}
+function jarStore(res, ownerToken) {
+  if (!ownerToken) return
+  const pair = (res.headers.getSetCookie?.() || []).map((c) => c.split(';')[0])
+    .find((c) => c.includes('musbook_owner=mbo_'))
+  if (pair) ownerCookieJar.set(ownerToken, pair)
+}
 async function api(
   base,
   path,
@@ -85,6 +101,7 @@ async function api(
   if (token) headers.Authorization = `Bearer ${token}`
   if (apiKey) headers['X-API-Key'] = apiKey
   if (ownerToken) headers['x-owner-token'] = ownerToken
+  jarHeaders(headers, ownerToken)
   let payload = undefined
   if (rawBody !== undefined) {
     payload = rawBody
@@ -94,6 +111,7 @@ async function api(
     payload = JSON.stringify(body)
   }
   const r = await fetch(`${base}${path}`, { method, headers, body: payload })
+  jarStore(r, ownerToken)
   const ct = r.headers.get('content-type') || ''
   const data = ct.includes('application/json') ? await r.json() : Buffer.from(await r.arrayBuffer())
   return { status: r.status, data, headers: r.headers }
@@ -658,9 +676,15 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
       body: { status: 'active' },
     })
 
+    // Key regeneration needs reauthentication: give the owner a
+    // password (revokes the session, so re-issue the same token).
+    await srv.store.setOwnerPassword(ownerA.id, await hashPassword('Teszt-Jelszo1'))
+    const currentSessionToken = ownerCookieJar.get(ownerAToken)?.split('=').slice(1).join('=') || ownerAToken
+    await srv.store.startOwnerSession(ownerA.id, currentSessionToken)
     const regen = await api(srv.base, '/api/owner/muse/regenerate-token', {
       method: 'POST',
       ownerToken: ownerAToken,
+      body: { password: 'Teszt-Jelszo1' },
     })
     assert.equal(regen.status, 200)
     assert.equal(regen.data.muse.token, undefined)

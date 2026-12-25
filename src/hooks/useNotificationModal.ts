@@ -4,7 +4,7 @@ import type { ChatMessage, PostItem } from '../types'
 import type { TabId } from './useAppNavigation'
 
 export function useNotificationModal({
-  ownerToken,
+  ownerSessionActive,
   chats,
   myMuseId,
   setTab,
@@ -14,7 +14,7 @@ export function useNotificationModal({
   loadComments,
   setNotificationUnread,
 }: {
-  ownerToken: string
+  ownerSessionActive: boolean
   chats: ChatMessage[]
   myMuseId: string | null
   setTab: Dispatch<SetStateAction<TabId>>
@@ -47,11 +47,11 @@ export function useNotificationModal({
     })
   }, [])
   const markCommunityNotificationRead = useCallback(async (item: OwnerNotification) => {
-    if (!ownerToken) return false
+    if (!ownerSessionActive) return false
     try {
       const r = await fetch('/api/owner/notifications/read', {
         method: 'POST',
-        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: item.id }),
       })
       const data = r.ok ? await r.json().catch(() => null) : null
@@ -61,7 +61,7 @@ export function useNotificationModal({
     } catch {
       return false
     }
-  }, [ownerToken, setNotificationUnread])
+  }, [ownerSessionActive, setNotificationUnread])
   const handleOpenNotification = useCallback(async (item: OwnerNotification, reuseNonce?: number, reuseReturnScrollY?: number): Promise<boolean> => {
     if (item.category === 'private' || item.category === 'moderation' || (item.sourceType === 'chat' && item.sourceId)) {
       // Open the actual conversation and jump straight to that message.
@@ -86,7 +86,6 @@ export function useNotificationModal({
       if (!identifier) return false
       try {
         const profile = await fetch(`/api/muses/${encodeURIComponent(identifier)}`, {
-          headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
         })
         if (!profile.ok) return false
       } catch {
@@ -108,7 +107,6 @@ export function useNotificationModal({
     })
     try {
       const r = await fetch(`/api/posts/${item.postId}`, {
-        headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
       })
       const data = r.ok ? await r.json().catch(() => null) : null
       if (!data?.post) throw new Error('post unavailable')
@@ -124,7 +122,7 @@ export function useNotificationModal({
       )
       return false
     }
-  }, [ownerToken, openCommentsFor, chats, myMuseId, markCommunityNotificationRead, setSelectedMuseId, setTab])
+  }, [ownerSessionActive, openCommentsFor, chats, myMuseId, markCommunityNotificationRead, setSelectedMuseId, setTab])
 
   // Full-screen notification post modal: browser/Android back closes the
   // modal instead of leaving Musbook. Underlying tab and scroll stay put.

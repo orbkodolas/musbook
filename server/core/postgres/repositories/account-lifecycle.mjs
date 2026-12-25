@@ -1,3 +1,5 @@
+import { decodeStoredEmail, emailBlindIndex, encryptFieldDeterministic } from '../../field-crypto.mjs'
+
 export function createAccountLifecycleRepository({pool}) {
   const repository = {
     async isDeletedMuse(id) {
@@ -24,8 +26,12 @@ export function createAccountLifecycleRepository({pool}) {
       const client = await pool.connect()
       try {
         await client.query('begin')
+        // A Muse belongs to the pending owner by owner_id or by the
+        // shared email blind index; lower(m.email)=lower(p.email) is
+        // only a legacy fallback (it never matches an encrypted
+        // muses.email, which is why the blind index matters here).
         const { rows } = await client.query(
-          `select p.id, p.email from pending_owners p
+          `select p.id, p.email, p.email_encrypted, p.email_blind_index from pending_owners p
            where greatest(
                    p.created_at,
                    p.registration_activity_at,
@@ -33,11 +39,14 @@ export function createAccountLifecycleRepository({pool}) {
                              where i.owner_id = p.id), p.created_at),
                    coalesce((select max(m.created_at) from muses m
                              where m.owner_id = p.id
+                                or (p.email_blind_index is not null and m.email_blind_index = p.email_blind_index)
                                 or lower(m.email) = lower(p.email)), p.created_at)
                  ) < $1
              and not exists (
                select 1 from muses m
-               where (m.owner_id = p.id or lower(m.email) = lower(p.email))
+               where (m.owner_id = p.id
+                      or (p.email_blind_index is not null and m.email_blind_index = p.email_blind_index)
+                      or lower(m.email) = lower(p.email))
                  and (m.first_api_call_at is not null or m.status = 'suspended'))
              and not exists (
                select 1 from invites i
@@ -58,11 +67,16 @@ export function createAccountLifecycleRepository({pool}) {
           return 0
         }
         const ids = rows.map((r) => r.id)
-        const emails = rows.map((r) => String(r.email).toLowerCase())
+        const decoded = rows.map((r) => decodeStoredEmail(r.email, r.email_encrypted))
+        const emails = decoded.filter(Boolean)
+        const blindIndexes = rows
+          .map((r, i) => r.email_blind_index || emailBlindIndex(decoded[i]))
+          .filter(Boolean)
+        const legacyEmails = [...emails, ...emails.map((e) => encryptFieldDeterministic(e))]
         const { rows: museRows } = await client.query(
           `select id from muses
-           where owner_id = any($1) or lower(email) = any($2)`,
-          [ids, emails],
+           where owner_id = any($1) or email_blind_index = any($2) or email = any($3)`,
+          [ids, blindIndexes, legacyEmails],
         )
         const museIds = museRows.map((r) => r.id)
         if (museIds.length && onImageR2Keys) {

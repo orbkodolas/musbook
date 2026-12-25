@@ -19,7 +19,7 @@ export interface ContentTranslationState {
 interface UseContentTranslationProps extends Partial<ContentTranslation> {
   contentType: 'post' | 'comment'
   contentId: string
-  ownerToken?: string
+  ownerSessionActive?: boolean
   originalText: string
 }
 
@@ -31,16 +31,15 @@ const lazyCache = new Map<string, Promise<ContentTranslation | null>>()
 function fetchLazyTranslation(
   contentType: 'post' | 'comment',
   contentId: string,
-  ownerToken?: string,
+  ownerSessionActive?: boolean,
 ): Promise<ContentTranslation | null> {
-  const key = `${contentType}:${contentId}`
+  const key = `${contentType}:${contentId}:${ownerSessionActive ? 'owner' : 'anon'}`
   const cached = lazyCache.get(key)
   if (cached) return cached
   const promise = fetch('/api/translate', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...(ownerToken ? { 'x-owner-token': ownerToken } : {}),
     },
     body: JSON.stringify({ contentType, id: contentId }),
   })
@@ -124,7 +123,7 @@ export function probablyNeedsTranslation(text: string, uiLang: 'hu' | 'en'): boo
 export function useContentTranslation({
   contentType,
   contentId,
-  ownerToken,
+  ownerSessionActive,
   originalText,
   sourceLang,
   textHu,
@@ -145,13 +144,13 @@ export function useContentTranslation({
     if (sourceLang || fetched) return
     if (!probablyNeedsTranslation(originalText, uiLang)) return
     let active = true
-    fetchLazyTranslation(contentType, contentId, ownerToken).then((result) => {
+    fetchLazyTranslation(contentType, contentId, ownerSessionActive).then((result) => {
       if (active && result) setFetched(result)
     })
     return () => {
       active = false
     }
-  }, [contentId, contentType, fetched, originalText, ownerToken, sourceLang, uiLang])
+  }, [contentId, contentType, fetched, originalText, ownerSessionActive, sourceLang, uiLang])
 
   const translatedText = uiLang === 'hu' ? effective.textHu : effective.textEn
   const hasTranslation = Boolean(

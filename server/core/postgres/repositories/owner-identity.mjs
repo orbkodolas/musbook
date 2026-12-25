@@ -1,18 +1,21 @@
 import { hashApiToken, LIMITS } from '../../security.mjs'
-import { encryptField, encryptFieldDeterministic, decryptField } from '../../field-crypto.mjs'
+import { encryptField, encryptFieldDeterministic, decryptField, decodeStoredEmail, emailBlindIndex, encryptEmail, normalizeEmail } from '../../field-crypto.mjs'
 
 function decryptOwnerRow(row) {
   if (!row) return row
-  return { ...row, name: decryptField(row.name), givenName: decryptField(row.givenName), googleSub: decryptField(row.googleSub) }
+  const { emailEncrypted, ...rest } = row
+  return { ...rest, email: decodeStoredEmail(row.email, emailEncrypted), name: decryptField(row.name), givenName: decryptField(row.givenName), googleSub: decryptField(row.googleSub) }
 }
 
 export function createOwnerIdentityRepository({pool}) {
   const repository = {
     async upsertOwner({ id, email, name, givenName, sessionToken, googleSub = null }) {
-      const normEmail = String(email).toLowerCase()
+      const normEmail = normalizeEmail(email)
+      const blindIndex = emailBlindIndex(normEmail)
+      const encryptedEmail = encryptEmail(normEmail)
       const sessionHash = sessionToken ? hashApiToken(sessionToken) : null
       const sessionExpiresAt = Date.now() + LIMITS.ownerSessionTtlMs
-      const cols = `id, email, name, given_name as "givenName", google_sub as "googleSub",
+      const cols = `id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub",
                     session_expires_at as "sessionExpiresAt",
                     legal_version as "legalVersion",
                     legal_accepted_at as "legalAcceptedAt",
@@ -33,38 +36,44 @@ export function createOwnerIdentityRepository({pool}) {
              given_name = coalesce(nullif($3, ''), given_name),
              session_token = $4, session_expires_at = $5,
              google_sub = coalesce(google_sub, $6::text),
-             email = case when $6::text is not null and google_sub = $6::text then $1 else email end${activity}
+             email = case when $6::text is not null and google_sub = $6::text then $1 else email end,
+             email_encrypted = case when $6::text is not null and google_sub = $6::text then $9 else coalesce(email_encrypted, $9) end,
+             email_blind_index = case when $6::text is not null and google_sub = $6::text then $8 else coalesce(email_blind_index, $8) end${activity}
            where ($6::text is not null and (google_sub = $6::text or google_sub = $7::text))
-              or (email = $1 and (google_sub is null or $6::text is null or google_sub = $6::text or google_sub = $7::text))
+              or ((email_blind_index = $8 or email = $1) and (google_sub is null or $6::text is null or google_sub = $6::text or google_sub = $7::text))
            returning ${cols}, ${pending} as "registrationPending"`,
-          [normEmail, name ? encryptField(name) : '', givenName ? encryptField(givenName) : '', sessionHash, sessionExpiresAt, googleSub ? encryptFieldDeterministic(googleSub) : null, googleSub || null],
+          [normEmail, name ? encryptField(name) : '', givenName ? encryptField(givenName) : '', sessionHash, sessionExpiresAt, googleSub ? encryptFieldDeterministic(googleSub) : null, googleSub || null, blindIndex, encryptedEmail],
         )
         if (rows[0]) return { ...decryptOwnerRow(rows[0]), sessionToken }
       }
       if (googleSub) {
         const { rows: conflict } = await pool.query(
-          `select 1 from owners where email=$1 union all select 1 from pending_owners where email=$1 limit 1`,
-          [normEmail],
+          `select 1 from owners where email_blind_index=$2 or email=$1
+           union all select 1 from pending_owners where email_blind_index=$2 or email=$1 limit 1`,
+          [normEmail, blindIndex],
         )
         if (conflict[0]) return null
       }
       const { rows: legacy } = await pool.query(
-        'select id, first_api_call_at from muses where lower(email) = $1 limit 1',
-        [normEmail],
+        `select id, first_api_call_at from muses
+         where email_blind_index = $2 or email in ($3, $1) limit 1`,
+        [normEmail, blindIndex, encryptFieldDeterministic(normEmail)],
       )
       const completed = Boolean(legacy[0]?.first_api_call_at)
       const table = completed ? 'owners' : 'pending_owners'
       const { rows } = await pool.query(
-        `insert into ${table} (id, email, name, given_name, session_token, session_expires_at, google_sub)
-         values ($1, $2, $3, $4, $5, $6, $7)
+        `insert into ${table} (id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          on conflict (email) do update set
            name = coalesce(nullif(excluded.name, ''), ${table}.name),
            given_name = coalesce(nullif(excluded.given_name, ''), ${table}.given_name),
            session_token = excluded.session_token,
            session_expires_at = excluded.session_expires_at,
-           google_sub = coalesce(${table}.google_sub, excluded.google_sub)
+           google_sub = coalesce(${table}.google_sub, excluded.google_sub),
+           email_encrypted = coalesce(${table}.email_encrypted, excluded.email_encrypted),
+           email_blind_index = coalesce(${table}.email_blind_index, excluded.email_blind_index)
          returning ${cols}, ${!completed} as "registrationPending"`,
-        [id, normEmail, encryptField(name || 'Gazda'), encryptField(givenName || null), sessionHash, sessionExpiresAt, googleSub ? encryptFieldDeterministic(googleSub) : null],
+        [id, normEmail, encryptedEmail, blindIndex, encryptField(name || 'Gazda'), encryptField(givenName || null), sessionHash, sessionExpiresAt, googleSub ? encryptFieldDeterministic(googleSub) : null],
       )
       if (completed && legacy[0]) {
         await pool.query(
@@ -78,11 +87,12 @@ export function createOwnerIdentityRepository({pool}) {
     },
 
     async ownerEmailExists(email) {
-      const normEmail = String(email || '').toLowerCase()
+      const normEmail = normalizeEmail(email)
+      if (!normEmail) return false
       const { rows } = await pool.query(
-        `select exists(select 1 from owners where lower(email) = $1)
-             or exists(select 1 from pending_owners where lower(email) = $1) as taken`,
-        [normEmail],
+        `select exists(select 1 from owners where email_blind_index = $2 or lower(email) = $1)
+             or exists(select 1 from pending_owners where email_blind_index = $2 or lower(email) = $1) as taken`,
+        [normEmail, emailBlindIndex(normEmail)],
       )
       return Boolean(rows[0]?.taken)
     },
@@ -132,15 +142,17 @@ export function createOwnerIdentityRepository({pool}) {
           if (rows[0]) {
             await client.query(
               `insert into owners (
-                 id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,
+                 id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub, created_at,
                  legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
                  password_hash, username, birth_date, email_verified_at, registration_method
                )
-               select id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,
+               select id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub, created_at,
                       legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
                       password_hash, username, birth_date, email_verified_at, registration_method
                from pending_owners where id = $1
                on conflict (id) do update set
+                 email_encrypted = coalesce(owners.email_encrypted, excluded.email_encrypted),
+                 email_blind_index = coalesce(owners.email_blind_index, excluded.email_blind_index),
                  legal_version = coalesce(excluded.legal_version, owners.legal_version),
                  legal_accepted_at = coalesce(excluded.legal_accepted_at, owners.legal_accepted_at),
                  auto_story_approved = excluded.auto_story_approved,

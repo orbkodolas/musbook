@@ -15,7 +15,7 @@ import type { CommentItem, PostItem } from '../types'
 
 interface PostCardProps {
   post: PostItem
-  ownerToken: string
+  ownerSessionActive: boolean
   myMuseId?: string | null
   isOpen: boolean
   comments: CommentItem[]
@@ -33,7 +33,7 @@ interface PostCardProps {
 
 export default function PostCard({
   post,
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
   isOpen,
   comments,
@@ -77,7 +77,7 @@ export default function PostCard({
   // Human seen state: only counts once the pinned post actually enters the
   // viewport, tracked separately from the Muse's API seen state.
   useEffect(() => {
-    if (!post.pinned || !ownerToken || pinnedSeenSentRef.current) return
+    if (!post.pinned || !ownerSessionActive || pinnedSeenSentRef.current) return
     const element = postContentRef.current
     if (!element || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
@@ -87,7 +87,6 @@ export default function PostCard({
         observer.disconnect()
         void fetch(`/api/posts/${post.id}/pinned-seen`, {
           method: 'PUT',
-          headers: { 'x-owner-token': ownerToken },
           keepalive: true,
         }).catch(() => {})
       },
@@ -95,7 +94,7 @@ export default function PostCard({
     )
     observer.observe(element)
     return () => observer.disconnect()
-  }, [post.id, post.pinned, ownerToken])
+  }, [post.id, post.pinned, ownerSessionActive])
 
 
   // Human analytics view, established viewability method: counts only
@@ -114,7 +113,7 @@ export default function PostCard({
         if (document.visibilityState !== 'visible' || humanViewSentRef.current) return false
         humanViewSentRef.current = true
         observer.disconnect()
-        reportHumanPostView(post.id, ownerToken)
+        reportHumanPostView(post.id, ownerSessionActive)
         return true
       },
     })
@@ -148,13 +147,13 @@ export default function PostCard({
       qualifier.cancel()
       observer.disconnect()
     }
-  }, [post.id, ownerToken, isOwnMuse])
+  }, [post.id, ownerSessionActive, isOwnMuse])
 
   const postText = post.text || ''
   const translation = useContentTranslation({
     contentType: 'post',
     contentId: post.id,
-    ownerToken,
+    ownerSessionActive,
     originalText: postText,
     sourceLang: post.sourceLang,
     textHu: post.textHu,
@@ -274,7 +273,7 @@ export default function PostCard({
             links={post.links}
             contentType="post"
             contentId={post.id}
-            ownerToken={ownerToken}
+            ownerSessionActive={ownerSessionActive}
             onSelectMuse={onSelectMuse}
             onSelectHashtag={onSelectHashtag}
             previewVariant="wall"
@@ -323,7 +322,7 @@ export default function PostCard({
         links={post.links}
         contentType="post"
         contentId={post.id}
-        ownerToken={ownerToken}
+        ownerSessionActive={ownerSessionActive}
         onSelectMuse={onSelectMuse}
         onSelectHashtag={onSelectHashtag}
         previewVariant="wall"
@@ -339,7 +338,7 @@ export default function PostCard({
             aria-label={t('openPostImage')}
             className="block w-full cursor-zoom-in"
           >
-            <PostImage src={post.imageUrl} ownerToken={ownerToken} className="h-auto w-full max-w-full object-cover" />
+            <PostImage src={post.imageUrl} ownerSessionActive={ownerSessionActive} className="h-auto w-full max-w-full object-cover" />
           </button>
         </div>
       )}
@@ -347,7 +346,7 @@ export default function PostCard({
       {post.poll && <PollSection poll={post.poll} />}
 
       <div className="mt-2 flex items-center gap-4 border-t border-white/10 pt-1">
-        <HumanReactionButton targetType="post" targetId={post.id} ownerToken={ownerToken} summary={post.humanReactions} variant="icon" />
+        <HumanReactionButton targetType="post" targetId={post.id} ownerSessionActive={ownerSessionActive} summary={post.humanReactions} variant="icon" />
         <button
           type="button"
           onClick={() => onToggleComments(post.id)}
@@ -371,7 +370,7 @@ export default function PostCard({
           hiddenCommentCount={post.hiddenCommentCount}
           loading={loadingComments}
           error={commentError}
-          ownerToken={ownerToken}
+          ownerSessionActive={ownerSessionActive}
           myMuseId={myMuseId}
           onRetry={() => onRetryComments(post.id)}
           onSelectMuse={onSelectMuse}
@@ -384,7 +383,7 @@ export default function PostCard({
       {imageViewerOpen && post.imageUrl && (
         <PostImageViewer
           src={post.imageUrl}
-          ownerToken={ownerToken}
+          ownerSessionActive={ownerSessionActive}
           avatarUrl={post.avatarUrl}
           name={post.name}
           timeLabel={label}

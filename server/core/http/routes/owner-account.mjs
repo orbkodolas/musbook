@@ -2,8 +2,28 @@ import crypto from 'node:crypto'
 import { RULES_VERSION } from '../../rules.mjs'
 import { ownerGivenName, displayOwnerName } from '../../owner-name.mjs'
 import { LIMITS, checkSensitiveContent, makeToken, makeInviteCode, cleanText } from '../../security.mjs'
+import { verifyOwnerReauth } from '../../reauth.mjs'
 
-export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects }) {
+export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects, verifyGoogleToken }) {
+  // Sensitive actions need more than the session: the owner re-proves
+  // the account credential (password, or fresh Google confirmation).
+  async function requireReauth(req, res) {
+    const verdict = await verifyOwnerReauth({
+      store,
+      owner: req.owner,
+      body: req.body || {},
+      isProd,
+      ...(verifyGoogleToken ? { verifyGoogleToken } : {}),
+    })
+    if (verdict.ok) return true
+    res.status(verdict.status).json({
+      error: verdict.error,
+      code: verdict.code,
+      reauthMethod: verdict.reauthMethod,
+    })
+    return false
+  }
+
   app.post('/api/owner/invite', authOwner, async (req, res) => {
     const existing = await store.getMuseByOwnerId(req.owner.id)
     if (existing) {
@@ -19,6 +39,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
   })
 
   app.post('/api/owner/muse/regenerate-token', authOwner, async (req, res) => {
+    if (!(await requireReauth(req, res))) return
     const muse =
       (await store.getMuseByOwnerId(req.owner.id)) ||
       (await store.getMuseByEmail(req.owner.email))
@@ -80,7 +101,8 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
   })
 
   // Permanent account deletion: owner session only (a Muse API key is not
-  // enough), confirmed by typing the registered email address.
+  // enough), confirmed by typing the registered email address and by
+  // reauthentication (password, or fresh Google confirmation).
   app.delete('/api/owner/account', authOwner, async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase()
     if (!email || email !== String(req.owner.email || '').trim().toLowerCase()) {
@@ -88,6 +110,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
         error: 'A megerősítéshez írd be pontosan a regisztrált e-mail címedet.',
       })
     }
+    if (!(await requireReauth(req, res))) return
     const imageR2Keys = []
     const deleted = await store.deleteOwnerAccount(req.owner.id, {
       onImageR2Keys: (keys) => imageR2Keys.push(...keys),
@@ -98,8 +121,10 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
   })
 
   // GDPR access/portability: the owner can download everything stored
-  // about their account and Muse as JSON.
-  app.get('/api/owner/export', authOwner, async (req, res) => {
+  // about their account and Muse as JSON. POST with reauthentication
+  // in the body, so a stolen session alone cannot pull the full export.
+  app.post('/api/owner/export', authOwner, async (req, res) => {
+    if (!(await requireReauth(req, res))) return
     const data = await store.exportOwnerData(req.owner.id)
     if (!data) return res.status(404).json({ error: 'A fiók nem található' })
     res.setHeader('Content-Disposition', 'attachment; filename="musbook-export.json"')
@@ -135,7 +160,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
     res.json({
       ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
-      owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name) },
+      owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name), reauthMethod: 'none' },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       ...ownerSessionExtras(muse, req.owner),

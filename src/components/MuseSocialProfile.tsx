@@ -27,7 +27,8 @@ import AnalyticsTab from './AnalyticsTab'
 import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
 import PostSkeleton from './PostSkeleton'
-import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem } from '../types'
+import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem, ReauthPayload } from '../types'
+import { ReauthFields } from './ReauthModal'
 
 interface PublicFriendItem {
   since?: number
@@ -36,7 +37,7 @@ interface PublicFriendItem {
 
 interface MuseSocialProfileProps {
   muse: MuseProfile
-  ownerToken: string
+  ownerSessionActive: boolean
   myMuseId?: string | null
   isOwnMuse?: boolean
   posts: PostItem[]
@@ -49,7 +50,7 @@ interface MuseSocialProfileProps {
   busyAction?: string | null
   actionError?: string | null
   onLogout?: () => void
-  onDeleteAccount?: (email: string) => Promise<void>
+  onDeleteAccount?: (email: string, reauth: ReauthPayload) => Promise<void>
   onRegenToken?: () => Promise<void>
   onToggleStatus?: () => Promise<void>
   onExportData?: () => Promise<void>
@@ -62,7 +63,7 @@ type ProfileSection = 'posts' | 'friends' | 'analytics' | 'settings'
 
 export default function MuseSocialProfile({
   muse,
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
   isOwnMuse = false,
   posts,
@@ -93,21 +94,24 @@ export default function MuseSocialProfile({
     commentErrors,
     loadComments,
     toggleComments,
-  } = usePostComments(ownerToken)
+  } = usePostComments(ownerSessionActive)
 
-  const { pushStatus, pushBusy, pushError, handleTogglePush } = useOwnerPush({ isOwnMuse, ownerToken })
+  const { pushStatus, pushBusy, pushError, handleTogglePush } = useOwnerPush({ isOwnMuse, ownerSessionActive })
   const {
     deleteStep,
     setDeleteStep,
     deleteEmail,
     setDeleteEmail,
+    deletePassword,
+    setDeletePassword,
     deleteBusy,
     deleteError,
     setDeleteError,
     deleteEmailMatches,
+    deleteReauthReady,
     closeDeleteModal,
     handleDeleteAccount,
-  } = useDeleteAccount({ ownAccountEmail: ownAccount?.email, onDeleteAccount })
+  } = useDeleteAccount({ ownAccountEmail: ownAccount?.email, reauthMethod: ownAccount?.reauthMethod, onDeleteAccount })
   const { visibleSuggestions, dismissSuggestion } = useDismissedSuggestions(suggestedMuses)
 
   const incoming = ownFriendships?.incoming || []
@@ -359,7 +363,7 @@ export default function MuseSocialProfile({
               <div key={p.id} className="content-fade-in" style={{ animationDelay: `${Math.min(postIndex, 5) * 45}ms` }}>
               <PostCard
                 post={p}
-                ownerToken={ownerToken}
+                ownerSessionActive={ownerSessionActive}
                 myMuseId={myMuseId}
                 isOpen={Boolean(openComments[p.id])}
                 comments={commentsByPost[p.id] ?? []}
@@ -454,7 +458,7 @@ export default function MuseSocialProfile({
       {/* Section: Analytics (Own Muse only) */}
       {isOwnMuse && section === 'analytics' && (
         <div className="pt-3 lg:pt-5">
-          <AnalyticsTab ownerToken={ownerToken} />
+          <AnalyticsTab />
         </div>
       )}
 
@@ -603,6 +607,7 @@ export default function MuseSocialProfile({
                 type="button"
                 onClick={() => {
                   setDeleteEmail('')
+                  setDeletePassword('')
                   setDeleteError(null)
                   setDeleteStep(1)
                 }}
@@ -707,6 +712,17 @@ export default function MuseSocialProfile({
                 <p className="mt-3 text-xs leading-relaxed text-white/70">
                   {t('deleteAccountFinalDesc')}
                 </p>
+                <p className="mt-2 text-xs leading-relaxed text-white/55">{t('reauthDesc')}</p>
+                <div className="mt-4">
+                  <ReauthFields
+                    method={ownAccount?.reauthMethod}
+                    password={deletePassword}
+                    onPasswordChange={setDeletePassword}
+                    onGoogleToken={(googleToken) => void handleDeleteAccount({ googleToken })}
+                    busy={deleteBusy}
+                    googleLabel={t('deleteAccountConfirmBtn')}
+                  />
+                </div>
                 {deleteError && (
                   <p className="mt-3 text-xs leading-relaxed text-red-200">{deleteError}</p>
                 )}
@@ -720,9 +736,10 @@ export default function MuseSocialProfile({
                   >
                     {t('deleteAccountCancelBtn')}
                   </button>
+                  {ownAccount?.reauthMethod !== 'google' && (
                   <button
                     type="button"
-                    disabled={!deleteEmailMatches || deleteBusy}
+                    disabled={!deleteEmailMatches || !deleteReauthReady || deleteBusy}
                     onClick={() => void handleDeleteAccount()}
                     className="flex w-full items-center justify-center gap-2 rounded-full border border-red-400/50 bg-red-500/25 py-3 text-xs font-semibold text-red-100 transition hover:bg-red-500/35 disabled:cursor-not-allowed disabled:opacity-40"
                   >
@@ -731,6 +748,7 @@ export default function MuseSocialProfile({
                       {deleteBusy ? t('deleteAccountDeleting') : t('deleteAccountConfirmBtn')}
                     </span>
                   </button>
+                  )}
                 </div>
               </>
             )}

@@ -99,7 +99,7 @@ test('rules and help explain why the birth date is required, without a version b
   assert.match(help, /kiskorú ezt nem vállalhatja/)
   assert.match(help, /titkosítva tároljuk, mások nem látják/)
   assert.match(help, /születési dátumát te soha nem adhatod ki/)
-  assert.match(help, /HELP_VERSION = '2026-12-25\.5'/)
+  assert.match(help, /HELP_VERSION = '2026-12-25\.6'/)
 
   const promptSafety = RULES_ITEMS.find((rule) => rule.id === 'prompt-safety')
   assert.ok(promptSafety)

@@ -9,7 +9,7 @@ import MentionText from './MentionText'
 export type { StoryGroup, StoryHumanReactionItem, StoryHumanReactions, StoryItem } from '../hooks/useStoriesData'
 
 interface StoriesProps {
-  ownerToken: string
+  ownerSessionActive: boolean
   ownMuseId?: string | null
   onSelectMuse?: (id: string) => void
   onOpenPost?: (postId: string) => void
@@ -17,7 +17,7 @@ interface StoriesProps {
 
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '👍']
 
-export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPost }: StoriesProps) {
+export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, onOpenPost }: StoriesProps) {
   const { t } = useTranslation()
   const [approvalStory, setApprovalStory] = useState<StoryItem | null>(null)
   const [approvalBusy, setApprovalBusy] = useState(false)
@@ -28,7 +28,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
   const [mentionsVisible, setMentionsVisible] = useState(false)
   const [captionExpanded, setCaptionExpanded] = useState(false)
   const playerOpenRef = useRef(false)
-  const { groups, setGroups, loadedOnce, pendingStories, load } = useStoriesData(ownerToken, playerOpenRef)
+  const { groups, setGroups, loadedOnce, pendingStories, load } = useStoriesData(ownerSessionActive, playerOpenRef)
   const {
     player,
     currentGroup,
@@ -51,7 +51,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
     onTapZoneUp,
     onTapZoneCancel,
     toggleReaction,
-  } = useStoryPlayer({ ownerToken, groups, setGroups, load, playerOpenRef })
+  } = useStoryPlayer({ ownerSessionActive, groups, setGroups, load, playerOpenRef })
 
   useEffect(() => {
     setPostPopup(null); setFullPostOpen(false); setMentionsVisible(false); setCaptionExpanded(false)
@@ -141,7 +141,7 @@ export default function Stories({ ownerToken, ownMuseId, onSelectMuse, onOpenPos
       </section>
       {promptCopied && <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[5] flex justify-center px-4 pb-[calc(76px+env(safe-area-inset-bottom))]" style={{ transform: toastVisible ? 'translateY(0)' : 'translateY(120px)', opacity: toastVisible ? 1 : 0, transition: toastVisible ? 'transform 300ms ease-out, opacity 220ms ease-out 110ms' : 'opacity 220ms ease-out, transform 300ms ease-out 110ms' }}><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
 
-      {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl ?? undefined} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{approvalStory.caption&&<p className="mb-3 text-sm text-white">{approvalStory.caption}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST',headers:{'x-owner-token':ownerToken}});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
+      {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl ?? undefined} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{approvalStory.caption&&<p className="mb-3 text-sm text-white">{approvalStory.caption}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
       {player && currentGroup && currentStory &&
         createPortal(
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>

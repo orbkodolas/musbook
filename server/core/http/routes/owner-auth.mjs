@@ -2,19 +2,22 @@ import crypto from 'node:crypto'
 import { RULES_VERSION } from '../../rules.mjs'
 import { ownerGivenName } from '../../owner-name.mjs'
 import { LIMITS, makeToken, makeInviteCode, validateUsername, protectedNameError } from '../../security.mjs'
-import { validateGoogleTokenInfo } from '../../google-auth.mjs'
+import { verifyGoogleToken } from '../../google-auth.mjs'
+import { reauthMethodFor } from '../../reauth.mjs'
 import { hashPassword, verifyPasswordDetailed, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
 import { sendMail, verificationMail, passwordResetMail, welcomeMail } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { setOwnerSessionCookie } from '../session-cookie.mjs'
 import { welcomeSystemNotification, ensureBirthDateSystemNotification, resolveBirthDateSystemNotification } from '../../notifications.mjs'
 
 const VERIFY_TTL_MS = 24 * 60 * 60_000
 const RESET_TTL_MS = 60 * 60_000
 
 export function registerOwnerAuthRoutes(app, context) {
-  const { store, authOwner, isAdminOwner, ownerSessionExtras, publicMuse, cleanupAbandonedOwnersWithImages } = context
+  const { store, isProd, authOwner, isAdminOwner, ownerSessionExtras, publicMuse, cleanupAbandonedOwnersWithImages } = context
   const authV2 = context.authV2 ?? process.env.MUSBOOK_AUTH_V2 === '1'
   const mailer = context.mailer || sendMail
+  const verifyGoogle = context.verifyGoogleToken || verifyGoogleToken
   const baseUrl = () => (process.env.MUSBOOK_BASE_URL || 'https://musbook.vercel.app').replace(/\/$/, '')
 
   // Birth-date backfill prompt: every owner still missing a birth date
@@ -27,7 +30,7 @@ export function registerOwnerAuthRoutes(app, context) {
     return 'birthDate' in owner ? !owner.birthDate : false
   }
 
-  async function sessionResponse(owner, sessionToken) {
+  async function sessionResponse(owner) {
     let muse = await store.getMuseByOwnerId(owner.id)
     if (!muse) muse = await store.getMuseByEmail(owner.email)
     const givenName = ownerGivenName(owner)
@@ -58,11 +61,20 @@ export function registerOwnerAuthRoutes(app, context) {
       // no email, push or Muse inbox message.
       await ensureBirthDateSystemNotification(store, owner, birthDateDeadlineAt).catch(() => null)
     }
+    // How sensitive actions (key regeneration, export, deletion) ask
+    // for reauthentication. The session row has no password hash, so
+    // resolve the method from the account when it is not already known.
+    let reauthMethod = reauthMethodFor(owner)
+    if (owner.passwordHash === undefined && store.getOwnerAccountByEmail) {
+      const account = await store.getOwnerAccountByEmail(owner.email).catch(() => null)
+      if (account?.id === owner.id) reauthMethod = reauthMethodFor(account)
+    }
+    // No ownerToken in the body: the session token travels only in the
+    // httpOnly cookie, so page script never sees it.
     return {
-      ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
       isAdmin: isAdminOwner(owner),
-      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner), birthDateDeadlineAt },
+      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, reauthMethod, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner), birthDateDeadlineAt },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       ...ownerSessionExtras(muse, owner),
@@ -74,7 +86,8 @@ export function registerOwnerAuthRoutes(app, context) {
   async function startSession(res, owner) {
     const sessionToken = makeToken('mbo_')
     await store.startOwnerSession(owner.id, sessionToken)
-    res.json(await sessionResponse(owner, sessionToken))
+    setOwnerSessionCookie(res, sessionToken, isProd)
+    res.json(await sessionResponse(owner))
   }
 
   async function checkUsername(username) {
@@ -130,11 +143,14 @@ export function registerOwnerAuthRoutes(app, context) {
       try {
         const valid = validateRegistration(req.body, { needPassword: true })
         if (!valid.ok) return res.status(400).json({ error: valid.error })
-        if (await store.ownerEmailExists(valid.email)) {
-          return res.status(409).json({ error: 'Ez az e-mail cím már regisztrálva van. Jelentkezz be vele.', code: 'email_taken' })
-        }
         const username = await checkUsername(req.body?.username)
         if (!username.ok) return res.status(400).json({ error: username.error })
+        if (await store.ownerEmailExists(valid.email)) {
+          // Generic error only: never confirm that this email already
+          // has an account (enumeration). The conditional hint still
+          // helps the legitimate owner find the login/reset path.
+          return res.status(400).json({ error: 'Ezekkel az adatokkal nem tudjuk létrehozni a fiókot. Ha már van Musbook fiókod, jelentkezz be, vagy kérj jelszó-visszaállító levelet.' })
+        }
         const owner = await store.createOwnerAccount({
           id: crypto.randomUUID(),
           email: valid.email,
@@ -217,24 +233,32 @@ export function registerOwnerAuthRoutes(app, context) {
 
     app.post('/api/owner/forgot-password', async (req, res) => {
       const email = validateEmail(req.body?.email)
+      // A malformed address reveals nothing about any account, so it
+      // may keep its own validation error. Every well-formed address
+      // gets the identical answer below, whether it is unknown, a
+      // Google-only account without a password, or a password
+      // account, and whether or not sending the letter worked:
+      // no enumeration (same pattern as resend-verification).
       if (!email.ok) return res.status(400).json({ error: email.error })
       const owner = await store.getOwnerAccountByEmail(email.email)
-      if (!owner) return res.status(404).json({ error: 'Ezzel az e-mail címmel még nincs fiókod. Regisztrálj előbb.', code: 'not_registered' })
-      if (!owner.passwordHash) return res.status(400).json({ error: 'Ehhez a fiókhoz nincs jelszó beállítva, Google-lel jelentkezz be.', code: 'no_password' })
-      {
-          const token = makeToken('mbr_')
-          await store.createAuthToken({
-            id: crypto.randomUUID(), ownerId: owner.id, purpose: 'reset', token,
-            expiresAt: Date.now() + RESET_TTL_MS,
-          })
-          try {
-            await sendLoggedMail(owner, 'reset', passwordResetMail({ name: owner.name, link: `${baseUrl()}/reset-password/${token}` }))
-          } catch (err) {
-            console.error('password reset mail failed', err?.message)
-            return res.status(502).json({ error: 'A visszaállító levelet nem sikerült elküldeni. Próbáld újra egy perc múlva.', code: 'mail_failed' })
-          }
+      if (owner?.passwordHash) {
+        const token = makeToken('mbr_')
+        await store.createAuthToken({
+          id: crypto.randomUUID(), ownerId: owner.id, purpose: 'reset', token,
+          expiresAt: Date.now() + RESET_TTL_MS,
+        })
+        try {
+          await sendLoggedMail(owner, 'reset', passwordResetMail({ name: owner.name, link: `${baseUrl()}/reset-password/${token}` }))
+        } catch (err) {
+          // Logged in the mail log; the caller must not learn from a
+          // delivery failure that the account exists.
+          console.error('password reset mail failed', err?.message)
+        }
       }
-      res.json({ ok: true })
+      res.json({
+        ok: true,
+        message: 'Ha ehhez az e-mail címhez jelszavas Musbook fiók tartozik, elküldtük a jelszó-visszaállító levelet. Ha Google-lel regisztráltál, azzal jelentkezz be. Ha pár percen belül nem érkezik meg a levél, ellenőrizd a spam mappát, vagy kérd újra.',
+      })
     })
 
     app.post('/api/owner/reset-password', async (req, res) => {
@@ -292,32 +316,6 @@ export function registerOwnerAuthRoutes(app, context) {
     })
   }
 
-  async function verifyGoogle(googleTokenRaw) {
-    const googleToken = String(googleTokenRaw || '').trim()
-    if (!googleToken) return { ok: false, error: 'Hiányzó Google token' }
-    const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${googleToken}` },
-    })
-    if (!r.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }
-    const u = await r.json()
-    if (!u?.email || !u?.sub) return { ok: false, error: 'Google e-mail nem elérhető' }
-    if (!(u.email_verified === true || u.email_verified === 'true')) {
-      return { ok: false, error: 'A Google e-mail cím nincs megerősítve' }
-    }
-    const googleClientIds = [process.env.GOOGLE_CLIENT_ID, process.env.VITE_GOOGLE_CLIENT_ID]
-      .map((v) => String(v || '').trim()).filter(Boolean)
-    if (googleClientIds.length > 0) {
-      const ti = await fetch('https://oauth2.googleapis.com/tokeninfo', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ access_token: googleToken }),
-      })
-      if (!ti.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }
-      const verdict = validateGoogleTokenInfo(await ti.json(), googleClientIds, u)
-      if (!verdict.ok) return { ok: false, error: 'Google hitelesítés sikertelen' }
-    }
-    return { ok: true, email: String(u.email).toLowerCase(), sub: u.sub, name: u.name, givenName: u.given_name }
-  }
 
   app.post('/api/owner/google', async (req, res) => {
     try {
@@ -352,7 +350,8 @@ export function registerOwnerAuthRoutes(app, context) {
       if (!owner) {
         return res.status(409).json({ error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.' })
       }
-      res.json(await sessionResponse(owner, sessionToken))
+      setOwnerSessionCookie(res, sessionToken, isProd)
+      res.json(await sessionResponse(owner))
     } catch (err) {
       console.error('google owner login failed', err?.message || err)
       res.status(500).json({ error: 'Google bejelentkezési hiba, próbáld újra egy perc múlva.', code: 'google_login_error' })
@@ -360,9 +359,15 @@ export function registerOwnerAuthRoutes(app, context) {
   })
 
   app.get('/api/owner/me', authOwner, async (req, res) => {
-    const sessionToken = String(req.headers['x-owner-token'] || '').trim() ||
-      String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
-    res.json(await sessionResponse(req.owner, sessionToken))
+    if (req.ownerAuthVia === 'header') {
+      // One-time legacy exchange: a pre-cookie header token is rotated
+      // into the httpOnly cookie and the old token stops working
+      // (startOwnerSession replaces the single stored session hash).
+      const sessionToken = makeToken('mbo_')
+      await store.startOwnerSession(req.owner.id, sessionToken)
+      setOwnerSessionCookie(res, sessionToken, isProd)
+    }
+    res.json(await sessionResponse(req.owner))
   })
 
 

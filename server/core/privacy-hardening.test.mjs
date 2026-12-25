@@ -71,9 +71,13 @@ test('registration mail failure is visible and logged; resend answer is uniform'
     const unknown = await post('/api/owner/resend-verification', { email: 'nincs@example.com' })
     const known = await post('/api/owner/resend-verification', { email: REG.email })
     assert.deepEqual(unknown.body, known.body)
+    // A reset-mail delivery failure must not reveal that the account
+    // exists: the answer is the same conditional one as for an
+    // unknown address (the failure is only in the mail log).
     const forgot = await post('/api/owner/forgot-password', { email: REG.email })
-    assert.equal(forgot.status, 502)
-    assert.equal(forgot.body.code, 'mail_failed')
+    const forgotUnknown = await post('/api/owner/forgot-password', { email: 'nincs@example.com' })
+    assert.equal(forgot.status, 200)
+    assert.deepEqual(forgot, forgotUnknown)
     const owner = await store.getOwnerAccountByEmail(REG.email)
     assert.ok(owner)
     assert.equal(owner.birthDate, '1990-05-10')

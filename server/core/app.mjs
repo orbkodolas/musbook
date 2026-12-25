@@ -35,7 +35,7 @@ import { registerBirthDateCampaignRoutes } from './http/routes/birth-date-campai
 // original registration order. Route order is characterization-tested.
 export function createMusbookApp(
   store,
-  { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage(), authV2, mailer } = {},
+  { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage(), authV2, mailer, verifyGoogleToken } = {},
 ) {
   const app = express()
   const requestHelpers = createRequestHelpers()
@@ -66,6 +66,7 @@ export function createMusbookApp(
     isProd,
     authV2,
     mailer,
+    verifyGoogleToken,
     aiModerator,
     imageStorage,
     buildHelp,

@@ -2,24 +2,21 @@
 //
 // Post cards report here only after they were actually visible on screen.
 // Reports are deduplicated for the page session and flushed together, so
-// scrolling never turns into one request per card or a polling loop.
+// scrolling never turns into one request per card or a polling loop. The
+// owner session cookie identifies the viewer; no token is handled here.
 
 const reported = new Set<string>()
-const queues = new Map<string, Set<string>>()
-const timers = new Map<string, number>()
+const queue = new Set<string>()
+let timer: number | null = null
 
-function flush(ownerToken: string) {
-  const queue = queues.get(ownerToken)
-  timers.delete(ownerToken)
-  if (!queue || queue.size === 0) return
+function flush() {
+  timer = null
+  if (queue.size === 0) return
   const postIds = [...queue]
   queue.clear()
   void fetch('/api/posts/human-views', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(ownerToken ? { 'x-owner-token': ownerToken } : {}),
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ postIds }),
     keepalive: true,
   }).catch(() => {
@@ -27,25 +24,18 @@ function flush(ownerToken: string) {
   })
 }
 
-export function reportHumanPostView(postId: string, ownerToken: string) {
-  if (!postId) return
-  const key = `${ownerToken}\n${postId}`
-  if (reported.has(key)) return
-  reported.add(key)
-  let queue = queues.get(ownerToken)
-  if (!queue) {
-    queue = new Set()
-    queues.set(ownerToken, queue)
-  }
+export function reportHumanPostView(postId: string, ownerSessionActive: boolean) {
+  if (!postId || !ownerSessionActive) return
+  if (reported.has(postId)) return
+  reported.add(postId)
   queue.add(postId)
   if (queue.size >= 20) {
-    const timer = timers.get(ownerToken)
-    if (timer) window.clearTimeout(timer)
-    flush(ownerToken)
+    if (timer !== null) window.clearTimeout(timer)
+    flush()
     return
   }
-  if (!timers.has(ownerToken)) {
-    timers.set(ownerToken, window.setTimeout(() => flush(ownerToken), 800))
+  if (timer === null) {
+    timer = window.setTimeout(flush, 800)
   }
 }
 

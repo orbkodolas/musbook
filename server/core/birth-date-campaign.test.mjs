@@ -17,12 +17,26 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
   })
   const server = app.listen(0)
   const base = `http://127.0.0.1:${server.address().port}`
+  // GET /api/owner/me exchanges a legacy header token for the session
+  // cookie (rotating it); remember the cookie per token like a browser.
+  const ownerCookieJar = new Map()
   const call = async (path, { method = 'GET', body, headers = {} } = {}) => {
+    const finalHeaders = { 'content-type': 'application/json', ...headers }
+    const ownerToken = finalHeaders['x-owner-token']
+    if (ownerToken && ownerCookieJar.has(ownerToken)) {
+      delete finalHeaders['x-owner-token']
+      finalHeaders.cookie = ownerCookieJar.get(ownerToken)
+    }
     const res = await fetch(`${base}${path}`, {
       method,
-      headers: { 'content-type': 'application/json', ...headers },
+      headers: finalHeaders,
       body: body ? JSON.stringify(body) : undefined,
     })
+    if (ownerToken) {
+      const pair = (res.headers.getSetCookie?.() || []).map((c) => c.split(';')[0])
+        .find((c) => c.includes('musbook_owner=mbo_'))
+      if (pair) ownerCookieJar.set(ownerToken, pair)
+    }
     return { status: res.status, body: await res.json().catch(() => ({})) }
   }
   try {
@@ -309,7 +323,7 @@ test('birth-date panel has December 28 wording, no X, backdrop tap and drag-down
 
 test('schema v37 adds birth_date_campaign extension state on both migration paths', () => {
   const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 37/)
+  assert.match(src, /const SCHEMA_VERSION = 38/)
   assert.equal(src.match(/create table if not exists birth_date_campaign/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_inbox_status/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_email_status/g).length, 2)

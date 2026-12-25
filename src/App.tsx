@@ -49,7 +49,7 @@ export default function App() {
   const lastChatFetchRef = useRef(0)
   const accountClearedRef = useRef<() => void>(() => {})
   const {
-    ownerToken,
+    ownerSessionActive,
     checkingSession,
     ownerSession,
     setOwnerSession,
@@ -80,7 +80,7 @@ export default function App() {
     },
     onAccountCleared: () => accountClearedRef.current(),
   })
-  const previousOwnerTokenRef = useRef('')
+  const previousOwnerSessionActiveRef = useRef(false)
 
   const {
     openComments,
@@ -90,7 +90,7 @@ export default function App() {
     loadComments,
     openCommentsFor,
     toggleComments,
-  } = usePostComments(ownerToken)
+  } = usePostComments(ownerSessionActive)
 
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
   const selectedMuseIdRef = useRef<string | null>(null)
@@ -103,7 +103,7 @@ export default function App() {
   const [sandboxToken, setSandboxToken] = useState('')
 
   const { chats, setChats, chatsLoadedOnce, setChatsLoadedOnce, chatsError } = useChats({
-    ownerToken,
+    ownerSessionActive,
     myMuseId,
     pathname,
     tab,
@@ -134,20 +134,20 @@ export default function App() {
     submitSearch,
     closeSearch,
     loadMorePosts,
-  } = useFeedData({ ownerToken, pathname, hasMuse, tab, tabScrollRef })
+  } = useFeedData({ ownerSessionActive, pathname, hasMuse, tab, tabScrollRef })
 
   useEffect(() => {
-    if (previousOwnerTokenRef.current && previousOwnerTokenRef.current !== ownerToken) {
+    if (previousOwnerSessionActiveRef.current && !ownerSessionActive) {
       queryClient.clear()
       clearEtagCache()
       lastFeedFetchRef.current = 0
       lastHashtagFetchRef.current = 0
       lastChatFetchRef.current = 0
     }
-    previousOwnerTokenRef.current = ownerToken
-  }, [ownerToken, queryClient, lastFeedFetchRef, lastHashtagFetchRef, lastChatFetchRef])
+    previousOwnerSessionActiveRef.current = ownerSessionActive
+  }, [ownerSessionActive, queryClient, lastFeedFetchRef, lastHashtagFetchRef, lastChatFetchRef])
 
-  const birthDateRequired = Boolean(ownerSession?.owner?.birthDatePromptRequired && ownerToken)
+  const birthDateRequired = Boolean(ownerSession?.owner?.birthDatePromptRequired && ownerSessionActive)
   const birthDateDeadlineMs = Number(ownerSession?.owner?.birthDateDeadlineAt)
   const birthDateOverdue = birthDateRequired
     && Number.isFinite(birthDateDeadlineMs) && birthDateDeadlineMs > 0
@@ -161,7 +161,7 @@ export default function App() {
     // Show once per login; closing before the deadline postpones it
     // for this session, the unread bell reminder reopens it. After
     // the deadline it is forced open and non-closable.
-    const shownKey = `${ownerSession?.owner?.id || ''}:${ownerToken}`
+    const shownKey = `${ownerSession?.owner?.id || ''}`
     if (birthDatePanelShownForRef.current !== shownKey) {
       birthDatePanelShownForRef.current = shownKey
       setBirthDatePanelOpen(true)
@@ -174,7 +174,7 @@ export default function App() {
       }, Math.min(birthDateDeadlineMs - Date.now() + 50, 2_147_483_647))
       return () => window.clearTimeout(timer)
     }
-  }, [birthDateRequired, birthDateOverdue, birthDateDeadlineMs, ownerSession?.owner?.id, ownerToken])
+  }, [birthDateRequired, birthDateOverdue, birthDateDeadlineMs, ownerSession?.owner?.id, ownerSessionActive])
 
   useEffect(() => {
     accountClearedRef.current = () => {
@@ -200,7 +200,7 @@ export default function App() {
 
   const showStartScreen =
     !checkingSession &&
-    (!ownerToken || !ownerSession) &&
+    (!ownerSessionActive || !ownerSession) &&
     !readerMode &&
     !pathname.startsWith('/join') &&
     !legalKind
@@ -237,7 +237,7 @@ export default function App() {
     handleOpenNotification,
     openPostById,
   } = useNotificationModal({
-    ownerToken,
+    ownerSessionActive,
     chats,
     myMuseId,
     setTab,
@@ -254,13 +254,13 @@ export default function App() {
   // in Chat stays unread in the notifications inbox.
   const handleMarkChatReadWithNotifications = (partnerId: string, timestamp: number) => {
     handleMarkChatRead(partnerId, timestamp)
-    if (!ownerToken || !myMuseId || !partnerId || !timestamp) return
+    if (!ownerSessionActive || !myMuseId || !partnerId || !timestamp) return
     const key = `${myMuseId}:${partnerId}:${timestamp}`
     if (syncedChatNotificationsRef.current.has(key)) return
     syncedChatNotificationsRef.current.add(key)
     void fetch('/api/owner/notifications/read', {
       method: 'POST',
-      headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chatPartnerId: partnerId, throughAt: timestamp }),
     })
       .then(async (r) => {
@@ -339,16 +339,16 @@ export default function App() {
     )
   }
 
-  if (ownerSession?.legalRequired && ownerToken) {
+  if (ownerSession?.legalRequired && ownerSessionActive) {
     return (
       <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
         <XmasOverlay variant="plain" />
-        <LegalGate ownerToken={ownerToken} registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession(ownerToken)} />
+        <LegalGate registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession()} />
       </main>
     )
   }
 
-  if ((!ownerToken || !ownerSession) && !readerMode) {
+  if ((!ownerSessionActive || !ownerSession) && !readerMode) {
     return (
       <>
       <XmasOverlay variant="snow" />
@@ -389,7 +389,7 @@ export default function App() {
 
   return (
     <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white lg:pl-[248px]">
-      <XmasOverlay ownerToken={ownerToken} myMuseId={myMuseId} />
+      <XmasOverlay ownerSessionActive={ownerSessionActive} myMuseId={myMuseId} />
       <DesktopSidebar
         tab={tab}
         switchTab={switchTab}
@@ -421,7 +421,7 @@ export default function App() {
           <FeedTab
             hasMuse={hasMuse}
             switchTab={switchTab}
-            ownerToken={ownerToken}
+            ownerSessionActive={ownerSessionActive}
             myMuseId={myMuseId}
             setSelectedMuseId={setSelectedMuseId}
             searchQuery={searchQuery}
@@ -457,7 +457,7 @@ export default function App() {
 
         {tab === 'chat' && ownerSession && (
           <ChatTab
-            ownerToken={ownerToken}
+            ownerSessionActive={ownerSessionActive}
             ownerSession={ownerSession}
             chats={chats}
             loading={!chatsLoadedOnce && !chatsError}
@@ -481,7 +481,7 @@ export default function App() {
         )}
 
         {tab === 'notifications' && ownerSession && (
-          <NotificationsTab ownerToken={ownerToken} myMuseId={myMuseId} onOpen={handleOpenNotification} onUnreadCount={handleNotificationUnreadCount} onOpenBirthDate={() => setBirthDatePanelOpen(true)} />
+          <NotificationsTab myMuseId={myMuseId} onOpen={handleOpenNotification} onUnreadCount={handleNotificationUnreadCount} onOpenBirthDate={() => setBirthDatePanelOpen(true)} />
         )}
         {tab === 'notifications' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
@@ -505,7 +505,7 @@ export default function App() {
 
         {tab === 'profile' && ownerSession && (
           <ProfileTab
-            ownerToken={ownerToken}
+            ownerSessionActive={ownerSessionActive}
             ownerSession={ownerSession}
             onLogout={() => void handleLogout()}
             onDeleteAccount={handleDeleteAccount}
@@ -547,7 +547,7 @@ export default function App() {
           myMuseId={myMuseId}
           closeNotificationPostModal={closeNotificationPostModal}
           handleOpenNotification={handleOpenNotification}
-          ownerToken={ownerToken}
+          ownerSessionActive={ownerSessionActive}
           openComments={openComments}
           commentsByPost={commentsByPost}
           loadingComments={loadingComments}
@@ -569,7 +569,7 @@ export default function App() {
 
       <MuseProfileModal
         identifier={selectedMuseId}
-        ownerToken={ownerToken}
+        ownerSessionActive={ownerSessionActive}
         myMuseId={myMuseId}
         ownFriendships={ownerSession?.friendships || null}
         onSelectMuse={(id) => setSelectedMuseId(id)}
@@ -585,16 +585,15 @@ export default function App() {
         onClose={() => setInviteModalDismissed(true)}
       />
 
-      {birthDateRequired && birthDatePanelOpen && ownerToken && (
+      {birthDateRequired && birthDatePanelOpen && ownerSessionActive && (
         <BirthDateGate
-          ownerToken={ownerToken}
           deadlineAt={ownerSession?.owner?.birthDateDeadlineAt}
           closable={!birthDateOverdue}
           onClose={() => setBirthDatePanelOpen(false)}
           onSaved={() => {
             setBirthDatePanelOpen(false)
             void queryClient.invalidateQueries({ queryKey: ['notifications'] })
-            void refreshOwnerSession(ownerToken)
+            void refreshOwnerSession()
           }}
         />
       )}

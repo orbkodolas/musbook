@@ -6,13 +6,13 @@ import type { StoryGroup, StoryHumanReactions } from './useStoriesData'
 const HOLD_MS = 220
 
 export function useStoryPlayer({
-  ownerToken,
+  ownerSessionActive,
   groups,
   setGroups,
   load,
   playerOpenRef,
 }: {
-  ownerToken: string
+  ownerSessionActive: boolean
   groups: StoryGroup[]
   setGroups: Dispatch<SetStateAction<StoryGroup[]>>
   load: () => Promise<void>
@@ -89,7 +89,7 @@ export function useStoryPlayer({
 
   // View rögzítése megnyitáskor, storynként egyszer.
   useEffect(() => {
-    if (!currentStory || !ownerToken) return
+    if (!currentStory || !ownerSessionActive) return
     setVideoError(false)
     if (progressRef.current) progressRef.current.style.width = '0%'
     if (viewedRef.current.has(currentStory.id)) return
@@ -107,9 +107,8 @@ export function useStoryPlayer({
     )
     void fetch(`/api/owner/stories/${storyId}/view`, {
       method: 'POST',
-      headers: { 'x-owner-token': ownerToken },
     }).catch(() => undefined)
-  }, [currentStory?.id, ownerToken]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentStory?.id, ownerSessionActive]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sima progress a videó idejéből.
   useEffect(() => {
@@ -207,7 +206,7 @@ export function useStoryPlayer({
     try {
       const response = await fetch(`/api/owner/stories/${storyId}/human-reactions`, {
         method: removing ? 'DELETE' : 'POST',
-        headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: removing ? undefined : JSON.stringify({ emoji }),
       })
       if (!response.ok) {

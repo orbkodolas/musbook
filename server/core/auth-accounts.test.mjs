@@ -20,7 +20,7 @@ async function start() {
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
     })
-    return { status: res.status, body: await res.json().catch(() => ({})) }
+    return { status: res.status, body: await res.json().catch(() => ({})), setCookies: res.headers.getSetCookie?.() || [] }
   }
   return { store, sent, post, base, close: () => server.close() }
 }
@@ -61,14 +61,18 @@ test('email registration, verification gate, login, reset', async () => {
     assert.match(sent[0].subject, /Erősítsd meg/)
     const token = sent[0].text.match(/verify-email\/(mbv_[0-9a-f]+)/)[1]
 
-    assert.equal((await post('/api/owner/register', REG)).status, 409) // duplicate email
+    const duplicate = await post('/api/owner/register', REG)
+    assert.equal(duplicate.status, 400) // duplicate email: generic error, no enumeration
+    assert.equal(duplicate.body.code, undefined)
+    assert.doesNotMatch(duplicate.body.error, /már regisztrálva/)
     const early = await post('/api/owner/login', { email: REG.email, password: REG.password })
     assert.equal(early.status, 403)
     assert.equal(early.body.code, 'email_not_verified')
 
     const verified = await post('/api/owner/verify-email', { token })
     assert.equal(verified.status, 200)
-    assert.ok(verified.body.ownerToken?.startsWith('mbo_'))
+    assert.equal(verified.body.ownerToken, undefined)
+    assert.ok(verified.setCookies.some((c) => c.startsWith('__Host-musbook_owner=mbo_') && c.includes('HttpOnly')))
     assert.equal(verified.body.owner.username, 'elekember')
     assert.equal((await post('/api/owner/verify-email', { token })).status, 400) // one-time
 
@@ -92,7 +96,9 @@ test('email registration, verification gate, login, reset', async () => {
 test('forgot-password and resend do not reveal unknown emails', async () => {
   const { sent, post, close } = await start()
   try {
-    assert.equal((await post('/api/owner/forgot-password', { email: 'ismeretlen@example.com' })).status, 404)
+    const forgot = await post('/api/owner/forgot-password', { email: 'ismeretlen@example.com' })
+    assert.equal(forgot.status, 200)
+    assert.match(forgot.body.message, /^Ha ehhez az e-mail címhez/)
     assert.equal((await post('/api/owner/resend-verification', { email: 'ismeretlen@example.com' })).status, 200)
     assert.equal(sent.length, 0)
   } finally {
@@ -120,21 +126,30 @@ test('birth date backfill prompt for every owner missing a birth date', async ()
     }
     const adminToken = await mkOwner('admin@example.com')
     const memberToken = await mkOwner('member@example.com')
+    // /api/owner/me exchanges the legacy header token for the session
+    // cookie (rotating it); continue with the cookie like a browser.
+    const cookieJar = new Map()
+    const authHeaders = (token) => cookieJar.has(token)
+      ? { cookie: cookieJar.get(token) }
+      : { 'x-owner-token': token }
     const me = async (token) => {
-      const res = await fetch(`${base}/api/owner/me`, { headers: { 'x-owner-token': token } })
+      const res = await fetch(`${base}/api/owner/me`, { headers: authHeaders(token) })
+      const pair = (res.headers.getSetCookie?.() || []).map((c) => c.split(';')[0])
+        .find((c) => c.includes('musbook_owner=mbo_'))
+      if (pair) cookieJar.set(token, pair)
       return res.json()
     }
     assert.equal((await me(adminToken)).owner.birthDatePromptRequired, true)
     assert.equal((await me(memberToken)).owner.birthDatePromptRequired, true)
     // Every affected owner can use the endpoint, acceptance + 18+ required
-    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: false }, { 'x-owner-token': memberToken })).status, 400)
-    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, { 'x-owner-token': memberToken })).status, 200)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: false }, authHeaders(memberToken))).status, 400)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, authHeaders(memberToken))).status, 200)
     assert.equal((await me(memberToken)).owner.birthDatePromptRequired, false)
-    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: false }, { 'x-owner-token': adminToken })).status, 400)
-    assert.equal((await post('/api/owner/birth-date', { birthDate: '2015.01.01', accepted: true }, { 'x-owner-token': adminToken })).status, 400)
-    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, { 'x-owner-token': adminToken })).status, 200)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: false }, authHeaders(adminToken))).status, 400)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '2015.01.01', accepted: true }, authHeaders(adminToken))).status, 400)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, authHeaders(adminToken))).status, 200)
     assert.equal((await me(adminToken)).owner.birthDatePromptRequired, false)
-    assert.equal((await post('/api/owner/birth-date', { birthDate: '1991.01.01', accepted: true }, { 'x-owner-token': adminToken })).status, 409)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1991.01.01', accepted: true }, authHeaders(adminToken))).status, 409)
   } finally {
     close()
     if (prevAdmins === undefined) delete process.env.MUSBOOK_ADMIN_EMAILS

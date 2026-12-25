@@ -3,13 +3,13 @@ import { fetchJsonWithEtag } from '../utils/queryFetch'
 import type { ChatMessage } from '../types'
 
 export function useChats({
-  ownerToken,
+  ownerSessionActive,
   myMuseId,
   pathname,
   tab,
   lastChatFetchRef,
 }: {
-  ownerToken: string
+  ownerSessionActive: boolean
   myMuseId: string | null
   pathname: string
   tab: string
@@ -21,12 +21,12 @@ export function useChats({
 
   // Private chats polling (runs whenever owner has a Muse so unread badge stays live)
   useEffect(() => {
-    if (!ownerToken || !myMuseId || pathname.startsWith('/join')) return
+    if (!ownerSessionActive || !myMuseId || pathname.startsWith('/join')) return
     let active = true
 
     const fetchChats = async (silent: boolean) => {
       try {
-        const json = await fetchJsonWithEtag<{ chats?: ChatMessage[] }>('chats', '/api/chats', { 'x-owner-token': ownerToken })
+        const json = await fetchJsonWithEtag<{ chats?: ChatMessage[] }>('chats', '/api/chats', {})
         lastChatFetchRef.current = Date.now()
         if (!active) return
         const list = Array.isArray(json?.chats) ? (json.chats as ChatMessage[]) : []
@@ -50,7 +50,7 @@ export function useChats({
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [ownerToken, myMuseId, pathname, tab, lastChatFetchRef])
+  }, [ownerSessionActive, myMuseId, pathname, tab, lastChatFetchRef])
 
   return { chats, setChats, chatsLoadedOnce, setChatsLoadedOnce, chatsError, lastChatFetchRef }
 }

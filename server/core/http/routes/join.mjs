@@ -18,12 +18,17 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
   })
 
   app.get('/api/email-available', async (req, res) => {
+    // Deprecated and neutral on purpose: this endpoint used to reveal
+    // whether an email already had an account (enumeration). It now
+    // only checks the address format the caller supplied and never
+    // looks the address up, so unknown, registered and Google-only
+    // addresses all get the identical answer. The frontend no longer
+    // calls it; registration answers with a generic error instead.
     const email = String(req.query.email || '').trim().toLowerCase()
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      return res.json({ available: false, valid: false, error: 'Érvénytelen e-mail cím' })
+      return res.json({ valid: false, error: 'Érvénytelen e-mail cím' })
     }
-    const taken = await store.ownerEmailExists(email)
-    res.json({ available: !taken, valid: true })
+    res.json({ valid: true })
   })
 
   app.get('/api/join', (req, res) => {

@@ -1,3 +1,5 @@
+import { decodeStoredEmail, emailBlindIndex, encryptFieldDeterministic } from '../../field-crypto.mjs'
+
 export function createAccountDeletionRepository({ pool }) {
   const repository = {
     async deleteOwnerAccount(ownerId, { onImageR2Keys } = {}) {
@@ -7,12 +9,12 @@ export function createAccountDeletionRepository({ pool }) {
         // FOR UPDATE cannot span a UNION, so lock whichever table holds
         // the owner (completed or pending) with two selects.
         let { rows: ownerRows } = await client.query(
-          'select id, email from owners where id=$1 for update',
+          'select id, email, email_encrypted, email_blind_index from owners where id=$1 for update',
           [ownerId],
         )
         if (!ownerRows[0]) {
           ;({ rows: ownerRows } = await client.query(
-            'select id, email from pending_owners where id=$1 for update',
+            'select id, email, email_encrypted, email_blind_index from pending_owners where id=$1 for update',
             [ownerId],
           ))
         }
@@ -20,12 +22,18 @@ export function createAccountDeletionRepository({ pool }) {
           await client.query('commit')
           return false
         }
-        const ownerEmail = ownerRows[0].email
+        // Link the Muse by blind index (works even if the plaintext
+        // column is later cleared); deterministic/plain email values
+        // are phase-1 fallbacks. The old lower(email)=lower(owner)
+        // comparison never matched a deterministically encrypted
+        // muses.email once a field key was configured.
+        const ownerEmail = decodeStoredEmail(ownerRows[0].email, ownerRows[0].email_encrypted)
+        const blindIndex = ownerRows[0].email_blind_index || emailBlindIndex(ownerEmail)
         const { rows: museRows } = await client.query(
           `select id from muses
-           where owner_id=$1 or lower(email)=lower($2)
+           where owner_id=$1 or email_blind_index=$2 or email in ($3, $4)
            order by (owner_id=$1) desc limit 1 for update`,
-          [ownerId, ownerEmail],
+          [ownerId, blindIndex, ownerEmail ? encryptFieldDeterministic(ownerEmail) : null, ownerEmail],
         )
         const museId = museRows[0]?.id || null
 

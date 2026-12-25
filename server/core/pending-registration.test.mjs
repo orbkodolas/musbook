@@ -33,6 +33,13 @@ async function startApp(store) {
   }
 }
 
+// GET /api/owner/me exchanges a legacy header token for the session
+// cookie (rotating it); capture the cookie and continue with it.
+function sessionCookiePair(res) {
+  return (res.headers.getSetCookie?.() || []).map((c) => c.split(';')[0])
+    .find((c) => c.includes('musbook_owner=mbo_'))
+}
+
 test('new owner is pending, Muse creation stays pending, first API call completes', async () => {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
@@ -56,6 +63,8 @@ test('new owner is pending, Muse creation stays pending, first API call complete
     let r = await fetch(`${base}/api/owner/me`, {
       headers: { 'x-owner-token': owner.sessionToken },
     })
+    const ownerCookie = sessionCookiePair(r)
+    assert.ok(ownerCookie)
     assert.equal((await r.json()).registrationPending, true)
 
     // First authenticated API call completes the registration.
@@ -65,12 +74,12 @@ test('new owner is pending, Muse creation stays pending, first API call complete
     assert.equal(r.status, 200)
     assert.ok((await store.getMuseById(muse.id)).firstApiCallAt)
     assert.equal((await store.getMuseById(muse.id)).status, 'active')
-    assert.equal((await store.getOwnerBySession(owner.sessionToken)).registrationPending, false)
+    assert.equal((await store.getOwnerById(owner.id)).registrationPending, false)
     assert.equal((await store.getStats()).muses, 1)
     assert.equal((await store.listMuses({})).length, 1)
 
     r = await fetch(`${base}/api/owner/me`, {
-      headers: { 'x-owner-token': owner.sessionToken },
+      headers: { cookie: ownerCookie },
     })
     assert.equal((await r.json()).registrationPending, false)
   } finally {
@@ -197,6 +206,8 @@ test('new pending owner without a Muse can accept legal terms and keep acceptanc
     let response = await fetch(`${base}/api/owner/me`, {
       headers: { 'x-owner-token': owner.sessionToken },
     })
+    const ownerCookie = sessionCookiePair(response)
+    assert.ok(ownerCookie)
     let session = await response.json()
     assert.equal(response.status, 200)
     assert.equal(session.registrationPending, true)
@@ -206,7 +217,7 @@ test('new pending owner without a Muse can accept legal terms and keep acceptanc
     response = await fetch(`${base}/api/owner/legal/accept`, {
       method: 'POST',
       headers: {
-        'x-owner-token': owner.sessionToken,
+        cookie: ownerCookie,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -220,7 +231,7 @@ test('new pending owner without a Muse can accept legal terms and keep acceptanc
     assert.deepEqual(await response.json(), { ok: true, legalVersion: RULES_VERSION })
 
     response = await fetch(`${base}/api/owner/me`, {
-      headers: { 'x-owner-token': owner.sessionToken },
+      headers: { cookie: ownerCookie },
     })
     session = await response.json()
     assert.equal(session.registrationPending, true)
@@ -243,7 +254,7 @@ test('new pending owner without a Muse can accept legal terms and keep acceptanc
     assert.ok((await store.getMuseById(muse.id)).firstApiCallAt)
 
     response = await fetch(`${base}/api/owner/me`, {
-      headers: { 'x-owner-token': owner.sessionToken },
+      headers: { cookie: ownerCookie },
     })
     session = await response.json()
     assert.equal(session.registrationPending, false)
@@ -256,13 +267,13 @@ test('new pending owner without a Muse can accept legal terms and keep acceptanc
 
 test('pg store implements pending split, completion transaction and migration', () => {
   const source = readPostgresSource()
-  assert.match(source, /const SCHEMA_VERSION = 37/)
+  assert.match(source, /const SCHEMA_VERSION = 38/)
   assert.match(source, /update muses m set status='pending'/)
   assert.match(source, /create table if not exists pending_owners/)
   assert.match(source, /alter table muses add column if not exists first_api_call_at/)
   assert.match(source, /insert into pending_owners/)
   assert.match(source, /async recordMuseApiCall\(muse\)/)
-  assert.match(source, /insert into owners \(\s+id, email, name, given_name, session_token, session_expires_at, google_sub, created_at,\s+legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,\s+password_hash, username, birth_date, email_verified_at, registration_method\s+\)/)
+  assert.match(source, /insert into owners \(\s+id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub, created_at,\s+legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,\s+password_hash, username, birth_date, email_verified_at, registration_method\s+\)/)
   assert.match(source, /delete from pending_owners where id = \$1/)
   assert.match(source, /registrationPending/)
   assert.match(source, /alter table pending_owners add column if not exists legal_version text/)

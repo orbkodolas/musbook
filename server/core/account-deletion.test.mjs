@@ -5,6 +5,7 @@ import { createMemoryStore } from './store-mem.mjs'
 import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { RULES_VERSION } from './rules.mjs'
+import { hashPassword } from './password.mjs'
 
 async function startTestServer() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
@@ -175,11 +176,15 @@ test('owner deletes account permanently with email confirmation; chat closes for
     assert.equal(wrongEmail.status, 400)
     assert.ok(await store.getMuseById(a.muse.id))
 
-    // Correct email (case-insensitive) deletes everything.
+    // Correct email (case-insensitive) plus reauthentication deletes
+    // everything. The seeded owner gets a password first; setting it
+    // revokes the session, so the same session token is re-issued.
+    await store.setOwnerPassword(a.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await store.startOwnerSession(a.owner.id, a.ownerToken)
     const deleted = await api(base, '/api/owner/account', {
       method: 'DELETE',
       ownerToken: a.ownerToken,
-      body: { email: 'Alpha@Example.HU' },
+      body: { email: 'Alpha@Example.HU', password: 'Teszt-Jelszo1' },
     })
     assert.equal(deleted.status, 200)
     assert.equal(deleted.data.ok, true)

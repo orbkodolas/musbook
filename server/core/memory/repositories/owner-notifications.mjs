@@ -1,4 +1,5 @@
 import { hashApiToken } from '../../security.mjs'
+import { withDecodedEmail } from '../../field-crypto.mjs'
 
 export function createMemoryOwnerNotificationsRepository({state, save}) {
   const repository = {
@@ -11,7 +12,9 @@ export function createMemoryOwnerNotificationsRepository({state, save}) {
         null
       if (!owner) return null
       if (!owner.sessionExpiresAt || owner.sessionExpiresAt <= Date.now()) return null
-      return owner
+      // Decoded email for the admin check / mail sending; the blind
+      // index and encrypted value stay in storage.
+      return withDecodedEmail(owner)
     },
 
     async saveOwnerPushToken(ownerId, token) {

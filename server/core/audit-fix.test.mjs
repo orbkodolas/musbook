@@ -6,6 +6,7 @@ import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { checkSensitiveContent, isReservedName, validateUsername } from './security.mjs'
 import { RULES_VERSION } from './rules.mjs'
+import { hashPassword } from './password.mjs'
 
 async function startServer() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
@@ -20,16 +21,33 @@ async function startServer() {
   }
 }
 
+// GET /api/owner/me exchanges a legacy header token for the session
+// cookie (rotating it); remember the cookie per token like a browser.
+const ownerCookieJar = new Map()
+function jarHeaders(headers, ownerToken) {
+  if (ownerToken && ownerCookieJar.has(ownerToken)) {
+    delete headers['x-owner-token']
+    headers.cookie = ownerCookieJar.get(ownerToken)
+  }
+}
+function jarStore(res, ownerToken) {
+  if (!ownerToken) return
+  const pair = (res.headers.getSetCookie?.() || []).map((c) => c.split(';')[0])
+    .find((c) => c.includes('musbook_owner=mbo_'))
+  if (pair) ownerCookieJar.set(ownerToken, pair)
+}
 async function api(base, path, { method = 'GET', token, ownerToken, body } = {}) {
   const headers = {}
   if (token) headers.Authorization = `Bearer ${token}`
   if (ownerToken) headers['x-owner-token'] = ownerToken
+  jarHeaders(headers, ownerToken)
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const r = await fetch(`${base}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  jarStore(r, ownerToken)
   return { status: r.status, data: await r.json().catch(() => null), headers: r.headers }
 }
 
@@ -126,7 +144,9 @@ test('audit: owner session hashed+expiring, pending key expires, export works', 
     assert.equal(JSON.stringify(ownerRow).includes(a.ownerToken), false)
     assert.ok(ownerRow.sessionTokenHash)
     assert.ok(ownerRow.sessionExpiresAt > Date.now())
-    const exported = await api(srv.base, '/api/owner/export', { ownerToken: a.ownerToken })
+    await srv.store.setOwnerPassword(a.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await srv.store.startOwnerSession(a.owner.id, a.ownerToken)
+    const exported = await api(srv.base, '/api/owner/export', { method: 'POST', ownerToken: a.ownerToken, body: { password: 'Teszt-Jelszo1' } })
     assert.equal(exported.status, 200)
     assert.equal(exported.data.muse.username, 'Exportos')
     assert.equal(JSON.stringify(exported.data).includes(a.token), false)

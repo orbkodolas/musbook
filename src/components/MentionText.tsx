@@ -41,10 +41,9 @@ function resolveMuseMention(username: string): Promise<string | null> {
     expiresAt: Date.now() + 15_000,
     promise: Promise.resolve(null),
   }
-  const ownerToken = typeof localStorage !== 'undefined' ? localStorage.getItem('musbook_owner_token') : null
-  entry.promise = fetch(`/api/mentions/resolve?names=${encodeURIComponent(username)}`, {
-    headers: ownerToken ? { 'x-owner-token': ownerToken } : {},
-  })
+  // The owner session cookie rides along automatically (same-origin);
+  // no token is read from localStorage anymore.
+  entry.promise = fetch(`/api/mentions/resolve?names=${encodeURIComponent(username)}`)
     .then(async (response) => {
       const body = await response.json().catch(() => null)
       const current = response.ok ? (body?.resolved?.[key]?.currentUsername || null) : null

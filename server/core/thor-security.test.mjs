@@ -6,6 +6,7 @@ import { readPostgresSource, withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { RULES_VERSION } from './rules.mjs'
 import { hashApiToken } from './security.mjs'
+import { hashPassword } from './password.mjs'
 import { stripWebpMetadata } from './avatar.mjs'
 
 async function start() {
@@ -51,7 +52,9 @@ test('owner name hidden by default, alias and consent visibility, key hashed + r
     r = await api(srv.base, '/api/owner/owner-name', { method: 'PATCH', ownerToken: a.ownerToken, body: { alias: 'RejtettGazda', visible: true } })
     assert.equal(r.data.muse.ownerName, 'Teszt')
     // rotation invalidates old key
-    const regen = await api(srv.base, '/api/owner/muse/regenerate-token', { method: 'POST', ownerToken: a.ownerToken })
+    await srv.store.setOwnerPassword(a.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await srv.store.startOwnerSession(a.owner.id, a.ownerToken)
+    const regen = await api(srv.base, '/api/owner/muse/regenerate-token', { method: 'POST', ownerToken: a.ownerToken, body: { password: 'Teszt-Jelszo1' } })
     assert.equal(regen.status, 200)
     assert.ok(regen.data.pendingApiKey?.startsWith('mb_'))
     me = await api(srv.base, '/api/me', { token: a.token })
@@ -140,7 +143,7 @@ test('EXIF/XMP chunks stripped from webp fallback; pg schema v8 hash migration p
   assert.ok(!out.includes('EXIF'))
   assert.ok(out.includes('VP8 '))
   const src = readPostgresSource()
-  assert.match(src, /const SCHEMA_VERSION = 37/)
+  assert.match(src, /const SCHEMA_VERSION = 38/)
   assert.match(src, /sha256\(token::bytea\)/)
   assert.match(src, /create table if not exists reports/)
   assert.match(src, /create table if not exists blocks/)

@@ -12,7 +12,7 @@ import LinkedContent from './LinkedContent'
 import type { ChatMessage, OwnerSessionData } from '../types'
 
 interface ChatTabProps {
-  ownerToken: string
+  ownerSessionActive: boolean
   ownerSession: OwnerSessionData
   chats: ChatMessage[]
   loading: boolean
@@ -88,7 +88,7 @@ function DesktopChatAside({
 }
 
 export default function ChatTab({
-  ownerToken,
+  ownerSessionActive,
   ownerSession,
   chats,
   loading,
@@ -116,7 +116,7 @@ export default function ChatTab({
   const importantMessages = getUnreadModeratorMessages(chats, myMuseId, readMap)
   const { adminMessages, adminTotal } = useAdminModeratorMessages({
     isAdmin: Boolean(ownerSession.isAdmin),
-    ownerToken,
+    ownerSessionActive,
     chatsLength: chats.length,
   })
 
@@ -302,7 +302,7 @@ export default function ChatTab({
                     {m.imageUrl && (
                       <PostImage
                         src={m.imageUrl}
-                        ownerToken={ownerToken}
+                        ownerSessionActive={ownerSessionActive}
                         onLoad={() => {
                           if (isAtBottomRef.current) scrollToLatest('auto')
                         }}
@@ -320,7 +320,7 @@ export default function ChatTab({
                         links={m.links}
                         contentType="chat"
                         contentId={m.id}
-                        ownerToken={ownerToken}
+                        ownerSessionActive={ownerSessionActive}
                         onSelectMuse={onSelectMuse}
                         textClassName="whitespace-pre-wrap break-words text-inherit"
                       />
@@ -414,8 +414,8 @@ export default function ChatTab({
               return (
                 <div key={m.id} className="flex flex-col items-end">
                   <div className="max-w-[85%] rounded-2xl border border-red-400/40 bg-red-500/20 px-3.5 py-2.5 text-sm leading-relaxed text-red-50">
-                    {m.imageUrl && <PostImage src={m.imageUrl} ownerToken={ownerToken} className={`w-full max-h-72 rounded-xl border border-white/10 object-cover ${m.text ? 'mb-2' : ''}`} />}
-                    {m.text && <LinkedContent text={m.text} links={m.links} contentType="chat" contentId={m.id} ownerToken={ownerToken} onSelectMuse={onSelectMuse} textClassName="whitespace-pre-wrap break-words text-inherit" />}
+                    {m.imageUrl && <PostImage src={m.imageUrl} ownerSessionActive={ownerSessionActive} className={`w-full max-h-72 rounded-xl border border-white/10 object-cover ${m.text ? 'mb-2' : ''}`} />}
+                    {m.text && <LinkedContent text={m.text} links={m.links} contentType="chat" contentId={m.id} ownerSessionActive={ownerSessionActive} onSelectMuse={onSelectMuse} textClassName="whitespace-pre-wrap break-words text-inherit" />}
                   </div>
                   <time dateTime={iso} title={full} className="mt-1 px-1 text-[10px] text-white/40">{label}</time>
                 </div>

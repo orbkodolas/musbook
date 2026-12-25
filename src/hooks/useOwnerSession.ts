@@ -5,7 +5,10 @@ import { listenForForegroundPush } from '../utils/firebase-push'
 import { clearEtagCache } from '../utils/queryFetch'
 import type { OwnerSessionData } from '../types'
 
-const STORAGE_OWNER_TOKEN_KEY = 'musbook_owner_token'
+// Pre-cookie builds kept the owner session token in localStorage. It is
+// read exactly once, exchanged for the httpOnly cookie on /api/owner/me
+// (the server rotates it), and then removed. Nothing writes it anymore.
+const LEGACY_OWNER_TOKEN_KEY = 'musbook_owner_token'
 
 export function useOwnerSession({
   pathname,
@@ -22,34 +25,25 @@ export function useOwnerSession({
   onLogin: (hasMuse: boolean) => void
   onAccountCleared: () => void
 }) {
-  const [ownerToken, setOwnerToken] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_OWNER_TOKEN_KEY) || ''
-    } catch {
-      return ''
-    }
-  })
-
-  const [checkingSession, setCheckingSession] = useState<boolean>(() => {
-    try {
-      return Boolean(localStorage.getItem(STORAGE_OWNER_TOKEN_KEY))
-    } catch {
-      return false
-    }
-  })
-
+  // The session itself lives in the httpOnly cookie; the UI only knows
+  // whether one is active. checkingSession stays true until the first
+  // /api/owner/me answer, so a returning owner never flashes the
+  // start screen.
+  const [ownerSessionActive, setOwnerSessionActive] = useState(false)
+  const [checkingSession, setCheckingSession] = useState(true)
   const [ownerSession, setOwnerSession] = useState<OwnerSessionData | null>(null)
-  const skipInitialSessionFetchRef = useRef(false)
+  // Bumped on login/logout so a slow initial /me answer cannot
+  // overwrite a fresher auth state.
+  const authGenerationRef = useRef(0)
 
   const [authError, setAuthError] = useState<string | null>(null)
   const myMuseId = ownerSession?.muse?.id || null
   const hasOwnerSession = Boolean(ownerSession)
   const hasMuse = Boolean(ownerSession?.muse)
 
-  const refreshOwnerSession = useCallback(async (tokenToUse: string) => {
-    if (!tokenToUse) return null
+  const refreshOwnerSession = useCallback(async (legacyToken?: string) => {
     const r = await fetch('/api/owner/me', {
-      headers: { 'x-owner-token': tokenToUse },
+      headers: legacyToken ? { 'x-owner-token': legacyToken } : {},
     })
     if (r.status === 401) throw new Error('UNAUTHORIZED')
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
@@ -65,37 +59,41 @@ export function useOwnerSession({
       }
       return data
     })
+    setOwnerSessionActive(true)
     return data
   }, [])
 
-  // Initial session restore on mount / token change
+  // Initial session restore: cookie first, with a one-time legacy
+  // localStorage token exchange when one is still around.
   useEffect(() => {
-    if (!ownerToken) return
-    if (skipInitialSessionFetchRef.current) {
-      skipInitialSessionFetchRef.current = false
-      setCheckingSession(false)
-      return
-    }
+    const generation = authGenerationRef.current
+    let legacyToken = ''
+    try {
+      legacyToken = localStorage.getItem(LEGACY_OWNER_TOKEN_KEY) || ''
+    } catch { /* storage unavailable */ }
     let active = true
-    refreshOwnerSession(ownerToken)
+    refreshOwnerSession(legacyToken || undefined)
+      .then(() => {
+        try { localStorage.removeItem(LEGACY_OWNER_TOKEN_KEY) } catch { /* ignore */ }
+      })
       .catch((err) => {
-        if (!active) return
+        if (!active || authGenerationRef.current !== generation) return
         if (err instanceof Error && err.message === 'UNAUTHORIZED') {
-          localStorage.removeItem(STORAGE_OWNER_TOKEN_KEY)
-          setOwnerToken('')
+          try { localStorage.removeItem(LEGACY_OWNER_TOKEN_KEY) } catch { /* ignore */ }
+          setOwnerSessionActive(false)
           setOwnerSession(null)
         }
       })
       .finally(() => {
-        if (active) setCheckingSession(false)
+        if (active && authGenerationRef.current === generation) setCheckingSession(false)
       })
     return () => {
       active = false
     }
-  }, [ownerToken, refreshOwnerSession])
+  }, [refreshOwnerSession])
 
   useEffect(() => {
-    if (!ownerToken) return
+    if (!ownerSessionActive) return
     let active = true
     let unsubscribe = () => {}
     void listenForForegroundPush((payload) => {
@@ -124,10 +122,10 @@ export function useOwnerSession({
       active = false
       unsubscribe()
     }
-  }, [ownerToken, queryClient, lastChatFetchRef, setNotificationUnread])
+  }, [ownerSessionActive, queryClient, lastChatFetchRef, setNotificationUnread])
 
   useEffect(() => {
-    if (!ownerToken || !hasOwnerSession) return
+    if (!ownerSessionActive || !hasOwnerSession) return
     const url = new URL(window.location.href)
     if (url.searchParams.get('push')) {
       url.searchParams.delete('push')
@@ -136,7 +134,7 @@ export function useOwnerSession({
     let active = true
     const loadUnread = () => {
       if (document.visibilityState !== 'visible') return
-      void fetch('/api/owner/notifications?limit=1', { headers: { 'x-owner-token': ownerToken } })
+      void fetch('/api/owner/notifications?limit=1')
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => { if (active && data) setNotificationUnread(Number(data.unreadCount) || 0) })
         .catch(() => {})
@@ -145,15 +143,15 @@ export function useOwnerSession({
     const timer = window.setInterval(loadUnread, 60_000)
     document.addEventListener('visibilitychange', loadUnread)
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', loadUnread) }
-  }, [ownerToken, hasOwnerSession, setNotificationUnread])
+  }, [ownerSessionActive, hasOwnerSession, setNotificationUnread])
 
   // Keep ownerSession fresh (fast 4s while waiting for Muse registration, 15s after to update friend requests/status)
   useEffect(() => {
-    if (!ownerToken || !hasOwnerSession || pathname.startsWith('/join')) return
+    if (!ownerSessionActive || !hasOwnerSession || pathname.startsWith('/join')) return
     const intervalMs = hasMuse ? 60_000 : 5000
     const sync = () => {
       if (document.visibilityState === 'visible') {
-        void refreshOwnerSession(ownerToken).catch(() => {})
+        void refreshOwnerSession().catch(() => {})
       }
     }
     const timer = window.setInterval(sync, intervalMs)
@@ -162,10 +160,9 @@ export function useOwnerSession({
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [ownerToken, hasOwnerSession, hasMuse, pathname, refreshOwnerSession])
+  }, [ownerSessionActive, hasOwnerSession, hasMuse, pathname, refreshOwnerSession])
 
   const applyOwnerLoginResult = (d: {
-    ownerToken: string
     owner: OwnerSessionData['owner']
     muse?: OwnerSessionData['muse']
     pendingApiKey?: string | null
@@ -181,10 +178,13 @@ export function useOwnerSession({
     uncheckedLinkTitles?: boolean
     currentRulesVersion?: string
   }) => {
-    localStorage.setItem(STORAGE_OWNER_TOKEN_KEY, d.ownerToken)
-    localStorage.removeItem('musbook_mode')
-    skipInitialSessionFetchRef.current = true
-    setOwnerToken(d.ownerToken)
+    try {
+      localStorage.removeItem(LEGACY_OWNER_TOKEN_KEY)
+      localStorage.removeItem('musbook_mode')
+    } catch { /* ignore */ }
+    authGenerationRef.current += 1
+    setCheckingSession(false)
+    setOwnerSessionActive(true)
     setOwnerSession({
       isAdmin: Boolean(d.isAdmin),
       registrationPending: Boolean(d.registrationPending),
@@ -217,7 +217,7 @@ export function useOwnerSession({
           body: JSON.stringify({ googleToken: r.access_token, ...(extra || {}) }),
         })
         const d = await res.json()
-        if (!res.ok || !d.ownerToken) {
+        if (!res.ok || !d.owner) {
           if (d.code === 'not_registered' && d.googleProfile) {
             setPendingGoogle({ token: r.access_token, name: d.googleProfile.name || '', email: d.googleProfile.email || '' })
             return
@@ -253,7 +253,7 @@ export function useOwnerSession({
         body: JSON.stringify({ googleToken: pendingGoogle.token, ...extra }),
       })
       const d = await res.json()
-      if (!res.ok || !d.ownerToken) return { ok: false, error: d.error || 'Hiba a regisztráció során' }
+      if (!res.ok || !d.owner) return { ok: false, error: d.error || 'Hiba a regisztráció során' }
       setPendingGoogle(null)
       applyOwnerLoginResult(d)
       return { ok: true }
@@ -289,7 +289,7 @@ export function useOwnerSession({
       const d = await res.json().catch(() => ({}))
       if (!res.ok) return { ok: false, error: d.error || 'Hiba történt', code: d.code }
       if (d.emailVerificationRequired) return { ok: true, emailVerificationRequired: true }
-      if (!d.ownerToken) return { ok: false, error: d.error || 'Hiba történt' }
+      if (!d.owner) return { ok: false, error: d.error || 'Hiba történt' }
       applyOwnerLoginResult(d)
       return { ok: true }
     } catch {
@@ -328,7 +328,7 @@ export function useOwnerSession({
         body: JSON.stringify({ name: 'Fejlesztői Gazda' }),
       })
       const d = await res.json()
-      if (!res.ok || !d.ownerToken) {
+      if (!res.ok || !d.owner) {
         setAuthError(d.error || 'DEV belépési hiba')
         return
       }
@@ -339,51 +339,49 @@ export function useOwnerSession({
   }
 
   const handleLogout = async () => {
-    const tok = ownerToken
-    localStorage.removeItem(STORAGE_OWNER_TOKEN_KEY)
-    setOwnerToken('')
+    // The cookie must still be present for the server to revoke the
+    // session and clear it, so the request goes first.
+    authGenerationRef.current += 1
+    await fetch('/api/owner/logout', { method: 'POST' }).catch(() => {})
+    try { localStorage.removeItem(LEGACY_OWNER_TOKEN_KEY) } catch { /* ignore */ }
+    setOwnerSessionActive(false)
     setOwnerSession(null)
     onAccountCleared()
     queryClient.clear()
     clearEtagCache()
-    if (tok) {
-      await fetch('/api/owner/logout', {
-        method: 'POST',
-        headers: { 'x-owner-token': tok },
-      }).catch(() => {})
-    }
   }
 
-  const handleDeleteAccount = async (email: string) => {
+  const handleDeleteAccount = async (email: string, reauth: { password?: string; googleToken?: string } = {}) => {
     const res = await fetch('/api/owner/account', {
       method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-owner-token': ownerToken,
-      },
-      body: JSON.stringify({ email }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, ...reauth }),
     })
     const d = await res.json().catch(() => null)
-    if (!res.ok) throw new Error(d?.error || `HTTP ${res.status}`)
-    localStorage.removeItem(STORAGE_OWNER_TOKEN_KEY)
-    localStorage.removeItem('musbook_mode')
-    setOwnerToken('')
+    if (!res.ok) {
+      const err = new Error(d?.error || `HTTP ${res.status}`) as Error & { code?: string }
+      err.code = d?.code
+      throw err
+    }
+    try {
+      localStorage.removeItem(LEGACY_OWNER_TOKEN_KEY)
+      localStorage.removeItem('musbook_mode')
+    } catch { /* ignore */ }
+    authGenerationRef.current += 1
+    setOwnerSessionActive(false)
     setOwnerSession(null)
     onAccountCleared()
   }
 
   const handleAcknowledgeApiKey = async () => {
-    if (ownerToken) {
-      await fetch('/api/owner/muse/acknowledge-key', {
-        method: 'POST',
-        headers: { 'x-owner-token': ownerToken },
-      }).catch(() => {})
+    if (ownerSessionActive) {
+      await fetch('/api/owner/muse/acknowledge-key', { method: 'POST' }).catch(() => {})
     }
     setOwnerSession((prev) => (prev ? { ...prev, pendingApiKey: null } : prev))
   }
 
   return {
-    ownerToken,
+    ownerSessionActive,
     checkingSession,
     ownerSession,
     setOwnerSession,

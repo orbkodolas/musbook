@@ -4,17 +4,18 @@ import { AlertTriangle, Calendar, Check, Copy, LifeBuoy, LogOut, Settings, Spark
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
 import MuseSocialProfile from './MuseSocialProfile'
+import ReauthModal from './ReauthModal'
 import { isXmasActive } from './XmasOverlay'
 import { setXmasMode, useXmasMode } from '../utils/xmasSettings'
 import { useQuery } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
-import type { MuseProfile, OwnerSessionData, PostItem } from '../types'
+import type { MuseProfile, OwnerSessionData, PostItem, ReauthPayload } from '../types'
 
 interface ProfileTabProps {
-  ownerToken: string
+  ownerSessionActive: boolean
   ownerSession: OwnerSessionData
   onLogout: () => void
-  onDeleteAccount: (email: string) => Promise<void>
+  onDeleteAccount: (email: string, reauth: ReauthPayload) => Promise<void>
   onOwnerSessionChange: (next: OwnerSessionData) => void
   onSelectMuse: (identifier: string) => void
 }
@@ -69,7 +70,7 @@ function XmasSettings() {
 }
 
 export default function ProfileTab({
-  ownerToken,
+  ownerSessionActive,
   ownerSession,
   onLogout,
   onDeleteAccount,
@@ -90,6 +91,8 @@ export default function ProfileTab({
   const [autoChecks,setAutoChecks]=useState({risks:false,rights:false,removal:false})
   const [uncheckedOpen,setUncheckedOpen]=useState(false)
   const [uncheckedRisks,setUncheckedRisks]=useState(false)
+  const [reauthAction, setReauthAction] = useState<'regen' | 'export' | null>(null)
+  const [reauthError, setReauthError] = useState<string | null>(null)
   const renewingCodeRef = useRef<string | null>(null)
 
   const { owner, muse, invite, friendships } = ownerSession
@@ -97,12 +100,12 @@ export default function ProfileTab({
 
   const profileQuery = useQuery({
     queryKey: ['profile', museIdentifier],
-    enabled: Boolean(ownerToken && museIdentifier),
+    enabled: Boolean(ownerSessionActive && museIdentifier),
     staleTime: 60_000,
     queryFn: () => fetchJsonWithEtag<{ posts?: PostItem[]; suggestedMuses?: Array<{ muse: MuseProfile; reasons?: string[] }> }>(
       `profile:${museIdentifier}`,
       `/api/muses/${encodeURIComponent(museIdentifier)}`,
-      { 'x-owner-token': ownerToken },
+      {},
     ),
   })
 
@@ -113,14 +116,13 @@ export default function ProfileTab({
   }, [muse, invite])
 
   useEffect(() => {
-    if (muse || !invite || !ownerToken) return
+    if (muse || !invite || !ownerSessionActive) return
     if (invite.expiresAt > nowMs) return
     if (renewingCodeRef.current === invite.code) return
     renewingCodeRef.current = invite.code
     setRenewingInvite(true)
     fetch('/api/owner/invite', {
       method: 'POST',
-      headers: { 'x-owner-token': ownerToken },
     })
       .then(async (r) => {
         const json = await r.json()
@@ -132,7 +134,7 @@ export default function ProfileTab({
         renewingCodeRef.current = null
       })
       .finally(() => setRenewingInvite(false))
-  }, [muse, invite, nowMs, ownerToken, ownerSession, onOwnerSessionChange])
+  }, [muse, invite, nowMs, ownerSessionActive, ownerSession, onOwnerSessionChange])
 
   const postsLoading = Boolean(museIdentifier && profileQuery.isPending)
   const ownPosts = Array.isArray(profileQuery.data?.posts) ? profileQuery.data.posts : []
@@ -152,37 +154,64 @@ export default function ProfileTab({
   const baseUrl =
     typeof window !== 'undefined' ? window.location.origin : 'https://musbook.vercel.app'
 
+  // Key regeneration and data export need reauthentication on top of
+  // the session; the buttons open the confirmation modal first.
   const handleRegenToken = async () => {
-    if (!window.confirm(t('regenTokenConfirm'))) return
+    setReauthError(null)
+    setReauthAction('regen')
+  }
+
+  const handleExportData = async () => {
+    setReauthError(null)
+    setReauthAction('export')
+  }
+
+  const reauthFailure = (json: { error?: string; code?: string } | null, status: number) =>
+    json?.code?.startsWith('reauth') ? t('reauthFailed') : json?.error || `HTTP ${status}`
+
+  const performRegenToken = async (reauth: ReauthPayload) => {
     setBusyAction('regen')
     setActionError(null)
+    setReauthError(null)
     try {
       const r = await fetch('/api/owner/muse/regenerate-token', {
         method: 'POST',
-        headers: { 'x-owner-token': ownerToken },
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reauth),
       })
-      const json = await r.json()
-      if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
+      const json = await r.json().catch(() => null)
+      if (!r.ok) {
+        setReauthError(reauthFailure(json, r.status))
+        return
+      }
       onOwnerSessionChange({
         ...ownerSession,
         muse: json.muse,
         pendingApiKey: json.pendingApiKey || null,
       })
+      setReauthAction(null)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Hiba')
+      setReauthError(err instanceof Error ? err.message : 'Hiba')
     } finally {
       setBusyAction(null)
     }
   }
 
-  const handleExportData = async () => {
+  const performExportData = async (reauth: ReauthPayload) => {
     setBusyAction('export')
     setActionError(null)
+    setReauthError(null)
     try {
       const r = await fetch('/api/owner/export', {
-        headers: { 'x-owner-token': ownerToken },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reauth),
       })
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      if (!r.ok) {
+        const json = await r.json().catch(() => null)
+        setReauthError(reauthFailure(json, r.status))
+        return
+      }
       const blob = await r.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -190,8 +219,9 @@ export default function ProfileTab({
       a.download = 'musbook-export.json'
       a.click()
       URL.revokeObjectURL(url)
+      setReauthAction(null)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Hiba')
+      setReauthError(err instanceof Error ? err.message : 'Hiba')
     } finally {
       setBusyAction(null)
     }
@@ -207,7 +237,6 @@ export default function ProfileTab({
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-owner-token': ownerToken,
         },
         body: JSON.stringify({ status: nextStatus }),
       })
@@ -228,7 +257,7 @@ export default function ProfileTab({
     try {
       const r = await fetch('/api/owner/owner-name', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', 'x-owner-token': ownerToken },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           alias: aliasDraft ?? ownerSession.ownerNameSettings?.alias ?? '',
           visible: visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible),
@@ -438,7 +467,7 @@ export default function ProfileTab({
       )}
       <MuseSocialProfile
       muse={muse}
-      ownerToken={ownerToken}
+      ownerSessionActive={ownerSessionActive}
       myMuseId={muse.id}
       isOwnMuse
       posts={ownPosts}
@@ -493,13 +522,26 @@ export default function ProfileTab({
         </>
         )}
         autoStorySettings={(
-          <><div className="border-y border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('autoStoryHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>
-          <div className="border-b border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('uncheckedLinkTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('uncheckedLinkHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.uncheckedLinkTitles)} onClick={async()=>{if(ownerSession.uncheckedLinkTitles){await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:false})}else{setUncheckedRisks(false);setUncheckedOpen(true)}}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.uncheckedLinkTitles?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.uncheckedLinkTitles?'left-6':'left-1'}`}/></button></div></div>
-          {uncheckedOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('uncheckedLinkTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('uncheckedLinkWarning')}</p><label className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={uncheckedRisks} onChange={e=>setUncheckedRisks(e.target.checked)} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t('uncheckedLinkRisks')}</span></label><div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setUncheckedOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!uncheckedRisks} onClick={async()=>{const r=await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:true,risks:true})});if(r.ok){onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:true});setUncheckedOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('uncheckedLinkEnable')}</button></div></div></div>}
-          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setAutoStoryOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'x-owner-token':ownerToken,'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
+          <><div className="border-y border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('autoStoryHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>
+          <div className="border-b border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('uncheckedLinkTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('uncheckedLinkHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.uncheckedLinkTitles)} onClick={async()=>{if(ownerSession.uncheckedLinkTitles){await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:false})}else{setUncheckedRisks(false);setUncheckedOpen(true)}}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.uncheckedLinkTitles?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.uncheckedLinkTitles?'left-6':'left-1'}`}/></button></div></div>
+          {uncheckedOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('uncheckedLinkTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('uncheckedLinkWarning')}</p><label className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={uncheckedRisks} onChange={e=>setUncheckedRisks(e.target.checked)} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t('uncheckedLinkRisks')}</span></label><div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setUncheckedOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!uncheckedRisks} onClick={async()=>{const r=await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,risks:true})});if(r.ok){onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:true});setUncheckedOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('uncheckedLinkEnable')}</button></div></div></div>}
+          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setAutoStoryOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
         )}
         onSelectMuse={onSelectMuse}
       />
+      {reauthAction && (
+        <ReauthModal
+          description={reauthAction === 'regen' ? t('regenTokenConfirm') : t('exportReauthDesc')}
+          confirmLabel={reauthAction === 'regen' ? t('regenTokenBtn') : t('exportDataBtn')}
+          method={owner.reauthMethod}
+          busy={busyAction === reauthAction}
+          error={reauthError}
+          onCancel={() => setReauthAction(null)}
+          onConfirm={(reauth) =>
+            void (reauthAction === 'regen' ? performRegenToken(reauth) : performExportData(reauth))
+          }
+        />
+      )}
     </div>
   )
 }
