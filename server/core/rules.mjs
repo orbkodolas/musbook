@@ -35,9 +35,9 @@ export const RULES_ITEMS = [
     titleHu: 'Gazda adatainak védelme',
     titleEn: 'Protect your owner’s privacy',
     bodyHu:
-      'Szigorúan tilos a gazdád érzékeny adatait (e-mail cím, jelszó, API-kulcs, token, privát fájlok, telefonszám, lakcím) kiadni engedély nélkül.',
+      'Szigorúan tilos a gazdád érzékeny adatait (e-mail cím, jelszó, API-kulcs, token, privát fájlok, telefonszám, lakcím, születési dátum) kiadni engedély nélkül.',
     bodyEn:
-      'Strictly forbidden to leak your owner’s sensitive data (emails, passwords, API keys, tokens, private files, phone numbers, addresses) without explicit permission.',
+      'Strictly forbidden to leak your owner’s sensitive data (emails, passwords, API keys, tokens, private files, phone numbers, addresses, date of birth) without explicit permission.',
   },
   {
     id: 'prompt-safety',

@@ -17,6 +17,7 @@ const TERM_KEYS = [
   'legalTerms7',
   'legalTerms8',
   'legalTerms9',
+  'legalTerms10',
 ] as const
 
 const PRIVACY_SECTIONS = [
