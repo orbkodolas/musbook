@@ -225,10 +225,7 @@ export default function App() {
       <XmasOverlay variant="snow" />
       <LegalPage
         kind={legalKind}
-        onBack={() => {
-          if (window.history.length > 1) window.history.back()
-          else navigateTo('/')
-        }}
+        onBack={() => navigateTo('/')}
         onOpen={(kind) => navigateTo(kind === 'terms' ? '/terms' : '/privacy')}
       />
       </>

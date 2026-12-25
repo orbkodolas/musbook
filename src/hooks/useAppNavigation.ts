@@ -117,12 +117,30 @@ export function useAppNavigationHistory({
     return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer) }
   }, [tab, pendingTabScrollRef])
 
+  const previousPathnameRef = useRef(
+    typeof window !== 'undefined' ? window.location.pathname : '/',
+  )
   useEffect(() => {
-    if (!window.history.state?.musbookTab && !window.history.state?.musbookRoot) {
+    previousPathnameRef.current = navigation.pathname
+  }, [navigation.pathname])
+
+  useEffect(() => {
+    // The root back-trap (double-back to exit) only belongs on the platform
+    // root. On subpages like /privacy or /terms it would swallow the back
+    // navigation and duplicate the subpage history entry, so the legal
+    // page's Back button could never return to the platform.
+    if (
+      window.location.pathname === '/' &&
+      !window.history.state?.musbookTab &&
+      !window.history.state?.musbookRoot
+    ) {
       window.history.replaceState({ musbookRoot: true }, '', window.location.href)
       window.history.pushState({ musbookRoot: true }, '', window.location.href)
     }
     const onPop = (event: PopStateEvent) => {
+      const fromPathname = previousPathnameRef.current
+      previousPathnameRef.current = window.location.pathname
+      if (fromPathname !== '/' || window.location.pathname !== '/') return
       const state = event.state || {}
       if (state.musbookPostModal || state.musbookChatThread || state.musbookOverlay) return
       if (state.musbookTab) {

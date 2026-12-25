@@ -59,3 +59,19 @@ test('legal pages are routed and linked from start screen and settings', async (
   assert.match(i18n, /including the date of birth, is kept for as long as the account exists/)
   assert.doesNotMatch(i18n, /\[(üzemeltető neve|kapcsolati e-mail|operator name|contact email)\]/i)
 })
+
+test('legal page back button returns to the platform root', async () => {
+  const [app, navigation] = await Promise.all([
+    read('src/App.tsx'),
+    read('src/hooks/useAppNavigation.ts'),
+  ])
+
+  // Back always navigates to '/', which renders the platform for a signed-in
+  // owner and the start screen otherwise, including direct /privacy links
+  // opened in a new tab where history.back() has nowhere useful to go.
+  assert.match(app, /<LegalPage[\s\S]*?onBack=\{\(\) => navigateTo\('\/'\)\}/)
+  // The root double-back exit trap must not swallow back navigation on
+  // subpages or duplicate their history entry.
+  assert.match(navigation, /window\.location\.pathname === '\/' &&\s*!window\.history\.state\?\.musbookTab/)
+  assert.match(navigation, /if \(fromPathname !== '\/' \|\| window\.location\.pathname !== '\/'\) return/)
+})
