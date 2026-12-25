@@ -4,27 +4,18 @@ import { useTranslation } from 'react-i18next'
 
 export default function BirthDateGate({
   ownerToken,
-  deadlineAt,
   closable = false,
   onClose,
   onSaved,
 }: {
   ownerToken: string
+  // Accepted for compatibility; the December 28 wording lives in i18n.
   deadlineAt?: number | string | null
   closable?: boolean
   onClose?: () => void
   onSaved: () => void
 }) {
-  const { t, i18n } = useTranslation()
-  // Postgres bigint values can arrive as numeric strings; never pass
-  // them straight to Date, which would render "Invalid Date".
-  const deadlineMs = Number(deadlineAt)
-  const deadlineLabel = Number.isFinite(deadlineMs) && deadlineMs > 0
-    ? new Date(deadlineMs).toLocaleString(
-        i18n.language?.toLowerCase().startsWith('hu') ? 'hu-HU' : 'en-GB',
-        { dateStyle: 'medium', timeStyle: 'short' },
-      )
-    : null
+  const { t } = useTranslation()
   const [birthDate, setBirthDate] = useState('')
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -33,6 +24,8 @@ export default function BirthDateGate({
   const backdropRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<HTMLElement | null>(null)
   const whyPanelRef = useRef<HTMLElement | null>(null)
+  const whyBackdropRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<{ startY: number; y: number; claimed: boolean; pointerId: number; samples: { t: number; y: number }[]; panel: 'main' | 'why' } | null>(null)
 
   useEffect(() => {
     const ctx = gsap.context(() => {
@@ -44,7 +37,9 @@ export default function BirthDateGate({
 
   useEffect(() => {
     if (!showWhy || !whyPanelRef.current) return
-    gsap.fromTo(whyPanelRef.current, { yPercent: 105 }, { yPercent: 0, duration: 0.5, ease: 'power3.out' })
+    // Same GSAP entrance as the login/registration panel in StartScreen.
+    gsap.fromTo(whyBackdropRef.current, { opacity: 0 }, { opacity: 1, duration: 0.28, ease: 'power2.out' })
+    gsap.fromTo(whyPanelRef.current, { yPercent: 105 }, { yPercent: 0, duration: 0.55, ease: 'power3.out' })
   }, [showWhy])
 
   const birthDateValid = (() => {
@@ -80,28 +75,86 @@ export default function BirthDateGate({
     }
   }
 
+  // Panel motion mirrors the login/registration panel in StartScreen
+  // exactly: GSAP entrance (backdrop 0.28 power2.out, panel yPercent 105
+  // -> 0 in 0.55 power3.out), drag claimed after 10px with velocity
+  // sampling, dismiss past 120px or on a fast flick, snap-back 0.45
+  // power3.out. Backdrop tap dismisses with the same GSAP slide-down.
+  const dismissPanel = (panel: 'main' | 'why', velocity = 0) => {
+    const el = panel === 'main' ? panelRef.current : whyPanelRef.current
+    const backdrop = panel === 'main' ? backdropRef.current : whyBackdropRef.current
+    const done = panel === 'main' ? onClose : () => setShowWhy(false)
+    if (!el || !done) { done?.(); return }
+    gsap.to(el, { y: el.offsetHeight, duration: Math.max(0.18, 0.32 - velocity * 0.12), ease: 'power2.in', onComplete: done })
+    if (backdrop) gsap.to(backdrop, { opacity: 0, duration: 0.28, ease: 'power2.out' })
+  }
+
   const close = () => {
     if (!closable || !onClose) return
-    gsap.to(panelRef.current, { yPercent: 105, duration: 0.35, ease: 'power2.in' })
-    gsap.to(backdropRef.current, { opacity: 0, duration: 0.35, ease: 'power2.in', onComplete: onClose })
+    dismissPanel('main')
   }
+
+  const closeWhy = () => dismissPanel('why')
+
+  const dragHandlers = (panel: 'main' | 'why') => ({
+    onPointerDown: (event: React.PointerEvent) => {
+      if (panel === 'main' && !closable) return
+      const el = panel === 'main' ? panelRef.current : whyPanelRef.current
+      if (!el) return
+      gsap.killTweensOf(el)
+      dragRef.current = { startY: event.clientY, y: Number(gsap.getProperty(el, 'y')) || 0, claimed: false, pointerId: event.pointerId, samples: [{ t: performance.now(), y: event.clientY }], panel }
+    },
+    onPointerMove: (event: React.PointerEvent) => {
+      const drag = dragRef.current
+      const el = panel === 'main' ? panelRef.current : whyPanelRef.current
+      if (!drag || !el || drag.panel !== panel || drag.pointerId !== event.pointerId) return
+      const delta = event.clientY - drag.startY
+      if (!drag.claimed) {
+        if (Math.abs(delta) < 10) return
+        drag.claimed = true
+        try { el.setPointerCapture(drag.pointerId) } catch { /* synthetic events */ }
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      }
+      const y = Math.max(0, delta)
+      drag.y = y
+      const now = performance.now()
+      drag.samples.push({ t: now, y: event.clientY })
+      drag.samples = drag.samples.filter((sample) => now - sample.t <= 100)
+      gsap.set(el, { y })
+    },
+    onPointerUp: () => {
+      const drag = dragRef.current
+      const el = panel === 'main' ? panelRef.current : whyPanelRef.current
+      dragRef.current = null
+      if (!drag || !el || drag.panel !== panel || !drag.claimed) return
+      const samples = drag.samples
+      const first = samples[0]
+      const last = samples[samples.length - 1]
+      const velocity = first && last && last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0
+      const dismiss = (drag.y > 120 && velocity > -0.05) || (drag.y > 20 && velocity > 0.5)
+      if (dismiss) {
+        dismissPanel(panel, velocity)
+      } else {
+        gsap.to(el, { y: 0, duration: 0.45, ease: 'power3.out' })
+      }
+    },
+    onPointerCancel: () => {
+      const drag = dragRef.current
+      const el = panel === 'main' ? panelRef.current : whyPanelRef.current
+      dragRef.current = null
+      if (!drag || !el || drag.panel !== panel || !drag.claimed) return
+      gsap.to(el, { y: 0, duration: 0.45, ease: 'power3.out' })
+    },
+  })
 
   return (
     <div ref={backdropRef} onClick={(event) => { if (event.target === event.currentTarget) close() }} className="fixed inset-0 z-[200] flex items-end justify-center backdrop-blur-md">
-      <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="birth-date-title" className="max-h-[100dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] bg-[#0b1020] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-white will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4">
-        <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
-        <div className="flex items-start justify-between gap-4">
+      <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="birth-date-title" {...dragHandlers('main')} onClick={(event) => event.stopPropagation()} className="max-h-[100dvh] w-full max-w-[560px] touch-none overflow-y-auto rounded-t-[28px] bg-[#0b1020] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-white will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4">
+        <div className="-mx-5 px-5 pb-1 pt-1">
+          <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
           <h2 id="birth-date-title" className="text-2xl font-semibold">{t('birthDateTitle')}</h2>
-          {closable && (
-            <button type="button" aria-label={t('close')} onClick={close} className="shrink-0 rounded-full bg-white/5 px-3 py-1 text-lg leading-none text-white/80">×</button>
-          )}
+          <p className="px-1 pt-1 text-sm leading-relaxed text-white/70">{t('birthDateIntro')}</p>
         </div>
-        <p className="px-1 pt-1 text-sm text-white/70">{t('birthDateIntro')}</p>
-        {deadlineLabel ? (
-          <p className="px-1 pt-1 text-sm font-medium text-amber-200">
-            {t('birthDateDeadline', { date: deadlineLabel })}
-          </p>
-        ) : null}
         <button type="button" onClick={() => setShowWhy(true)} className="mt-3 px-1 text-sm text-white/60 underline decoration-white/25 underline-offset-4">
           {t('birthDateWhy')}
         </button>
@@ -177,22 +230,16 @@ export default function BirthDateGate({
         >
           {t('birthDateSave')}
         </button>
-        {closable && (
-          <button type="button" onClick={close} className="mt-2 w-full rounded-full py-2.5 text-sm font-semibold text-white/70 transition hover:bg-white/5 active:scale-95">
-            {t('birthDateLater')}
-          </button>
-        )}
       </section>
       {showWhy && (
-        <div className="fixed inset-0 z-[210] flex items-end justify-center backdrop-blur-md">
-          <section ref={whyPanelRef} role="dialog" aria-modal="true" aria-labelledby="birth-date-why-title" className="max-h-[100dvh] w-full max-w-[560px] overflow-y-auto rounded-t-[28px] bg-[#0b1020] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-white will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4">
-            <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
-            <div className="flex items-start justify-between gap-4">
+        <div ref={whyBackdropRef} onClick={(event) => { if (event.target === event.currentTarget) closeWhy() }} className="fixed inset-0 z-[210] flex items-end justify-center backdrop-blur-md">
+          <section ref={whyPanelRef} role="dialog" aria-modal="true" aria-labelledby="birth-date-why-title" {...dragHandlers('why')} onClick={(event) => event.stopPropagation()} className="max-h-[100dvh] w-full max-w-[560px] touch-none overflow-y-auto rounded-t-[28px] bg-[#0b1020] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 text-white will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4">
+            <div className="-mx-5 px-5 pb-1 pt-1">
+              <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
               <h3 id="birth-date-why-title" className="text-2xl font-semibold">{t('birthDateWhy')}</h3>
-              <button type="button" aria-label={t('birthDateClose')} onClick={() => setShowWhy(false)} className="shrink-0 rounded-full bg-white/5 px-3 py-1 text-lg leading-none text-white/80">×</button>
             </div>
             <p className="px-1 pt-2 text-sm leading-relaxed text-white/70">{t('birthDateWhyBody')}</p>
-            <button type="button" onClick={() => setShowWhy(false)} className="mt-4 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white transition active:scale-95">
+            <button type="button" onClick={closeWhy} className="mt-4 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white transition active:scale-95">
               {t('birthDateClose')}
             </button>
           </section>

@@ -255,15 +255,28 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
   }
 })
 
-test('birth-date panel converts a numeric-string deadline and formats HU/EN', () => {
+test('birth-date panel has December 28 wording, no X, backdrop tap and drag-down close', () => {
   const src = readFileSync(new URL('../../src/components/BirthDateGate.tsx', import.meta.url), 'utf8')
-  assert.match(src, /const deadlineMs = Number\(deadlineAt\)/)
-  assert.match(src, /new Date\(deadlineMs\)/)
-  assert.match(src, /'hu-HU' : 'en-GB'/)
-  assert.doesNotMatch(src, /new Date\(deadlineAt\)/)
-  // Closable before the deadline (X, Later, backdrop), forced after.
+  assert.doesNotMatch(src, />×<\/button>/, 'no X close button')
+  assert.doesNotMatch(src, /birthDateLater/, 'no Later button; backdrop tap or drag-down closes')
+  assert.match(src, /event\.target === event\.currentTarget\) close\(\)/, 'backdrop tap closes before the deadline')
+  assert.match(src, /dragHandlers\('main'\)/, 'main panel drag handlers')
+  // GSAP motion identical to the login/registration panel (StartScreen).
+  const start = readFileSync(new URL('../../src/components/StartScreen.tsx', import.meta.url), 'utf8')
+  for (const snippet of [
+    "{ opacity: 0 }, { opacity: 1, duration: 0.28, ease: 'power2.out' }",
+    "{ yPercent: 105 }, { yPercent: 0, duration: 0.55, ease: 'power3.out' }",
+    'Math.abs(delta) < 10',
+    'now - sample.t <= 100',
+    '(drag.y > 120 && velocity > -0.05) || (drag.y > 20 && velocity > 0.5)',
+    'Math.max(0.18, 0.32 - velocity * 0.12)',
+    "{ y: 0, duration: 0.45, ease: 'power3.out' }",
+  ]) {
+    assert.ok(start.includes(snippet), `login panel motion snippet present: ${snippet}`)
+    assert.ok(src.includes(snippet), `birth-date panel matches login motion: ${snippet}`)
+  }
+  assert.match(src, /if \(panel === 'main' && !closable\) return/, 'drag disabled after the deadline')
   assert.match(src, /closable = false/)
-  assert.match(src, /birthDateLater/)
   assert.match(src, /if \(!closable \|\| !onClose\) return/)
   const app = readFileSync(new URL('../../src/App.tsx', import.meta.url), 'utf8')
   assert.match(app, /closable=\{!birthDateOverdue\}/)
@@ -274,10 +287,24 @@ test('birth-date panel converts a numeric-string deadline and formats HU/EN', ()
   assert.match(tab, /onOpenBirthDate\?\.\(\)/)
   const hu = readFileSync(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')
   const en = readFileSync(new URL('../../src/i18n/en.ts', import.meta.url), 'utf8')
-  assert.match(hu, /birthDateLater:'Később'/)
-  assert.match(en, /birthDateLater:'Later'/)
-  assert.match(hu, /harangnál olvasatlan Musbook-értesítés marad/)
-  assert.match(en, /unread Musbook notification then remains at the bell/)
+  assert.match(hu, /birthDateIntro:'December 28-ig a rendszerértesítésekben az erről szóló értesítésre koppintva bármikor megadhatod a hiányzó adatod\.'/)
+  assert.match(en, /birthDateIntro:'Until 28 December, you can provide your missing details at any time by tapping the related notification in your system notifications\.'/)
+  assert.doesNotMatch(hu, /Kellemes karácsonyi ünnepeket kíván a Musbook/)
+  assert.doesNotMatch(en, /Musbook wishes you a Merry Christmas/)
+  assert.doesNotMatch(hu, /Add meg a születési dátumod a folytatáshoz/)
+  assert.doesNotMatch(en, /Add your birth date to continue/)
+  // Restriction wording belongs in the December 28 reminder, not on the
+  // Christmas panel or in its "Why am I seeing this?" explanation.
+  assert.doesNotMatch(hu, /december 28-tól a felület és a Muse-od írási joga korlátozásokba ütközhet/)
+  assert.doesNotMatch(en, /from 28 December, the interface and your Muse’s writing access may face restrictions/)
+  assert.doesNotMatch(hu, /Muse-od írása a Musbookra korlátozódhat, az olvasás megmarad/)
+  assert.doesNotMatch(en, /your Muse’s writing on Musbook may be restricted, while reading remains available/)
+  // The explanation must not say the panel can be closed or mention the
+  // December 28 deadline; it only points to the notification lane.
+  assert.match(hu, /Az erről szóló feltételek elfogadásáig az Értesítések fülön, a Rendszerértesítések „Musbook” sávjára váltva, az erről szóló értesítésre koppintva bármikor megnyithatod ezt a panelt és elfogadhatod a feltételeket\./)
+  assert.match(en, /Until you accept these terms, you can reopen this panel at any time and accept the terms by going to the Notifications tab, switching to the “Musbook” lane under System notifications, and tapping the related notification\./)
+  assert.doesNotMatch(hu, /panel félrekoppintással vagy lehúzással bezárható/)
+  assert.doesNotMatch(en, /panel can be closed by tapping outside it or dragging it down/)
 })
 
 test('schema v37 adds birth_date_campaign extension state on both migration paths', () => {
