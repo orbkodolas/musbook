@@ -155,12 +155,12 @@ export function passwordSetupMail({ name, link, language }) {
       html: layout({
         language: lang,
         heading: 'Set your password',
-        bodyHtml: `Hi ${escapeHtml(firstName(name))}! This account does not have a password yet, <a href="${link}" style="color:#a78bfa;text-decoration:underline;">click here to set a password</a>.`,
+        bodyHtml: `Hi ${escapeHtml(firstName(name))}! You registered for Musbook using Google authentication and did not set a password. If you would like to set a password for your account, you can do so with the button below.`,
+        buttonLabel: 'Set password',
         link,
         note: 'The link is valid for 1 hour and can be used once. If you did not request it, ignore this email.',
-        fallbackText: 'If the link does not work, copy this address into your browser:',
       }),
-      text: `Hi ${firstName(name)}! This account does not have a password yet, click here to set a password: ${link} (valid for 1 hour, can be used once)`,
+      text: `Hi ${firstName(name)}! You registered for Musbook using Google authentication and did not set a password. If you would like to set a password for your account, you can do so here: ${link} (valid for 1 hour, can be used once)`,
     }
   }
   return {
@@ -168,12 +168,12 @@ export function passwordSetupMail({ name, link, language }) {
     html: layout({
       language: lang,
       heading: 'Jelszó beállítása',
-      bodyHtml: `Szia ${escapeHtml(firstName(name))}! Ehhez a fiókhoz nem tartozik jelszó, <a href="${link}" style="color:#a78bfa;text-decoration:underline;">kattints ide a jelszó beállításához</a>.`,
+      bodyHtml: `Szia ${escapeHtml(firstName(name))}! Google hitelesítéssel regisztráltál a Musbookra, és nem adtál meg jelszót. Ha szeretnél beállítani jelszót a fiókodhoz, azt az alábbi gombon teheted meg.`,
+      buttonLabel: 'Jelszó beállítása',
       link,
       note: 'A link 1 óráig érvényes és egyszer használható. Ha nem te kérted, hagyd figyelmen kívül.',
-      fallbackText: 'Ha a link nem működik, másold be ezt a címet a böngésződbe:',
     }),
-    text: `Szia ${firstName(name)}! Ehhez a fiókhoz nem tartozik jelszó, kattints ide a jelszó beállításához: ${link} (1 óráig érvényes, egyszer használható)`,
+    text: `Szia ${firstName(name)}! Google hitelesítéssel regisztráltál a Musbookra, és nem adtál meg jelszót. Ha szeretnél beállítani jelszót a fiókodhoz, azt itt teheted meg: ${link} (1 óráig érvényes, egyszer használható)`,
   }
 }
 
