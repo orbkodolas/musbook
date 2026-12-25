@@ -364,4 +364,15 @@ test('password link opens login-screen panel with save and sign in button', asyn
   assert.match(start, /<PasswordStrengthMeter password=\{newPassword\} strength=\{newPasswordStrength\} valid=\{newPasswordValid\} visible=\{newPasswordFocused \|\| newPassword\.length > 0\} isHu=\{isHu\} \/>/)
   assert.match(start, /label: isHu \? 'szimbólum' : 'symbol'/)
   assert.doesNotMatch(start, /szám, jel\./)
+  // Regression: saving the password (or closing the panel, or signing
+  // in from it) must clear App's reset-token pathname state via
+  // navigateTo('/'); replaceState alone left a successful login
+  // stuck on the login panel with no error.
+  assert.match(start, /navigateTo\('\/'\)\n      if \(panel\) gsap\.to\(panel, \{ y: panel\.offsetHeight/)
+  assert.match(start, /else navigateTo\('\/'\)/)
+  assert.match(start, /onComplete: \(\) => \{ setAuthPanel\(null\); navigateTo\('\/'\) \}/)
+  // Same pattern on the verify-email branch: a successful verification
+  // creates a session, so it must also clear the token pathname state
+  // instead of leaving the AuthTokenPage mounted until manual navigation.
+  assert.match(app, /onLoginResult=\{\(data\) => \{ applyOwnerLoginResult\(data\); navigateTo\('\/'\) \}\}/)
 })

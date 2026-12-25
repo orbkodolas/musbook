@@ -101,6 +101,11 @@ export default function StartScreen({
       setAuthForm((form) => ({ ...form, email: data.email || form.email, password: '' }))
       setNewPassword('')
       const panel = authPanelRef.current
+      // Clear App's pathname state as well as the browser URL. The
+      // mount effect only replaceState()s the URL, so without this
+      // App keeps rendering the reset-token branch and a successful
+      // sign-in never leaves the login panel.
+      navigateTo('/')
       if (panel) gsap.to(panel, { y: panel.offsetHeight, duration: 0.32, ease: 'power2.in', onComplete: () => setAuthPanel('login') })
       else setAuthPanel('login')
     } catch { setPasswordState('error'); setPasswordMessage(isHu ? 'Hálózati hiba, próbáld újra.' : 'Network error, please try again.') } finally { setAuthBusy(false) }
@@ -112,6 +117,7 @@ export default function StartScreen({
       const googleResult = await completeGoogleRegister({ fullName: authForm.fullName, username: authForm.username, birthDate: authForm.birthDate, legalAccepted: authLegalAccepted })
       setAuthBusy(false)
       if (!googleResult.ok) setAuthMessage(googleResult.error || 'Hiba történt')
+      else navigateTo('/')
       return
     }
     const result = await handleEmailAuth(authPanel, { ...authForm, legalAccepted: authLegalAccepted })
@@ -123,6 +129,10 @@ export default function StartScreen({
     }
     if (result.emailVerificationRequired) {
       setAuthRegistered(true)
+    } else {
+      // Same reset-token branch guard as in submitPassword: a
+      // successful sign-in must clear the token pathname state.
+      navigateTo('/')
     }
   }
   useEffect(() => {
@@ -207,9 +217,9 @@ export default function StartScreen({
   const closePasswordPanel = () => {
     if (authBusy) return
     const panel = authPanelRef.current
-    if (!panel) { setAuthPanel(null); return }
+    if (!panel) { setAuthPanel(null); navigateTo('/'); return }
     gsap.to(authBackdropRef.current, { opacity: 0, duration: 0.28, ease: 'power2.in' })
-    gsap.to(panel, { y: panel.offsetHeight, duration: 0.32, ease: 'power2.in', onComplete: () => setAuthPanel(null) })
+    gsap.to(panel, { y: panel.offsetHeight, duration: 0.32, ease: 'power2.in', onComplete: () => { setAuthPanel(null); navigateTo('/') } })
   }
   return (
       <main className="relative h-[100dvh] snap-y snap-proximity overflow-y-auto overflow-x-hidden bg-[#05070d] text-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

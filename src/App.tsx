@@ -299,7 +299,7 @@ export default function App() {
       <AuthTokenPage
         kind="verify"
         token={decodeURIComponent(authTokenMatch[2])}
-        onLoginResult={applyOwnerLoginResult}
+        onLoginResult={(data) => { applyOwnerLoginResult(data); navigateTo('/') }}
         onGoHome={() => navigateTo('/')}
       />
       </>
