@@ -5,13 +5,28 @@ import { LIMITS, makeToken, makeInviteCode, validateUsername, protectedNameError
 import { verifyGoogleToken } from '../../google-auth.mjs'
 import { reauthMethodFor } from '../../reauth.mjs'
 import { hashPassword, verifyPasswordDetailed, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
-import { sendMail, verificationMail, passwordResetMail, passwordSetupMail, welcomeMail } from '../../mailer.mjs'
+import { sendMail, verificationMail, passwordResetMail, passwordSetupMail, welcomeMail, normalizeMailLanguage } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { setOwnerSessionCookie } from '../session-cookie.mjs'
 import { welcomeSystemNotification, ensureBirthDateSystemNotification, resolveBirthDateSystemNotification } from '../../notifications.mjs'
 
 const VERIFY_TTL_MS = 24 * 60 * 60_000
 const RESET_TTL_MS = 60 * 60_000
+
+function requestMailLanguage(req) {
+  const requested = req.body?.language || req.body?.locale
+  if (requested) return normalizeMailLanguage(requested)
+  const accepted = String(req.headers?.['accept-language'] || '')
+    .split(',')
+    .map((part) => {
+      const [tag, ...params] = part.trim().split(';')
+      const quality = Number(params.find((param) => param.trim().startsWith('q='))?.split('=')[1] ?? 1)
+      return { tag: tag.trim().toLowerCase(), quality: Number.isFinite(quality) ? quality : 0 }
+    })
+    .filter(({ tag, quality }) => quality > 0 && (tag.startsWith('hu') || tag.startsWith('en')))
+    .sort((a, b) => b.quality - a.quality)
+  return normalizeMailLanguage(accepted[0]?.tag)
+}
 
 export function registerOwnerAuthRoutes(app, context) {
   const { store, isProd, authOwner, isAdminOwner, ownerSessionExtras, publicMuse, cleanupAbandonedOwnersWithImages } = context
@@ -254,9 +269,10 @@ export function registerOwnerAuthRoutes(app, context) {
           expiresAt: Date.now() + RESET_TTL_MS,
         })
         const link = `${baseUrl()}/reset-password/${token}`
+        const language = requestMailLanguage(req)
         const mail = owner.passwordHash
-          ? passwordResetMail({ name: owner.name, link })
-          : passwordSetupMail({ name: owner.name, link })
+          ? passwordResetMail({ name: owner.name, link, language })
+          : passwordSetupMail({ name: owner.name, link, language })
         try {
           await sendLoggedMail(owner, 'reset', mail)
         } catch (err) {

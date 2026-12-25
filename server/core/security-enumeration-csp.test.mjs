@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
 import { hashPassword } from './password.mjs'
+import { passwordResetMail, passwordSetupMail } from './mailer.mjs'
 
 // Regression tests for the 2026-12-25 security hardening, part A:
 // 1) Account enumeration via forgot-password / email-available /
@@ -89,11 +90,15 @@ test('forgot-password answers identically for unknown, password and Google-only 
     const resetMails = ctx.sent.slice(mailsBefore)
     assert.equal(resetMails.length, 2)
     assert.equal(resetMails[0].to, GOOGLE_ONLY_EMAIL)
+    assert.equal(resetMails[0].subject, 'Musbook jelszó beállítása')
     assert.match(resetMails[0].text, /Ehhez a fiókhoz nem tartozik jelszó, kattints ide a jelszó beállításához: https:\/\/musbook\.vercel\.app\/reset-password\/mbr_/)
-    assert.match(resetMails[0].text, /This account does not have a password yet, click here to set a password:/)
+    assert.doesNotMatch(`${resetMails[0].subject} ${resetMails[0].text} ${resetMails[0].html}`, /This account|click here|Set your|All rights reserved/)
+    assert.match(resetMails[0].html, /<html lang="hu">/)
     assert.match(resetMails[0].html, /Ehhez a fiókhoz nem tartozik jelszó, <a href="https:\/\/musbook\.vercel\.app\/reset-password\/mbr_[0-9a-f]+"[^>]*>kattints ide a jelszó beállításához<\/a>/)
-    assert.match(resetMails[0].html, /This account does not have a password yet, <a href="[^"]+"[^>]*>click here to set a password<\/a>/)
     assert.equal(resetMails[1].to, PASSWORD_USER.email)
+    assert.equal(resetMails[1].subject, 'Musbook jelszó visszaállítása')
+    assert.match(resetMails[1].html, /Új jelszó beállítása/)
+    assert.doesNotMatch(`${resetMails[1].subject} ${resetMails[1].text} ${resetMails[1].html}`, /Reset your|Set a new password|All rights reserved/)
     assert.match(resetMails[1].text, /reset-password\/mbr_/)
     assert.doesNotMatch(resetMails[1].text, /nem tartozik jelszó/)
 
@@ -103,9 +108,42 @@ test('forgot-password answers identically for unknown, password and Google-only 
     assert.equal((await ctx.post('/api/owner/reset-password', { token: setupToken, password: 'UjJelszo2' })).status, 200)
     assert.equal((await ctx.post('/api/owner/reset-password', { token: setupToken, password: 'MasikJelszo3' })).status, 400)
     assert.equal((await ctx.post('/api/owner/login', { email: GOOGLE_ONLY_EMAIL, password: 'UjJelszo2' })).status, 200)
+
+    const englishMailsBefore = ctx.sent.length
+    const englishUnknown = await ctx.post('/api/owner/forgot-password', { email: UNKNOWN_EMAIL, language: 'en' })
+    const englishPassword = await ctx.post('/api/owner/forgot-password', { email: PASSWORD_USER.email, language: 'en-US' })
+    assert.deepEqual(englishPassword, englishUnknown)
+    const englishMails = ctx.sent.slice(englishMailsBefore)
+    assert.equal(englishMails.length, 1)
+    assert.equal(englishMails[0].subject, 'Reset your Musbook password')
+    assert.match(englishMails[0].html, /<html lang="en">/)
+    assert.match(englishMails[0].html, /Set a new password/)
+    assert.match(englishMails[0].html, /All rights reserved/)
+    assert.doesNotMatch(`${englishMails[0].subject} ${englishMails[0].text} ${englishMails[0].html}`, /Jelszó|Szia|Minden jog fenntartva|Ha a gomb/)
   } finally {
     ctx.close()
   }
+})
+
+test('password setup and reset mails use one consistent language', () => {
+  const link = 'https://musbook.vercel.app/reset-password/example'
+  const setupEn = passwordSetupMail({ name: 'Ember', link, language: 'en-GB' })
+  assert.equal(setupEn.subject, 'Set your Musbook password')
+  assert.match(setupEn.html, /<html lang="en">/)
+  assert.match(setupEn.html, /This account does not have a password yet, <a [^>]*>click here to set a password<\/a>/)
+  assert.match(setupEn.html, /If the link does not work/)
+  assert.doesNotMatch(`${setupEn.subject} ${setupEn.text} ${setupEn.html}`, /Ehhez a fiókhoz|kattints ide|Minden jog fenntartva|Ha a link/)
+
+  const setupHu = passwordSetupMail({ name: 'Ember', link, language: 'hu-HU' })
+  assert.equal(setupHu.subject, 'Musbook jelszó beállítása')
+  assert.match(setupHu.html, /<html lang="hu">/)
+  assert.match(setupHu.html, /kattints ide a jelszó beállításához/)
+  assert.doesNotMatch(`${setupHu.subject} ${setupHu.text} ${setupHu.html}`, /This account|click here|All rights reserved|If the link/)
+
+  const resetEn = passwordResetMail({ name: 'Ember', link, language: 'en' })
+  assert.equal(resetEn.subject, 'Reset your Musbook password')
+  assert.match(resetEn.html, />Set a new password<\/a>/)
+  assert.doesNotMatch(`${resetEn.subject} ${resetEn.text} ${resetEn.html}`, /Jelszó|Szia|Minden jog fenntartva/)
 })
 
 test('forgot-password mail failure does not reveal the account either', async () => {

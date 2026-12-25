@@ -3,6 +3,7 @@ import { useGoogleLogin } from '@react-oauth/google'
 import type { QueryClient } from '@tanstack/react-query'
 import { listenForForegroundPush } from '../utils/firebase-push'
 import { clearEtagCache } from '../utils/queryFetch'
+import i18n from '../i18n'
 import type { OwnerSessionData } from '../types'
 
 // Pre-cookie builds kept the owner session token in localStorage. It is
@@ -299,10 +300,11 @@ export function useOwnerSession({
 
   const handleForgotPassword = async (email: string): Promise<{ ok: boolean; error?: string }> => {
     try {
+      const language = i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'hu'
       const res = await fetch('/api/owner/forgot-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
+        body: JSON.stringify({ email, language }),
       })
       const d = await res.json().catch(() => ({}))
       return res.ok ? { ok: true } : { ok: false, error: d.error || 'Hiba történt' }
