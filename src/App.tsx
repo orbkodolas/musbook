@@ -292,15 +292,39 @@ export default function App() {
   }
 
   const authTokenMatch = /^\/(verify-email|reset-password)\/([^/]+)/.exec(pathname)
-  if (authTokenMatch) {
+  if (authTokenMatch && authTokenMatch[1] === 'verify-email') {
     return (
       <>
       <XmasOverlay variant="plain" />
       <AuthTokenPage
-        kind={authTokenMatch[1] === 'verify-email' ? 'verify' : 'reset'}
+        kind="verify"
         token={decodeURIComponent(authTokenMatch[2])}
         onLoginResult={applyOwnerLoginResult}
         onGoHome={() => navigateTo('/')}
+      />
+      </>
+    )
+  }
+  const passwordToken = authTokenMatch ? decodeURIComponent(authTokenMatch[2]) : null
+  if (passwordToken) {
+    return (
+      <>
+      <XmasOverlay variant="snow" />
+      <StartScreen
+        communityStats={communityStats}
+        sandboxToken={sandboxToken}
+        setSandboxToken={setSandboxToken}
+        authError={authError}
+        handleGoogleClick={handleGoogleClick}
+        pendingGoogle={pendingGoogle}
+        completeGoogleRegister={completeGoogleRegister}
+        clearPendingGoogle={clearPendingGoogle}
+        handleEmailAuth={handleEmailAuth}
+        handleForgotPassword={handleForgotPassword}
+        handleResendVerification={handleResendVerification}
+        handleDevOwnerLogin={handleDevOwnerLogin}
+        navigateTo={navigateTo}
+        passwordToken={passwordToken}
       />
       </>
     )

@@ -20,6 +20,7 @@ export default function StartScreen({
   handleResendVerification,
   handleDevOwnerLogin,
   navigateTo,
+  passwordToken = null,
 }: {
   communityStats: CommunityStats | null
   sandboxToken: string
@@ -34,9 +35,11 @@ export default function StartScreen({
   handleResendVerification: (email: string) => Promise<void>
   handleDevOwnerLogin: () => Promise<void>
   navigateTo: (path: string) => void
+  passwordToken?: string | null
 }) {
-  const { t } = useTranslation()
-  const [authPanel, setAuthPanel] = useState<null | 'login' | 'register'>(null)
+  const { t, i18n } = useTranslation()
+  const isHu = !i18n.language?.toLowerCase().startsWith('en')
+  const [authPanel, setAuthPanel] = useState<null | 'login' | 'register' | 'password'>(passwordToken ? 'password' : null)
   const [authLegalAccepted, setAuthLegalAccepted] = useState(false)
   const [authPasswordFocused, setAuthPasswordFocused] = useState(false)
   const [authPasswordVisible, setAuthPasswordVisible] = useState(false)
@@ -47,8 +50,34 @@ export default function StartScreen({
   const [authMessage, setAuthMessage] = useState('')
   const [authNotice, setAuthNotice] = useState('')
   const [authRegistered, setAuthRegistered] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [passwordState, setPasswordState] = useState<'idle' | 'done' | 'error'>('idle')
+  const [passwordMessage, setPasswordMessage] = useState('')
+  useEffect(() => {
+    if (!passwordToken) return
+    try { window.history.replaceState(null, '', '/') } catch { /* ignore */ }
+  }, [passwordToken])
+  const newPasswordStrength = [newPassword.length >= 6, /[a-záéíóöőúüű]/.test(newPassword), /[A-ZÁÉÍÓÖŐÚÜŰ]/.test(newPassword), /\d/.test(newPassword), /[^A-Za-zÁÉÍÓÖŐÚÜŰáéíóöőúüű0-9]/.test(newPassword)].filter(Boolean).length
+  const newPasswordValid = newPassword.length <= 24 && newPasswordStrength >= 4
+  const submitPassword = async () => {
+    if (!passwordToken || !newPasswordValid || authBusy) return
+    setAuthBusy(true); setPasswordMessage('')
+    try {
+      const res = await fetch('/api/owner/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: passwordToken, password: newPassword }) })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setPasswordState('error'); setPasswordMessage(data.error || (isHu ? 'A jelszó beállítása nem sikerült.' : 'Setting your password failed.')); return }
+      setPasswordState('done')
+      // Prefill only the email for sign-in; never copy the new
+      // password into the login form.
+      setAuthForm((form) => ({ ...form, email: data.email || form.email, password: '' }))
+      setNewPassword('')
+      const panel = authPanelRef.current
+      if (panel) gsap.to(panel, { y: panel.offsetHeight, duration: 0.32, ease: 'power2.in', onComplete: () => setAuthPanel('login') })
+      else setAuthPanel('login')
+    } catch { setPasswordState('error'); setPasswordMessage(isHu ? 'Hálózati hiba, próbáld újra.' : 'Network error, please try again.') } finally { setAuthBusy(false) }
+  }
   const submitAuth = async () => {
-    if (!authPanel || authBusy) return
+    if (!authPanel || authPanel === 'password' || authBusy) return
     setAuthBusy(true); setAuthMessage(''); setAuthNotice('')
     if (pendingGoogle && authPanel === 'register') {
       const googleResult = await completeGoogleRegister({ fullName: authForm.fullName, username: authForm.username, birthDate: authForm.birthDate, legalAccepted: authLegalAccepted })
@@ -338,9 +367,24 @@ export default function StartScreen({
               <section ref={authPanelRef} className="h-[100dvh] w-full overflow-y-auto rounded-t-[28px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-[#0b1020] will-change-transform px-5 [@media(max-height:700px)]:px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 touch-none" onClick={(event) => event.stopPropagation()} onPointerDown={onPanelPointerDown} onPointerMove={onPanelPointerMove} onPointerUp={onPanelPointerUp} onPointerCancel={onPanelPointerUp}>
                 <div className="sticky top-0 z-10 -mx-5 bg-[#0b1020] px-5 pb-3 pt-3">
                   <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
-                  <h2 className="text-2xl font-semibold">{authPanel === 'login' ? 'Bejelentkezés' : 'Regisztráció'}</h2>
+                  <h2 className="text-2xl font-semibold">{authPanel === 'password' ? (isHu ? 'Jelszó beállítása' : 'Set password') : authPanel === 'login' ? 'Bejelentkezés' : 'Regisztráció'}</h2>
                 </div>
-                {authRegistered ? (
+                {authPanel === 'password' ? (
+                  <div className="animate-[blurFadeIn_.45s_ease-out] px-1 pt-2">
+                    {passwordState === 'done' ? (<>
+                      <p className="text-emerald-300">{isHu ? 'Kész, az új jelszavaddal be tudsz jelentkezni.' : 'Done, you can now sign in with your new password.'}</p>
+                      <button type="button" onClick={() => setAuthPanel('login')} className="mt-6 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white">{isHu ? 'Mentés és bejelentkezés' : 'Save and sign in'}</button>
+                    </>) : (<>
+                      <label className="relative block pt-2">
+                        <input className="peer w-full rounded-none border-0 border-b border-white/15 bg-transparent px-1 py-2 text-white outline-none focus:border-violet-400" id="auth-new-password" name="password" type="password" maxLength={24} autoComplete="new-password" placeholder=" " value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+                        <span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">{isHu ? 'Új jelszó' : 'New password'}</span>
+                      </label>
+                      <p className="px-1 pt-2 text-xs text-white/45">{isHu ? '6–24 karakter, legalább négy teljesüljön: hossz, kisbetű, nagybetű, szám, jel.' : '6–24 characters, at least four of: length, lowercase, uppercase, number, symbol.'}</p>
+                      {passwordState === 'error' && <p className="px-1 pt-2 text-sm text-red-300">{passwordMessage}</p>}
+                      <button type="button" disabled={!newPasswordValid || authBusy} onClick={submitPassword} className="mt-4 w-full rounded-full bg-violet-600 py-2.5 font-semibold text-white transition disabled:opacity-40">{authBusy ? (isHu ? 'Egy pillanat…' : 'One moment…') : (isHu ? 'Mentés és bejelentkezés' : 'Save and sign in')}</button>
+                    </>)}
+                  </div>
+                ) : authRegistered ? (
                   <div className="animate-[blurFadeIn_.45s_ease-out] flex flex-col items-center px-2 pt-16 text-center">
                     <img src="/muse-icon.png" alt="" className="h-28 w-28 object-contain" />
                     <h3 className="mt-6 text-2xl font-semibold">Köszönjük a regisztrációt!</h3>

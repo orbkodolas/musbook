@@ -344,3 +344,15 @@ test('CSP allowances stay tied to real frontend loads', async () => {
   const serviceWorker = await readFile(new URL('../../public/firebase-messaging-sw.js', import.meta.url), 'utf8')
   assert.match(serviceWorker, /importScripts\('https:\/\/www\.gstatic\.com\/firebasejs\//)
 })
+
+test('password link opens login-screen panel with save and sign in button', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const app = await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')
+  const start = await readFile(new URL('../../src/components/StartScreen.tsx', import.meta.url), 'utf8')
+  assert.match(app, /passwordToken=\{passwordToken\}/)
+  assert.match(start, /passwordToken \? 'password' : null/)
+  assert.match(start, /Mentés és bejelentkezés/)
+  assert.match(start, /Save and sign in/)
+  assert.match(start, /yPercent: 105/)
+  assert.doesNotMatch(start, /Musbook megnyitása/)
+})

@@ -295,7 +295,8 @@ export function registerOwnerAuthRoutes(app, context) {
       await store.setOwnerPassword(ownerId, await hashPassword(String(req.body.password)))
       await store.revokeOwnerCredentials?.(ownerId)
       await store.markOwnerEmailVerified(ownerId)
-      res.json({ ok: true })
+      const owner = await store.getOwnerById?.(ownerId).catch(() => null)
+      res.json({ ok: true, email: owner?.email || null })
     })
 
     app.post('/api/owner/google/register', async (req, res) => {
