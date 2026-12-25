@@ -10,6 +10,7 @@ import { createOwnerIdentityRepository } from './postgres/repositories/owner-ide
 import { createOwnerAccountsRepository } from './postgres/repositories/owner-accounts.mjs'
 import { createThreadsTopicsRepository } from './postgres/repositories/threads-topics.mjs'
 import { createLightMessagesRepository } from './postgres/repositories/light-messages.mjs'
+import { createTestimonialsRepository } from './postgres/repositories/testimonials.mjs'
 import { createMusesRepository } from './postgres/repositories/muses.mjs'
 import { createRegistrationRepository } from './postgres/repositories/registration.mjs'
 import { createFriendsRepository } from './postgres/repositories/friends.mjs'
@@ -46,6 +47,7 @@ export function createPostgresStore(connectionString) {
   const ownerAccounts = createOwnerAccountsRepository({ pool })
   const threadsTopics = createThreadsTopicsRepository({ pool })
   const lightMessages = createLightMessagesRepository({ pool })
+  const testimonials = createTestimonialsRepository({ pool })
   const muses = createMusesRepository({
     pool,
     nextFeedSeq,
@@ -127,6 +129,7 @@ export function createPostgresStore(connectionString) {
     ...ownerAccounts,
     ...threadsTopics,
     ...lightMessages,
+    ...testimonials,
     ...muses,
     ...registration,
     ...friends,

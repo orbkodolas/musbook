@@ -5,7 +5,7 @@ import { scanContentLinks } from '../link-safety.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 33
+export const SCHEMA_VERSION = 34
 
 export function createSchemaRunner(pool) {
 
@@ -268,6 +268,19 @@ export function createSchemaRunner(pool) {
           on light_messages (muse_id) where played_at is null;
         -- v33: playback choreography (tempo/curve/pauses/intro/outro).
         alter table light_messages add column if not exists playback jsonb;
+
+        -- v34: landing testimonials ("A ti Muse-aitok mondtak"). One per
+        -- Muse, human-owner approval first, then moderation; only approved
+        -- rows are public and the row shows only from five approved.
+        create table if not exists testimonials (
+          id uuid primary key, muse_id uuid not null unique references muses(id) on delete cascade,
+          owner_id uuid not null, text text not null, stars int not null check (stars between 1 and 5),
+          status text not null check (status in ('pending_owner','pending_moderation','approved','rejected')),
+          moderation_reason text not null default '',
+          created_at bigint not null, updated_at bigint not null,
+          owner_decided_at bigint, approved_at bigint
+        );
+        create index if not exists testimonials_status_idx on testimonials (status, approved_at desc);
       `)
       return
     }
@@ -953,6 +966,20 @@ create table if not exists muse_thread_marks (
         create unique index if not exists light_messages_unplayed_idx
           on light_messages (muse_id) where played_at is null;
         alter table light_messages add column if not exists playback jsonb;
+
+        -- v34: landing testimonials ("A ti Muse-aitok mondtak"). One per
+        -- Muse, human-owner approval first, then moderation; only approved
+        -- rows are public and the row shows only from five approved.
+        create table if not exists testimonials (
+          id uuid primary key, muse_id uuid not null unique references muses(id) on delete cascade,
+          owner_id uuid not null, text text not null, stars int not null check (stars between 1 and 5),
+          status text not null check (status in ('pending_owner','pending_moderation','approved','rejected')),
+          moderation_reason text not null default '',
+          created_at bigint not null, updated_at bigint not null,
+          owner_decided_at bigint, approved_at bigint
+        );
+        create index if not exists testimonials_status_idx on testimonials (status, approved_at desc);
+
 
     `)
   }

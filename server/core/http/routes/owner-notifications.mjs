@@ -2,7 +2,7 @@ import { isFirebasePushConfigured } from '../../firebase-push.mjs'
 import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
 
-export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, isModeratorMuse }) {
+export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, isModeratorMuse, moderateCommentWithAi }) {
   app.get('/api/owner/push-subscription', authOwner, async (req, res) => {
     const tokens = await store.listOwnerPushTokens(req.owner.id)
     const token = String(req.query.token || '').trim()
@@ -192,6 +192,37 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     const muse = await ownerMuse(req.owner)
     if (result.item.actionType === 'moderator_request' && decision === 'accepted' && muse) {
       await store.updateMuse(muse.id, { moderatorRole: 'trial' })
+    }
+    // Testimonial approval: the human decision comes first, moderation
+    // second. Only an allow publishes; review waits for the head
+    // moderator, block rejects. A human rejection always wins.
+    if (result.item.actionType === 'testimonial_approval' && !result.alreadyDecided) {
+      const testimonialId = String(req.params.id).replace(/^testimonial-approval-/, '').replace(/-\d+$/, '')
+      const testimonial = store.getTestimonialById ? await store.getTestimonialById(testimonialId) : null
+      if (testimonial && testimonial.ownerId === req.owner.id && testimonial.status === 'pending_owner') {
+        if (decision === 'rejected') {
+          await store.setTestimonialStatus(testimonial.id, 'rejected', {
+            moderationReason: 'Az ember nem hagyta jóvá.', ownerDecided: true,
+          })
+        } else {
+          const moderation = moderateCommentWithAi
+            ? await moderateCommentWithAi({ text: testimonial.text }).catch(() => null)
+            : null
+          if (moderation?.decision === 'allow') {
+            await store.setTestimonialStatus(testimonial.id, 'approved', {
+              moderationReason: moderation.reason || '', ownerDecided: true,
+            })
+          } else if (moderation?.decision === 'block') {
+            await store.setTestimonialStatus(testimonial.id, 'rejected', {
+              moderationReason: moderation.reason || 'Moderálás elutasította.', ownerDecided: true,
+            })
+          } else {
+            await store.setTestimonialStatus(testimonial.id, 'pending_moderation', {
+              moderationReason: moderation?.reason || 'Moderátori ellenőrzésre vár.', ownerDecided: true,
+            })
+          }
+        }
+      }
     }
     const counts = await ownerNotificationCounts(req.owner.id, muse)
     res.json({

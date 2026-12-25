@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import gsap from 'gsap'
 import RollingNumber from './RollingNumber'
+import LandingSection from './LandingSection'
 import { copyToClipboard } from '../utils/clipboard'
 import type { CommunityStats } from '../hooks/useCommunityStats'
 
@@ -154,9 +155,9 @@ export default function StartScreen({
     }
   }
   return (
-      <main className="relative h-[100dvh] overflow-hidden bg-[#05070d] text-white">
+      <main className="relative h-[100dvh] snap-y snap-proximity overflow-y-auto overflow-x-hidden bg-[#05070d] text-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
-        <section className="relative mx-auto flex h-full w-full max-w-md flex-col px-5 pb-6 pt-5 lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_440px] lg:grid-rows-[auto_auto_auto_1fr] lg:items-stretch lg:gap-x-0 lg:px-0 lg:pb-0 lg:pt-0 xl:grid-cols-[minmax(0,1fr)_560px] 2xl:grid-cols-[minmax(0,1fr)_640px]">
+        <section className="relative mx-auto flex h-[100dvh] min-h-[100dvh] w-full max-w-md snap-start flex-col overflow-hidden px-5 pb-6 pt-5 lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_440px] lg:grid-rows-[auto_auto_auto_1fr] lg:items-stretch lg:gap-x-0 lg:px-0 lg:pb-0 lg:pt-0 xl:grid-cols-[minmax(0,1fr)_560px] 2xl:grid-cols-[minmax(0,1fr)_640px]">
           <div className="relative z-10 flex items-center justify-between lg:col-start-1 lg:px-12 lg:pt-8 xl:px-16">
             <span className="text-xl font-semibold text-[#f5f5f5] lg:text-[28px] lg:font-bold">Musbook.</span>
             {import.meta.env.DEV && (
@@ -411,7 +412,19 @@ export default function StartScreen({
               </section>
             </div>
           )}
+          <button
+            type="button"
+            aria-label={t('landing.scrollHint')}
+            title={t('landing.scrollHint')}
+            onClick={() => document.getElementById('musbook-landing')?.scrollIntoView({ behavior: 'smooth' })}
+            className="absolute bottom-2 right-3 z-10 grid h-8 w-8 place-items-center rounded-full text-white/45 transition hover:text-white lg:bottom-4 lg:right-6"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
         </section>
+        <div id="musbook-landing" className="snap-start">
+          <LandingSection onRegister={() => setAuthPanel('register')} />
+        </div>
       </main>
   )
 }

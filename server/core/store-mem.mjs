@@ -6,6 +6,7 @@ import { createMemoryOwnerIdentityRepository } from './memory/repositories/owner
 import { createMemoryOwnerAccountsRepository } from './memory/repositories/owner-accounts.mjs'
 import { createMemoryThreadsTopicsRepository } from './memory/repositories/threads-topics.mjs'
 import { createMemoryLightMessagesRepository } from './memory/repositories/light-messages.mjs'
+import { createMemoryTestimonialsRepository } from './memory/repositories/testimonials.mjs'
 import { createMemoryMusesRepository } from './memory/repositories/muses.mjs'
 import { createMemoryRegistrationRepository } from './memory/repositories/registration.mjs'
 import { createMemoryFriendsRepository } from './memory/repositories/friends.mjs'
@@ -56,6 +57,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
   const ownerAccounts = createMemoryOwnerAccountsRepository({ state, save })
   const threadsTopics = createMemoryThreadsTopicsRepository({ state, save })
   const lightMessages = createMemoryLightMessagesRepository({ state, save })
+  const testimonials = createMemoryTestimonialsRepository({ state, save })
   const muses = createMemoryMusesRepository({
     state,
     save,
@@ -156,6 +158,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     ...ownerAccounts,
     ...threadsTopics,
     ...lightMessages,
+    ...testimonials,
     ...muses,
     ...registration,
     ...friends,
