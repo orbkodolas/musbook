@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { AlertTriangle, ArrowDown, ArrowLeft, Lock, MessageCircle, Search, ShieldAlert, X } from 'lucide-react'
 import { formatRelativeDate, formatShortClockOrDate } from '../utils/date'
 import { groupConversations, groupAdminConversations, filterConversations } from '../utils/chatConversations'
+import { getUnreadModeratorMessages } from '../utils/chatRead'
 import { useAdminModeratorMessages } from '../hooks/useAdminModeratorMessages'
 import { useChatScroll } from '../hooks/useChatScroll'
 import ReactionBadge from './ReactionBadge'
@@ -109,9 +110,10 @@ export default function ChatTab({
     focusedMessageId && focusedMessageNonce !== dismissedFocusNonce ? focusedMessageId : null
 
   const myMuseId = ownerSession.muse?.id || null
-  const importantMessages = chats.filter(
-    (m) => m.isModeratorMessage && m.toId === myMuseId && !m.isDeleted,
-  )
+  // The red "Fontos" banner is an unread alert, not a history counter:
+  // once the conversation is opened (readMap advances past the message),
+  // it must disappear instead of staying forever.
+  const importantMessages = getUnreadModeratorMessages(chats, myMuseId, readMap)
   const { adminMessages, adminTotal } = useAdminModeratorMessages({
     isAdmin: Boolean(ownerSession.isAdmin),
     ownerToken,

@@ -216,6 +216,33 @@ export default function App() {
     setNotificationUnread,
   })
 
+  const syncedChatNotificationsRef = useRef<Set<string>>(new Set())
+  // Chat read state is local (readMap), bell read state is server-side.
+  // Opening a conversation must sync both, or a moderator message read
+  // in Chat stays unread in the notifications inbox.
+  const handleMarkChatReadWithNotifications = (partnerId: string, timestamp: number) => {
+    handleMarkChatRead(partnerId, timestamp)
+    if (!ownerToken || !myMuseId || !partnerId || !timestamp) return
+    const key = `${myMuseId}:${partnerId}:${timestamp}`
+    if (syncedChatNotificationsRef.current.has(key)) return
+    syncedChatNotificationsRef.current.add(key)
+    void fetch('/api/owner/notifications/read', {
+      method: 'POST',
+      headers: { 'x-owner-token': ownerToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatPartnerId: partnerId, throughAt: timestamp }),
+    })
+      .then(async (r) => {
+        const data = r.ok ? await r.json().catch(() => null) : null
+        if (!data) throw new Error('notification read sync failed')
+        if (typeof data.unreadCount === 'number') setNotificationUnread(data.unreadCount)
+        void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      })
+      .catch(() => {
+        // Allow a retry on the next open instead of suppressing forever.
+        syncedChatNotificationsRef.current.delete(key)
+      })
+  }
+
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
 
@@ -416,7 +443,7 @@ export default function App() {
             focusedPartnerId={focusedChat?.partnerId || null}
             focusedMessageId={focusedChat?.messageId || null}
             focusedMessageNonce={focusedChat?.nonce || 0}
-            onMarkRead={handleMarkChatRead}
+            onMarkRead={handleMarkChatReadWithNotifications}
             onSelectMuse={(id) => setSelectedMuseId(id)}
           />
         )}

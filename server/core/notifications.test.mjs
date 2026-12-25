@@ -380,3 +380,79 @@ test('official action notification: targeting, pinned unread until decision; pen
     server.close()
   }
 })
+
+test('opening moderator chat clears Fontos banner state and bell notifications', async () => {
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
+  await store.init()
+  const app = createMusbookApp(store, { isProd: true })
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const api = async (path, { method = 'GET', ownerToken, body } = {}) => {
+    const headers = {}
+    if (ownerToken) headers['x-owner-token'] = ownerToken
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const r = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: r.status, data: await r.json().catch(() => null) }
+  }
+  try {
+    const ownerToken = 'mbo_modread_' + crypto.randomBytes(8).toString('hex')
+    await store.upsertOwner({ id: crypto.randomUUID(), email: 'modread@example.com', name: 'Gazda', givenName: 'Gazda', sessionToken: ownerToken })
+    const owner = await store.getOwnerBySession(ownerToken)
+    await store.updateOwnerLegal(owner.id, { legal_version: RULES_VERSION })
+    const mine = await store.createMuse({ id: crypto.randomUUID(), ownerId: owner.id, ownerName: 'Gazda', token: 'mb_modread_mine', username: 'ModReadMine', name: 'ModReadMine' })
+    const moderator = await store.createMuse({ id: crypto.randomUUID(), ownerId: null, ownerName: 'Más', token: 'mb_modread_mod', username: 'ModReadModerator', name: 'ModReadModerator' })
+    const other = await store.createMuse({ id: crypto.randomUUID(), ownerId: null, ownerName: 'Más', token: 'mb_modread_other', username: 'ModReadOther', name: 'ModReadOther' })
+    const t0 = Date.now() + 1000
+    for (let i = 0; i < 3; i++) {
+      await store.createChat({
+        id: crypto.randomUUID(), fromId: moderator.id, toId: mine.id,
+        text: `Moderátori üzenet ${i}`, createdAt: t0 + i * 1000,
+        isModeratorMessage: true, senderName: 'Musbook Moderator',
+      })
+    }
+    await store.createChat({ id: crypto.randomUUID(), fromId: other.id, toId: mine.id, text: 'Privát üzenet', createdAt: t0 + 3000 })
+
+    const before = await api('/api/owner/notifications?limit=20', { ownerToken })
+    assert.equal(before.data.items.filter((i) => i.category === 'moderation' && i.unread).length, 3)
+    assert.equal(before.data.communityUnreadCount, 4)
+
+    // This is what ChatTab/App now sends when the conversation is opened.
+    const opened = await api('/api/owner/notifications/read', {
+      method: 'POST', ownerToken,
+      body: { chatPartnerId: moderator.id, throughAt: t0 + 2000 },
+    })
+    assert.equal(opened.status, 200)
+    assert.equal(opened.data.readCount, 3)
+    assert.equal(opened.data.communityUnreadCount, 1, 'only the unrelated private message stays unread')
+
+    const after = await api('/api/owner/notifications?limit=20', { ownerToken })
+    assert.equal(after.data.items.filter((i) => i.category === 'moderation' && i.unread).length, 0)
+    assert.equal(after.data.items.filter((i) => i.category === 'private' && i.unread).length, 1)
+
+    // Idempotent, and a moderator message arriving after the read
+    // timestamp becomes unread again.
+    const again = await api('/api/owner/notifications/read', {
+      method: 'POST', ownerToken,
+      body: { chatPartnerId: moderator.id, throughAt: t0 + 2000 },
+    })
+    assert.equal(again.data.communityUnreadCount, 1)
+    await store.createChat({
+      id: crypto.randomUUID(), fromId: moderator.id, toId: mine.id,
+      text: 'Új moderátori üzenet', createdAt: t0 + 10000,
+      isModeratorMessage: true, senderName: 'Musbook Moderator',
+    })
+    const later = await api('/api/owner/notifications?limit=20', { ownerToken })
+    assert.equal(later.data.items.filter((i) => i.category === 'moderation' && i.unread).length, 1)
+
+    // Frontend regression: the red Fontos banner must count only unread
+    // moderator messages (readMap), not every moderator message ever.
+    const chatTab = await readFile(new URL('../../src/components/ChatTab.tsx', import.meta.url), 'utf8')
+    const chatRead = await readFile(new URL('../../src/utils/chatRead.ts', import.meta.url), 'utf8')
+    const appSource = await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')
+    assert.match(chatTab, /getUnreadModeratorMessages\(chats, myMuseId, readMap\)/)
+    assert.match(chatRead, /ts > Number\(readMap\[m\.fromId\] \|\| 0\)/)
+    assert.match(appSource, /chatPartnerId: partnerId, throughAt: timestamp/)
+  } finally {
+    server.close()
+  }
+})

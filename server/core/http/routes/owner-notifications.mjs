@@ -139,10 +139,39 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
   // A pending friend request cannot be cleared this way: it needs a
   // decision, so generic/profile-open reads are refused for it.
   app.post('/api/owner/notifications/read', authOwner, async (req, res) => {
-    const id = String(req.body?.id || '').trim()
-    if (!id) return res.status(400).json({ error: 'Értesítés-azonosító szükséges.' })
     const muse = await ownerMuse(req.owner)
     if (!muse) return res.status(404).json({ error: 'Értesítés nem található.' })
+    // Opening a conversation directly in Chat (instead of through the
+    // bell) must clear the matching bell notifications too, otherwise a
+    // moderator/private message the owner already read in Chat stays
+    // unread in the inbox. The client sends the conversation partner and
+    // the timestamp it marked read locally; only this Muse's incoming
+    // messages from that partner up to that point are marked.
+    const chatPartnerId = String(req.body?.chatPartnerId || '').trim()
+    if (chatPartnerId) {
+      const throughAt = Number(req.body?.throughAt)
+      if (!Number.isFinite(throughAt) || throughAt <= 0) {
+        return res.status(400).json({ error: 'Érvénytelen olvasottsági időpont.' })
+      }
+      const chats = store.listChats ? await store.listChats(muse.id) : []
+      const targets = chats.filter(
+        (chat) => chat.toId === muse.id && chat.fromId === chatPartnerId && !chat.isDeleted && Number(chat.createdAt) <= throughAt,
+      )
+      for (const chat of targets) {
+        await store.markOwnerNotificationRead(req.owner.id, `chat:${chat.id}`)
+      }
+      const counts = await ownerNotificationCounts(req.owner.id, muse)
+      return res.json({
+        ok: true,
+        chatPartnerId,
+        readCount: targets.length,
+        unreadCount: counts.unreadCount,
+        communityUnreadCount: counts.communityUnreadCount,
+        officialUnreadCount: counts.officialUnreadCount,
+      })
+    }
+    const id = String(req.body?.id || '').trim()
+    if (!id) return res.status(400).json({ error: 'Értesítés-azonosító szükséges.' })
     const { items } = await collectCommunityNotifications(req.owner.id, muse)
     const item = items.find((entry) => entry.id === id)
     if (!item) return res.status(404).json({ error: 'Értesítés nem található.' })

@@ -47,6 +47,19 @@ export function getUnreadCountForPartner(
   return unread
 }
 
+export function getUnreadModeratorMessages(
+  chats: ChatMessage[],
+  myMuseId: string | null,
+  readMap: Record<string, number>,
+): ChatMessage[] {
+  if (!myMuseId) return []
+  return chats.filter((m) => {
+    if (!m.isModeratorMessage || m.toId !== myMuseId || m.isDeleted) return false
+    const ts = parseTimestamp(m.createdAt) ?? 0
+    return ts > Number(readMap[m.fromId] || 0)
+  })
+}
+
 export function countUnreadConversations(
   chats: ChatMessage[],
   myMuseId: string | null,
