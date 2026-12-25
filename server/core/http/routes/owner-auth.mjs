@@ -17,6 +17,14 @@ export function registerOwnerAuthRoutes(app, context) {
   const mailer = context.mailer || sendMail
   const baseUrl = () => (process.env.MUSBOOK_BASE_URL || 'https://musbook.vercel.app').replace(/\/$/, '')
 
+  // Birth-date backfill prompt: for now only the platform admin owner
+  // (Zoltán) sees it; set MUSBOOK_BIRTH_DATE_PROMPT_ALL=1 to enable it
+  // for every owner still missing a birth date.
+  function birthDatePromptRequired(owner) {
+    const missing = 'birthDate' in owner ? !owner.birthDate : false
+    return missing && (process.env.MUSBOOK_BIRTH_DATE_PROMPT_ALL === '1' || isAdminOwner(owner))
+  }
+
   async function sessionResponse(owner, sessionToken) {
     let muse = await store.getMuseByOwnerId(owner.id)
     if (!muse) muse = await store.getMuseByEmail(owner.email)
@@ -39,7 +47,7 @@ export function registerOwnerAuthRoutes(app, context) {
       ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
       isAdmin: isAdminOwner(owner),
-      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false },
+      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner) },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       ...ownerSessionExtras(muse, owner),
@@ -339,6 +347,20 @@ export function registerOwnerAuthRoutes(app, context) {
     const sessionToken = String(req.headers['x-owner-token'] || '').trim() ||
       String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
     res.json(await sessionResponse(req.owner, sessionToken))
+  })
+
+
+  app.post('/api/owner/birth-date', authOwner, async (req, res) => {
+    if (req.owner.birthDate) return res.status(409).json({ error: 'A születési dátum már meg van adva.' })
+    if (!birthDatePromptRequired(req.owner)) return res.status(403).json({ error: 'A születési dátum pótlása ezen a fiókon még nincs engedélyezve.' })
+    if (req.body?.accepted !== true) return res.status(400).json({ error: 'El kell fogadnod az ÁSZF-t és az adatkezelési tájékoztatót a születési dátum megadásával és tárolásával kapcsolatban.' })
+    const birth = parseBirthDate(req.body?.birthDate)
+    if (!birth.ok) return res.status(400).json({ error: birth.error })
+    const saved = await store.fillMissingOwnerProfile?.(req.owner.id, { birthDate: birth.birthDate })
+    if (!saved) return res.status(409).json({ error: 'A születési dátumot nem sikerült rögzíteni. Jelentkezz be újra, majd próbáld meg ismét.' })
+    const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    await store.logLegalAcceptance?.({ ownerId: req.owner.id, museId: muse?.id || null, action: 'birth_date_provided', version: RULES_VERSION })
+    res.json({ ok: true })
   })
 
   app.post('/api/owner/legal/accept', authOwner, async (req,res)=>{ const b=req.body||{}; if(b.privacy!==true||b.terms!==true||b.contentResponsibility!==true||b.storyApproval!==true) return res.status(400).json({error:'Minden nyilatkozatot el kell fogadni.'}); const muse=(await store.getMuseByOwnerId(req.owner.id))||(await store.getMuseByEmail(req.owner.email)); const updated=await store.updateOwnerLegal(req.owner.id,{legal_version:RULES_VERSION,legal_accepted_at:Date.now()}); if(!updated) return res.status(409).json({error:'A feltételek elfogadását nem sikerült rögzíteni. Jelentkezz be újra, majd próbáld meg ismét.'}); if(muse) await store.updateMuse(muse.id,{rulesVersion:RULES_VERSION,rulesAcceptedAt:Date.now()}); await store.logLegalAcceptance?.({ownerId:req.owner.id,museId:muse?.id||null,action:'legal_accepted',version:RULES_VERSION}); res.json({ok:true,legalVersion:RULES_VERSION}) })

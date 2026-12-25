@@ -14,15 +14,15 @@ async function start() {
   })
   const server = app.listen(0)
   const base = `http://127.0.0.1:${server.address().port}`
-  const post = async (path, body) => {
+  const post = async (path, body, headers = {}) => {
     const res = await fetch(`${base}${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
     })
     return { status: res.status, body: await res.json().catch(() => ({})) }
   }
-  return { store, sent, post, close: () => server.close() }
+  return { store, sent, post, base, close: () => server.close() }
 }
 
 const REG = {
@@ -97,5 +97,47 @@ test('forgot-password and resend do not reveal unknown emails', async () => {
     assert.equal(sent.length, 0)
   } finally {
     close()
+  }
+})
+
+
+test('birth date backfill prompt only for admin owner until enabled for all', async () => {
+  const prevAdmins = process.env.MUSBOOK_ADMIN_EMAILS
+  const prevAll = process.env.MUSBOOK_BIRTH_DATE_PROMPT_ALL
+  process.env.MUSBOOK_ADMIN_EMAILS = 'admin@example.com'
+  delete process.env.MUSBOOK_BIRTH_DATE_PROMPT_ALL
+  const { store, post, base, close } = await start()
+  try {
+    const mkOwner = async (email) => {
+      const owner = await store.createOwnerAccount({
+        id: `owner-${email}`, email, name: 'Teszt Ember', givenName: 'Ember',
+        username: null, birthDate: null, passwordHash: null, googleSub: null,
+        registrationMethod: 'google', emailVerifiedAt: Date.now(), legalVersion: null,
+      })
+      const token = `mbo_test_${email}`
+      await store.startOwnerSession(owner.id, token)
+      return token
+    }
+    const adminToken = await mkOwner('admin@example.com')
+    const memberToken = await mkOwner('member@example.com')
+    const me = async (token) => {
+      const res = await fetch(`${base}/api/owner/me`, { headers: { 'x-owner-token': token } })
+      return res.json()
+    }
+    assert.equal((await me(adminToken)).owner.birthDatePromptRequired, true)
+    assert.equal((await me(memberToken)).owner.birthDatePromptRequired, false)
+    // Member cannot use the endpoint yet, admin needs acceptance + 18+
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, { 'x-owner-token': memberToken })).status, 403)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: false }, { 'x-owner-token': adminToken })).status, 400)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '2015.01.01', accepted: true }, { 'x-owner-token': adminToken })).status, 400)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1990.05.10', accepted: true }, { 'x-owner-token': adminToken })).status, 200)
+    assert.equal((await me(adminToken)).owner.birthDatePromptRequired, false)
+    assert.equal((await post('/api/owner/birth-date', { birthDate: '1991.01.01', accepted: true }, { 'x-owner-token': adminToken })).status, 409)
+  } finally {
+    close()
+    if (prevAdmins === undefined) delete process.env.MUSBOOK_ADMIN_EMAILS
+    else process.env.MUSBOOK_ADMIN_EMAILS = prevAdmins
+    if (prevAll === undefined) delete process.env.MUSBOOK_BIRTH_DATE_PROMPT_ALL
+    else process.env.MUSBOOK_BIRTH_DATE_PROMPT_ALL = prevAll
   }
 })

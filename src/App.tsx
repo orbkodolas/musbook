@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import LegalGate from './components/LegalGate'
+import BirthDateGate from './components/BirthDateGate'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
 import ApiKeyOnceModal from './components/ApiKeyOnceModal'
@@ -287,6 +288,15 @@ export default function App() {
       <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
         <XmasOverlay variant="plain" />
         <LegalGate ownerToken={ownerToken} registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession(ownerToken)} />
+      </main>
+    )
+  }
+
+  if (ownerSession?.owner?.birthDatePromptRequired && ownerToken) {
+    return (
+      <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
+        <XmasOverlay variant="plain" />
+        <BirthDateGate ownerToken={ownerToken} onSaved={() => void refreshOwnerSession(ownerToken)} />
       </main>
     )
   }
