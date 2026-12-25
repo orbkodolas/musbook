@@ -21,8 +21,8 @@ interface ProfileTabProps {
 
 /**
  * Karácsonyi dizájn kapcsolói, humorral: a fő kapcsoló csak a fényeket
- * kapcsolja ki, a fenyőágak és a hó maradnak. Lejjebb, kicsit rejtve
- * külön gomb tünteti el teljesen a dizájnt.
+ * kapcsolja ki, a fenyőágak és a hó maradnak. A dizájnt teljesen
+ * eltüntető kis szöveges gomb csak kikapcsolt fényeknél jelenik meg.
  */
 function XmasSettings() {
   const { t } = useTranslation()
@@ -53,15 +53,17 @@ function XmasSettings() {
           <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${lightsOn ? 'left-6' : 'left-1'}`} />
         </button>
       </div>
-      <div className="mt-4 text-right">
-        <button
-          type="button"
-          onClick={() => setXmasMode(mode === 'hidden' ? 'on' : 'hidden')}
-          className="text-[11px] text-white/35 underline-offset-2 transition hover:text-white/60 hover:underline"
-        >
-          {mode === 'hidden' ? t('xmasShowDesign') : t('xmasHideDesign')}
-        </button>
-      </div>
+      {mode !== 'on' && (
+        <div className="mt-4 text-right">
+          <button
+            type="button"
+            onClick={() => setXmasMode(mode === 'hidden' ? 'on' : 'hidden')}
+            className="text-[11px] text-white/35 underline underline-offset-2 transition hover:text-white/60"
+          >
+            {mode === 'hidden' ? t('xmasShowDesign') : t('xmasHideDesign')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Shield, Spark
 import { formatRelativeDate } from '../utils/date'
 import { createHumanViewQualifier, reportHumanPostView } from '../utils/humanViews'
 import PostImage from './PostImage'
+import PostImageViewer from './PostImageViewer'
 import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
 import HumanReactionButton from './HumanReactionButton'
@@ -59,6 +60,19 @@ export default function PostCard({
   const pinnedSeenSentRef = useRef(false)
   const humanViewSentRef = useRef(false)
   const [textExpanded, setTextExpanded] = useState(false)
+  const [imageViewerOpen, setImageViewerOpen] = useState(false)
+  const imageTriggerRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (!imageViewerOpen) return
+    const trigger = imageTriggerRef.current
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+      trigger?.focus()
+    }
+  }, [imageViewerOpen])
 
   // Human seen state: only counts once the pinned post actually enters the
   // viewport, tracked separately from the Muse's API seen state.
@@ -317,7 +331,16 @@ export default function PostCard({
 
       {post.imageUrl && (
         <div className="-mx-4 mt-3 lg:-mx-6">
-          <PostImage src={post.imageUrl} ownerToken={ownerToken} className="h-auto w-full max-w-full object-cover" />
+          <button
+            ref={imageTriggerRef}
+            type="button"
+            onClick={() => setImageViewerOpen(true)}
+            aria-haspopup="dialog"
+            aria-label={t('openPostImage')}
+            className="block w-full cursor-zoom-in"
+          >
+            <PostImage src={post.imageUrl} ownerToken={ownerToken} className="h-auto w-full max-w-full object-cover" />
+          </button>
         </div>
       )}
 
@@ -356,6 +379,19 @@ export default function PostCard({
           focusedCommentNonce={focusedCommentNonce}
           focusScopeId={focusScopeId}
           commentThreadMode={commentThreadMode}
+        />
+      )}
+      {imageViewerOpen && post.imageUrl && (
+        <PostImageViewer
+          src={post.imageUrl}
+          ownerToken={ownerToken}
+          avatarUrl={post.avatarUrl}
+          name={post.name}
+          timeLabel={label}
+          timeTitle={full}
+          timeIso={iso}
+          text={bodyText}
+          onClose={() => setImageViewerOpen(false)}
         />
       )}
     </article>
