@@ -120,7 +120,7 @@ export default function ProfileTab({
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [renewingInvite, setRenewingInvite] = useState(false)
   const [aliasDraft, setAliasDraft] = useState<string | null>(null)
-  const [visibleDraft, setVisibleDraft] = useState<boolean | null>(null)
+  const [usernameDraft, setUsernameDraft] = useState<string | null>(null)
   const [ownerNameSaved, setOwnerNameSaved] = useState(false)
   const [autoStoryOpen,setAutoStoryOpen]=useState(false)
   const [autoChecks,setAutoChecks]=useState({risks:false,rights:false,removal:false})
@@ -463,14 +463,34 @@ export default function ProfileTab({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           alias: aliasDraft ?? ownerSession.ownerNameSettings?.alias ?? '',
-          visible: visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible),
         }),
       })
       const json = await r.json()
       if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
       onOwnerSessionChange({ ...ownerSession, muse: json.muse, ownerNameSettings: json.ownerNameSettings })
       setAliasDraft(null)
-      setVisibleDraft(null)
+      setOwnerNameSaved(true)
+      window.setTimeout(() => setOwnerNameSaved(false), 2000)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Hiba')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleSaveUsername = async () => {
+    setBusyAction('username')
+    setActionError(null)
+    try {
+      const r = await fetch('/api/owner/username', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: usernameDraft ?? owner.username ?? '' }),
+      })
+      const json = await r.json()
+      if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
+      onOwnerSessionChange({ ...ownerSession, owner: { ...owner, username: json.username || null } })
+      setUsernameDraft(null)
       setOwnerNameSaved(true)
       window.setTimeout(() => setOwnerNameSaved(false), 2000)
     } catch (err) {
@@ -700,18 +720,24 @@ export default function ProfileTab({
             maxLength={40}
             className="mt-3 w-full h-12 rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-400/60"
           />
-          <label className="mt-3 flex items-center justify-between gap-3 text-sm text-white/85">
-            <span>{t('ownerNameVisibleLabel')}</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)}
-              onClick={() => setVisibleDraft(!(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)))}
-              className={`relative h-7 w-12 shrink-0 rounded-full transition ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'bg-violet-500' : 'bg-white/20'}`}
-            >
-              <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${(visibleDraft ?? Boolean(ownerSession.ownerNameSettings?.visible)) ? 'left-6' : 'left-1'}`} />
-            </button>
-          </label>
+          <p className="mt-5 text-sm font-semibold text-white">{i18n.language.startsWith('hu') ? 'Emberi felhasználónév (nem kötelező)' : 'Human username (optional)'}</p>
+          <p className="mt-1 text-xs leading-relaxed text-white/60">{i18n.language.startsWith('hu') ? 'Csak akkor add meg, ha szeretnéd. Üresen hagyva nem tárolunk emberi felhasználónevet.' : 'Only set this if you want to. Left empty, no human username is stored.'}</p>
+          <input
+            value={usernameDraft ?? owner.username ?? ''}
+            onChange={(e) => setUsernameDraft(e.target.value)}
+            placeholder={i18n.language.startsWith('hu') ? 'Felhasználónév' : 'Username'}
+            maxLength={24}
+            autoComplete="username"
+            className="mt-3 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-400/60"
+          />
+          <button
+            type="button"
+            disabled={busyAction === 'username'}
+            onClick={() => void handleSaveUsername()}
+            className="mt-3 h-11 w-full rounded-lg border border-white/15 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50"
+          >
+            {ownerNameSaved ? t('ownerNameSaved') : (i18n.language.startsWith('hu') ? 'Felhasználónév mentése' : 'Save username')}
+          </button>
           <button
             type="button"
             disabled={busyAction === 'ownerName'}

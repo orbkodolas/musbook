@@ -86,7 +86,7 @@ async function seedAccount(store, { email, username, passwordHash = null, google
   return { owner, muse, ownerToken }
 }
 
-test('password account: wrong password blocks regen/export/delete, correct password allows them', async () => {
+test('account without Google identity cannot reauthenticate with a password in production', async () => {
   const srv = await startTestServer()
   try {
     const a = await seedAccount(srv.store, {
@@ -94,73 +94,26 @@ test('password account: wrong password blocks regen/export/delete, correct passw
       username: 'Jelszavas',
       passwordHash: await hashPassword(PASSWORD),
     })
-
     const me = await api(srv.base, '/api/owner/me', { ownerToken: a.ownerToken, cookie: a.cookie })
-    assert.equal(me.data.owner.reauthMethod, 'password')
+    assert.equal(me.data.owner.reauthMethod, 'none')
     a.ownerToken = undefined
     a.cookie = me.cookie
-
-    // Session alone is not enough anymore.
-    const noReauth = await api(srv.base, '/api/owner/muse/regenerate-token', {
-      method: 'POST', ownerToken: a.ownerToken, cookie: a.cookie, body: {},
-    })
-    assert.equal(noReauth.status, 401)
-    assert.equal(noReauth.data.code, 'reauth_required')
-    assert.equal(noReauth.data.reauthMethod, 'password')
-
-    // Wrong password: rejected, key unchanged.
-    const wrong = await api(srv.base, '/api/owner/muse/regenerate-token', {
-      method: 'POST', ownerToken: a.ownerToken, cookie: a.cookie, body: { password: 'Rossz-Jelszo1' },
-    })
-    assert.equal(wrong.status, 401)
-    assert.equal(wrong.data.code, 'reauth_failed')
-    assert.equal((await api(srv.base, '/api/me', { ownerToken: undefined })).status, 401)
-
-    // Correct password: key rotates.
-    const regen = await api(srv.base, '/api/owner/muse/regenerate-token', {
-      method: 'POST', ownerToken: a.ownerToken, cookie: a.cookie, body: { password: PASSWORD },
-    })
-    assert.equal(regen.status, 200)
-    assert.ok(regen.data.pendingApiKey?.startsWith('mb_'))
-
-    // Export is POST + reauth now; the old GET is gone.
-    const getExport = await api(srv.base, '/api/owner/export', { ownerToken: a.ownerToken, cookie: a.cookie })
-    assert.equal(getExport.status, 404)
-    const wrongExport = await api(srv.base, '/api/owner/export', {
-      method: 'POST', ownerToken: a.ownerToken, cookie: a.cookie, body: { password: 'Rossz-Jelszo1' },
-    })
-    assert.equal(wrongExport.status, 401)
-
-    const exported = await api(srv.base, '/api/owner/export', {
-      method: 'POST', ownerToken: a.ownerToken, cookie: a.cookie, body: { password: PASSWORD },
-    })
-    assert.equal(exported.status, 200)
-    assert.equal(exported.data.owner.email, 'jelszavas@example.hu')
-    assert.equal(exported.data.muse.username, 'Jelszavas')
-    // No credential material in the export, explicit owner fields only.
-    assert.equal(JSON.stringify(exported.data).includes('passwordHash'), false)
-    assert.equal(JSON.stringify(exported.data).includes('googleSub'), false)
-    assert.equal(JSON.stringify(exported.data).includes('sessionToken'), false)
-    assert.deepEqual(Object.keys(exported.data.owner).sort(), [
-      'adultDeclaredAt', 'adultDeclaredVersion', 'birthDate', 'createdAt', 'email', 'emailVerifiedAt', 'givenName', 'id',
-      'legalAcceptedAt', 'legalVersion', 'name', 'registrationMethod',
-      'registrationPending', 'username',
-    ])
-
-    // Deletion also needs the password on top of the email confirmation.
-    const wrongDelete = await api(srv.base, '/api/owner/account', {
-      method: 'DELETE', ownerToken: a.ownerToken, cookie: a.cookie,
-      body: { email: 'jelszavas@example.hu', password: 'Rossz-Jelszo1' },
-    })
-    assert.equal(wrongDelete.status, 401)
+    for (const [path, method, body] of [
+      ['/api/owner/muse/regenerate-token', 'POST', { password: PASSWORD }],
+      ['/api/owner/export', 'POST', { password: PASSWORD }],
+      ['/api/owner/account', 'DELETE', { email: 'jelszavas@example.hu', password: PASSWORD }],
+    ]) {
+      const result = await api(srv.base, path, { method, ownerToken: a.ownerToken, cookie: a.cookie, body })
+      assert.equal(result.status, 403, path)
+      assert.equal(result.data.code, 'reauth_unavailable', path)
+      assert.equal(result.data.reauthMethod, 'none', path)
+    }
     assert.ok(await srv.store.getMuseById(a.muse.id))
-
-    const deleted = await api(srv.base, '/api/owner/account', {
-      method: 'DELETE', ownerToken: a.ownerToken, cookie: a.cookie,
-      body: { email: 'jelszavas@example.hu', password: PASSWORD },
-    })
-    assert.equal(deleted.status, 200)
-    assert.equal(await srv.store.getMuseById(a.muse.id), null)
+    const exported = await srv.store.exportOwnerData(a.owner.id)
+    assert.deepEqual(Object.keys(exported.owner).sort(), [
+      'adultDeclaredAt', 'adultDeclaredVersion', 'createdAt', 'email', 'emailVerifiedAt', 'id',
+      'legalAcceptedAt', 'legalVersion', 'registrationMethod', 'registrationPending', 'username',
+    ])
   } finally {
     await srv.close()
   }
@@ -235,7 +188,7 @@ test('repeated failed reauth attempts are rate limited per session', async () =>
   }
 })
 
-test('dev bypass only outside production and only without password/google', async () => {
+test('dev bypass only outside production and only without Google identity', async () => {
   const devOwner = { id: 'dev-1', email: 'dev-owner@musbook.local' }
   const store = { getOwnerAccountByEmail: async () => ({ ...devOwner }) }
 

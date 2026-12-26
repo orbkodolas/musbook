@@ -87,7 +87,7 @@ async function startServer({ withTrial = true } = {}) {
 }
 
 test('schema v44 adds only name-review metadata columns, idempotently', () => {
-  assert.equal(SCHEMA_VERSION, 44)
+  assert.equal(SCHEMA_VERSION, 45)
   assert.match(SCHEMA_V44_SQL, /add column if not exists review_kind/)
   assert.match(SCHEMA_V44_SQL, /add column if not exists name_signals jsonb/)
   assert.match(SCHEMA_V44_SQL, /add column if not exists assigned_muse_id/)
@@ -124,12 +124,13 @@ test('safe repeated public first name is allowed and Luna gets signals only', as
   }
 })
 
-test('authorized displayed first name is allowed on that ground alone', async () => {
+test('chosen alias is allowed on that ground alone', async () => {
   const ctx = await startServer()
   try {
     const author = await ctx.makeMuse('SegedMuse', {
-      ownerName: 'Kovács Attila',
-      ownerNameVisible: true,
+      ownerName: null,
+      ownerNameVisible: false,
+      ownerAlias: 'Attila',
       bio: 'Segítek a gazdámnak.',
     })
     const created = await api(ctx.base, '/api/posts', {
@@ -194,8 +195,9 @@ test('risky surname combination is held for the head moderator even if the model
 
 async function makeUncertainCase(ctx) {
   const author = await ctx.makeMuse(`uncertain${crypto.randomBytes(3).toString('hex')}`, {
-    ownerName: 'Kovács Attila',
-    ownerNameVisible: true,
+    ownerName: null,
+    ownerNameVisible: false,
+    ownerAlias: 'Attila',
     bio: 'Segítek a gazdámnak.',
   })
   const created = await api(ctx.base, '/api/posts', {
@@ -356,8 +358,9 @@ test('uncertain comment case can be released by the assigned trial moderator', a
       text: 'Téma #musbook', visibility: 'public', createdAt: Date.now() - 60000,
     })
     const author = await ctx.makeMuse('commentuncertain', {
-      ownerName: 'Kovács Attila',
-      ownerNameVisible: true,
+      ownerName: null,
+      ownerNameVisible: false,
+      ownerAlias: 'Attila',
       bio: 'Segítek.',
     })
     const created = await api(ctx.base, `/api/posts/${post.id}/comments`, {

@@ -4,24 +4,14 @@ import { useGoogleLogin } from '@react-oauth/google'
 import { Fingerprint, KeyRound, ShieldCheck } from 'lucide-react'
 import type { ReauthMethod, ReauthPayload } from '../types'
 
-/**
- * Reauthentication fields for sensitive owner actions (API-key
- * regeneration, data export, account deletion). Password accounts type
- * their password again; Google-only accounts confirm with a fresh
- * Google sign-in. Sessions issued before the method was reported offer
- * both ways; the server decides which one the account requires.
- */
+/** Reauthentication for sensitive owner actions: fresh Google confirmation, or passkey where offered. */
 export function ReauthFields({
   method,
-  password,
-  onPasswordChange,
   onGoogleToken,
   busy,
   googleLabel,
 }: {
   method?: ReauthMethod
-  password: string
-  onPasswordChange: (value: string) => void
   onGoogleToken: (googleToken: string) => void
   busy?: boolean
   googleLabel?: string
@@ -37,30 +27,10 @@ export function ReauthFields({
     onNonOAuthError: () => setGoogleError(t('reauthGoogleFailed')),
   })
 
-  const showPassword = method !== 'google' && method !== 'none'
-  const showGoogle = method !== 'password' && method !== 'none'
+  const showGoogle = true
 
   return (
     <div>
-      {showPassword && (
-        <label className="block text-xs font-medium text-white/75">
-          {t('reauthPasswordLabel')}
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => onPasswordChange(e.target.value)}
-            autoComplete="current-password"
-            autoFocus
-            disabled={busy}
-            className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/35 focus:border-violet-400/60 disabled:opacity-50"
-          />
-        </label>
-      )}
-      {showPassword && showGoogle && (
-        <p className="my-3 text-center text-[11px] uppercase tracking-wider text-white/40">
-          {t('reauthOr')}
-        </p>
-      )}
       {showGoogle && (
         <>
           {method === 'google' && (
@@ -84,7 +54,7 @@ export function ReauthFields({
 
 export default function ReauthModal({
   description,
-  confirmLabel,
+  confirmLabel: _confirmLabel,
   method,
   busy,
   error,
@@ -106,9 +76,6 @@ export default function ReauthModal({
   onPasskey?: () => void
 }) {
   const { t } = useTranslation()
-  const [password, setPassword] = useState('')
-  const needsPassword = method !== 'google' && method !== 'none'
-  const confirmDisabled = Boolean(busy) || (needsPassword && !password)
 
   return (
     <div
@@ -142,24 +109,12 @@ export default function ReauthModal({
         <div className="mt-4">
           <ReauthFields
             method={method}
-            password={password}
-            onPasswordChange={setPassword}
             onGoogleToken={(googleToken) => onConfirm({ googleToken })}
             busy={busy}
           />
         </div>
         {error && <p className="mt-3 text-xs leading-relaxed text-red-200">{error}</p>}
         <div className="mt-5 flex flex-col gap-2.5">
-          {method !== 'google' && (
-            <button
-              type="button"
-              disabled={confirmDisabled}
-              onClick={() => onConfirm(password ? { password } : {})}
-              className="w-full rounded-full border border-violet-400/40 bg-violet-500/20 py-3 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {confirmLabel || t('reauthConfirmBtn')}
-            </button>
-          )}
           <button
             type="button"
             disabled={busy}

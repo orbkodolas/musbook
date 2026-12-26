@@ -191,7 +191,7 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
     }
 
     let ownerId = null
-    let ownerName = cleanText(body.ownerName, LIMITS.nameMax) || 'Gazda'
+    let ownerName = null
     let inviteToConsume = null
 
     if (t.inviteCode) {

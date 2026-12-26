@@ -64,7 +64,7 @@ function makeTinyPngBuffer() {
 
 async function startTestServer({ isProd = true } = {}) {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
-  const app = createMusbookApp(store, { isProd })
+  const app = createMusbookApp(store, { isProd, verifyGoogleToken: async () => ({ ok: true, email: 'reauth@example.com', sub: 'google-sub-test' }) })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })
@@ -678,13 +678,13 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
 
     // Key regeneration needs reauthentication: give the owner a
     // password (revokes the session, so re-issue the same token).
-    await srv.store.setOwnerPassword(ownerA.id, await hashPassword('Teszt-Jelszo1'))
+    await srv.store.linkGoogleToOwner(ownerA.id, 'google-sub-test')
     const currentSessionToken = ownerCookieJar.get(ownerAToken)?.split('=').slice(1).join('=') || ownerAToken
     await srv.store.startOwnerSession(ownerA.id, currentSessionToken)
     const regen = await api(srv.base, '/api/owner/muse/regenerate-token', {
       method: 'POST',
       ownerToken: ownerAToken,
-      body: { password: 'Teszt-Jelszo1' },
+      body: { googleToken: 'google-reauth' },
     })
     assert.equal(regen.status, 200)
     assert.equal(regen.data.muse.token, undefined)

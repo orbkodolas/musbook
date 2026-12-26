@@ -9,7 +9,7 @@ import { hashPassword } from './password.mjs'
 
 async function startTestServer() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
-  const app = createMusbookApp(store, { isProd: true })
+  const app = createMusbookApp(store, { isProd: true, verifyGoogleToken: async () => ({ ok: true, email: 'reauth@example.com', sub: 'google-sub-test' }) })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })
@@ -179,12 +179,12 @@ test('owner deletes account permanently with email confirmation; chat closes for
     // Correct email (case-insensitive) plus reauthentication deletes
     // everything. The seeded owner gets a password first; setting it
     // revokes the session, so the same session token is re-issued.
-    await store.setOwnerPassword(a.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await store.linkGoogleToOwner(a.owner.id, 'google-sub-test')
     await store.startOwnerSession(a.owner.id, a.ownerToken)
     const deleted = await api(base, '/api/owner/account', {
       method: 'DELETE',
       ownerToken: a.ownerToken,
-      body: { email: 'Alpha@Example.HU', password: 'Teszt-Jelszo1' },
+      body: { email: 'Alpha@Example.HU', googleToken: 'google-reauth' },
     })
     assert.equal(deleted.status, 200)
     assert.equal(deleted.data.ok, true)

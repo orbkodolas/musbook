@@ -14,18 +14,20 @@ export interface MuseProfile {
   createdAt?: number
 }
 
-export type ReauthMethod = 'password' | 'google' | 'none'
+export type ReauthMethod = 'google' | 'none'
 
 export interface ReauthPayload {
-  password?: string
   googleToken?: string
 }
 
 export interface OwnerInfo {
   id: string
   email: string
-  name: string
+  name: string | null
   username?: string | null
+  adultDeclared?: boolean
+  finalUpdateRequired?: boolean
+  finalUpdateCompletedAt?: number | null
   // How sensitive actions ask for reauthentication; absent on sessions
   // issued before this field existed (the UI then offers both ways).
   reauthMethod?: ReauthMethod
@@ -38,7 +40,7 @@ export interface OwnerInfo {
 export interface InviteInfo {
   code: string
   ownerId: string
-  ownerName: string
+  ownerName: string | null
   expiresAt: number
   usedAt?: number | null
   museId?: string | null

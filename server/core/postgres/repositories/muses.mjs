@@ -96,7 +96,7 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         [
           muse.id,
           muse.ownerId || null,
-          encryptField(muse.ownerName || 'Zoltán'),
+          encryptField(muse.ownerName || null),
           muse.ownerAlias || null,
           Boolean(muse.ownerNameVisible),
           muse.token ? hashApiToken(muse.token) : muse.token,

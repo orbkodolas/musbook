@@ -205,7 +205,7 @@ export function useOwnerSession({
     onLogin(Boolean(d.muse))
   }
 
-  const [pendingGoogle, setPendingGoogle] = useState<{ token: string; name: string; email: string } | null>(null)
+  const [pendingGoogle, setPendingGoogle] = useState<{ token: string; name: string; email: string; existing?: boolean } | null>(null)
   const googleModeRef = useRef<{ mode: 'login' | 'register'; extra?: Record<string, unknown> }>({ mode: 'login' })
   const googleLogin = useGoogleLogin({
     onSuccess: async (r) => {
@@ -219,8 +219,13 @@ export function useOwnerSession({
         })
         const d = await res.json()
         if (!res.ok || !d.owner) {
-          if (d.code === 'not_registered' && d.googleProfile) {
-            setPendingGoogle({ token: r.access_token, name: d.googleProfile.name || '', email: d.googleProfile.email || '' })
+          if ((d.code === 'not_registered' || d.code === 'final_update_reacceptance_required') && d.googleProfile) {
+            setPendingGoogle({
+              token: r.access_token,
+              name: d.googleProfile.name || '',
+              email: d.googleProfile.email || '',
+              existing: d.code === 'final_update_reacceptance_required',
+            })
             return
           }
           setAuthError(d.error || 'Hiba a Google hitelesítés során')
@@ -286,51 +291,6 @@ export function useOwnerSession({
     googleLogin()
   }
 
-  const handleEmailAuth = async (
-    mode: 'login' | 'register',
-    form: { fullName: string; email: string; password: string; username: string; birthDate: string; legalAccepted: boolean },
-  ): Promise<{ ok: boolean; error?: string; code?: string; emailVerificationRequired?: boolean }> => {
-    setAuthError(null)
-    try {
-      const res = await fetch(mode === 'register' ? '/api/owner/register' : '/api/owner/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      })
-      const d = await res.json().catch(() => ({}))
-      if (!res.ok) return { ok: false, error: d.error || 'Hiba történt', code: d.code }
-      if (d.emailVerificationRequired) return { ok: true, emailVerificationRequired: true }
-      if (!d.owner) return { ok: false, error: d.error || 'Hiba történt' }
-      applyOwnerLoginResult(d)
-      return { ok: true }
-    } catch {
-      return { ok: false, error: 'Hálózati hiba' }
-    }
-  }
-
-  const handleForgotPassword = async (email: string): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      const language = i18n.language?.toLowerCase().startsWith('en') ? 'en' : 'hu'
-      const res = await fetch('/api/owner/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
-        body: JSON.stringify({ email, language }),
-      })
-      const d = await res.json().catch(() => ({}))
-      return res.ok ? { ok: true } : { ok: false, error: d.error || 'Hiba történt' }
-    } catch {
-      return { ok: false, error: 'Hálózati hiba' }
-    }
-  }
-
-  const handleResendVerification = async (email: string) => {
-    await fetch('/api/owner/resend-verification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    }).catch(() => {})
-  }
-
   const handleDevOwnerLogin = async () => {
     setAuthError(null)
     try {
@@ -363,7 +323,7 @@ export function useOwnerSession({
     clearEtagCache()
   }
 
-  const handleDeleteAccount = async (email: string, reauth: { password?: string; googleToken?: string } = {}) => {
+  const handleDeleteAccount = async (email: string, reauth: { googleToken?: string } = {}) => {
     const res = await fetch('/api/owner/account', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
@@ -407,9 +367,6 @@ export function useOwnerSession({
     completeGoogleRegister,
     clearPendingGoogle: () => setPendingGoogle(null),
     clearAuthError: () => setAuthError(null),
-    handleEmailAuth,
-    handleForgotPassword,
-    handleResendVerification,
     applyOwnerLoginResult,
     handleDevOwnerLogin,
     handleLogout,

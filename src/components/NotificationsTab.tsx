@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
 import { useTranslation } from 'react-i18next'
@@ -63,10 +63,8 @@ export default function NotificationsTab({
   myMuseId = null,
   onOpen,
   onUnreadCount,
-  onOpenBirthDate,
 }: {
   myMuseId?: string | null
-  onOpenBirthDate?: () => void
   // Resolves true only when the target was actually opened and the
   // notification was marked read server-side.
   onOpen: (item: OwnerNotification) => Promise<boolean | void> | boolean | void
@@ -113,7 +111,7 @@ export default function NotificationsTab({
     }).sort((a, b) => Number(Boolean(b.unread)) - Number(Boolean(a.unread)) || b.createdAt - a.createdAt)
   }, [query.data])
   const latestPage = pages[pages.length - 1]
-  const systemItems = useMemo(() => [...(latestPage?.systemItems || [])].sort((a, b) => Number(Boolean(b.unread)) - Number(Boolean(a.unread)) || b.createdAt - a.createdAt), [latestPage])
+  const systemItems = useMemo(() => [...(latestPage?.systemItems || [])].filter((item) => item.actionType !== 'birth_date_required').sort((a, b) => Number(Boolean(b.unread)) - Number(Boolean(a.unread)) || b.createdAt - a.createdAt), [latestPage])
   const communityUnread = latestPage?.communityUnreadCount || 0
   const officialUnread = latestPage?.officialUnreadCount || 0
   const error = query.isError && !query.data
@@ -122,15 +120,6 @@ export default function NotificationsTab({
   useEffect(() => {
     if (typeof latestPage?.unreadCount === 'number') onUnreadCount?.(latestPage.unreadCount)
   }, [latestPage?.unreadCount, onUnreadCount])
-
-  const birthDatePanelAutoOpenedRef = useRef(false)
-  useEffect(() => {
-    if (birthDatePanelAutoOpenedRef.current) return
-    if (systemItems.some((item) => item.actionType === 'birth_date_required' && item.unread)) {
-      birthDatePanelAutoOpenedRef.current = true
-      setPanel('musbook')
-    }
-  }, [systemItems])
 
   const updateCachedPage = useCallback((update: (page: NotificationPage) => NotificationPage) => {
     queryClient.setQueriesData({ queryKey: ['notifications'] }, (old: { pages: NotificationPage[]; pageParams: number[] } | undefined) => {
@@ -172,12 +161,6 @@ export default function NotificationsTab({
   }
 
   const openSystem = (item: SystemNotification) => {
-    if (item.actionType === 'birth_date_required' && !item.decision) {
-      // Opens the birth-date panel; the reminder stays unread until
-      // the birth date is actually provided and accepted there.
-      onOpenBirthDate?.()
-      return
-    }
     setSelectedSystem(item)
     // Informational items become read on open. Action-required items stay
     // unread until a decision, which the server also enforces.
@@ -415,7 +398,7 @@ export default function NotificationsTab({
                 <span className="mt-0.5 block text-[13px] leading-relaxed text-white/65 line-clamp-2">{systemBody(item)}</span>
                 {item.actionType && !item.decision && (
                   <span className="mt-1 block text-[12px] font-semibold text-amber-300">
-                    {item.actionType === 'birth_date_required' ? t('birthDateNotificationAction') : t('notificationsDecisionNeeded')}
+                    {t('notificationsDecisionNeeded')}
                   </span>
                 )}
                 {item.decision && (

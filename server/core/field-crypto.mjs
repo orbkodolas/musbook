@@ -22,7 +22,19 @@ import crypto from 'node:crypto'
 
 const PREFIX = 'enc:v1:'
 let cachedKey
+let cachedNextKey
 let warned = false
+
+function parseKey(rawValue) {
+  const raw = String(rawValue || '').trim()
+  if (!raw) return null
+  let key = null
+  if (/^[0-9a-fA-F]{64}$/.test(raw)) key = Buffer.from(raw, 'hex')
+  else {
+    try { key = Buffer.from(raw, 'base64') } catch { key = null }
+  }
+  return key && key.length === 32 ? key : null
+}
 
 function loadKey() {
   if (cachedKey !== undefined) return cachedKey
@@ -35,12 +47,8 @@ function loadKey() {
     }
     return cachedKey
   }
-  let key = null
-  if (/^[0-9a-fA-F]{64}$/.test(raw)) key = Buffer.from(raw, 'hex')
-  else {
-    try { key = Buffer.from(raw, 'base64') } catch { key = null }
-  }
-  if (!key || key.length !== 32) {
+  const key = parseKey(raw)
+  if (!key) {
     console.error('field_encryption_key_invalid: personal field writes are blocked')
     cachedKey = null
     return cachedKey
@@ -52,7 +60,23 @@ function loadKey() {
 // Test hook: forget the cached key after changing the environment.
 export function resetFieldCryptoKeyCache() {
   cachedKey = undefined
+  cachedNextKey = undefined
   warned = false
+}
+
+// Key-rotation preparation: a future rotation adds the new backed-up key
+// as MUSBOOK_FIELD_ENCRYPTION_KEY_NEXT beside the current key. Reads try
+// the current key first, then the next key; writes still use the current
+// key until an explicit, verified re-encryption migration switches the
+// primary. No key is created or stored by this code.
+function loadNextKey() {
+  if (cachedNextKey !== undefined) return cachedNextKey
+  cachedNextKey = parseKey(process.env.MUSBOOK_FIELD_ENCRYPTION_KEY_NEXT)
+  return cachedNextKey
+}
+
+export function fieldEncryptionRotationPrepared() {
+  return Boolean(loadKey() && loadNextKey())
 }
 
 export function fieldEncryptionConfigured() {
@@ -116,17 +140,18 @@ export function decryptField(value) {
   if (value === null || value === undefined) return value ?? null
   const text = String(value)
   if (!isEncryptedField(text)) return text
-  const key = loadKey()
-  if (!key) return null
-  try {
-    const [iv, tag, ciphertext] = text.slice(PREFIX.length).split(':')
-      .map((part) => Buffer.from(part, 'base64url'))
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv)
-    decipher.setAuthTag(tag)
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
-  } catch {
-    return null
+  const keys = [loadKey(), loadNextKey()].filter(Boolean)
+  if (!keys.length) return null
+  const [iv, tag, ciphertext] = text.slice(PREFIX.length).split(':')
+    .map((part) => Buffer.from(part, 'base64url'))
+  for (const key of keys) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv)
+      decipher.setAuthTag(tag)
+      return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+    } catch { /* try the rotation key */ }
   }
+  return null
 }
 
 // --- Email blind index (schema v38, phase 1 of 2) ---
@@ -153,6 +178,19 @@ export function decryptField(value) {
 export function normalizeEmail(email) {
   const norm = String(email || '').trim().toLowerCase()
   return norm || null
+}
+
+// Gmail identity equivalence: dots in the local part, +tags and the
+// googlemail.com domain all deliver to the same Google account. The
+// stored address and blind index keep the exact registered form; this
+// canonical form is only an identity-match fallback so a Google sign-in
+// returning the undotted form still finds a dotted registration.
+export function canonicalEmailIdentity(email) {
+  const norm = normalizeEmail(email)
+  if (!norm) return null
+  const match = /^([^@]+)@(gmail|googlemail)\.com$/.exec(norm)
+  if (!match) return norm
+  return `${match[1].split('+')[0].replaceAll('.', '')}@gmail.com`
 }
 
 export function emailBlindIndex(email) {
@@ -190,14 +228,14 @@ export function decodeStoredEmail(plain, encrypted) {
   return null
 }
 
-// Dual-write all three phase-1 representations onto a record object
+// Store only encrypted email + blind index on a record object
 // (memory store shape; Postgres writes the same values as columns).
 export function applyEmailStorage(record, email) {
   const norm = normalizeEmail(email)
   // Compute first: a missing-key failure must not leave a partial record.
   const emailEncrypted = norm ? encryptEmail(norm) : null
   const blindIndex = norm ? emailBlindIndex(norm) : null
-  record.email = norm
+  record.email = null // final update: no plaintext email column value
   record.emailEncrypted = emailEncrypted
   record.emailBlindIndex = blindIndex
   return record
@@ -235,7 +273,9 @@ export function storedEmailMatches(record, email) {
   if (blind && record.emailBlindIndex === blind) return true
   // A stale blind index (email changed by an old instance that only
   // wrote plaintext) must not veto the plaintext fallback in phase 1.
-  return decodeStoredEmail(record.email, record.emailEncrypted) === norm
+  // Gmail dot/+tag/googlemail forms are the same Google identity.
+  return canonicalEmailIdentity(decodeStoredEmail(record.email, record.emailEncrypted))
+    === canonicalEmailIdentity(norm)
 }
 
 // Do two stored records carry the same address? Blind indexes decide
@@ -246,7 +286,7 @@ export function sameStoredEmail(a, b) {
   if (a.emailBlindIndex && a.emailBlindIndex === b.emailBlindIndex) return true
   const left = decodeStoredEmail(a.email, a.emailEncrypted)
   const right = decodeStoredEmail(b.email, b.emailEncrypted)
-  return Boolean(left && right && left === right)
+  return Boolean(left && right && canonicalEmailIdentity(left) === canonicalEmailIdentity(right))
 }
 
 // Copy of a stored record for callers: decoded email, storage internals

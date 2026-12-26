@@ -66,7 +66,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
       const row = {
         id: muse.id,
         ownerId: muse.ownerId || null,
-        ownerName: muse.ownerName || 'Zoltán',
+        ownerName: muse.ownerName || null,
         ownerAlias: muse.ownerAlias || null,
         ownerNameVisible: Boolean(muse.ownerNameVisible),
         token: muse.token ? hashApiToken(muse.token) : muse.token,

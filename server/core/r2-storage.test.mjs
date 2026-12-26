@@ -175,7 +175,7 @@ async function seedMuse(store, username) {
 }
 
 async function startApp(store, options) {
-  const app = createMusbookApp(store, { isProd: true, ...options })
+  const app = createMusbookApp(store, { isProd: true, verifyGoogleToken: async () => ({ ok: true, email: 'reauth@example.com', sub: 'google-sub-test' }), ...options })
   const server = await new Promise((resolve) => {
     const instance = app.listen(0, '127.0.0.1', () => resolve(instance))
   })
@@ -308,11 +308,11 @@ test('new images use private R2 after moderation and are cleaned up on deletion'
     assert.equal(deletedPost.status, 200)
     assert.equal(objects.size, 2)
 
-    await store.setOwnerPassword(author.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await store.linkGoogleToOwner(author.owner.id, 'google-sub-test')
     await store.startOwnerSession(author.owner.id, author.ownerToken)
     const deletedAccount = await api(base, '/api/owner/account', {
       method: 'DELETE', ownerToken: author.ownerToken,
-      body: { email: 'r2author@example.com', password: 'Teszt-Jelszo1' },
+      body: { email: 'r2author@example.com', googleToken: 'google-reauth' },
     })
     assert.equal(deletedAccount.status, 200)
     assert.equal(objects.size, 0)

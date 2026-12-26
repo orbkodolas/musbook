@@ -25,7 +25,7 @@ export function createOwnerLegalRepository({ pool }) {
                 unchecked_link_titles as "uncheckedLinkTitles",
                 unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
                 unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
-                birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
+                birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion", username, google_sub as "googleSub", final_update_required_at as "finalUpdateRequiredAt", final_update_completed_at as "finalUpdateCompletedAt",
                 false as "registrationPending"
            from owners where id = $1
          union all
@@ -38,7 +38,7 @@ export function createOwnerLegalRepository({ pool }) {
                 unchecked_link_titles as "uncheckedLinkTitles",
                 unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
                 unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
-                birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
+                birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion", username, google_sub as "googleSub", final_update_required_at as "finalUpdateRequiredAt", final_update_completed_at as "finalUpdateCompletedAt",
                 true as "registrationPending"
            from pending_owners where id = $1
          limit 1`,
@@ -47,7 +47,7 @@ export function createOwnerLegalRepository({ pool }) {
       const row = rows[0]
       if (!row) return null
       const { emailEncrypted, ...rest } = row
-      return { ...rest, email: decodeStoredEmail(row.email, emailEncrypted), name: decryptField(row.name), givenName: decryptField(row.givenName), birthDate: decryptField(row.birthDate) }
+      return { ...rest, email: decodeStoredEmail(row.email, emailEncrypted), name: decryptField(row.name), givenName: decryptField(row.givenName), birthDate: decryptField(row.birthDate), googleSub: decryptField(row.googleSub) }
     },
 
     async updateOwnerLegal(ownerId, fields) {

@@ -1,6 +1,5 @@
 import crypto from 'node:crypto'
 import { RULES_VERSION } from '../../rules.mjs'
-import { ownerGivenName, displayOwnerName } from '../../owner-name.mjs'
 import { LIMITS, checkSensitiveContent, makeToken, makeInviteCode, cleanText } from '../../security.mjs'
 import { verifyOwnerReauth } from '../../reauth.mjs'
 import { createPasskeyService, publicPasskeyCredential } from '../../passkey.mjs'
@@ -8,7 +7,7 @@ import { createPasskeyService, publicPasskeyCredential } from '../../passkey.mjs
 export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects, verifyGoogleToken, isModeratorMuse, isAdminOwner, getBaseUrl, passkeyService }) {
   const passkeys = passkeyService || createPasskeyService()
   // Sensitive actions need more than the session: the owner re-proves
-  // the account credential (password, or fresh Google confirmation).
+  // the account credential (fresh Google confirmation).
   async function requireReauth(req, res) {
     const verdict = await verifyOwnerReauth({
       store,
@@ -34,7 +33,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
     const invite = await store.createInvite({
       code: makeInviteCode(),
       ownerId: req.owner.id,
-      ownerName: ownerGivenName(req.owner),
+      ownerName: null,
       expiresAt: Date.now() + LIMITS.inviteTtlMs,
     })
     res.json({ invite })
@@ -66,8 +65,8 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
     res.json({ ok: true })
   })
 
-  // Owner name privacy: hidden by default, optional alias, real given
-  // name only when the owner explicitly allows it.
+  // Owner label privacy: only a deliberately chosen alias may be
+  // shown. Real names are not stored; legacy visible flags are cleared.
   app.patch('/api/owner/owner-name', authOwner, async (req, res) => {
     const muse =
       (await store.getMuseByOwnerId(req.owner.id)) ||
@@ -79,8 +78,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
       const sensitive = checkSensitiveContent(alias)
       if (sensitive) return res.status(400).json({ error: sensitive })
     }
-    const visible = req.body?.visible === undefined ? Boolean(muse.ownerNameVisible) : Boolean(req.body.visible)
-    const updated = await store.updateMuse(muse.id, { ownerAlias: alias, ownerNameVisible: visible })
+    const updated = await store.updateMuse(muse.id, { ownerAlias: alias, ownerName: null, ownerNameVisible: false })
     res.json({ muse: publicMuse(updated), ...ownerSessionExtras(updated) })
   })
 
@@ -104,7 +102,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
 
   // Permanent account deletion: owner session only (a Muse API key is not
   // enough), confirmed by typing the registered email address and by
-  // reauthentication (password, or fresh Google confirmation).
+  // reauthentication (fresh Google confirmation).
   app.delete('/api/owner/account', authOwner, async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase()
     if (!email || email !== String(req.owner.email || '').trim().toLowerCase()) {
@@ -136,7 +134,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
   // Moderator step-up window: after reauthenticating, the human owner
   // of the head-moderator Muse (or an admin owner) opens a 15-minute
   // window in which dangerous moderator actions are allowed. The
-  // moderator Muse never sees the password; a stolen API key or
+  // moderator Muse never sees the credential; a stolen API key or
   // session alone cannot delete/edit/approve in production.
   app.post('/api/owner/moderation-step-up', authOwner, async (req, res) => {
     const muse =
@@ -187,7 +185,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
   function passkeyFailure(res, code = 'passkey_verification_failed') {
     const status = code === 'passkey_not_registered' ? 404 : code === 'passkey_storage_failed' ? 500 : 400
     return res.status(status).json({
-      error: 'A passkey-megerősítés nem sikerült. Próbáld újra, vagy használd a Google-/jelszavas megerősítést.',
+      error: 'A passkey-megerősítés nem sikerült. Próbáld újra, vagy használd a Google-megerősítést.',
       code,
     })
   }
@@ -324,8 +322,8 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
     const owner = await store.upsertOwner({
       id: crypto.randomUUID(),
       email,
-      name: cleanText(req.body?.name, LIMITS.nameMax) || 'Fejlesztői Gazda',
-      givenName: displayOwnerName(cleanText(req.body?.name, LIMITS.nameMax) || 'Fejlesztői Gazda'),
+      name: null,
+      givenName: null,
       sessionToken,
     })
     const muse = await store.getMuseByOwnerId(owner.id)
@@ -336,7 +334,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
         invite = await store.createInvite({
           code: makeInviteCode(),
           ownerId: owner.id,
-          ownerName: owner.givenName || displayOwnerName(owner.name),
+          ownerName: null,
           expiresAt: Date.now() + LIMITS.inviteTtlMs,
         })
       }
@@ -345,10 +343,10 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
     res.json({
       ownerToken: sessionToken,
       registrationPending: Boolean(owner.registrationPending),
-      owner: { id: owner.id, email: owner.email, name: owner.givenName || displayOwnerName(owner.name), reauthMethod: 'none' },
+      owner: { id: owner.id, email: owner.email, name: null, reauthMethod: 'none' },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
-      ...ownerSessionExtras(muse, req.owner),
+      ...ownerSessionExtras(muse, owner),
       invite,
       friendships,
     })

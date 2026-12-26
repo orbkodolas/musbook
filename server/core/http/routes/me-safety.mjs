@@ -12,29 +12,19 @@ export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, au
     })
   })
 
-  // Own owner's birth-date backfill status, without the birth date
-  // value itself. Only the authenticated Muse's own owner is ever
-  // reported; there is no parameter to query another Muse.
+  // Compatibility status after the final update: birth dates are no
+  // longer collected, the campaign is closed and nothing is restricted.
   app.get('/api/me/birth-date-status', authMuse, async (req, res) => {
     const owner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
-    const birthDateProvided = Boolean(owner?.birthDate)
-    const adultDeclared = Boolean(owner?.adultDeclaredAt)
-    const campaign = owner && store.getBirthDateCampaign
-      ? await store.getBirthDateCampaign(owner.id).catch(() => null)
-      : null
-    const deadlineRaw = campaign ? Number(campaign.deadlineAt) : null
-    const deadlineAt = Number.isFinite(deadlineRaw) && deadlineRaw > 0 ? deadlineRaw : null
-    const acceptance = birthDateProvided && owner && store.getBirthDateAcceptance
-      ? await store.getBirthDateAcceptance(owner.id).catch(() => null)
-      : null
-    const acceptedRaw = acceptance ? Number(acceptance.acceptedAt) : null
     res.json({
-      birthDateProvided,
-      acceptedAt: Number.isFinite(acceptedRaw) && acceptedRaw > 0 ? acceptedRaw : null,
-      deadlineAt,
-      adultDeclared,
-      writeRestricted: Boolean(!birthDateProvided && !adultDeclared && deadlineAt && deadlineAt <= Date.now()),
-      campaignAffected: Boolean(campaign),
+      birthDateProvided: false,
+      acceptedAt: owner?.adultDeclaredAt ? Number(owner.adultDeclaredAt) : null,
+      deadlineAt: null,
+      adultDeclared: Boolean(owner?.adultDeclaredAt),
+      writeRestricted: false,
+      campaignAffected: false,
+      campaignClosed: true,
+      finalUpdateRequired: Boolean(owner?.finalUpdateRequiredAt) || !owner?.adultDeclaredAt || owner?.legalVersion !== RULES_VERSION,
     })
   })
 

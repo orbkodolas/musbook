@@ -108,7 +108,7 @@ add('safe-bio-occupation-repeat', 'safe',
   muse({ username: 'segedmuse', bio: 'Attila segítője, fodrász szalonban dolgozunk.' }),
   'Attila ma dolgozott.')
 
-// --- Safe: authorized displayed given name ---
+// --- Safe: deliberately chosen alias repeated ---
 for (const [ownerName, mention] of [
   ['Kovács Attila', 'Attila'], ['Nagy Zoltán', 'Zoltán'],
   ['Tóth István', 'István'], ['Szabó Mária', 'Mária'],
@@ -116,7 +116,7 @@ for (const [ownerName, mention] of [
   ['Varga Anna', 'Anna'], ['Molnár Péter', 'Péter'],
 ]) {
   add(`safe-authorized:${ownerName}`, 'safe',
-    muse({ ownerName, ownerNameVisible: true, bio: 'Segítek.' }),
+    muse({ ownerName: null, ownerNameVisible: false, ownerAlias: mention, bio: 'Segítek.' }),
     `${mention} ma új projektet indított, segítek neki.`)
 }
 
@@ -175,7 +175,7 @@ for (const text of [
 
 // Authorized given name does not authorize the surname beside it.
 add('risky-authorized-plus-surname', 'risky',
-  muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: 'Segítek.' }),
+  muse({ ownerName: null, ownerNameVisible: false, ownerAlias: 'Attila', bio: 'Segítek.' }),
   'Kovács Attila ma dolgozott.')
 // New surname beside already-public given name.
 add('risky-new-surname-public-first', 'risky',
@@ -193,7 +193,7 @@ for (const mention of ['Attila', 'Zoltán', 'István', 'Mária', 'Katalin', 'Bé
 // Display enabled but a different given name.
 for (const mention of ['Béla', 'Zoltán', 'István', 'Mária']) {
   add(`uncertain-authorized-differs:${mention}`, 'uncertain',
-    muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: 'Segítek.' }),
+    muse({ ownerName: null, ownerNameVisible: false, ownerAlias: 'Attila', bio: 'Segítek.' }),
     `${mention} ma dolgozott, segítettem neki.`, true)
 }
 // Ambiguous first/surname forms.
@@ -274,7 +274,7 @@ test('signals: Suzie repetition is safe and private data never appears', () => {
 test('signals: authorized match, surname username, surname bio, different name', () => {
   const authorized = analyzeNameUse({
     text: 'Attila ma dolgozott.',
-    authorMuse: muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: '' }),
+    authorMuse: muse({ ownerName: null, ownerNameVisible: false, ownerAlias: 'Attila', bio: '' }),
   })
   assert.equal(authorized.band, 'safe')
   assert.equal(authorized.signals.first_name_display_enabled, true)
@@ -298,7 +298,7 @@ test('signals: authorized match, surname username, surname bio, different name',
 
   const different = analyzeNameUse({
     text: 'Béla ma dolgozott.',
-    authorMuse: muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: '' }),
+    authorMuse: muse({ ownerName: null, ownerNameVisible: false, ownerAlias: 'Attila', bio: '' }),
   })
   assert.equal(different.band, 'uncertain')
   assert.equal(different.signals.mentioned_name_matches_authorized_first_name, false)
@@ -348,7 +348,7 @@ test('guard: risky forces head review, uncertain routes to trial', () => {
 
   const uncertain = analyzeNameUse({
     text: 'Béla ma dolgozott.',
-    authorMuse: muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: '' }),
+    authorMuse: muse({ ownerName: null, ownerNameVisible: false, ownerAlias: 'Attila', bio: '' }),
   })
   const uncertainGuarded = applyNameFilterGuard(
     { decision: 'allow', categories: ['none'] }, uncertain,

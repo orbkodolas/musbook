@@ -23,8 +23,8 @@ export function createMemoryOwnerIdentityRepository({state, save}) {
         owner = {
           id,
           ...applyEmailStorage({}, normEmail),
-          name: name || 'Gazda',
-          givenName: givenName || null,
+          name: null,
+          givenName: null,
           googleSub: googleSub || null,
           sessionTokenHash: sessionToken ? hashApiToken(sessionToken) : null,
           sessionExpiresAt: Date.now() + LIMITS.ownerSessionTtlMs,
@@ -35,8 +35,8 @@ export function createMemoryOwnerIdentityRepository({state, save}) {
         ;(completed ? state.owners : state.pendingOwners).push(owner)
         if (completed && legacy && !legacy.ownerId) legacy.ownerId = owner.id
       } else {
-        owner.name = name || owner.name
-        owner.givenName = givenName || owner.givenName || null
+        owner.name = null
+        owner.givenName = null
         if (googleSub && !owner.googleSub) owner.googleSub = googleSub
         if (googleSub && owner.googleSub === googleSub) applyEmailStorage(owner, normEmail)
         owner.sessionTokenHash = sessionToken ? hashApiToken(sessionToken) : null

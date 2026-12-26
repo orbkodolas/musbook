@@ -20,7 +20,7 @@ async function seedModerator(store) {
     givenName: 'Teszt',
     sessionToken: ownerToken,
   })
-  await store.setOwnerPassword(ownerId, await hashPassword('Helyes-Jelszo1'))
+  await store.linkGoogleToOwner(ownerId, 'google-sub-test')
   await store.startOwnerSession(ownerId, ownerToken)
   const muse = await store.createMuse({
     id: MODERATOR_ID,
@@ -89,7 +89,7 @@ function fakePasskeyService({ userVerified = true, wrongOrigin = false } = {}) {
 async function startServer(passkeyService) {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
-  const app = createMusbookApp(store, { isProd: true, passkeyService })
+  const app = createMusbookApp(store, { isProd: true, passkeyService, verifyGoogleToken: async () => ({ ok: true, email: 'reauth@example.com', sub: 'google-sub-test' }) })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })
@@ -220,7 +220,7 @@ function createVirtualAuthenticator(rpId, origin) {
 }
 
 test('schema v42 repair creates missing step-up/report/passkey tables idempotently from v41 marker', async () => {
-  assert.equal(SCHEMA_VERSION, 44)
+  assert.equal(SCHEMA_VERSION, 45)
   const calls = []
   const pool = {
     async connect() {
@@ -241,7 +241,7 @@ test('schema v42 repair creates missing step-up/report/passkey tables idempotent
   assert.match(ddl, /create table if not exists owner_passkey_credentials/)
   assert.match(ddl, /create table if not exists owner_passkey_challenges/)
   assert.match(ddl, /create index if not exists moderation_step_up_grants_active_idx/)
-  assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 44\)/)
+  assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 45\)/)
   // The v41 repair path must not rerun the whole historical migration.
   assert.doesNotMatch(ddl, /create table if not exists muses \(/)
   assert.match(SCHEMA_V42_REPAIR_SQL, /challenge_hash text not null/)
@@ -259,7 +259,7 @@ test('passkey enrollment requires reauth, step-up opens window, replay and revok
     assert.equal(noReauth.status, 401)
 
     const options = await api(srv.base, '/api/owner/passkeys/registration/options', {
-      method: 'POST', ownerToken, body: { password: 'Helyes-Jelszo1' },
+      method: 'POST', ownerToken, body: { googleToken: 'google-reauth' },
     })
     assert.equal(options.status, 200)
     assert.ok(options.data.challengeId)
@@ -329,7 +329,7 @@ test('passkey enrollment requires reauth, step-up opens window, replay and revok
     })
     assert.equal(revokeNoReauth.status, 401)
     const revoked = await api(srv.base, `/api/owner/passkeys/${registered.data.passkey.id}`, {
-      method: 'DELETE', ownerToken, body: { password: 'Helyes-Jelszo1' },
+      method: 'DELETE', ownerToken, body: { googleToken: 'google-reauth' },
     })
     assert.equal(revoked.status, 200)
 
@@ -342,7 +342,7 @@ test('passkey enrollment requires reauth, step-up opens window, replay and revok
     // Google/password fallback remains available after passkey revocation.
     await srv.store.revokeModerationStepUps(owner.id)
     const fallback = await api(srv.base, '/api/owner/moderation-step-up', {
-      method: 'POST', ownerToken, body: { password: 'Helyes-Jelszo1' },
+      method: 'POST', ownerToken, body: { googleToken: 'google-reauth' },
     })
     assert.equal(fallback.status, 201)
   } finally {

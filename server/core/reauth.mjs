@@ -1,18 +1,15 @@
 import { verifyGoogleToken } from './google-auth.mjs'
-import { verifyPasswordDetailed } from './password.mjs'
 
 // Reauthentication for sensitive owner actions (API-key regeneration,
 // data export, account deletion). A stolen owner session alone must not
 // be enough: the owner proves the account credential again.
 //
-// - Password account: the current password is checked against the hash.
-// - Google-only account: a fresh Google token whose `sub` matches the
+// - Google account: a fresh Google token whose `sub` matches the
 //   account's stored Google identity.
 // - Account with neither (dev-login owner): allowed only outside
 //   production; in production such an account fails closed.
 
 export function reauthMethodFor(account) {
-  if (account?.passwordHash) return 'password'
   if (account?.googleSub) return 'google'
   return 'none'
 }
@@ -33,7 +30,7 @@ export async function verifyOwnerReauth({
   // only when it is the same account the session belongs to.
   const account = owner?.email ? await store.getOwnerAccountByEmail(owner.email) : null
   if (!account || account.id !== owner.id) {
-    if (!isProd && !owner?.passwordHash && !owner?.googleSub) {
+    if (!isProd && !owner?.googleSub) {
       return { ok: true, method: 'dev' }
     }
     return failure(
@@ -45,23 +42,6 @@ export async function verifyOwnerReauth({
   }
 
   const method = reauthMethodFor(account)
-
-  if (method === 'password') {
-    const password = String(body?.password || '')
-    if (!password) {
-      return failure(
-        401,
-        'reauth_required',
-        'A művelethez add meg a jelszavadat újra.',
-        method,
-      )
-    }
-    const verdict = await verifyPasswordDetailed(password, account.passwordHash)
-    if (!verdict.ok) {
-      return failure(401, 'reauth_failed', 'Hibás jelszó, a művelet nem történt meg.', method)
-    }
-    return { ok: true, method }
-  }
 
   if (method === 'google') {
     const googleToken = String(body?.googleToken || '').trim()
@@ -90,7 +70,7 @@ export async function verifyOwnerReauth({
     return { ok: true, method }
   }
 
-  // Neither password nor Google identity: only the dev-login owner,
+  // No Google identity: only the dev-login owner,
   // and only outside production.
   if (!isProd) return { ok: true, method: 'dev' }
   return failure(

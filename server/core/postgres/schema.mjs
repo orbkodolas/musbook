@@ -1,12 +1,13 @@
 import { scanContentLinks } from '../link-safety.mjs'
 import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isEncryptedField, decodeStoredEmail, emailBlindIndex, encryptEmail } from '../field-crypto.mjs'
+import { runSchemaV45 } from './final-update-migration.mjs'
 
 // Bump whenever the DDL/backfills in runMigrations change. Cold starts
 // compare this against the marker row and skip migrations entirely when
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 44
+export const SCHEMA_VERSION = 45
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -385,6 +386,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV42Repair(pool)
       await runSchemaV43(pool)
       await runSchemaV44(pool)
+      await runSchemaV45(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -691,6 +693,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV42Repair(pool)
       await runSchemaV43(pool)
       await runSchemaV44(pool)
+      await runSchemaV45(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1515,6 +1518,7 @@ create table if not exists muse_thread_marks (
     await runSchemaV42Repair(pool)
     await runSchemaV43(pool)
     await runSchemaV44(pool)
+      await runSchemaV45(pool)
     await backfillFieldEncryption()
   }
 

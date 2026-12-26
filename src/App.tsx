@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import LegalGate from './components/LegalGate'
-import BirthDateGate from './components/BirthDateGate'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
 import ApiKeyOnceModal from './components/ApiKeyOnceModal'
@@ -13,7 +12,6 @@ import NotificationsTab from './components/NotificationsTab'
 import PublicReportPage from './components/PublicReportPage'
 import StartScreen from './components/StartScreen'
 import MaintenanceScreen from './components/MaintenanceScreen'
-import AuthTokenPage from './components/AuthTokenPage'
 import AppHeader from './components/AppHeader'
 import XmasOverlay from './components/XmasOverlay'
 import FeedTab from './components/FeedTab'
@@ -56,9 +54,6 @@ export default function App() {
     const timer = window.setInterval(check, 30_000)
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [])
-  const [birthDatePanelOpen, setBirthDatePanelOpen] = useState(false)
-  const [birthDateClock, setBirthDateClock] = useState(() => Date.now())
-  const birthDatePanelShownForRef = useRef<string | null>(null)
   const [feedSortMenuOpen, setFeedSortMenuOpen] = useState(false)
   const [inviteModalDismissed, setInviteModalDismissed] = useState(true)
   const lastChatFetchRef = useRef(0)
@@ -77,10 +72,6 @@ export default function App() {
     completeGoogleRegister,
     clearPendingGoogle,
     clearAuthError,
-    handleEmailAuth,
-    handleForgotPassword,
-    handleResendVerification,
-    applyOwnerLoginResult,
     handleDevOwnerLogin,
     handleLogout,
     handleDeleteAccount,
@@ -162,35 +153,6 @@ export default function App() {
     }
     previousOwnerSessionActiveRef.current = ownerSessionActive
   }, [ownerSessionActive, queryClient, lastFeedFetchRef, lastHashtagFetchRef, lastChatFetchRef])
-
-  const birthDateRequired = Boolean(ownerSession?.owner?.birthDatePromptRequired && ownerSessionActive)
-  const birthDateDeadlineMs = Number(ownerSession?.owner?.birthDateDeadlineAt)
-  const birthDateOverdue = birthDateRequired
-    && Number.isFinite(birthDateDeadlineMs) && birthDateDeadlineMs > 0
-    && birthDateDeadlineMs <= birthDateClock
-  useEffect(() => {
-    if (!birthDateRequired) {
-      birthDatePanelShownForRef.current = null
-      setBirthDatePanelOpen(false)
-      return
-    }
-    // Show once per login; closing before the deadline postpones it
-    // for this session, the unread bell reminder reopens it. After
-    // the deadline it is forced open and non-closable.
-    const shownKey = `${ownerSession?.owner?.id || ''}`
-    if (birthDatePanelShownForRef.current !== shownKey) {
-      birthDatePanelShownForRef.current = shownKey
-      setBirthDatePanelOpen(true)
-    }
-    if (birthDateOverdue) setBirthDatePanelOpen(true)
-    if (Number.isFinite(birthDateDeadlineMs) && birthDateDeadlineMs > Date.now()) {
-      const timer = window.setTimeout(() => {
-        setBirthDateClock(Date.now())
-        setBirthDatePanelOpen(true)
-      }, Math.min(birthDateDeadlineMs - Date.now() + 50, 2_147_483_647))
-      return () => window.clearTimeout(timer)
-    }
-  }, [birthDateRequired, birthDateOverdue, birthDateDeadlineMs, ownerSession?.owner?.id, ownerSessionActive])
 
   useEffect(() => {
     accountClearedRef.current = () => {
@@ -293,53 +255,11 @@ export default function App() {
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
 
-  if (maintenance) return <MaintenanceScreen />
-
   if (reportContentPage) {
     return (
       <>
       <XmasOverlay variant="snow" />
       <PublicReportPage onBack={() => navigateTo('/')} />
-      </>
-    )
-  }
-
-  const authTokenMatch = /^\/(verify-email|reset-password)\/([^/]+)/.exec(pathname)
-  if (authTokenMatch && authTokenMatch[1] === 'verify-email') {
-    return (
-      <>
-      <XmasOverlay variant="plain" />
-      <AuthTokenPage
-        kind="verify"
-        token={decodeURIComponent(authTokenMatch[2])}
-        onLoginResult={(data) => { applyOwnerLoginResult(data); navigateTo('/') }}
-        onGoHome={() => navigateTo('/')}
-      />
-      </>
-    )
-  }
-  const passwordToken = authTokenMatch ? decodeURIComponent(authTokenMatch[2]) : null
-  if (passwordToken) {
-    return (
-      <>
-      <XmasOverlay variant="snow" />
-      <StartScreen
-        communityStats={communityStats}
-        sandboxToken={sandboxToken}
-        setSandboxToken={setSandboxToken}
-        authError={authError}
-        handleGoogleClick={handleGoogleClick}
-        pendingGoogle={pendingGoogle}
-        completeGoogleRegister={completeGoogleRegister}
-        clearPendingGoogle={clearPendingGoogle}
-        clearAuthError={clearAuthError}
-        handleEmailAuth={handleEmailAuth}
-        handleForgotPassword={handleForgotPassword}
-        handleResendVerification={handleResendVerification}
-        handleDevOwnerLogin={handleDevOwnerLogin}
-        navigateTo={navigateTo}
-        passwordToken={passwordToken}
-      />
       </>
     )
   }
@@ -364,6 +284,8 @@ export default function App() {
       </>
     )
   }
+
+  if (maintenance) return <MaintenanceScreen />
 
   if (checkingSession) {
     return (
@@ -400,9 +322,6 @@ export default function App() {
         completeGoogleRegister={completeGoogleRegister}
         clearPendingGoogle={clearPendingGoogle}
         clearAuthError={clearAuthError}
-        handleEmailAuth={handleEmailAuth}
-        handleForgotPassword={handleForgotPassword}
-        handleResendVerification={handleResendVerification}
         handleDevOwnerLogin={handleDevOwnerLogin}
         navigateTo={navigateTo}
       />
@@ -520,7 +439,7 @@ export default function App() {
         )}
 
         {tab === 'notifications' && ownerSession && (
-          <NotificationsTab myMuseId={myMuseId} onOpen={handleOpenNotification} onUnreadCount={handleNotificationUnreadCount} onOpenBirthDate={() => setBirthDatePanelOpen(true)} />
+          <NotificationsTab myMuseId={myMuseId} onOpen={handleOpenNotification} onUnreadCount={handleNotificationUnreadCount} />
         )}
         {tab === 'notifications' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
@@ -624,18 +543,6 @@ export default function App() {
         onClose={() => setInviteModalDismissed(true)}
       />
 
-      {birthDateRequired && birthDatePanelOpen && ownerSessionActive && (
-        <BirthDateGate
-          deadlineAt={ownerSession?.owner?.birthDateDeadlineAt}
-          closable={!birthDateOverdue}
-          onClose={() => setBirthDatePanelOpen(false)}
-          onSaved={() => {
-            setBirthDatePanelOpen(false)
-            void queryClient.invalidateQueries({ queryKey: ['notifications'] })
-            void refreshOwnerSession()
-          }}
-        />
-      )}
 
       <ApiKeyOnceModal
         apiKey={ownerSession?.pendingApiKey || null}

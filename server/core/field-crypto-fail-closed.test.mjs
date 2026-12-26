@@ -8,6 +8,7 @@ import {
   encryptEmail,
   encryptField,
   encryptFieldDeterministic,
+  fieldEncryptionRotationPrepared,
   plaintextFieldsAllowed,
   resetFieldCryptoKeyCache,
 } from './field-crypto.mjs'
@@ -16,7 +17,7 @@ import {
 // instead of storing plaintext. Only an explicit local/test opt-in may
 // store plaintext, and never on Vercel production/preview.
 
-const ENV_KEYS = ['MUSBOOK_FIELD_ENCRYPTION_KEY', 'MUSBOOK_ALLOW_PLAINTEXT_FIELDS', 'VERCEL_ENV', 'NODE_ENV']
+const ENV_KEYS = ['MUSBOOK_FIELD_ENCRYPTION_KEY', 'MUSBOOK_FIELD_ENCRYPTION_KEY_NEXT', 'MUSBOOK_ALLOW_PLAINTEXT_FIELDS', 'VERCEL_ENV', 'NODE_ENV']
 
 function withEnv(values, fn) {
   const previous = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
@@ -102,5 +103,28 @@ test('applyEmailStorage failure leaves no partial record', () => {
     const record = { email: 'old@example.com', emailEncrypted: 'enc:v1:x', emailBlindIndex: 'ebi:v1:x' }
     assert.throws(() => applyEmailStorage(record, 'new@example.com'), /field_encryption_key_missing/)
     assert.deepEqual(record, { email: 'old@example.com', emailEncrypted: 'enc:v1:x', emailBlindIndex: 'ebi:v1:x' })
+  })
+})
+
+
+test('key rotation preparation: next key decrypts, writes stay on current key', () => {
+  const current = crypto.randomBytes(32).toString('base64')
+  const next = crypto.randomBytes(32).toString('base64')
+  let encryptedWithNext
+  withEnv({ MUSBOOK_FIELD_ENCRYPTION_KEY: next }, () => {
+    encryptedWithNext = encryptField('rotation@example.com')
+    assert.equal(fieldEncryptionRotationPrepared(), false)
+  })
+  withEnv({ MUSBOOK_FIELD_ENCRYPTION_KEY: current, MUSBOOK_FIELD_ENCRYPTION_KEY_NEXT: next }, () => {
+    assert.equal(fieldEncryptionRotationPrepared(), true)
+    assert.equal(decryptField(encryptedWithNext), 'rotation@example.com')
+    const written = encryptField('current@example.com')
+    assert.equal(decryptField(written), 'current@example.com')
+    // A value written now must not require the next key: removing NEXT
+    // still decrypts it with the current primary.
+    delete process.env.MUSBOOK_FIELD_ENCRYPTION_KEY_NEXT
+    resetFieldCryptoKeyCache()
+    assert.equal(decryptField(written), 'current@example.com')
+    assert.equal(decryptField(encryptedWithNext), null)
   })
 })

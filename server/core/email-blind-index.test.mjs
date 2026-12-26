@@ -135,10 +135,10 @@ test('encrypted email uses a random IV and decodes without plaintext', async () 
   })
 })
 
-test('record helpers: apply, backfill, match, strip', async () => {
+test('record helpers: apply stores no plaintext, backfill, match, strip', async () => {
   await withKey(async () => {
     const record = applyEmailStorage({ id: '1' }, 'Elek@Example.com')
-    assert.equal(record.email, 'elek@example.com') // phase-1 dual write
+    assert.equal(record.email, null) // final update: no plaintext email
     assert.ok(isEncryptedField(record.emailEncrypted))
     assert.equal(record.emailBlindIndex, emailBlindIndex('elek@example.com'))
     assert.ok(storedEmailMatches(record, ' ELEK@example.com'))
@@ -173,7 +173,7 @@ test('record helpers: apply, backfill, match, strip', async () => {
   })
 })
 
-test('memory store dual-writes and looks up by blind index', async () => {
+test('memory store stores encrypted email only and looks up by blind index', async () => {
   await withKey(async () => {
     const persistPath = tmpPath()
     const store = createMemoryStore({ persistPath })
@@ -190,7 +190,7 @@ test('memory store dual-writes and looks up by blind index', async () => {
 
     const saved = JSON.parse(readFileSync(persistPath, 'utf8'))
     const stored = saved.pendingOwners[0]
-    assert.equal(stored.email, 'elek@example.com') // phase-1 dual write
+    assert.equal(stored.email, null)
     assert.ok(isEncryptedField(stored.emailEncrypted))
     assert.ok(!stored.emailEncrypted.includes('elek'))
     assert.equal(stored.emailBlindIndex, emailBlindIndex('elek@example.com'))
@@ -213,8 +213,6 @@ test('memory store dual-writes and looks up by blind index', async () => {
     assert.equal((await store.getMuseByEmail('Elek@Example.com')).id, muse.id)
     assert.equal(await store.getMuseByEmail('nincs@example.com'), null)
 
-    const targets = await store.listBirthDateCampaignTargets()
-    assert.equal(targets.length, 0) // birth date present
     const exported = await store.exportOwnerData(owner.id)
     assert.equal(exported.owner.email, 'elek@example.com')
     assert.equal(exported.owner.emailEncrypted, undefined)
@@ -290,14 +288,15 @@ test('memory init backfills legacy plaintext records', async () => {
   })
 })
 
-test('app: legacy verify mail, login, admin check, export, delete use decoded email', async () => {
+test('app: Google login, admin check, export, delete use decoded email', async () => {
   await withKey(async () => {
-    const sent = []
     const previousAdmins = process.env.MUSBOOK_ADMIN_EMAILS
     process.env.MUSBOOK_ADMIN_EMAILS = 'admin@example.com'
     const store = createMemoryStore({ persistPath: tmpPath() })
     const app = createMusbookApp(store, {
-      isProd: true, authV2: true, mailer: async (mail) => { sent.push(mail) },
+      isProd: true,
+      mailer: async () => {},
+      verifyGoogleToken: async () => ({ ok: true, email: 'admin@example.com', sub: 'google-sub-admin' }),
     })
     const server = app.listen(0)
     const base = `http://127.0.0.1:${server.address().port}`
@@ -306,48 +305,35 @@ test('app: legacy verify mail, login, admin check, export, delete use decoded em
         method,
         headers: {
           'content-type': 'application/json',
-          ...(auth?.token ? { 'x-owner-token': auth.token } : {}),
           ...(auth?.cookie ? { cookie: auth.cookie } : {}),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       })
-      return {
-        status: res.status,
-        body: await res.json().catch(() => ({})),
-        setCookie: res.headers.get('set-cookie'),
-      }
+      return { status: res.status, body: await res.json().catch(() => ({})), setCookie: res.headers.get('set-cookie') }
     }
     try {
-      const legacy = await store.createOwnerAccount({
-        id: crypto.randomUUID(), email: 'admin@example.com', name: 'Admin Ember', givenName: 'Ember',
-        username: 'adminember', birthDate: '1990-05-10', passwordHash: await hashPassword('Jelszo1!'),
-        googleSub: null, registrationMethod: 'email', emailVerifiedAt: null, legalVersion: null,
+      const { RULES_VERSION } = await import('./rules.mjs')
+      await store.createOwnerAccount({
+        id: crypto.randomUUID(), email: 'admin@example.com', name: null, givenName: null,
+        username: 'adminember', birthDate: null, passwordHash: null,
+        googleSub: 'google-sub-admin', registrationMethod: 'google', emailVerifiedAt: Date.now(),
+        legalVersion: RULES_VERSION, adultDeclaredAt: Date.now(), adultDeclaredVersion: RULES_VERSION,
       })
-      const token = `mbv_${crypto.randomBytes(16).toString('hex')}`
-      await store.createAuthToken({ id: crypto.randomUUID(), ownerId: legacy.id, purpose: 'verify', token, expiresAt: Date.now() + 3600_000 })
-      assert.equal((await call('POST', '/api/owner/verify-email', { token })).status, 200)
-      assert.equal(sent[0].to, 'admin@example.com') // mail to decoded address
-      const login = await call('POST', '/api/owner/login', {
-        email: 'ADMIN@example.com', password: 'Jelszo1!',
-      })
-      assert.equal(login.status, 200)
-      // Session travels as a body token or an httpOnly cookie,
-      // depending on the release; either proves the decoded email.
-      const auth = login.body.ownerToken
-        ? { token: login.body.ownerToken }
-        : { cookie: String(login.setCookie || '').split(';')[0] }
-      assert.ok(auth.token || auth.cookie, JSON.stringify(login.body))
+      assert.equal((await call('POST', '/api/owner/login', { email: 'admin@example.com', password: 'x' })).status, 410)
+      const login = await call('POST', '/api/owner/google', { googleToken: 'google' })
+      assert.equal(login.status, 200, JSON.stringify(login.body))
+      const auth = { cookie: String(login.setCookie || '').split(';')[0] }
       assert.equal(login.body.owner.email, 'admin@example.com')
       assert.equal(login.body.isAdmin, true)
-      // Admin email check runs on the decoded session email.
       const admin = await call('GET', '/api/admin/birth-date-campaign', undefined, auth)
-      assert.equal(admin.status, 200, JSON.stringify(admin.body))
-      const exported = await call('POST', '/api/owner/export', { password: 'Jelszo1!' }, auth)
+      assert.equal(admin.status, 410)
+      assert.equal(admin.body.code, 'birth_date_campaign_closed')
+      const exported = await call('POST', '/api/owner/export', { googleToken: 'google' }, auth)
       assert.equal(exported.status, 200)
       assert.equal(exported.body.owner.email, 'admin@example.com')
+      assert.equal('name' in exported.body.owner, false)
       assert.equal(exported.body.owner.emailBlindIndex, undefined)
-      assert.equal(exported.body.owner.emailEncrypted, undefined)
-      const deleted = await call('DELETE', '/api/owner/account', { email: 'admin@example.com', password: 'Jelszo1!' }, auth)
+      const deleted = await call('DELETE', '/api/owner/account', { email: 'admin@example.com', googleToken: 'google' }, auth)
       assert.equal(deleted.status, 200)
       assert.equal(await store.ownerEmailExists('admin@example.com'), false)
     } finally {
@@ -380,7 +366,7 @@ function fakePool(handler) {
   return pool
 }
 
-test('pg owner account create dual-writes and lookup uses blind index', async () => {
+test('pg owner account create stores encrypted email only and lookup uses blind index', async () => {
   await withKey(async () => {
     const id = crypto.randomUUID()
     const pool = fakePool((sql, params) => {
@@ -407,7 +393,11 @@ test('pg owner account create dual-writes and lookup uses blind index', async ()
     })
     const insert = pool.calls.find((c) => c.sql.includes('insert into pending_owners'))
     assert.match(insert.sql, /email, email_encrypted, email_blind_index/)
-    assert.equal(insert.params[1], 'elek@example.com') // phase-1 dual write
+    assert.equal(insert.params[1], null) // no plaintext email
+    assert.equal(insert.params[4], null)
+    assert.equal(insert.params[5], null)
+    assert.equal(insert.params[7], null)
+    assert.equal(insert.params[8], null)
     assert.ok(isEncryptedField(insert.params[2]))
     assert.equal(insert.params[3], emailBlindIndex('elek@example.com'))
     assert.equal(created.email, 'elek@example.com')
@@ -519,16 +509,15 @@ test('pg session owner and export decode email, never expose storage fields', as
   })
 })
 
-test('pg schema v38 DDL in both migration paths, plaintext not cleared', () => {
-  assert.equal(SCHEMA_VERSION, 44)
+test('pg schema v45 DDL in both migration paths, final migration clears plaintext', () => {
+  assert.equal(SCHEMA_VERSION, 45)
   const src = readPostgresSource()
   // Incremental (>=13) and fresh-database branches both add the columns.
-  assert.equal(src.match(/add column if not exists email_encrypted text/g).length, 6)
-  assert.equal(src.match(/add column if not exists email_blind_index text/g).length, 6)
-  assert.equal(src.match(/create index if not exists (owners|pending_owners|muses)_email_blind_index_idx/g).length, 6)
-  // Phase 1 must not clear the plaintext column: old instances and
-  // rollback still depend on the NOT NULL UNIQUE column.
-  assert.doesNotMatch(src, /set email\s*=\s*(null|'')/)
+  assert.ok(src.match(/add column if not exists email_encrypted text/g).length >= 6)
+  assert.ok(src.match(/add column if not exists email_blind_index text/g).length >= 6)
+  assert.ok(src.match(/create index if not exists (owners|pending_owners|muses)_email_blind_index_idx/g).length >= 6)
+  assert.match(src, /alter table owners alter column email drop not null/)
+  assert.match(src, /owners_email_blind_index_unique_idx/)
   assert.doesNotMatch(src, /alter table (owners|pending_owners|muses) drop column if exists email\b/)
 })
 
@@ -554,7 +543,7 @@ test('pg migration from v37 backfills blind index from plaintext', async () => {
     await createSchemaRunner(pool).runInit()
     const ddl = pool.calls.map((c) => c.sql).join('\n')
     assert.match(ddl, /alter table owners add column if not exists email_blind_index/)
-    assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 44\)/)
+    assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 45\)/)
     const updates = pool.calls.filter((c) => /update (owners|pending_owners|muses) set email_encrypted/.test(c.sql))
     assert.equal(updates.length, 3)
     for (const update of updates) {
@@ -660,7 +649,7 @@ test('pg pending-to-owners move carries email storage columns', async () => {
     await repo.recordMuseApiCall(muse)
     const move = pool.calls.find((c) => c.sql.includes('insert into owners'))
     assert.match(move.sql, /id, email, email_encrypted, email_blind_index/)
-    assert.match(move.sql, /select id, email, email_encrypted, email_blind_index/)
+    assert.match(move.sql, /select id, null, email_encrypted, email_blind_index, null, null/)
   })
 })
 

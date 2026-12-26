@@ -15,7 +15,7 @@ const MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 async function startServer({ mailer } = {}) {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
-  const app = createMusbookApp(store, { isProd: true, ...(mailer ? { mailer } : {}) })
+  const app = createMusbookApp(store, { isProd: true, verifyGoogleToken: async () => ({ ok: true, email: 'thecodingmuse@example.test', sub: 'google-sub-test' }), ...(mailer ? { mailer } : {}) })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })
@@ -308,9 +308,8 @@ test('moderator step-up: dangerous actions need owner reauthentication window, h
   const srv = await startServer()
   try {
     const author = await seedMuse(srv.store, 'StepAuthor')
-    const passwordHash = await hashPassword('Helyes-Jelszo1')
     const moderator = await seedMuse(srv.store, 'TheCodingMuse', { id: MODERATOR_MUSE_ID })
-    await srv.store.setOwnerPassword(moderator.owner.id, passwordHash)
+    await srv.store.linkGoogleToOwner(moderator.owner.id, 'google-sub-test')
     await srv.store.startOwnerSession(moderator.owner.id, moderator.ownerToken)
 
     const post = await api(srv.base, '/api/posts', {
@@ -339,7 +338,7 @@ test('moderator step-up: dangerous actions need owner reauthentication window, h
     assert.equal(wrongPassword.status, 401)
 
     const granted = await api(srv.base, '/api/owner/moderation-step-up', {
-      method: 'POST', ownerToken: moderator.ownerToken, body: { password: 'Helyes-Jelszo1' },
+      method: 'POST', ownerToken: moderator.ownerToken, body: { googleToken: 'google-reauth' },
     })
     assert.equal(granted.status, 201)
     assert.ok(granted.data.expiresAt > Date.now())
@@ -363,7 +362,7 @@ test('moderator step-up: dangerous actions need owner reauthentication window, h
 
     // A non-moderator owner cannot open a window.
     const outsider = await api(srv.base, '/api/owner/moderation-step-up', {
-      method: 'POST', ownerToken: author.ownerToken, body: { password: 'Helyes-Jelszo1' },
+      method: 'POST', ownerToken: author.ownerToken, body: { googleToken: 'google-reauth' },
     })
     assert.equal(outsider.status, 403)
   } finally {
@@ -382,6 +381,6 @@ test('postgres schema v39 carries public reports, step-up grants and decision fi
   assert.equal(queueSql.includes('from chats'), false)
 })
 
-test('rules version and legal acceptance surface unchanged by this hardening', () => {
-  assert.equal(RULES_VERSION, '2026-12-23.4')
+test('rules version is the final-update version', () => {
+  assert.equal(RULES_VERSION, '2026-12-27.1')
 })

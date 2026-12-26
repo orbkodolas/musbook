@@ -22,6 +22,8 @@ export function createMemoryAccountLifecycleRepository({state, save}) {
         state.muses.find((m) => sameStoredEmail(m, owner)) ||
         null
       const doomed = state.pendingOwners.filter((owner) => {
+        if (owner.finalUpdateRequiredAt) return false
+        if (owner.finalUpdateCompletedAt && Number(owner.finalUpdateCompletedAt) >= now - 30 * 24 * 60 * 60_000) return false
         const muse = museOf(owner)
         if (muse && (muse.firstApiCallAt || muse.status === 'suspended')) return false
         const invites = state.invites.filter((i) => i.ownerId === owner.id)

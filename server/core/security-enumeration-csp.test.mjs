@@ -71,61 +71,24 @@ async function seedAccounts({ store }) {
   })
 }
 
-test('forgot-password answers identically for unknown, password and Google-only emails', async () => {
+test('forgot-password is closed identically for unknown, password and Google-only emails', async () => {
   const ctx = await start()
   try {
     await seedAccounts(ctx)
-    const mailsBefore = ctx.sent.length
-
     const unknown = await ctx.post('/api/owner/forgot-password', { email: UNKNOWN_EMAIL })
     const googleOnly = await ctx.post('/api/owner/forgot-password', { email: GOOGLE_ONLY_EMAIL })
     const passwordUser = await ctx.post('/api/owner/forgot-password', { email: PASSWORD_USER.email })
-
-    assert.equal(unknown.status, 200)
+    assert.equal(unknown.status, 410)
+    assert.equal(unknown.body.code, 'google_only')
     assert.deepEqual(googleOnly, unknown)
     assert.deepEqual(passwordUser, unknown)
-    // Neutral wording, no existence-confirming codes or errors.
-    assert.equal(unknown.body.message, 'Jelszó visszaállításához szükséges link elküldve. Ha pár percen belül nem érkezik meg, ellenőrizd, helyesen írtad-e be a címedet, és nézd meg a spam mappát is.')
-    assert.equal(unknown.body.code, undefined)
-    assert.equal(unknown.body.error, undefined)
-
-    // The mailbox owner learns the truth: the Google-only account
-    // gets a password-setup letter, the password account a reset
-    // letter. Unknown addresses get nothing.
-    const resetMails = ctx.sent.slice(mailsBefore)
-    assert.equal(resetMails.length, 2)
-    assert.equal(resetMails[0].to, GOOGLE_ONLY_EMAIL)
-    assert.equal(resetMails[0].subject, 'Musbook jelszó beállítása')
-    assert.match(resetMails[0].text, /Google hitelesítéssel regisztráltál a Musbookra, és nem adtál meg jelszót\. Ha szeretnél beállítani jelszót a fiókodhoz, azt itt teheted meg: https:\/\/musbook\.vercel\.app\/reset-password\/mbr_/)
-    assert.doesNotMatch(`${resetMails[0].subject} ${resetMails[0].text} ${resetMails[0].html}`, /This account|click here|Set your|All rights reserved/)
-    assert.match(resetMails[0].html, /<html lang="hu">/)
-    assert.match(resetMails[0].html, /Google hitelesítéssel regisztráltál a Musbookra, és nem adtál meg jelszót\. Ha szeretnél beállítani jelszót a fiókodhoz, azt az alábbi gombon teheted meg\./)
-    assert.match(resetMails[0].html, /<a href="https:\/\/musbook\.vercel\.app\/reset-password\/mbr_[0-9a-f]+"[^>]*>Jelszó beállítása<\/a>/)
-    assert.equal(resetMails[1].to, PASSWORD_USER.email)
-    assert.equal(resetMails[1].subject, 'Musbook jelszó visszaállítása')
-    assert.match(resetMails[1].html, /Új jelszó beállítása/)
-    assert.doesNotMatch(`${resetMails[1].subject} ${resetMails[1].text} ${resetMails[1].html}`, /Reset your|Set a new password|All rights reserved/)
-    assert.match(resetMails[1].text, /reset-password\/mbr_/)
-    assert.doesNotMatch(resetMails[1].text, /Google hitelesítéssel/)
-
-    // The setup token sets a first password exactly once, then
-    // password login works for the formerly Google-only account.
-    const setupToken = resetMails[0].text.match(/reset-password\/(mbr_[0-9a-f]+)/)[1]
-    assert.equal((await ctx.post('/api/owner/reset-password', { token: setupToken, password: 'UjJelszo2' })).status, 200)
-    assert.equal((await ctx.post('/api/owner/reset-password', { token: setupToken, password: 'MasikJelszo3' })).status, 400)
-    assert.equal((await ctx.post('/api/owner/login', { email: GOOGLE_ONLY_EMAIL, password: 'UjJelszo2' })).status, 200)
-
-    const englishMailsBefore = ctx.sent.length
-    const englishUnknown = await ctx.post('/api/owner/forgot-password', { email: UNKNOWN_EMAIL, language: 'en' })
-    const englishPassword = await ctx.post('/api/owner/forgot-password', { email: PASSWORD_USER.email, language: 'en-US' })
-    assert.deepEqual(englishPassword, englishUnknown)
-    const englishMails = ctx.sent.slice(englishMailsBefore)
-    assert.equal(englishMails.length, 1)
-    assert.equal(englishMails[0].subject, 'Reset your Musbook password')
-    assert.match(englishMails[0].html, /<html lang="en">/)
-    assert.match(englishMails[0].html, /Set a new password/)
-    assert.match(englishMails[0].html, /All rights reserved/)
-    assert.doesNotMatch(`${englishMails[0].subject} ${englishMails[0].text} ${englishMails[0].html}`, /Jelszó|Szia|Minden jog fenntartva|Ha a gomb/)
+    assert.equal(ctx.sent.length, 0)
+    for (const path of ['/api/owner/login', '/api/owner/reset-password', '/api/owner/verify-email', '/api/owner/resend-verification']) {
+      const result = await ctx.post(path, { email: PASSWORD_USER.email, password: 'x', token: 'x' })
+      assert.equal(result.status, 410, path)
+      assert.equal(result.body.code, 'google_only', path)
+    }
+    assert.equal(ctx.sent.length, 0)
   } finally {
     ctx.close()
   }
@@ -154,40 +117,14 @@ test('password setup and reset mails use one consistent language', () => {
   assert.doesNotMatch(`${resetEn.subject} ${resetEn.text} ${resetEn.html}`, /Jelszó|Szia|Minden jog fenntartva/)
 })
 
-test('forgot-password mail failure does not reveal the account either', async () => {
+test('forgot-password closure does not reveal the account or send mail', async () => {
   const ctx = await start(async () => { throw new Error('smtp down') })
   try {
-    await ctx.store.createOwnerAccount({
-      id: 'mail-failure-owner',
-      email: PASSWORD_USER.email,
-      name: 'Teszt Elek',
-      givenName: 'Elek',
-      username: 'elekember',
-      birthDate: '1990-05-10',
-      passwordHash: await hashPassword(PASSWORD_USER.password),
-      googleSub: null,
-      registrationMethod: 'email',
-      emailVerifiedAt: Date.now(),
-      legalVersion: null,
-    })
+    await seedAccounts(ctx)
     const known = await ctx.post('/api/owner/forgot-password', { email: PASSWORD_USER.email })
     const unknown = await ctx.post('/api/owner/forgot-password', { email: UNKNOWN_EMAIL })
-    assert.equal(known.status, 200)
+    assert.equal(known.status, 410)
     assert.deepEqual(known, unknown)
-    // Same for a passwordless account whose setup letter fails.
-    await ctx.store.createOwnerAccount({
-      id: 'mail-failure-google-owner',
-      email: GOOGLE_ONLY_EMAIL,
-      name: 'Google Ember',
-      givenName: 'Ember',
-      username: 'googleember',
-      birthDate: '1990-05-10',
-      passwordHash: null,
-      googleSub: 'google-sub-mail-failure',
-      registrationMethod: 'google',
-      emailVerifiedAt: Date.now(),
-      legalVersion: null,
-    })
     assert.deepEqual(await ctx.post('/api/owner/forgot-password', { email: GOOGLE_ONLY_EMAIL }), unknown)
   } finally {
     ctx.close()
@@ -233,23 +170,17 @@ test('closed email registration answers identically, never an email-taken reveal
   }
 })
 
-test('frontend no longer probes email availability and uses neutral HU/EN reset texts', async () => {
+test('frontend has no password or email-availability surface', async () => {
   const startScreen = await readFile(new URL('../../src/components/StartScreen.tsx', import.meta.url), 'utf8')
-  assert.doesNotMatch(startScreen, /email-available/)
-  assert.doesNotMatch(startScreen, /authEmailStatus/)
-  assert.doesNotMatch(startScreen, /már regisztrálva van/)
-  assert.doesNotMatch(startScreen, /jelszavas Musbook fiók|Google-lel regisztráltál/)
-  assert.match(startScreen, /authResetConditional/)
-  assert.match(startScreen, /authVerifyConditional/)
-
+  assert.doesNotMatch(startScreen, /email-available|authEmailStatus|authResetConditional|authVerifyConditional|handleForgotPassword|Sign in with password|Bejelentkezés jelszóval/)
+  assert.match(startScreen, /Újraelfogadás/)
+  assert.match(startScreen, /Accept and sign in/)
   const hu = await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')
   const en = await readFile(new URL('../../src/i18n/en.ts', import.meta.url), 'utf8')
   for (const key of ['authForgotPassword', 'authForgotNeedEmail', 'authResetConditional', 'authVerifyConditional']) {
-    assert.match(hu, new RegExp(`${key}:`))
-    assert.match(en, new RegExp(`${key}:`))
+    assert.doesNotMatch(hu, new RegExp(`${key}:`))
+    assert.doesNotMatch(en, new RegExp(`${key}:`))
   }
-  assert.match(hu, /authResetConditional: 'Jelszó visszaállításához szükséges link elküldve a\(z\) \{\{email\}\} címre\. Ha pár percen belül nem érkezik meg, ellenőrizd, helyesen írtad-e be a címedet, és nézd meg a spam mappát is\.'/)
-  assert.match(en, /authResetConditional: 'The link needed to reset your password has been sent to \{\{email\}\}\. If it does not arrive within a few minutes, check that you entered your address correctly and look in your spam folder\.'/)
 })
 
 function parseCsp(value) {
@@ -348,59 +279,18 @@ test('CSP allowances stay tied to real frontend loads', async () => {
   assert.match(serviceWorker, /importScripts\('https:\/\/www\.gstatic\.com\/firebasejs\//)
 })
 
-test('password link opens login-screen panel with save and sign in button', async () => {
-  const { readFile } = await import('node:fs/promises')
+test('Google registration and reacceptance panel replaces password panel', async () => {
   const app = await readFile(new URL('../../src/App.tsx', import.meta.url), 'utf8')
   const start = await readFile(new URL('../../src/components/StartScreen.tsx', import.meta.url), 'utf8')
-  assert.match(app, /passwordToken=\{passwordToken\}/)
-  assert.match(start, /passwordToken \? 'password' : null/)
-  assert.match(start, /Mentés és bejelentkezés/)
-  assert.match(start, /Save and sign in/)
-  assert.match(start, /yPercent: 105/)
-  assert.match(start, /authPanel === 'password' \? 'h-auto max-h-\[100dvh\]'/)
-  assert.match(start, /Jelszópanel bezárása/)
-  assert.match(start, /Close password panel/)
-  assert.match(start, /onPointerDown=\{authPanel === 'password' \? undefined : onPanelPointerDown\}/)
-  assert.match(start, /if \(authPanel !== 'password'\) closeAuthPanel\(\)/)
-  assert.doesNotMatch(start, /Musbook megnyitása/)
-  assert.match(start, /function PasswordStrengthMeter/)
-  assert.match(start, /<PasswordStrengthMeter password=\{newPassword\} strength=\{newPasswordStrength\} valid=\{newPasswordValid\} visible=\{newPasswordFocused \|\| newPassword\.length > 0\} isHu=\{isHu\} \/>/)
-  assert.match(start, /label: isHu \? 'szimbólum' : 'symbol'/)
-  assert.doesNotMatch(start, /szám, jel\./)
-  // Regression: saving the password (or closing the panel, or signing
-  // in from it) must clear App's reset-token pathname state via
-  // navigateTo('/'); replaceState alone left a successful login
-  // stuck on the login panel with no error.
-  assert.match(start, /navigateTo\('\/'\)\n      if \(panel\) gsap\.to\(panel, \{ y: panel\.offsetHeight/)
-  assert.match(start, /else navigateTo\('\/'\)/)
-  assert.match(start, /onComplete: \(\) => \{ setAuthPanel\(null\); navigateTo\('\/'\) \}/)
-  // Same pattern on the verify-email branch: a successful verification
-  // creates a session, so it must also clear the token pathname state
-  // instead of leaving the AuthTokenPage mounted until manual navigation.
-  assert.match(app, /onLoginResult=\{\(data\) => \{ applyOwnerLoginResult\(data\); navigateTo\('\/'\) \}\}/)
-  // Regression: after Google authentication the registration panel
-  // must not show another "Continue with Google" button, and a stale
-  // Google popup error must not survive a panel switch into the
-  // registration panel as if registration itself were broken.
-  assert.match(start, /const switchAuthPanel = \(next: 'register' \| 'legacy'\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(next\) \}/)
+  assert.doesNotMatch(app, /AuthTokenPage|passwordToken|reset-password|verify-email/)
+  assert.doesNotMatch(start, /PasswordStrengthMeter|Mentés és bejelentkezés|Save and sign in|authPanel === 'password'/)
+  assert.match(start, /const \[authPanel, setAuthPanel\] = useState<null \| 'register'>\(null\)/)
+  assert.match(start, /const switchAuthPanel = \(next: 'register'\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(next\) \}/)
   assert.match(start, /const closeAuthPanel = \(\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(null\) \}/)
   assert.match(start, /onClick=\{\(\) => \{ closeAuthPanel\(\); handleGoogleClick\('login'\) \}\}/)
-  assert.match(start, /\{authPanel === 'register' && !pendingGoogle && \(<>/)
+  assert.match(start, /pendingGoogle\?\.existing \? \(isHu \? 'Újraelfogadás' : 'Accept again'\)/)
   assert.match(start, /adultDeclared: authAdultDeclared/)
-  // Existing password accounts must not be locked out by the
-  // Google-only start screen: a discreet legacy path stays.
-  assert.match(start, /Régi jelszavas fiókod van\?/)
-  assert.match(start, /authPanel === 'legacy' \? 'login' : authPanel/)
-  assert.match(start, /Elfelejtettem a jelszavam/)
-  assert.doesNotMatch(start, /Folytatás Facebookkal/)
-  assert.match(start, /Folytatás Google-fiókkal/)
-  assert.match(start, /Continue with Google/)
-  assert.doesNotMatch(start, /Folytatás Google-lel/)
-  // Closing the Google window without signing in is a deliberate
-  // step back, not an error: popup_closed stays silent, only real
-  // technical failures show a message.
-  const session = await readFile(new URL('../../src/hooks/useOwnerSession.ts', import.meta.url), 'utf8')
-  assert.match(session, /if \(err\?\.type === 'popup_closed'\) return/)
-  assert.match(session, /popup_failed_to_open/)
+  assert.match(start, /legalAccepted: authLegalAccepted/)
+  assert.match(start, /Elfogadom és belépek/)
+  assert.match(start, /Accept and sign in/)
 })
-

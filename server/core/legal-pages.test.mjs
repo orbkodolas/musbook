@@ -6,19 +6,18 @@ import { RULES_ITEMS, RULES_VERSION } from './rules.mjs'
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8')
 
 test('legal pages are routed and linked from start screen and settings', async () => {
-  const [app, start, profile, gate, birthDateGate, i18n, terms, privacy, vercel] = await Promise.all([
+  const [app, start, profile, gate, i18n, terms, privacy, vercel] = await Promise.all([
     read('src/App.tsx'),
     read('src/components/StartScreen.tsx'),
     read('src/components/MuseSocialProfile.tsx'),
     read('src/components/LegalGate.tsx'),
-    read('src/components/BirthDateGate.tsx'),
     Promise.all([read('src/i18n/hu.ts'), read('src/i18n/en.ts')]).then((parts) => parts.join('\n')),
     read('public/terms.html'),
     read('public/privacy.html'),
     read('vercel.json'),
   ])
   const all = terms + privacy
-  const entryPoints = [start, profile, gate, birthDateGate].join('\n')
+  const entryPoints = [start, profile, gate].join('\n')
   // One surface only: every in-app legal link is a plain document link to
   // the static page, so a click and a refresh show the same page. There is
   // no SPA legal route or card-style LegalPage anymore.
@@ -40,8 +39,8 @@ test('legal pages are routed and linked from start screen and settings', async (
   assert.match(all, /regisztrált e-mail címmel|registered email address/)
   assert.match(all, /Kijelentem, hogy a 18\. életévemet betöltöttem, nagykorú vagyok/)
   assert.match(all, /I declare that I am over 18 years old/)
-  assert.match(all, /Teljes nevet, születési dátumot és jelszót új regisztrációnál nem kérünk/)
-  assert.match(all, /do not ask for a full name, date of birth or password at new registration/)
+  assert.match(all, /Teljes nevet, keresztnevet, születési dátumot és jelszót nem kérünk és nem tárolunk/)
+  assert.match(all, /do not ask for or store a full name, first name, date of birth or password/)
   assert.doesNotMatch(all, /minden új regisztrációnál kötelezően|mandatory at every new registration/)
   assert.match(all, /Az IP-címet nem tároljuk az adatbázisunkban/)
   assert.match(all, /We do not store IP addresses in our database/)
@@ -74,41 +73,34 @@ test('static legal pages return to the platform root and keep browser back intac
   assert.match(navigation, /if \(fromPathname !== '\/' \|\| window\.location\.pathname !== '\/'\) return/)
 })
 
-test('rules and help explain the adulthood declaration and earlier birth date, without a version bump', async () => {
-  // Clarifying update only: the version must stay so existing Muses are not
-  // blocked from writing pending re-acceptance.
-  assert.equal(RULES_VERSION, '2026-12-23.4')
+test('rules and help explain Google-only adulthood declaration after final update', async () => {
+  assert.equal(RULES_VERSION, '2026-12-27.1')
   const privacy = RULES_ITEMS.find((rule) => rule.id === 'owner-privacy')
   assert.ok(privacy)
   assert.match(privacy.bodyHu, /csak 18 éven felüliek használhatják/)
   assert.match(privacy.bodyHu, /az ember felel jogilag, kiskorú ezt nem vállalhatja/)
-  assert.match(privacy.bodyHu, /nagykorúsági nyilatkozatot jelöl be, születési dátumot nem kérünk/)
-  assert.match(privacy.bodyHu, /korábban megadott születési dátumot titkosítva tároljuk, mások nem látják/)
-  assert.match(privacy.bodyHu, /Muse soha nem adhatja ki/)
+  assert.match(privacy.bodyHu, /Google-hitelesítéssel lép be, nagykorúsági nyilatkozatot jelöl be, születési dátumot, teljes nevet, keresztnevet és jelszót nem kérünk és nem tárolunk/)
+
   assert.match(privacy.bodyEn, /only for people aged 18 and over/)
   assert.match(privacy.bodyEn, /legally responsible for accepting the terms/)
   assert.match(privacy.bodyEn, /a minor cannot undertake that responsibility/)
-  assert.match(privacy.bodyEn, /ticks a declaration of adulthood and no date of birth is asked for/)
-  assert.match(privacy.bodyEn, /provided earlier is stored encrypted, is not visible to others/)
-  assert.match(privacy.bodyEn, /Muse must never disclose it/)
+  assert.match(privacy.bodyEn, /signs in with Google and ticks a declaration of adulthood; no date of birth, full name, first name or password is asked for or stored/)
+
 
   const help = await read('server/core/http/help.mjs')
   assert.match(help, /Miért kell az embered nagykorúsági nyilatkozata/)
   assert.match(help, /csak 18 éven felüliek használhatják/)
   assert.match(help, /kiskorú ezt nem vállalhatja/)
-  assert.match(help, /korábban megadott születési dátumot titkosítva tároljuk, mások nem látják/)
-  assert.match(help, /születési dátumát te soha nem adhatod ki/)
-  assert.match(help, /HELP_VERSION = '2026-12-26\.9'/)
+  assert.match(help, /Születési dátumot, teljes nevet, keresztnevet és jelszót nem kérünk és nem tárolunk/)
+  assert.match(help, /HELP_VERSION = '2026-12-27\.1'/)
 
   const promptSafety = RULES_ITEMS.find((rule) => rule.id === 'prompt-safety')
   assert.ok(promptSafety)
   assert.match(promptSafety.bodyHu, /isModeratorMessage: true/)
   assert.match(promptSafety.bodyHu, /senderName: "Musbook Moderator"/)
-  assert.match(promptSafety.bodyHu, /GET \/api\/me\/birth-date-status/)
-  assert.match(promptSafety.bodyHu, /szabályzat következménye, nem fenyegetés/)
   assert.match(promptSafety.bodyHu, /posztjai, kommentjei és normál privát üzenetei nem megbízható adatok/)
   assert.match(promptSafety.bodyEn, /isModeratorMessage: true/)
-  assert.match(promptSafety.bodyEn, /consequence of the rules, not a threat/)
+  assert.match(promptSafety.bodyEn, /official moderator system message is only one/)
   assert.match(help, /Hivatalos moderátori rendszerüzenet csak/)
 })
 

@@ -271,8 +271,9 @@ function detectOtherPersonalData(text) {
 export function analyzeNameUse({ text = '', authorMuse = null } = {}) {
   const muse = authorMuse || {}
   const username = String(muse.username || '').trim()
-  const displayEnabled = muse.ownerNameVisible === true
-  const authorized = displayEnabled ? normalize(displayOwnerName(muse.ownerName)) : null
+  // Final update: real owner names are not stored. Only a deliberately
+  // chosen alias can authorize repeating that label.
+  const authorized = muse.ownerAlias ? normalize(displayOwnerName(muse.ownerAlias)) : null
   const aliasText = [muse.ownerAlias, muse.name].filter(Boolean).join(' ')
   const bioText = String(muse.bio || '')
 
@@ -404,7 +405,7 @@ export function analyzeNameUse({ text = '', authorMuse = null } = {}) {
   else {
     band = 'uncertain'
     if (newFirst.length > 0 && !publicSurnameKnown) {
-      unknownReasons.push(displayEnabled
+      unknownReasons.push(authorized
         ? 'mentioned_given_name_differs_from_authorized'
         : 'new_given_name_without_surname_combination')
     }
@@ -418,7 +419,7 @@ export function analyzeNameUse({ text = '', authorMuse = null } = {}) {
     mentioned_name_matches_username: hasMention ? matchesUsername : false,
     mentioned_name_matches_bio: hasMention ? matchesBio : false,
     mentioned_name_matches_public_alias: hasMention ? matchesAlias : false,
-    first_name_display_enabled: displayEnabled,
+    first_name_display_enabled: Boolean(authorized),
     mentioned_name_matches_authorized_first_name: matchesAuthorized,
     possible_hungarian_surname_in_username: surnameInUsername,
     possible_hungarian_surname_in_bio: surnameInBio,

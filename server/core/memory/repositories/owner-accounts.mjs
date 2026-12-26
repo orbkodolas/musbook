@@ -28,14 +28,13 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
       state.pendingOwners = state.pendingOwners || []
       const owner = {
         id,
-        // Phase-1 dual write: plaintext + emailEncrypted +
-        // emailBlindIndex, exactly like the Postgres columns.
+        // Encrypted email + blind index only; no plaintext email.
         ...applyEmailStorage({}, email),
-        name,
-        givenName: givenName || null,
+        name: null,
+        givenName: null,
         username: username || null,
-        birthDate: birthDate || null,
-        passwordHash: passwordHash || null,
+        birthDate: null,
+        passwordHash: null,
         googleSub: googleSub || null,
         registrationMethod,
         emailVerifiedAt: emailVerifiedAt || null,
@@ -43,6 +42,8 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
         adultDeclaredAt: adultDeclaredAt || null,
         adultDeclaredVersion: adultDeclaredVersion || null,
         legalAcceptedAt: legalVersion ? Date.now() : null,
+        finalUpdateRequiredAt: null,
+        finalUpdateCompletedAt: legalVersion ? Date.now() : null,
         autoStoryApproved: false,
         uncheckedLinkTitles: false,
         sessionTokenHash: null,
@@ -79,13 +80,48 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
       return true
     },
 
-    async fillMissingOwnerProfile(ownerId, { birthDate, username } = {}) {
+    async fillMissingOwnerProfile(ownerId, { username } = {}) {
       const owner = all().find((o) => o.id === ownerId)
       if (!owner) return false
-      if (!owner.birthDate && birthDate) owner.birthDate = birthDate
       if (!owner.username && username) owner.username = username
       save()
       return true
+    },
+
+    async completeFinalUpdateReacceptance(ownerId, { googleSub, username = null, legalVersion }) {
+      const owner = all().find((o) => o.id === ownerId)
+      if (!owner || (owner.googleSub && owner.googleSub !== googleSub)) return null
+      const now = Date.now()
+      owner.name = null
+      owner.givenName = null
+      owner.birthDate = null
+      owner.passwordHash = null
+      owner.googleSub = googleSub
+      owner.username = username || null
+      owner.emailVerifiedAt = owner.emailVerifiedAt || now
+      owner.adultDeclaredAt = now
+      owner.adultDeclaredVersion = legalVersion
+      owner.legalVersion = legalVersion
+      owner.legalAcceptedAt = now
+      owner.finalUpdateRequiredAt = null
+      owner.finalUpdateCompletedAt = now
+      owner.autoStoryApproved = false
+      owner.autoStoryVersion = null
+      owner.autoStoryAcceptedAt = null
+      owner.uncheckedLinkTitles = false
+      owner.uncheckedLinkTitlesVersion = null
+      owner.uncheckedLinkTitlesAcceptedAt = null
+      state.ownerAuthTokens = (state.ownerAuthTokens || []).filter((t) => t.ownerId !== ownerId)
+      save()
+      return view(owner)
+    },
+
+    async setOwnerUsername(ownerId, username) {
+      const owner = all().find((o) => o.id === ownerId)
+      if (!owner) return null
+      owner.username = username || null
+      save()
+      return view(owner)
     },
 
 

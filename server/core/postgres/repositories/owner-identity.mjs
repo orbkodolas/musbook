@@ -32,11 +32,11 @@ export function createOwnerIdentityRepository({pool}) {
         const activity = pending ? ', registration_activity_at = now()' : ''
         const { rows } = await pool.query(
           `update ${table} set
-             name = coalesce(nullif($2, ''), name),
-             given_name = coalesce(nullif($3, ''), given_name),
+             name = null,
+             given_name = null,
              session_token = $4, session_expires_at = $5,
              google_sub = coalesce(google_sub, $6::text),
-             email = case when $6::text is not null and google_sub = $6::text then $1 else email end,
+             email = null,
              email_encrypted = case when $6::text is not null and google_sub = $6::text then $9 else coalesce(email_encrypted, $9) end,
              email_blind_index = case when $6::text is not null and google_sub = $6::text then $8 else coalesce(email_blind_index, $8) end${activity}
            where ($6::text is not null and (google_sub = $6::text or google_sub = $7::text))
@@ -63,10 +63,10 @@ export function createOwnerIdentityRepository({pool}) {
       const table = completed ? 'owners' : 'pending_owners'
       const { rows } = await pool.query(
         `insert into ${table} (id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         on conflict (email) do update set
-           name = coalesce(nullif(excluded.name, ''), ${table}.name),
-           given_name = coalesce(nullif(excluded.given_name, ''), ${table}.given_name),
+         values ($1, null, $3, $4, null, null, $7, $8, $9)
+         on conflict (id) do update set
+           name = null,
+           given_name = null,
            session_token = excluded.session_token,
            session_expires_at = excluded.session_expires_at,
            google_sub = coalesce(${table}.google_sub, excluded.google_sub),
@@ -144,11 +144,11 @@ export function createOwnerIdentityRepository({pool}) {
               `insert into owners (
                  id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub, created_at,
                  legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
-                 password_hash, username, birth_date, email_verified_at, registration_method, adult_declared_at, adult_declared_version
+                 password_hash, username, birth_date, email_verified_at, registration_method, adult_declared_at, adult_declared_version, final_update_required_at, final_update_completed_at
                )
-               select id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub, created_at,
+               select id, null, email_encrypted, email_blind_index, null, null, session_token, session_expires_at, google_sub, created_at,
                       legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
-                      password_hash, username, birth_date, email_verified_at, registration_method, adult_declared_at, adult_declared_version
+                      null, username, null, email_verified_at, registration_method, adult_declared_at, adult_declared_version, final_update_required_at, final_update_completed_at
                from pending_owners where id = $1
                on conflict (id) do update set
                  email_encrypted = coalesce(owners.email_encrypted, excluded.email_encrypted),

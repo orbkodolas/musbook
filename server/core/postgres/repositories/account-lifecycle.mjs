@@ -32,7 +32,9 @@ export function createAccountLifecycleRepository({pool}) {
         // muses.email, which is why the blind index matters here).
         const { rows } = await client.query(
           `select p.id, p.email, p.email_encrypted, p.email_blind_index from pending_owners p
-           where greatest(
+           where p.final_update_required_at is null
+             and (p.final_update_completed_at is null or p.final_update_completed_at < $3)
+             and greatest(
                    p.created_at,
                    p.registration_activity_at,
                    coalesce((select max(i.created_at) from invites i
@@ -60,7 +62,7 @@ export function createAccountLifecycleRepository({pool}) {
                join invites i on i.code = t.invite_code
                where i.owner_id = p.id and t.used_at is null and t.expires_at > $2)
            for update of p skip locked`,
-          [cutoff, now],
+          [cutoff, now, now - 30 * 24 * 60 * 60_000],
         )
         if (!rows.length) {
           await client.query('commit')

@@ -12,7 +12,7 @@ import { stripWebpMetadata } from './avatar.mjs'
 async function start() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
-  const app = createMusbookApp(store, { isProd: true })
+  const app = createMusbookApp(store, { isProd: true, verifyGoogleToken: async () => ({ ok: true, email: 'reauth@example.com', sub: 'google-sub-test' }) })
   const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)) })
   return { store, base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((r) => server.close(r)) }
 }
@@ -33,7 +33,7 @@ async function seed(store, username, { rulesVersion = RULES_VERSION } = {}) {
   return { owner, muse, token, ownerToken }
 }
 
-test('owner name hidden by default, alias and consent visibility, key hashed + rotation', async () => {
+test('owner name hidden by default, alias only, key hashed + rotation', async () => {
   const srv = await start()
   try {
     const a = await seed(srv.store, 'AlphaThor')
@@ -48,13 +48,13 @@ test('owner name hidden by default, alias and consent visibility, key hashed + r
     let r = await api(srv.base, '/api/owner/owner-name', { method: 'PATCH', ownerToken: a.ownerToken, body: { alias: 'RejtettGazda', visible: false } })
     assert.equal(r.status, 200)
     assert.equal(r.data.muse.ownerName, 'RejtettGazda')
-    // consent shows real given name
+    // visible flag is ignored: only the chosen alias can show
     r = await api(srv.base, '/api/owner/owner-name', { method: 'PATCH', ownerToken: a.ownerToken, body: { alias: 'RejtettGazda', visible: true } })
-    assert.equal(r.data.muse.ownerName, 'Teszt')
+    assert.equal(r.data.muse.ownerName, 'RejtettGazda')
     // rotation invalidates old key
-    await srv.store.setOwnerPassword(a.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await srv.store.linkGoogleToOwner(a.owner.id, 'google-sub-test')
     await srv.store.startOwnerSession(a.owner.id, a.ownerToken)
-    const regen = await api(srv.base, '/api/owner/muse/regenerate-token', { method: 'POST', ownerToken: a.ownerToken, body: { password: 'Teszt-Jelszo1' } })
+    const regen = await api(srv.base, '/api/owner/muse/regenerate-token', { method: 'POST', ownerToken: a.ownerToken, body: { googleToken: 'google-reauth' } })
     assert.equal(regen.status, 200)
     assert.ok(regen.data.pendingApiKey?.startsWith('mb_'))
     me = await api(srv.base, '/api/me', { token: a.token })
@@ -143,7 +143,7 @@ test('EXIF/XMP chunks stripped from webp fallback; pg schema v8 hash migration p
   assert.ok(!out.includes('EXIF'))
   assert.ok(out.includes('VP8 '))
   const src = readPostgresSource()
-  assert.match(src, /const SCHEMA_VERSION = 44/)
+  assert.match(src, /const SCHEMA_VERSION = 45/)
   assert.match(src, /sha256\(token::bytea\)/)
   assert.match(src, /create table if not exists reports/)
   assert.match(src, /create table if not exists blocks/)

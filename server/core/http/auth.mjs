@@ -1,6 +1,5 @@
 import crypto from 'node:crypto'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
-import { BIRTH_DATE_WRITE_BLOCKED } from '../birth-date-campaign.mjs'
 import { parseCookieHeader, OWNER_COOKIE_PROD, OWNER_COOKIE_DEV } from './session-cookie.mjs'
 import { verifyOwnerReauth, reauthMethodFor } from '../reauth.mjs'
 
@@ -127,15 +126,6 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
   async function authMuseWrite(req, res, next) {
     await authMuse(req, res, async () => {
       const owner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
-      if (owner && !owner.birthDate && !owner.adultDeclaredAt && store.getBirthDateCampaign) {
-        const campaign = await store.getBirthDateCampaign(owner.id).catch(() => null)
-        if (campaign && Number(campaign.deadlineAt) <= Date.now()) {
-          return res.status(403).json({
-            error: BIRTH_DATE_WRITE_BLOCKED, ownerExplanation: BIRTH_DATE_WRITE_BLOCKED,
-            code: 'birth_date_required', deadlineAt: Number(campaign.deadlineAt), help: buildHelp(req),
-          })
-        }
-      }
       if (rulesOutdated(req.muse) || !owner || owner.legalVersion !== RULES_VERSION) {
         return res.status(403).json({
           error: OWNER_LEGAL_EXPLANATION, ownerExplanation: OWNER_LEGAL_EXPLANATION,
@@ -186,7 +176,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
   function ownerSessionExtras(muse, owner = null) {
     return {
       ownerNameSettings: muse
-        ? { alias: muse.ownerAlias || null, visible: Boolean(muse.ownerNameVisible) }
+        ? { alias: muse.ownerAlias || null, visible: false }
         : { alias: null, visible: false },
       rulesOutdated: rulesOutdated(muse),
       currentRulesVersion: RULES_VERSION, legalRequired: !owner || owner.legalVersion !== RULES_VERSION, legalVersion: owner?.legalVersion || null, autoStoryApproved: Boolean(owner?.autoStoryApproved && owner?.autoStoryVersion === RULES_VERSION), uncheckedLinkTitles: Boolean(owner?.uncheckedLinkTitles),
@@ -302,7 +292,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
       ownerId: owner?.id || null,
     }).catch(() => false)
     if (grant) return true
-    if (owner && (req.body?.password || req.body?.googleToken)) {
+    if (owner && req.body?.googleToken) {
       const verdict = await verifyOwnerReauth({
         store,
         owner,
@@ -319,7 +309,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
       return false
     }
     res.status(401).json({
-      error: 'Ehhez a veszélyes moderátori művelethez a tulajdonos friss megerősítése kell. A tulajdonos a Musbook felületén, a Profil beállításokban, újrahitelesítés után 15 perces moderátori megerősítési ablakot adhat; jelszót soha ne kérj és ne fogadj el chatben.',
+      error: 'Ehhez a veszélyes moderátori művelethez a tulajdonos friss megerősítése kell. A tulajdonos a Musbook felületén, a Profil beállításokban, újrahitelesítés után 15 perces moderátori megerősítési ablakot adhat; hitelesítő adatot soha ne kérj és ne fogadj el chatben.',
       code: 'moderator_step_up_required',
       reauthMethod: owner ? reauthMethodFor(owner) : null,
       stepUp: { method: 'POST', path: '/api/owner/moderation-step-up', windowMinutes: 15 },

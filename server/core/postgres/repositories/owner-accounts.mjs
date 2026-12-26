@@ -1,6 +1,6 @@
 import { randomUUID as cryptoRandomUuid } from 'node:crypto'
 import { hashApiToken, LIMITS } from '../../security.mjs'
-import { encryptField, encryptFieldDeterministic, decryptField, decodeStoredEmail, emailBlindIndex, encryptEmail, normalizeEmail } from '../../field-crypto.mjs'
+import { encryptField, encryptFieldDeterministic, decryptField, decodeStoredEmail, emailBlindIndex, encryptEmail, normalizeEmail, canonicalEmailIdentity } from '../../field-crypto.mjs'
 
 function decryptOwner(row) {
   if (!row) return row
@@ -19,7 +19,7 @@ function decryptOwner(row) {
 const COLS = `id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub",
   username, birth_date as "birthDate", email_verified_at as "emailVerifiedAt",
   registration_method as "registrationMethod", password_hash as "passwordHash",
-  legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
+  legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion", final_update_required_at as "finalUpdateRequiredAt", final_update_completed_at as "finalUpdateCompletedAt",
   auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
   auto_story_accepted_at as "autoStoryAcceptedAt",
   extract(epoch from created_at)*1000 as "createdAt"`
@@ -42,7 +42,35 @@ export function createOwnerAccountsRepository({ pool }) {
       if (!norm) return null
       // Blind index first; plaintext fallback covers rows an old
       // instance inserted during the phase-1 rollout.
-      return findOwner('(email_blind_index = $1 or lower(email) = $2)', [emailBlindIndex(norm), norm])
+      const exact = await findOwner('(email_blind_index = $1 or lower(email) = $2)', [emailBlindIndex(norm), norm])
+      if (exact) return exact
+      // Gmail fallback: a dotted/+tag/googlemail registration has a
+      // different blind index from the undotted Google sign-in form,
+      // although both are the same Google account. Scan only the
+      // encrypted address columns (small account table), decode
+      // server-side and accept exactly one canonical match. More than
+      // one match is ambiguous and must stop, never guess.
+      const canonical = canonicalEmailIdentity(norm)
+      if (canonical === norm && !/@(gmail|googlemail)\.com$/.test(norm)) return null
+      const matches = []
+      for (const [table, pending] of [['owners', false], ['pending_owners', true]]) {
+        const { rows } = await pool.query(
+          `select id, email, email_encrypted as "emailEncrypted" from ${table}`,
+        )
+        for (const row of rows) {
+          if (canonicalEmailIdentity(decodeStoredEmail(row.email, row.emailEncrypted)) === canonical) {
+            matches.push({ table, pending, id: row.id })
+          }
+        }
+      }
+      if (matches.length === 0) return null
+      if (matches.length > 1) throw new Error('gmail_identity_ambiguous')
+      const match = matches[0]
+      const { rows } = await pool.query(
+        `select ${COLS}, ${match.pending} as "registrationPending" from ${match.table} where id = $1 limit 1`,
+        [match.id],
+      )
+      return rows[0] ? { ...decryptOwner(rows[0]), table: match.table } : null
     },
 
     async getOwnerAccountByGoogleSub(googleSub) {
@@ -67,13 +95,12 @@ export function createOwnerAccountsRepository({ pool }) {
       const { rows } = await pool.query(
         `insert into pending_owners
            (id, email, email_encrypted, email_blind_index, name, given_name, username, birth_date, password_hash, google_sub,
-            registration_method, email_verified_at, legal_version, legal_accepted_at, adult_declared_at, adult_declared_version)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+            registration_method, email_verified_at, legal_version, legal_accepted_at, adult_declared_at, adult_declared_version, final_update_completed_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$14)
          returning ${COLS}, true as "registrationPending"`,
-        // Plaintext email stays dual-written in phase 1 (rollback /
-        // old instances); phase 2 clears it. See field-crypto.mjs.
-        [id, normalizeEmail(email), encryptEmail(email), emailBlindIndex(email), encryptField(name), encryptField(givenName || null), username || null, encryptField(birthDate || null),
-          passwordHash || null, googleSub ? encryptFieldDeterministic(googleSub) : null, registrationMethod, emailVerifiedAt || null,
+        // Final update: encrypted email + blind index only.
+        [id, null, encryptEmail(email), emailBlindIndex(email), null, null, username || null, null,
+          null, googleSub ? encryptFieldDeterministic(googleSub) : null, registrationMethod, emailVerifiedAt || null,
           legalVersion || null, legalVersion ? Date.now() : null, adultDeclaredAt || null, adultDeclaredVersion || null],
       )
       return { ...decryptOwner(rows[0]), table: 'pending_owners' }
@@ -108,6 +135,7 @@ export function createOwnerAccountsRepository({ pool }) {
           [ownerId, encryptedSub, Date.now(), googleSub],
         )
         if (rows[0]) {
+          if (pending) await pool.query('update pending_owners set registration_activity_at=$2 where id=$1', [ownerId, new Date(now)]).catch(() => {})
           await pool.query('delete from owner_auth_tokens where owner_id=$1', [ownerId]).catch(() => {})
           return true
         }
@@ -115,20 +143,54 @@ export function createOwnerAccountsRepository({ pool }) {
       return false
     },
 
-    // Fill profile fields that are still missing (e.g. birth date on an
-    // account created before it was required) without overwriting.
-    async fillMissingOwnerProfile(ownerId, { birthDate, username } = {}) {
+    async fillMissingOwnerProfile(ownerId, { username } = {}) {
       for (const table of ['owners', 'pending_owners']) {
         const { rows } = await pool.query(
-          `update ${table} set
-             birth_date = coalesce(birth_date, $2),
-             username = coalesce(username, $3)
-           where id=$1 returning id`,
-          [ownerId, encryptField(birthDate || null), username || null],
+          `update ${table} set username = coalesce(username, $2) where id=$1 returning id`,
+          [ownerId, username || null],
         )
         if (rows[0]) return true
       }
       return false
+    },
+
+    async completeFinalUpdateReacceptance(ownerId, { googleSub, username = null, legalVersion }) {
+      const now = Date.now()
+      for (const [table, pending] of [['owners', false], ['pending_owners', true]]) {
+        const { rows } = await pool.query(
+          `update ${table} set
+             email = null, name = null, given_name = null, birth_date = null,
+             password_hash = null, google_sub = $2,
+             username = $3,
+             email_verified_at = coalesce(email_verified_at, $4),
+             adult_declared_at = $4, adult_declared_version = $5,
+             legal_version = $5, legal_accepted_at = $4,
+             final_update_required_at = null, final_update_completed_at = $4,
+             auto_story_approved = false, auto_story_version = null, auto_story_accepted_at = null,
+             unchecked_link_titles = false, unchecked_link_titles_version = null,
+             unchecked_link_titles_accepted_at = null
+           where id = $1 and (google_sub is null or google_sub = $2 or google_sub = $6)
+           returning ${COLS}, ${pending} as "registrationPending"`,
+          [ownerId, encryptFieldDeterministic(googleSub), username || null, now, legalVersion, googleSub],
+        )
+        if (rows[0]) {
+          if (pending) await pool.query('update pending_owners set registration_activity_at=$2 where id=$1', [ownerId, new Date(now)]).catch(() => {})
+          await pool.query('delete from owner_auth_tokens where owner_id=$1', [ownerId]).catch(() => {})
+          return { ...decryptOwner(rows[0]), table }
+        }
+      }
+      return null
+    },
+
+    async setOwnerUsername(ownerId, username) {
+      for (const [table, pending] of [['owners', false], ['pending_owners', true]]) {
+        const { rows } = await pool.query(
+          `update ${table} set username=$2 where id=$1 returning ${COLS}, ${pending} as "registrationPending"`,
+          [ownerId, username || null],
+        )
+        if (rows[0]) return { ...decryptOwner(rows[0]), table }
+      }
+      return null
     },
 
 

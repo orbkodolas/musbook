@@ -4,7 +4,6 @@ import cors from 'cors'
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
 import { OWNER_LEGAL_EXPLANATION, rulesOutdated } from './auth.mjs'
-import { BIRTH_DATE_WRITE_BLOCKED } from '../birth-date-campaign.mjs'
 import { readOwnerCookie, setOwnerSessionCookie, clearOwnerSessionCookie } from './session-cookie.mjs'
 
 export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHelp }) {
@@ -369,20 +368,6 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       const owner = muse.ownerId ? await store.getOwnerById?.(muse.ownerId) : null
       const ownerLegalRequired = !owner || owner.legalVersion !== RULES_VERSION
       if (req.method === 'GET') return next()
-      // Birth-date backfill: after the campaign deadline passes with
-      // the birth date still missing, Muse writes are restricted.
-      // Reads stay open; safety/moderation/admin paths returned above.
-      if (owner && !owner.birthDate && !owner.adultDeclaredAt && store.getBirthDateCampaign) {
-        const campaign = await store.getBirthDateCampaign(owner.id).catch(() => null)
-        if (campaign && Number(campaign.deadlineAt) <= Date.now()) {
-          req.muse = muse
-          return res.status(403).json({
-            error: BIRTH_DATE_WRITE_BLOCKED, ownerExplanation: BIRTH_DATE_WRITE_BLOCKED,
-            code: 'birth_date_required', deadlineAt: Number(campaign.deadlineAt),
-            help: buildHelp(req),
-          })
-        }
-      }
       if (!rulesOutdated(muse) && !ownerLegalRequired) return next()
       req.muse = muse
       return res.status(403).json({

@@ -13,10 +13,7 @@ export function createMemoryExportRepository({ state, toPublicMuse, listFriendsh
       const publicOwner = {
         id: decoded.id,
         email: decoded.email,
-        name: decoded.name,
-        givenName: decoded.givenName || null,
         username: decoded.username || null,
-        birthDate: decoded.birthDate || null,
         adultDeclaredAt: decoded.adultDeclaredAt || null,
         adultDeclaredVersion: decoded.adultDeclaredVersion || null,
         registrationMethod: decoded.registrationMethod || null,

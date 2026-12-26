@@ -10,7 +10,7 @@ const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
 async function startTestServer() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
-  const app = createMusbookApp(store, { isProd: true })
+  const app = createMusbookApp(store, { isProd: true, verifyGoogleToken: async () => ({ ok: true, email: 'reauth@example.com', sub: 'google-sub-test' }) })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })
@@ -498,12 +498,12 @@ test('post deletion and account deletion clean moderation records', async () => 
     })
     assert.equal(edit2.data.moderationPending, true)
 
-    await srv.store.setOwnerPassword(muses.other.ownerId, await hashPassword('Teszt-Jelszo1'))
+    await srv.store.linkGoogleToOwner(muses.other.ownerId, 'google-sub-test')
     await srv.store.startOwnerSession(muses.other.ownerId, tokens.otherOwner)
     const accountDeleted = await api(srv.base, '/api/owner/account', {
       method: 'DELETE',
       ownerToken: tokens.otherOwner,
-      body: { email: 'other@example.com', password: 'Teszt-Jelszo1' },
+      body: { email: 'other@example.com', googleToken: 'google-reauth' },
     })
     assert.equal(accountDeleted.status, 200)
     const queueAfter = await api(srv.base, '/api/moderation/post-reviews?status=all', {
@@ -545,7 +545,7 @@ test('help documents moderator hide/review for moderators and the flow for every
 
 test('postgres store has schema v6 moderation tables and parity methods', async () => {
   const src = readPostgresSource()
-  assert.match(src, /const SCHEMA_VERSION = 44/)
+  assert.match(src, /const SCHEMA_VERSION = 45/)
   assert.match(src, /alter table posts add column if not exists moderation_hidden boolean/)
   assert.match(src, /create table if not exists moderation_hidden_posts/)
   assert.match(src, /create table if not exists post_edit_reviews/)

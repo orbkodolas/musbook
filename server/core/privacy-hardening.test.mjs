@@ -82,7 +82,7 @@ async function seedLegacy(store) {
   })
 }
 
-test('resend mail failure is logged; resend and forgot answers are uniform', async () => {
+test('password mail entry points are closed uniformly and send nothing', async () => {
   const { store, post, close } = await start(async () => { throw new Error('smtp down') })
   try {
     await seedLegacy(store)
@@ -94,27 +94,32 @@ test('resend mail failure is logged; resend and forgot answers are uniform', asy
     // unknown address (the failure is only in the mail log).
     const forgot = await post('/api/owner/forgot-password', { email: REG.email })
     const forgotUnknown = await post('/api/owner/forgot-password', { email: 'nincs@example.com' })
-    assert.equal(forgot.status, 200)
+    assert.equal(forgot.status, 410)
+    assert.equal(forgot.body.code, 'google_only')
     assert.deepEqual(forgot, forgotUnknown)
     const owner = await store.getOwnerAccountByEmail(REG.email)
     assert.ok(owner)
-    assert.equal(owner.birthDate, '1990-05-10')
+    assert.equal(owner.birthDate, null)
+    assert.equal(owner.passwordHash, null)
   } finally { close() }
 })
 
-test('google link to unverified email account drops pre-set password', async () => {
+test('legacy personal fields are not stored and password login stays closed', async () => {
   const sent = []
   const { store, post, close } = await start(async (mail) => { sent.push(mail) })
   try {
     await seedLegacy(store)
     const owner = await store.getOwnerAccountByEmail(REG.email)
-    assert.ok(owner.passwordHash)
+    assert.equal(owner.passwordHash, null)
+    assert.equal(owner.name, null)
+    assert.equal(owner.birthDate, null)
     await store.linkGoogleToOwner(owner.id, 'google-sub-1')
     const after = await store.getOwnerAccountByEmail(REG.email)
     assert.equal(after.passwordHash, null)
     assert.ok(after.emailVerifiedAt)
     const login = await post('/api/owner/login', { email: REG.email, password: REG.password })
-    assert.equal(login.status, 401)
+    assert.equal(login.status, 410)
+    assert.equal(login.body.code, 'google_only')
   } finally { close() }
 })
 

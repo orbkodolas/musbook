@@ -1,5 +1,5 @@
 import { isFirebasePushConfigured } from '../../firebase-push.mjs'
-import { BIRTH_DATE_NOTIFICATION_ACTION, ensureBirthDateSystemNotification, isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, sortNotificationsUnreadFirst, visibleSystemNotifications } from '../../notifications.mjs'
+import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, sortNotificationsUnreadFirst, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
 
 export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, authModeratorDangerous, isModeratorMuse, moderateCommentWithAi }) {
@@ -98,9 +98,6 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
   }
 
   app.get('/api/owner/notifications', authOwner, async (req, res) => {
-    if ('birthDate' in req.owner && !req.owner.birthDate && !req.owner.adultDeclaredAt) {
-      await ensureBirthDateSystemNotification(store, req.owner).catch(() => null)
-    }
     const muse = await ownerMuse(req.owner)
     const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)))
     const offset = Math.min(1000, Math.max(0, Math.floor(Number(req.query.offset) || 0)))
@@ -198,8 +195,7 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
 
   // Mark every currently markable notification in one lane read.
   // Open decisions are not silently cleared: a pending friend request
-  // in Community and an undecided action (including the birth-date
-  // reminder) in Musbook stay unread until their own flow resolves.
+  // in Community and an undecided action (including action reminders) in Musbook stay unread until their own flow resolves.
   app.post('/api/owner/notifications/read-all', authOwner, async (req, res) => {
     const panel = req.body?.panel
     if (panel !== 'community' && panel !== 'musbook') {
@@ -260,11 +256,6 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     }
     const existing = (store.listSystemNotifications ? await store.listSystemNotifications(req.owner.id) : [])
       .find((entry) => entry.id === req.params.id)
-    if (existing?.actionType === BIRTH_DATE_NOTIFICATION_ACTION && !existing.decision) {
-      // This reminder is resolved only by providing the birth date in
-      // the panel, never by a generic accept/reject decision.
-      return res.status(409).json({ error: 'A születési dátum pótlása a panelen történik.', code: 'birth_date_required' })
-    }
     const result = store.decideSystemNotification
       ? await store.decideSystemNotification(req.owner.id, req.params.id, decision)
       : null

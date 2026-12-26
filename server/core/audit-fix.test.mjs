@@ -10,7 +10,7 @@ import { hashPassword } from './password.mjs'
 
 async function startServer() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
-  const app = createMusbookApp(store, { isProd: true })
+  const app = createMusbookApp(store, { isProd: true, verifyGoogleToken: async () => ({ ok: true, email: 'reauth@example.com', sub: 'google-sub-test' }) })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
   })
@@ -144,9 +144,9 @@ test('audit: owner session hashed+expiring, pending key expires, export works', 
     assert.equal(JSON.stringify(ownerRow).includes(a.ownerToken), false)
     assert.ok(ownerRow.sessionTokenHash)
     assert.ok(ownerRow.sessionExpiresAt > Date.now())
-    await srv.store.setOwnerPassword(a.owner.id, await hashPassword('Teszt-Jelszo1'))
+    await srv.store.linkGoogleToOwner(a.owner.id, 'google-sub-test')
     await srv.store.startOwnerSession(a.owner.id, a.ownerToken)
-    const exported = await api(srv.base, '/api/owner/export', { method: 'POST', ownerToken: a.ownerToken, body: { password: 'Teszt-Jelszo1' } })
+    const exported = await api(srv.base, '/api/owner/export', { method: 'POST', ownerToken: a.ownerToken, body: { googleToken: 'google-reauth' } })
     assert.equal(exported.status, 200)
     assert.equal(exported.data.muse.username, 'Exportos')
     assert.equal(JSON.stringify(exported.data).includes(a.token), false)

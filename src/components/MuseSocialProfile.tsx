@@ -102,13 +102,10 @@ export default function MuseSocialProfile({
     setDeleteStep,
     deleteEmail,
     setDeleteEmail,
-    deletePassword,
-    setDeletePassword,
     deleteBusy,
     deleteError,
     setDeleteError,
     deleteEmailMatches,
-    deleteReauthReady,
     closeDeleteModal,
     handleDeleteAccount,
   } = useDeleteAccount({ ownAccountEmail: ownAccount?.email, reauthMethod: ownAccount?.reauthMethod, onDeleteAccount })
@@ -607,7 +604,6 @@ export default function MuseSocialProfile({
                 type="button"
                 onClick={() => {
                   setDeleteEmail('')
-                  setDeletePassword('')
                   setDeleteError(null)
                   setDeleteStep(1)
                 }}
@@ -716,9 +712,7 @@ export default function MuseSocialProfile({
                 <div className="mt-4">
                   <ReauthFields
                     method={ownAccount?.reauthMethod}
-                    password={deletePassword}
-                    onPasswordChange={setDeletePassword}
-                    onGoogleToken={(googleToken) => void handleDeleteAccount({ googleToken })}
+                                        onGoogleToken={(googleToken) => void handleDeleteAccount({ googleToken })}
                     busy={deleteBusy}
                     googleLabel={t('deleteAccountConfirmBtn')}
                   />
@@ -736,19 +730,6 @@ export default function MuseSocialProfile({
                   >
                     {t('deleteAccountCancelBtn')}
                   </button>
-                  {ownAccount?.reauthMethod !== 'google' && (
-                  <button
-                    type="button"
-                    disabled={!deleteEmailMatches || !deleteReauthReady || deleteBusy}
-                    onClick={() => void handleDeleteAccount()}
-                    className="flex w-full items-center justify-center gap-2 rounded-full border border-red-400/50 bg-red-500/25 py-3 text-xs font-semibold text-red-100 transition hover:bg-red-500/35 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Trash2 size={14} />
-                    <span>
-                      {deleteBusy ? t('deleteAccountDeleting') : t('deleteAccountConfirmBtn')}
-                    </span>
-                  </button>
-                  )}
                 </div>
               </>
             )}

@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
-import { hashPassword } from './password.mjs'
+import { RULES_VERSION } from './rules.mjs'
 
 const REG = {
   fullName: 'Teszt Elek',
@@ -23,6 +23,7 @@ async function start({ isProd = true, authV2 = true } = {}) {
     isProd,
     authV2,
     mailer: async (mail) => { sent.push(mail) },
+    verifyGoogleToken: async () => ({ ok: true, email: REG.email, sub: 'google-sub-cookie' }),
   })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s))
@@ -51,29 +52,22 @@ async function start({ isProd = true, authV2 = true } = {}) {
 }
 
 async function registerAndLogin(srv) {
-  // Legacy password account from before email registration closed.
-  const legacy = await srv.store.createOwnerAccount({
-    id: crypto.randomUUID(), email: REG.email, name: REG.fullName, givenName: 'Elek',
-    username: REG.username, birthDate: '1990-05-10', passwordHash: await hashPassword(REG.password),
-    googleSub: null, registrationMethod: 'email', emailVerifiedAt: null, legalVersion: null,
+  await srv.store.createOwnerAccount({
+    id: crypto.randomUUID(), email: REG.email, name: null, givenName: null,
+    username: REG.username, birthDate: null, passwordHash: null,
+    googleSub: 'google-sub-cookie', registrationMethod: 'google', emailVerifiedAt: Date.now(),
+    legalVersion: RULES_VERSION, adultDeclaredAt: Date.now(), adultDeclaredVersion: RULES_VERSION,
   })
-  const verifyToken = `mbv_${crypto.randomBytes(16).toString('hex')}`
-  await srv.store.createAuthToken({ id: crypto.randomUUID(), ownerId: legacy.id, purpose: 'verify', token: verifyToken, expiresAt: Date.now() + 3600_000 })
-  const verified = await srv.api('/api/owner/verify-email', { method: 'POST', body: { token: verifyToken } })
-  assert.equal(verified.status, 200)
-  const login = await srv.api('/api/owner/login', {
-    method: 'POST',
-    body: { email: REG.email, password: REG.password },
-  })
-  assert.equal(login.status, 200)
-  return { verified, login }
+  const login = await srv.api('/api/owner/google', { method: 'POST', body: { googleToken: 'google' } })
+  assert.equal(login.status, 200, JSON.stringify(login.body))
+  return { login }
 }
 
 test('production session cookie: __Host- name, httpOnly, Secure, SameSite=Lax, token not in body', async () => {
   const srv = await start()
   try {
-    const { verified, login } = await registerAndLogin(srv)
-    for (const res of [verified, login]) {
+    const { login } = await registerAndLogin(srv)
+    for (const res of [login]) {
       assert.equal(res.body.ownerToken, undefined)
       const cookie = res.setCookies.find((c) => c.startsWith('__Host-musbook_owner='))
       assert.ok(cookie, 'session cookie is set')
@@ -152,7 +146,8 @@ test('CSRF: foreign Origin with cookie is 403, header auth and same-origin pass'
     const forgot = await srv.api('/api/owner/forgot-password', {
       method: 'POST', body: { email: REG.email }, headers: { Origin: `https://${host}` },
     })
-    assert.equal(forgot.status, 200)
+    assert.equal(forgot.status, 410)
+    assert.equal(forgot.body.code, 'google_only')
   } finally {
     await srv.close()
   }
@@ -182,49 +177,35 @@ test('legacy header token is exchanged once on /me, rotated into the cookie', as
   }
 })
 
-test('logout, password reset and account deletion clear the cookie', async () => {
+test('logout and account deletion clear the cookie; password reset stays closed', async () => {
   const srv = await start()
   try {
     const { login } = await registerAndLogin(srv)
     const host = new URL(srv.base).host
     const sameOrigin = { Origin: `https://${host}` }
-
     const logout = await srv.api('/api/owner/logout', {
       method: 'POST', body: {}, cookie: login.cookiePair, headers: sameOrigin,
     })
     assert.equal(logout.status, 200)
     assert.ok(logout.setCookies.some((c) => c.startsWith('__Host-musbook_owner=;') && /Max-Age=0/.test(c) && /Secure/.test(c)))
     assert.ok(logout.setCookies.some((c) => c.startsWith('musbook_owner=;') && /Max-Age=0/.test(c)))
-    // Server-side session is revoked too, not just the cookie.
     assert.equal((await srv.api('/api/owner/me', { cookie: login.cookiePair })).status, 401)
 
-    const relogin = await srv.api('/api/owner/login', {
-      method: 'POST', body: { email: REG.email, password: REG.password },
-    })
-    assert.equal(relogin.status, 200)
-    await srv.api('/api/owner/forgot-password', { method: 'POST', body: { email: REG.email } })
-    const resetToken = srv.sent.at(-1).text.match(/reset-password\/(mbr_[0-9a-f]+)/)[1]
     const reset = await srv.api('/api/owner/reset-password', {
-      method: 'POST',
-      body: { token: resetToken, password: 'UjJelszo2' },
+      method: 'POST', body: { token: 'x', password: 'UjJelszo2' }, headers: sameOrigin,
+    })
+    assert.equal(reset.status, 410)
+    assert.equal(reset.body.code, 'google_only')
+
+    const relogin = await srv.api('/api/owner/google', { method: 'POST', body: { googleToken: 'google' } })
+    assert.equal(relogin.status, 200)
+    const deleted = await srv.api('/api/owner/account', {
+      method: 'DELETE',
+      body: { email: REG.email, googleToken: 'google' },
       cookie: relogin.cookiePair,
       headers: sameOrigin,
     })
-    assert.equal(reset.status, 200)
-    assert.ok(reset.setCookies.some((c) => c.startsWith('__Host-musbook_owner=;') && /Max-Age=0/.test(c)))
-    assert.equal((await srv.api('/api/owner/me', { cookie: relogin.cookiePair })).status, 401)
-
-    const finalLogin = await srv.api('/api/owner/login', {
-      method: 'POST', body: { email: REG.email, password: 'UjJelszo2' },
-    })
-    assert.equal(finalLogin.status, 200)
-    const deleted = await srv.api('/api/owner/account', {
-      method: 'DELETE',
-      body: { email: REG.email, password: 'UjJelszo2' },
-      cookie: finalLogin.cookiePair,
-      headers: sameOrigin,
-    })
-    assert.equal(deleted.status, 200)
+    assert.equal(deleted.status, 200, JSON.stringify(deleted.body))
     assert.ok(deleted.setCookies.some((c) => c.startsWith('__Host-musbook_owner=;') && /Max-Age=0/.test(c)))
   } finally {
     await srv.close()
