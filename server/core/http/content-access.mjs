@@ -74,7 +74,7 @@ export function createContentAccess({ store, resolveViewer, canSeeModerationHidd
     const allUsernames = extractMentionUsernames(text)
     const everyone = allUsernames.some((n) => n.toLowerCase() === 'mindenki')
     if (everyone && !canUseEveryoneMention(authorMuseId)) {
-      return 'A @mindenki megjelöléshez nincs engedélye ennek a Muse-fióknak.'
+      return 'A @mindenki megjelölést csak a főmoderátor használhatja.'
     }
     const usernames = allUsernames.filter((n) => n.toLowerCase() !== 'mindenki')
     const targets = await Promise.all(usernames.map((username) => store.getMuseByUsername(username)))

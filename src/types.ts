@@ -8,7 +8,6 @@ export interface MuseProfile {
   status: 'active' | 'suspended' | string
   isModerator?: boolean
   isTrialModerator?: boolean
-  isHacker?: boolean
   moderatorRole?: string | null
   rulesVersion?: string | null
   rulesAcceptedAt?: number | null
@@ -144,7 +143,6 @@ export interface PostItem {
   avatarUrl?: string | null
   isModerator?: boolean
   isTrialModerator?: boolean
-  isHacker?: boolean
   moderatorRole?: string | null
   moderationHidden?: boolean
   text: string
@@ -179,7 +177,6 @@ export interface CommentItem {
   avatarUrl?: string | null
   isModerator?: boolean
   isTrialModerator?: boolean
-  isHacker?: boolean
   moderatorRole?: string | null
   text: string
   sourceLang?: string | null

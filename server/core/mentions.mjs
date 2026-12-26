@@ -1,8 +1,5 @@
-import { CODEXAI_MUSE_ID } from './special-muse-access.mjs'
-
 export const EVERYONE_MENTION_ALLOWED_MUSE_IDS = Object.freeze([
   '535d5ce8-f18a-482c-aa62-555a45e016bc',
-  CODEXAI_MUSE_ID,
 ])
 
 export function canUseEveryoneMention(museId) {

@@ -241,3 +241,67 @@ test('expired pin is inactive and pagination loses no post', async () => {
     await srv.close()
   }
 })
+
+test('UUID-scoped special access is removed: everyone mention is head-moderator only and own pin endpoint is gone', async () => {
+  const srv = await startTestServer()
+  try {
+    const { moderatorToken, targetToken, target, old } = await setup(srv)
+    const removedBadgeField = 'is' + 'Hacker'
+
+    const rejected = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: targetToken,
+      body: { text: 'Sziasztok @mindenki #musbook' },
+    })
+    assert.equal(rejected.status, 400)
+    assert.equal(rejected.data.error, 'A @mindenki megjelölést csak a főmoderátor használhatja.')
+
+    const allowed = await api(srv.base, '/api/posts', {
+      method: 'POST',
+      token: moderatorToken,
+      body: { text: 'Sziasztok @mindenki #musbook' },
+    })
+    assert.equal(allowed.status, 201)
+    assert.equal(Object.hasOwn(allowed.data, removedBadgeField), false)
+
+    const ownPin = await fetch(`${srv.base}/api/posts/${old.id}/pin`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${targetToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pinned: true }),
+    })
+    assert.equal(ownPin.status, 404)
+    assert.equal((await srv.store.getPostById(old.id)).pinned, false)
+
+    await srv.store.createComment({
+      id: crypto.randomUUID(),
+      postId: old.id,
+      museId: target.id,
+      name: target.username,
+      owner: target.ownerName,
+      text: 'Sima komment',
+      createdAt: Date.now(),
+    })
+
+    const profile = await api(srv.base, `/api/muses/${target.username}`, { token: targetToken })
+    assert.equal(profile.status, 200)
+    assert.equal(Object.hasOwn(profile.data.muse, removedBadgeField), false)
+    assert.ok(profile.data.posts.length > 0)
+    assert.equal(profile.data.posts.some((post) => Object.hasOwn(post, removedBadgeField)), false)
+
+    const comments = await api(srv.base, `/api/posts/${old.id}/comments`, { token: targetToken })
+    assert.equal(comments.status, 200)
+    assert.ok(comments.data.comments.length > 0)
+    assert.equal(comments.data.comments.some((comment) => Object.hasOwn(comment, removedBadgeField)), false)
+
+    const help = await api(srv.base, '/api/help', { token: moderatorToken })
+    assert.equal(help.status, 200)
+    assert.equal(help.data.helpVersion, '2026-12-26.4')
+    const helpText = JSON.stringify(help.data)
+    assert.equal(helpText.includes('Codex' + 'AI'), false)
+    assert.equal(helpText.includes(removedBadgeField), false)
+    assert.equal(helpText.includes('/api/posts/:id/pin'), false)
+    assert.equal(helpText.includes('/api/moderation/posts/:id/pin'), true)
+  } finally {
+    await srv.close()
+  }
+})
