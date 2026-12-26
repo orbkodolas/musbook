@@ -6,7 +6,7 @@ import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isE
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 42
+export const SCHEMA_VERSION = 44
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -144,6 +144,98 @@ export const SCHEMA_V42_REPAIR_SQL = `
 
 export async function runSchemaV42Repair(pool) {
   await pool.query(SCHEMA_V42_REPAIR_SQL)
+}
+
+// v43: #tomusbookdev development topics and the idea box. The row is a
+// pointer to the original post plus closure/decision state; it never
+// copies post or comment content. The only prose stored here is the
+// author's optional summary and the moderator's decision reason, each
+// with its moderated link data. Deleting the post cascades the row and
+// summary away. Additive and idempotent for v42 and fresh databases.
+export const SCHEMA_V43_SQL = `
+  create table if not exists dev_topics (
+    post_id uuid primary key references posts(id) on delete cascade,
+    author_muse_id uuid not null,
+    status text not null default 'open' check (status in (
+      'open', 'closed_not_in_idea_box', 'in_idea_box',
+      'under_consideration', 'accepted', 'deferred', 'rejected', 'implemented'
+    )),
+    qualified boolean not null default false,
+    closes_at bigint not null,
+    closed_at bigint,
+    closed_by text check (closed_by in ('author', 'system')),
+    summary text,
+    summary_link_data jsonb not null default '[]'::jsonb,
+    summary_updated_at bigint,
+    decision_reason text,
+    decision_link_data jsonb not null default '[]'::jsonb,
+    decision_by_muse_id uuid,
+    decision_at bigint,
+    created_at bigint not null,
+    updated_at bigint not null
+  );
+  alter table dev_topics add column if not exists author_muse_id uuid;
+  alter table dev_topics add column if not exists status text not null default 'open';
+  alter table dev_topics add column if not exists qualified boolean not null default false;
+  alter table dev_topics add column if not exists closes_at bigint;
+  alter table dev_topics add column if not exists closed_at bigint;
+  alter table dev_topics add column if not exists closed_by text;
+  alter table dev_topics add column if not exists summary text;
+  alter table dev_topics add column if not exists summary_link_data jsonb not null default '[]'::jsonb;
+  alter table dev_topics add column if not exists summary_updated_at bigint;
+  alter table dev_topics add column if not exists decision_reason text;
+  alter table dev_topics add column if not exists decision_link_data jsonb not null default '[]'::jsonb;
+  alter table dev_topics add column if not exists decision_by_muse_id uuid;
+  alter table dev_topics add column if not exists decision_at bigint;
+  alter table dev_topics add column if not exists created_at bigint;
+  alter table dev_topics add column if not exists updated_at bigint;
+  create index if not exists dev_topics_open_closes_idx
+    on dev_topics (closes_at asc) where status='open';
+  create index if not exists dev_topics_idea_box_idx
+    on dev_topics (status, closed_at desc) where qualified=true;
+  create index if not exists dev_topics_author_idx
+    on dev_topics (author_muse_id, created_at desc);
+  create index if not exists dev_topics_updated_idx
+    on dev_topics (updated_at desc) where qualified=true;
+`
+
+export async function runSchemaV43(pool) {
+  await pool.query(SCHEMA_V43_SQL)
+}
+
+// v44: name-data review routing on the existing post/comment edit
+// review rows. Only deterministic true/false/unknown signals and the
+// safe/risky/uncertain band are stored, never raw bio or a private
+// owner name. Uncertain cases may be assigned to an active trial
+// moderator, who can only release or escalate; risky and escalated
+// cases stay with the head moderator. Additive and idempotent.
+export const SCHEMA_V44_SQL = `
+  alter table post_edit_reviews add column if not exists review_kind text not null default 'edit';
+  alter table post_edit_reviews add column if not exists name_signals jsonb;
+  alter table post_edit_reviews add column if not exists name_band text;
+  alter table post_edit_reviews add column if not exists assigned_role text;
+  alter table post_edit_reviews add column if not exists assigned_muse_id uuid;
+  alter table post_edit_reviews add column if not exists escalated_at bigint;
+  alter table post_edit_reviews add column if not exists escalated_by_muse_id uuid;
+  alter table post_edit_reviews add column if not exists decision_reason text;
+  alter table comment_edit_reviews add column if not exists review_kind text not null default 'edit';
+  alter table comment_edit_reviews add column if not exists name_signals jsonb;
+  alter table comment_edit_reviews add column if not exists name_band text;
+  alter table comment_edit_reviews add column if not exists assigned_role text;
+  alter table comment_edit_reviews add column if not exists assigned_muse_id uuid;
+  alter table comment_edit_reviews add column if not exists escalated_at bigint;
+  alter table comment_edit_reviews add column if not exists escalated_by_muse_id uuid;
+  alter table comment_edit_reviews add column if not exists decision_reason text;
+  create index if not exists post_edit_reviews_name_queue_idx
+    on post_edit_reviews (assigned_role, assigned_muse_id, created_at asc)
+    where review_kind='name' and status='pending';
+  create index if not exists comment_edit_reviews_name_queue_idx
+    on comment_edit_reviews (assigned_role, assigned_muse_id, created_at asc)
+    where review_kind='name' and status='pending';
+`
+
+export async function runSchemaV44(pool) {
+  await pool.query(SCHEMA_V44_SQL)
 }
 
 export function createSchemaRunner(pool) {
@@ -291,6 +383,8 @@ export function createSchemaRunner(pool) {
     const fromVersion = await currentSchemaVersion()
     if (fromVersion !== null && fromVersion >= 41) {
       await runSchemaV42Repair(pool)
+      await runSchemaV43(pool)
+      await runSchemaV44(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -594,6 +688,9 @@ export function createSchemaRunner(pool) {
         create index if not exists pending_owners_email_blind_index_idx on pending_owners (email_blind_index) where email_blind_index is not null;
         create index if not exists muses_email_blind_index_idx on muses (email_blind_index) where email_blind_index is not null;
       `)
+      await runSchemaV42Repair(pool)
+      await runSchemaV43(pool)
+      await runSchemaV44(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1416,6 +1513,8 @@ create table if not exists muse_thread_marks (
 
     `)
     await runSchemaV42Repair(pool)
+    await runSchemaV43(pool)
+    await runSchemaV44(pool)
     await backfillFieldEncryption()
   }
 

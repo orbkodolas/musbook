@@ -15,10 +15,12 @@ export function isTrialModeratorMuse(muse) {
   return muse?.moderatorRole === 'trial' && muse?.status !== 'suspended'
 }
 
-// Trial moderators may look at the queues and reports and temporarily
-// hide clear violations. Everything permanent or identity-changing
-// (delete, edit, pin, approve/reject, link decisions, audit) stays
-// with the head moderator.
+// Trial moderators may look at the queues and reports, temporarily
+// hide clear violations, and decide only name-data cases assigned to
+// them (release unchanged, or hold + escalate). Everything else
+// permanent or identity-changing (delete, edit, pin, general
+// approve/reject, link decisions, audit) stays with the head
+// moderator; head-moderator delete remains available there.
 export function trialModeratorAllowed(req) {
   const path = req.path
   if (req.method === 'GET') {
@@ -28,10 +30,13 @@ export function trialModeratorAllowed(req) {
       '/api/moderation/links',
       '/api/moderation/reports',
       '/api/moderation/public-reports',
+      '/api/moderation/name-reviews',
+      '/api/moderation/inbox',
     ].includes(path)
   }
   if (req.method === 'POST') {
-    return /^\/api\/moderation\/(posts|comments)\/[^/]+\/hide$/.test(path)
+    return /^\/api\/moderation\/(posts|comments)\/[^/]+\/hide$/.test(path) ||
+      /^\/api\/moderation\/name-reviews\/(post|comment)\/[^/]+\/(release|escalate)$/.test(path)
   }
   return false
 }

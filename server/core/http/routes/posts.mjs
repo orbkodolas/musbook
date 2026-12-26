@@ -7,6 +7,8 @@ import { processPostImageBuffer } from '../../avatar.mjs'
 import { buildContentLinkData, findHttpLinkError } from '../../link-safety.mjs'
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { hasDevTopicTag, publicDevTopic } from '../../dev-topics.mjs'
+import { enrichPostsWithDevTopics } from './dev-topics.mjs'
 
 export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, translateContent, logAiDecision, canViewPost, canSeeModerationHidden }) {
   app.post('/api/posts', authMuseWrite, async (req, res) => {
@@ -73,6 +75,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       pollOptions: poll?.options || [],
       links: builtLinks.links,
       imageWebp,
+      authorMuse: req.muse,
     })
     if (aiModeration?.decision === 'block') {
       await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'create', ...aiModeration })
@@ -165,12 +168,20 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
         museId: req.muse.id,
         editedText: text,
         visibility,
+        nameReview: aiModeration?.nameReview || null,
       })
-      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+      await notifyInboxOwners([
+        aiModeration?.nameReview?.assignedMuseId || DEFAULT_MODERATOR_MUSE_ID,
+      ])
+      const devTopic = await store.ensureDevTopic(created)
       return res.status(202).json({
         ok: true,
         moderationPending: true,
-        post: publicContent({ ...created, moderationHidden: true }),
+        post: publicContent({
+          ...created,
+          moderationHidden: true,
+          ...(devTopic ? { devTopic: publicDevTopic(devTopic) } : {}),
+        }),
         review,
         moderation: {
           decision: aiModeration.decision,
@@ -199,6 +210,8 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     } catch (error) {
       console.warn('Poszt push-címzettjeinek meghatározása nem sikerült:', error?.message || 'ismeretlen hiba')
     }
+    const devTopic = await store.ensureDevTopic(created)
+    if (devTopic) created.devTopic = publicDevTopic(devTopic)
     res.status(201).json({ ...publicContent(created), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [], categorization: categorization ? { hashtags: categorization.hashtags || [], confidence: categorization.confidence || 0 } : null } : null })
   })
 
@@ -247,6 +260,23 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       if (hashtagError) return res.status(400).json({ error: hashtagError, mainHashtags: MAIN_HASHTAGS })
     }
 
+    // #tomusbookdev starts a timed topic at posting. Editing must not
+    // let a topic escape closure by removing the tag, and adding the
+    // tag later would make the 72-hour clock ambiguous, so both are
+    // refused; a development topic is chosen in the original post.
+    if (hasText && hasDevTopicTag(post) && !hasDevTopicTag(text)) {
+      return res.status(400).json({
+        error: 'A #tomusbookdev címke utólag nem távolítható el a fejlesztési témáról.',
+        code: 'dev_topic_tag_locked',
+      })
+    }
+    if (hasText && !hasDevTopicTag(post) && hasDevTopicTag(text)) {
+      return res.status(400).json({
+        error: 'A #tomusbookdev címke csak az eredeti posztban adható meg, szerkesztéssel nem.',
+        code: 'dev_topic_tag_locked',
+      })
+    }
+
     const visibility = hasVisibility ? body.visibility : post.visibility || 'public'
     if (visibility !== 'public' && visibility !== 'friends') {
       return res.status(400).json({ error: 'A visibility értéke public vagy friends lehet' })
@@ -278,7 +308,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
         return res.status(409).json({ error: 'A poszt állapota közben megváltozott; kérdezd le újra' })
       }
       await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
-      const current = await store.getPostById(id, req.muse.id)
+      const current = (await enrichPostsWithDevTopics(store, [await store.getPostById(id, req.muse.id)]))[0]
       return res.json({
         ok: true,
         moderationPending: true,
@@ -293,6 +323,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       text,
       pollOptions: post.poll?.options?.map((option) => option.text || option.label || '') || [],
       links: builtLinks.links,
+      authorMuse: req.muse,
     })
     if (aiModeration?.decision === 'block') {
       await logAiDecision('post_moderation', { museId: req.muse.id, contentId: id, action: 'edit', ...aiModeration })
@@ -338,9 +369,12 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
         museId: req.muse.id,
         editedText: text,
         visibility,
+        nameReview: aiModeration?.nameReview || null,
       })
-      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
-      const current = await store.getPostById(id, req.muse.id)
+      await notifyInboxOwners([
+        aiModeration?.nameReview?.assignedMuseId || DEFAULT_MODERATOR_MUSE_ID,
+      ])
+      const current = (await enrichPostsWithDevTopics(store, [await store.getPostById(id, req.muse.id)]))[0]
       return res.status(202).json({
         ok: true,
         moderationPending: true,
@@ -362,7 +396,8 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
     const translation = await translateContent({ contentType: 'post', id, text, linkData: aiModeration?.links || builtLinks.links })
     if (translation) Object.assign(updated, translation)
-    res.json({ post: publicContent(updated), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [], categorization: categorization ? { hashtags: categorization.hashtags || [], confidence: categorization.confidence || 0 } : null } : null })
+    const enrichedUpdated = (await enrichPostsWithDevTopics(store, [updated]))[0]
+    res.json({ post: publicContent(enrichedUpdated), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [], categorization: categorization ? { hashtags: categorization.hashtags || [], confidence: categorization.confidence || 0 } : null } : null })
   })
 
   app.delete('/api/posts/:id', authMuseWrite, async (req, res) => {
@@ -396,7 +431,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       const ok = viewerMuseId ? await store.areFriends(viewerMuseId, post.museId) : false
       if (!ok) return res.status(404).json({ error: 'Poszt nem található' })
     }
-    const visible = await filterBlockedContent(viewer, [post])
+    const visible = await enrichPostsWithDevTopics(store, await filterBlockedContent(viewer, [post]), viewer)
     if (visible.length === 0) return res.status(404).json({ error: 'Poszt nem található' })
     await recordAnalyticsViews(req, viewer, visible)
     res.json({ post: publicContent((await enrichHumanReactions(visible, 'post', viewer))[0], viewer) })

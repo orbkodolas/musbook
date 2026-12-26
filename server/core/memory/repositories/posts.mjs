@@ -83,6 +83,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         state.comments.filter((comment) => comment.postId === id).map((comment) => comment.id),
       )
       state.posts = state.posts.filter((item) => item.id !== id)
+      state.devTopics = (state.devTopics || []).filter((topic) => topic.postId !== id)
       state.pinnedSeen = (state.pinnedSeen || []).filter((seen) => seen.postId !== id)
       state.postSeen = (state.postSeen || []).filter((seen) => seen.postId !== id)
       state.comments = state.comments.filter((comment) => comment.postId !== id)

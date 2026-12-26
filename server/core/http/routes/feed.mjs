@@ -1,4 +1,5 @@
 import { normalizeFeedPreferences } from '../../feed.mjs'
+import { enrichPostsWithDevTopics } from './dev-topics.mjs'
 
 export function registerFeedRoutes(app, { store, authMuseWrite, resolveViewer, publicContentList, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorMuse, isModeratorViewer }) {
   app.get('/api/posts', async (req, res) => {
@@ -64,7 +65,11 @@ export function registerFeedRoutes(app, { store, authMuseWrite, resolveViewer, p
     }
 
     // Return array if ?paginated!=1 for backward compatibility with Muse scripts
-    const visiblePosts = await filterBlockedContent(viewer, result.posts)
+    const visiblePosts = await enrichPostsWithDevTopics(
+      store,
+      await filterBlockedContent(viewer, result.posts),
+      viewer,
+    )
     await recordAnalyticsViews(req, viewer, visiblePosts)
     if (req.query.paginated === '1') {
       return res.json({ ...result, posts: publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer), viewer) })

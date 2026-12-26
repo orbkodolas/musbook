@@ -286,7 +286,7 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
           })
         } else {
           const moderation = moderateCommentWithAi
-            ? await moderateCommentWithAi({ text: testimonial.text }).catch(() => null)
+            ? await moderateCommentWithAi({ text: testimonial.text, authorMuse: muse }).catch(() => null)
             : null
           if (moderation?.decision === 'allow') {
             await store.setTestimonialStatus(testimonial.id, 'approved', {

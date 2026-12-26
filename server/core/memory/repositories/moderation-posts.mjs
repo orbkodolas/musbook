@@ -43,7 +43,7 @@ export function createMemoryModerationPostsRepository({state, save, nextFeedSeq,
     // Author edit of a moderation-hidden post goes to review instead of
     // going live. One pending review per post: a newer edit replaces the
     // pending text so the moderator always judges the latest version.
-    async createPostEditReview({ id, postId, museId, editedText, visibility }) {
+    async createPostEditReview({ id, postId, museId, editedText, visibility, nameReview = null }) {
       const post = state.posts.find((item) => item.id === postId)
       if (!post || !post.moderationHidden || post.museId !== museId) return null
       state.postEditReviews = state.postEditReviews || []
@@ -55,6 +55,21 @@ export function createMemoryModerationPostsRepository({state, save, nextFeedSeq,
         pending.editedText = editedText
         pending.visibility = visibility
         pending.createdAt = now
+        if (nameReview) {
+          pending.reviewKind = 'name'
+          pending.nameSignals = nameReview.signals || null
+          pending.nameBand = nameReview.band || null
+          pending.assignedRole = nameReview.assignedRole || 'head'
+          pending.assignedMuseId = nameReview.assignedMuseId || null
+          pending.escalatedAt = null
+          pending.escalatedByMuseId = null
+          pending.decisionReason = null
+        } else if (pending.reviewKind === 'name') {
+          // Author edited a held name case: the trial assignment no
+          // longer covers the new text, so it moves to the head queue.
+          pending.assignedRole = 'head'
+          pending.assignedMuseId = null
+        }
         save()
         return postEditReviewView(pending)
       }
@@ -66,6 +81,14 @@ export function createMemoryModerationPostsRepository({state, save, nextFeedSeq,
         visibility,
         status: 'pending',
         createdAt: now,
+        reviewKind: nameReview ? 'name' : 'edit',
+        nameSignals: nameReview?.signals || null,
+        nameBand: nameReview?.band || null,
+        assignedRole: nameReview ? (nameReview.assignedRole || 'head') : null,
+        assignedMuseId: nameReview?.assignedMuseId || null,
+        escalatedAt: null,
+        escalatedByMuseId: null,
+        decisionReason: null,
         reviewedBy: null,
         reviewedByLabel: null,
         reviewedAt: null,

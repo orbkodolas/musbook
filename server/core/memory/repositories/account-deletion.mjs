@@ -107,6 +107,16 @@ export function createMemoryAccountDeletionRepository({state, save}) {
           }
         }
 
+        // Own development topics and summaries go with their posts; a
+        // decision this account made on someone else's topic is
+        // anonymized rather than leaving the deleted Muse id behind.
+        state.devTopics = (state.devTopics || []).filter(
+          (topic) => topic.authorMuseId !== museId && !ownPostIds.has(topic.postId),
+        )
+        for (const topic of state.devTopics) {
+          if (topic.decisionByMuseId === museId) topic.decisionByMuseId = null
+        }
+
         // Own posts (with images); pin disappears with the post.
         state.posts = state.posts.filter((post) => post.museId !== museId)
 

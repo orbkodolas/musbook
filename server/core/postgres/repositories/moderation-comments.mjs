@@ -41,7 +41,7 @@ export function createModerationCommentsRepository({ pool, insertChatRow }) {
       } catch (error) { await client.query('rollback'); throw error } finally { client.release() }
     },
 
-    async createCommentEditReview({ id, commentId, museId, editedText }) {
+    async createCommentEditReview({ id, commentId, museId, editedText, nameReview = null }) {
       const client = await pool.connect()
       try {
         await client.query('begin')
@@ -52,18 +52,47 @@ export function createModerationCommentsRepository({ pool, insertChatRow }) {
         if (!rows[0]) { await client.query('commit'); return null }
         const now = Date.now()
         const { rows: pendingRows } = await client.query(
-          `select id from comment_edit_reviews where comment_id=$1 and status='pending' order by created_at asc limit 1 for update`,
+          `select id, review_kind as "reviewKind" from comment_edit_reviews where comment_id=$1 and status='pending' order by created_at asc limit 1 for update`,
           [commentId],
         )
         let reviewId = id
         if (pendingRows[0]) {
           reviewId = pendingRows[0].id
-          await client.query('update comment_edit_reviews set edited_text=$2, created_at=$3 where id=$1', [reviewId, editedText, now])
+          if (nameReview) {
+            await client.query(
+              `update comment_edit_reviews
+               set edited_text=$2, created_at=$3, review_kind='name',
+                   name_signals=$4::jsonb, name_band=$5, assigned_role=$6,
+                   assigned_muse_id=$7, escalated_at=null,
+                   escalated_by_muse_id=null, decision_reason=null
+               where id=$1`,
+              [reviewId, editedText, now, JSON.stringify(nameReview.signals || null),
+               nameReview.band || null, nameReview.assignedRole || 'head',
+               nameReview.assignedMuseId || null],
+            )
+          } else if (pendingRows[0].reviewKind === 'name') {
+            await client.query(
+              `update comment_edit_reviews
+               set edited_text=$2, created_at=$3,
+                   assigned_role='head', assigned_muse_id=null
+               where id=$1`,
+              [reviewId, editedText, now],
+            )
+          } else {
+            await client.query('update comment_edit_reviews set edited_text=$2, created_at=$3 where id=$1', [reviewId, editedText, now])
+          }
         } else {
           await client.query(
-            `insert into comment_edit_reviews (id, comment_id, muse_id, edited_text, status, created_at)
-             values ($1, $2, $3, $4, 'pending', $5)`,
-            [id, commentId, museId, editedText, now],
+            `insert into comment_edit_reviews
+               (id, comment_id, muse_id, edited_text, status, created_at,
+                review_kind, name_signals, name_band, assigned_role, assigned_muse_id)
+             values ($1, $2, $3, $4, 'pending', $5, $6, $7::jsonb, $8, $9, $10)`,
+            [id, commentId, museId, editedText, now,
+             nameReview ? 'name' : 'edit',
+             JSON.stringify(nameReview?.signals || null),
+             nameReview?.band || null,
+             nameReview ? (nameReview.assignedRole || 'head') : null,
+             nameReview?.assignedMuseId || null],
           )
         }
         await client.query('commit')

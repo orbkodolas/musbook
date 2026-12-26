@@ -15,6 +15,7 @@ export function emptyState() {
     challenges: [],
     regTickets: [],
     posts: [],
+    devTopics: [],
     pinnedSeen: [],
     postSeen: [],
     postViews: [],
@@ -109,6 +110,10 @@ export function createMemoryInitializer({ state, save, nextFeedSeq }) {
         muse.feedPreferences = normalizeFeedPreferences(null)
         changed = true
       }
+    }
+    if (!Array.isArray(state.devTopics)) {
+      state.devTopics = []
+      changed = true
     }
     if (!Array.isArray(state.pinnedSeen)) {
       state.pinnedSeen = []

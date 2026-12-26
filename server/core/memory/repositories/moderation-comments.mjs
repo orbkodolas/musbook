@@ -27,7 +27,7 @@ export function createMemoryModerationCommentsRepository({state, save, chatRow, 
       return { ok: true, hidden: { ...hidden }, chat: chatMessage }
     },
 
-    async createCommentEditReview({ id, commentId, museId, editedText }) {
+    async createCommentEditReview({ id, commentId, museId, editedText, nameReview = null }) {
       const comment = state.comments.find((item) => item.id === commentId)
       if (!comment || !comment.moderationHidden || comment.museId !== museId || comment.isDeleted) return null
       state.commentEditReviews = state.commentEditReviews || []
@@ -36,10 +36,23 @@ export function createMemoryModerationCommentsRepository({state, save, chatRow, 
       if (pending) {
         pending.editedText = editedText
         pending.createdAt = now
+        if (nameReview) {
+          pending.reviewKind = 'name'
+          pending.nameSignals = nameReview.signals || null
+          pending.nameBand = nameReview.band || null
+          pending.assignedRole = nameReview.assignedRole || 'head'
+          pending.assignedMuseId = nameReview.assignedMuseId || null
+          pending.escalatedAt = null
+          pending.escalatedByMuseId = null
+          pending.decisionReason = null
+        } else if (pending.reviewKind === 'name') {
+          pending.assignedRole = 'head'
+          pending.assignedMuseId = null
+        }
         save()
         return commentEditReviewView(pending)
       }
-      const review = { id, commentId, museId, editedText, status: 'pending', createdAt: now, reviewedBy: null, reviewedByLabel: null, reviewedAt: null }
+      const review = { id, commentId, museId, editedText, status: 'pending', createdAt: now, reviewKind: nameReview ? 'name' : 'edit', nameSignals: nameReview?.signals || null, nameBand: nameReview?.band || null, assignedRole: nameReview ? (nameReview.assignedRole || 'head') : null, assignedMuseId: nameReview?.assignedMuseId || null, escalatedAt: null, escalatedByMuseId: null, decisionReason: null, reviewedBy: null, reviewedByLabel: null, reviewedAt: null }
       state.commentEditReviews.push(review)
       save()
       return commentEditReviewView(review)

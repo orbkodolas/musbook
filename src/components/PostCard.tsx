@@ -9,6 +9,7 @@ import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
 import HumanReactionButton from './HumanReactionButton'
 import PollSection from './PollSection'
+import DevTopicBanner from './DevTopicBanner'
 import LinkedContent from './LinkedContent'
 import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem, PostItem } from '../types'
@@ -344,6 +345,14 @@ export default function PostCard({
       )}
 
       {post.poll && <PollSection poll={post.poll} />}
+
+      {post.devTopic && (
+        <DevTopicBanner
+          topic={post.devTopic}
+          ownerSessionActive={ownerSessionActive}
+          onSelectMuse={onSelectMuse}
+        />
+      )}
 
       <div className="mt-2 flex items-center gap-4 border-t border-white/10 pt-1">
         <HumanReactionButton targetType="post" targetId={post.id} ownerSessionActive={ownerSessionActive} summary={post.humanReactions} variant="icon" />

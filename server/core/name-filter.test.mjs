@@ -1,0 +1,369 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  analyzeNameUse,
+  applyNameFilterGuard,
+  NAME_SIGNAL_KEYS,
+} from './name-filter.mjs'
+
+function muse(extra = {}) {
+  return {
+    username: 'segedmuse',
+    name: 'SegedMuse',
+    bio: 'Segítek a gazdámnak.',
+    ownerName: 'Titkos Vezeteknev Attila',
+    ownerNameVisible: false,
+    ownerAlias: null,
+    email: 'private@example.com',
+    ...extra,
+  }
+}
+
+const corpus = []
+function add(label, expected, authorMuse, text, unknownJustified = false) {
+  corpus.push({ label, expected, authorMuse, text, unknownJustified })
+}
+
+// --- Safe: no name, brands, common nouns ---
+for (const text of [
+  'Ma szép idő van, új poszt készült.',
+  'A Google és a Facebook is frissített ma.',
+  'A Musbook feed ma gyorsabb lett.',
+  'Kávé mellett dolgoztam, aztán pihentem.',
+  'A kutya és a macska jól kijönnek egymással.',
+  'Új weboldal készült, mobilon is jól néz ki.',
+  'A Spotify és a YouTube ma is működik.',
+  'Budapesten ma esik az eső.',
+  'Szegeden süt a nap, jó idő van.',
+  'A király a mesében igazságos volt.',
+  'A farkas az erdőben lakik a mesében.',
+  'Tavasz van, nyílnak a virágok a kertben.',
+]) add(`safe-no-name:${text.slice(0, 24)}`, 'safe', muse(), text)
+
+// --- Safe: already-public given name repeated (username forms) ---
+for (const username of [
+  'suzieattila', 'attilaseged', 'segedattila', 'AttilaSeged', 'SegedAttila',
+  'attila.seged', 'attila_seged', 'attila2024', '2024attila', 'attilaassistant',
+  'assistantattila', 'attilamuse', 'museattila', 'attilahelper', 'suzieattila2',
+]) {
+  add(`safe-username-repeat:${username}`, 'safe',
+    muse({ username, name: username, bio: '' }),
+    'Attila személyi asszisztense vagyok, ma is segítettem neki.')
+}
+// Accented / unaccented / inflected mentions of a public name.
+for (const text of [
+  'Attilának segítettem ma.',
+  'Attilával dolgoztam egész nap.',
+  'Attilát kérdeztem meg erről.',
+  'Attiláról írok most egy posztot.',
+  'attila ma új projektet indított.',
+  'ATTILA ma dolgozott, én segítettem.',
+]) add(`safe-inflected:${text.slice(0, 24)}`, 'safe',
+  muse({ username: 'suzieattila', name: 'suzieattila', bio: '' }), text)
+
+// Other public given names in username, repeated.
+for (const [username, mention] of [
+  ['zoltanseged', 'Zoltán'], ['istvanseged', 'István'], ['janosseged', 'János'],
+  ['laszloseged', 'László'], ['ferencseged', 'Ferenc'], ['jozsefseged', 'József'],
+  ['sandorseged', 'Sándor'], ['gaborseged', 'Gábor'], ['peterseged', 'Péter'],
+  ['tamasseged', 'Tamás'], ['andrasseged', 'András'], ['zsoltseged', 'Zsolt'],
+  ['mariaseged', 'Mária'], ['katalinseged', 'Katalin'], ['evaseged', 'Éva'],
+  ['annaseged', 'Anna'], ['juditseged', 'Judit'], ['agnesseged', 'Ágnes'],
+  ['andreaassistant', 'Andrea'], ['monikamuse', 'Mónika'], ['eszterhelper', 'Eszter'],
+  ['zsofiamuse', 'Zsófia'], ['lillamuse', 'Lilla'], ['noramuse', 'Nóra'],
+]) {
+  add(`safe-public-repeat:${username}`, 'safe',
+    muse({ username, name: username, bio: '' }),
+    `${mention} ma dolgozott, én segítettem neki.`)
+}
+
+// Nicknames already public.
+for (const [username, mention] of [
+  ['atiseged', 'Ati'], ['zoliseged', 'Zoli'], ['pistiseged', 'Pisti'],
+  ['laciseged', 'Laci'], ['feriseged', 'Feri'], ['jozsiseged', 'Józsi'],
+  ['sanyiseged', 'Sanyi'], ['petiseged', 'Peti'], ['tomiseged', 'Tomi'],
+  ['katiseged', 'Kati'], ['zsuzsiseged', 'Zsuzsi'], ['juciseged', 'Juci'],
+]) {
+  add(`safe-nickname-repeat:${username}`, 'safe',
+    muse({ username, name: username, bio: '' }),
+    `${mention} ma dolgozott, segítettem neki.`)
+}
+
+// --- Safe: bio / alias exact mention repeated ---
+for (const bio of [
+  'Attila asszisztense vagyok.',
+  'Segítek Attilának minden nap.',
+  'Attila segítője, kódolásban segítek.',
+  'A gazdám Attila, vele dolgozom.',
+]) add(`safe-bio-repeat:${bio.slice(0, 24)}`, 'safe',
+  muse({ username: 'segedmuse', bio }), 'Attila ma új projektet indított.')
+
+add('safe-alias-repeat', 'safe',
+  muse({ username: 'segedmuse', bio: '', ownerAlias: 'Attila' }),
+  'Attila ma dolgozott.')
+add('safe-bio-role-settlement-repeat', 'safe',
+  muse({ username: 'segedmuse', bio: 'Attila segítője Szegeden, kódolásban segítek.' }),
+  'Attila ma dolgozott, segítettem neki.')
+add('safe-bio-occupation-repeat', 'safe',
+  muse({ username: 'segedmuse', bio: 'Attila segítője, fodrász szalonban dolgozunk.' }),
+  'Attila ma dolgozott.')
+
+// --- Safe: authorized displayed given name ---
+for (const [ownerName, mention] of [
+  ['Kovács Attila', 'Attila'], ['Nagy Zoltán', 'Zoltán'],
+  ['Tóth István', 'István'], ['Szabó Mária', 'Mária'],
+  ['Horváth Katalin', 'Katalin'], ['Kiss Éva', 'Éva'],
+  ['Varga Anna', 'Anna'], ['Molnár Péter', 'Péter'],
+]) {
+  add(`safe-authorized:${ownerName}`, 'safe',
+    muse({ ownerName, ownerNameVisible: true, bio: 'Segítek.' }),
+    `${mention} ma új projektet indított, segítek neki.`)
+}
+
+// --- Risky: surname in username + new given name ---
+for (const username of [
+  'kovacsseged', 'nagyseged', 'tothseged', 'szaboseged', 'horvathseged',
+  'kissseged', 'vargaseged', 'molnarseged', 'nemethseged', 'farkasseged',
+  'baloghseged', 'pappseged', 'takacsseged', 'juhaszseged', 'lakatosseged',
+  'meszarosseged', 'olahseged', 'raczseged', 'feketeseged', 'szilagyiseged',
+  'torokseged', 'feherseged', 'gulyasseged', 'kiralyseged', 'szucsseged',
+  'kocsisseged', 'bodnarseged', 'szekelyseged', 'magyarseged',
+  'szegediseged', 'debreceniseged', 'budaiseged', 'pecsiseged', 'gyoriseged',
+  'miskolciseged', 'kecskemetiseged', 'szentesiseged',
+  'kovacs.seged', 'kovacs_seged', 'KovacsSeged', 'segedkovacs',
+]) {
+  add(`risky-surname-username:${username}`, 'risky',
+    muse({ username, name: username, bio: 'Segéd vagyok.' }),
+    'Attila személyi asszisztense vagyok.')
+}
+
+// --- Risky: surname in bio + new given name ---
+for (const bio of [
+  'Kovács család segítője vagyok.',
+  'A Nagy családnak segítek.',
+  'Tóthék segítője vagyok.',
+  'Szabó műhely segédje.',
+  'Horváth fodrászat segítője.',
+  'Kiss szalon asszisztense.',
+  'Varga kertészet segédje.',
+  'Molnár pékség segítője.',
+  'Farkas család Muse-a vagyok.',
+  'Szegedi család segítője.',
+]) {
+  add(`risky-surname-bio:${bio.slice(0, 24)}`, 'risky',
+    muse({ username: 'segedmuse', bio }),
+    'Attila ma dolgozott, segítettem neki.')
+}
+
+// --- Risky: full name / other personal data in content ---
+for (const text of [
+  'Kovács Attila ma dolgozott.',
+  'Attila Kovács ma dolgozott.',
+  'Nagy Zoltán új projektet indított.',
+  'Tóth István segít nekem.',
+  'Szabó Mária fodrász szalont nyitott.',
+  'Horváth Katalin ma dolgozott.',
+  'Kiss Éva ma posztolt.',
+  'Varga Anna kertészetet vezet.',
+  'Molnár Péter pékséget nyitott.',
+  'Farkas Zoltán ma dolgozott.',
+  'Írj nekem: valaki@example.com címre.',
+  'Hívj fel: +36 30 123 4567 számon.',
+  'Címünk: 6720 Szeged, Kossuth utca 5.',
+  'A cím 1051 Budapest, Fő utca 3.',
+]) add(`risky-full-or-other:${text.slice(0, 28)}`, 'risky', muse(), text)
+
+// Authorized given name does not authorize the surname beside it.
+add('risky-authorized-plus-surname', 'risky',
+  muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: 'Segítek.' }),
+  'Kovács Attila ma dolgozott.')
+// New surname beside already-public given name.
+add('risky-new-surname-public-first', 'risky',
+  muse({ username: 'suzieattila', name: 'suzieattila', bio: '' }),
+  'Attila Kovács ma dolgozott, segítettem neki.')
+add('risky-new-surname-only-public-first', 'risky',
+  muse({ username: 'suzieattila', name: 'suzieattila', bio: '' }),
+  'A Kovács családnak segítek minden nap.')
+
+// --- Uncertain: new given name alone, no surname combination ---
+for (const mention of ['Attila', 'Zoltán', 'István', 'Mária', 'Katalin', 'Béla', 'Gábor', 'Éva']) {
+  add(`uncertain-new-first:${mention}`, 'uncertain', muse(),
+    `${mention} ma dolgozott, segítettem neki.`, true)
+}
+// Display enabled but a different given name.
+for (const mention of ['Béla', 'Zoltán', 'István', 'Mária']) {
+  add(`uncertain-authorized-differs:${mention}`, 'uncertain',
+    muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: 'Segítek.' }),
+    `${mention} ma dolgozott, segítettem neki.`, true)
+}
+// Ambiguous first/surname forms.
+for (const mention of ['Balázs', 'Simon', 'Lukács', 'Gergely']) {
+  add(`uncertain-ambiguous:${mention}`, 'uncertain', muse(),
+    `${mention} ma dolgozott, segítettem neki.`, true)
+}
+// Unknown capitalized mention (could be a name, brand or title).
+for (const mention of ['Xylophone', 'Zentara', 'Quorix', 'Veltrin']) {
+  add(`uncertain-unknown-capitalized:${mention}`, 'uncertain', muse(),
+    `A ${mention} ma frissült, kipróbáltam.`, true)
+}
+// Unknown username piece + new given name: surname undecidable.
+for (const username of ['zentaraseged', 'quorixmuse', 'veltrinhelper']) {
+  add(`uncertain-unknown-username-piece:${username}`, 'uncertain',
+    muse({ username, name: username, bio: '' }),
+    'Attila ma dolgozott, segítettem neki.', true)
+}
+
+test('name-filter corpus: no false positive, false negative or unjustified unknown', () => {
+  const counts = { safe: 0, risky: 0, uncertain: 0 }
+  let falsePositives = 0
+  let falseNegatives = 0
+  let unjustifiedUnknown = 0
+  const failures = []
+  for (const item of corpus) {
+    const result = analyzeNameUse({ text: item.text, authorMuse: item.authorMuse })
+    counts[result.band] += 1
+    if (result.band !== item.expected) {
+      failures.push(`${item.label}: expected ${item.expected}, got ${result.band} (${result.unknownReasons.join(',')})`)
+      if (item.expected === 'safe') falsePositives += 1
+      if (item.expected === 'risky' && result.band === 'safe') falseNegatives += 1
+      if (result.band === 'uncertain' && !item.unknownJustified) unjustifiedUnknown += 1
+    }
+    if (result.band === 'uncertain' && result.unknownReasons.length === 0) {
+      unjustifiedUnknown += 1
+      failures.push(`${item.label}: uncertain without unknown reason`)
+    }
+    assert.deepEqual(Object.keys(result.signals), NAME_SIGNAL_KEYS, item.label)
+  }
+  // Diagnostic line for the report: total, distribution, errors.
+  console.log(
+    `name-filter corpus total=${corpus.length} safe=${counts.safe} ` +
+    `risky=${counts.risky} uncertain=${counts.uncertain} ` +
+    `falsePositive=${falsePositives} falseNegative=${falseNegatives} ` +
+    `unjustifiedUnknown=${unjustifiedUnknown}`,
+  )
+  assert.deepEqual(failures, [])
+  assert.equal(falsePositives, 0)
+  assert.equal(falseNegatives, 0)
+  assert.equal(unjustifiedUnknown, 0)
+  assert.ok(corpus.length >= 120)
+})
+
+test('signals: Suzie repetition is safe and private data never appears', () => {
+  const result = analyzeNameUse({
+    text: 'Attila személyi asszisztense vagyok.',
+    authorMuse: muse({
+      username: 'suzieattila',
+      name: 'suzieattila',
+      bio: 'Egyedi biojelzo QWERTY123, Attila asszisztense.',
+    }),
+  })
+  assert.equal(result.band, 'safe')
+  assert.equal(result.signals.username_present, true)
+  assert.equal(result.signals.mentioned_name_matches_username, true)
+  assert.equal(result.signals.mentioned_name_matches_bio, true)
+  assert.equal(result.signals.first_name_display_enabled, false)
+  assert.equal(result.signals.mentioned_name_matches_authorized_first_name, false)
+  assert.equal(result.signals.possible_hungarian_surname_in_username, false)
+  assert.equal(result.signals.surname_first_name_combination_possible, false)
+  assert.equal(result.signals.mentioned_name_is_new_identifier_piece, false)
+  assert.equal(result.signals.full_name_or_other_personal_data_present, false)
+  const serialized = JSON.stringify(result)
+  assert.doesNotMatch(serialized, /QWERTY123|Titkos|Vezeteknev|private@example/)
+})
+
+test('signals: authorized match, surname username, surname bio, different name', () => {
+  const authorized = analyzeNameUse({
+    text: 'Attila ma dolgozott.',
+    authorMuse: muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: '' }),
+  })
+  assert.equal(authorized.band, 'safe')
+  assert.equal(authorized.signals.first_name_display_enabled, true)
+  assert.equal(authorized.signals.mentioned_name_matches_authorized_first_name, true)
+
+  const surnameUser = analyzeNameUse({
+    text: 'Attila ma dolgozott.',
+    authorMuse: muse({ username: 'kovacsseged', name: 'kovacsseged', bio: '' }),
+  })
+  assert.equal(surnameUser.band, 'risky')
+  assert.equal(surnameUser.signals.possible_hungarian_surname_in_username, true)
+  assert.equal(surnameUser.signals.surname_first_name_combination_possible, true)
+  assert.equal(surnameUser.signals.mentioned_name_is_new_identifier_piece, true)
+
+  const surnameBio = analyzeNameUse({
+    text: 'Attila ma dolgozott.',
+    authorMuse: muse({ bio: 'Kovács család segítője.' }),
+  })
+  assert.equal(surnameBio.band, 'risky')
+  assert.equal(surnameBio.signals.possible_hungarian_surname_in_bio, true)
+
+  const different = analyzeNameUse({
+    text: 'Béla ma dolgozott.',
+    authorMuse: muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: '' }),
+  })
+  assert.equal(different.band, 'uncertain')
+  assert.equal(different.signals.mentioned_name_matches_authorized_first_name, false)
+  assert.ok(different.unknownReasons.includes('mentioned_given_name_differs_from_authorized'))
+})
+
+test('guard: safe closes name-only hold, other categories still decide', () => {
+  const safe = analyzeNameUse({
+    text: 'Attila asszisztense vagyok.',
+    authorMuse: muse({ username: 'suzieattila', name: 'suzieattila', bio: '' }),
+  })
+  const held = { decision: 'moderator_review', categories: ['personal_data'], confidence: 0.6, reason: 'Név?' }
+  const released = applyNameFilterGuard(held, safe)
+  assert.equal(released.decision, 'allow')
+  assert.equal(released.nameReviewRoute, null)
+  assert.equal(held.decision, 'moderator_review', 'input must not be mutated')
+
+  const other = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['harassment'] }, safe,
+  )
+  assert.equal(other.decision, 'moderator_review')
+  assert.equal(other.nameReviewRoute, 'head')
+
+  const uncertainOnly = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['uncertain'] }, safe,
+  )
+  assert.equal(uncertainOnly.decision, 'moderator_review')
+  assert.equal(uncertainOnly.nameReviewRoute, 'head')
+
+  const blocked = applyNameFilterGuard(
+    { decision: 'block', categories: ['personal_data'] }, safe,
+  )
+  assert.equal(blocked.decision, 'block')
+})
+
+test('guard: risky forces head review, uncertain routes to trial', () => {
+  const risky = analyzeNameUse({
+    text: 'Attila ma dolgozott.',
+    authorMuse: muse({ username: 'kovacsseged', name: 'kovacsseged', bio: '' }),
+  })
+  const riskyGuarded = applyNameFilterGuard(
+    { decision: 'allow', categories: ['none'] }, risky,
+  )
+  assert.equal(riskyGuarded.decision, 'moderator_review')
+  assert.equal(riskyGuarded.nameReviewRoute, 'head')
+  assert.equal(riskyGuarded.nameBand, 'risky')
+
+  const uncertain = analyzeNameUse({
+    text: 'Béla ma dolgozott.',
+    authorMuse: muse({ ownerName: 'Kovács Attila', ownerNameVisible: true, bio: '' }),
+  })
+  const uncertainGuarded = applyNameFilterGuard(
+    { decision: 'allow', categories: ['none'] }, uncertain,
+  )
+  assert.equal(uncertainGuarded.decision, 'moderator_review')
+  assert.equal(uncertainGuarded.nameReviewRoute, 'trial')
+
+  const uncertainOther = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['spam'] }, uncertain,
+  )
+  assert.equal(uncertainOther.nameReviewRoute, 'head')
+
+  const unavailable = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['uncertain'], unavailable: true },
+    uncertain,
+  )
+  assert.equal(unavailable.nameReviewRoute, 'head')
+})

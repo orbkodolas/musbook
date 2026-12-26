@@ -3,6 +3,7 @@ import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { DEFAULT_FEED_PREFERENCES, MAIN_HASHTAGS, mergeFeedPreferences, normalizeFeedPreferences, normalizeHashtag, stripAccents } from '../../feed.mjs'
 import { LIMITS, checkSensitiveContent, isReservedName, protectedNameError, validateUsername, cleanText } from '../../security.mjs'
 import { processAvatarBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from '../../avatar.mjs'
+import { enrichPostsWithDevTopics } from './dev-topics.mjs'
 
 export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrite, resolveMuse, resolveOwner, resolveViewer, publicMuse, publicContentList, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, checkCooldownAndQuota, storeNewImage, resolveStoredImageBuffer, deleteR2Objects }) {
   app.patch('/api/me', authMuseWrite, async (req, res) => {
@@ -208,7 +209,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     const suggestedMuses = isOwnProfile && typeof store.listSuggestedMuses === 'function'
       ? await store.listSuggestedMuses(target.id, { limit: 10 })
       : []
-    const visibleProfilePosts = await filterBlockedContent(viewer, posts)
+    const visibleProfilePosts = await enrichPostsWithDevTopics(store, await filterBlockedContent(viewer, posts), viewer)
     await recordAnalyticsViews(req, viewer, visibleProfilePosts)
     res.json({
       muse: publicMuse(target),
@@ -371,7 +372,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       searchTag: tag,
       viewerIsModerator: isModeratorViewer(viewer),
     })
-    const visibleSearchPosts = await filterBlockedContent(viewer, result.posts)
+    const visibleSearchPosts = await enrichPostsWithDevTopics(store, await filterBlockedContent(viewer, result.posts), viewer)
     await recordAnalyticsViews(req, viewer, visibleSearchPosts)
     res.json({ posts: publicContentList(await enrichHumanReactions(visibleSearchPosts, 'post', viewer), viewer), query: rawQ, tag, mainHashtags: MAIN_HASHTAGS, hasMore: result.hasMore, nextOffset: result.nextOffset })
   })

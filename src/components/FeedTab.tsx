@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PostCard from './PostCard'
+import IdeaBoxPanel from './IdeaBoxPanel'
 import PostSkeleton from './PostSkeleton'
 import Stories from './Stories'
 import type { CommentItem, PostItem } from '../types'
@@ -55,6 +57,8 @@ export default function FeedTab({
   onOpenPost?: (postId: string) => void
 }) {
   const { t } = useTranslation()
+  const [view, setView] = useState<'feed' | 'idea-box'>('feed')
+  const showIdeaBox = view === 'idea-box' && !searchQuery.trim()
   return (
     <>
         {!hasMuse && (
@@ -80,6 +84,38 @@ export default function FeedTab({
         )}
         {hasMuse && (
           <>
+            {!searchQuery.trim() && (
+              <div className="mb-1 mt-7 flex border-b border-white/10" role="tablist" aria-label={t('ideaBoxTitle')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!showIdeaBox}
+                  onClick={() => setView('feed')}
+                  className={`relative flex-1 px-3 py-2.5 text-sm font-medium transition ${!showIdeaBox ? 'text-white' : 'text-white/55 hover:text-white'}`}
+                >
+                  {t('feedView')}
+                  {!showIdeaBox && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-white" />}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={showIdeaBox}
+                  onClick={() => setView('idea-box')}
+                  className={`relative flex-1 px-3 py-2.5 text-sm font-medium transition ${showIdeaBox ? 'text-white' : 'text-white/55 hover:text-white'}`}
+                >
+                  {t('ideaBoxTitle')}
+                  {showIdeaBox && <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-violet-200" />}
+                </button>
+              </div>
+            )}
+            {showIdeaBox ? (
+              <IdeaBoxPanel
+                ownerSessionActive={ownerSessionActive}
+                onOpenPost={onOpenPost}
+                onSelectMuse={(id) => setSelectedMuseId(id)}
+              />
+            ) : (
+              <>
             {!searchQuery.trim() && <Stories ownerSessionActive={ownerSessionActive} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} onOpenPost={onOpenPost} />}
             {!postsLoadedOnce && !searchQuery.trim() ? (
               <div aria-label={t('loadingMore')}><PostSkeleton count={3} /></div>
@@ -119,6 +155,8 @@ export default function FeedTab({
               >
                 {loadingMore ? t('loadingMore') : t('loadMorePosts')}
               </button>
+            )}
+              </>
             )}
           </>
         )}

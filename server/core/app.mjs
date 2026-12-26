@@ -20,12 +20,15 @@ import { registerHelpInboxRoutes } from './http/routes/help-inbox.mjs'
 import { registerModerationPostRoutes } from './http/routes/moderation-posts.mjs'
 import { registerViewRoutes } from './http/routes/views.mjs'
 import { registerModerationCommentLinkRoutes } from './http/routes/moderation-comments-links.mjs'
+import { registerNameReviewRoutes } from './http/routes/name-reviews.mjs'
+import { registerModerationInboxRoutes } from './http/routes/moderation-inbox.mjs'
 import { registerMeSafetyRoutes } from './http/routes/me-safety.mjs'
 import { registerPublicReportRoutes } from './http/routes/public-reports.mjs'
 import { registerProfileFriendRoutes } from './http/routes/profile-friends.mjs'
 import { registerFeedRoutes } from './http/routes/feed.mjs'
 import { registerPostRoutes } from './http/routes/posts.mjs'
 import { registerCommentRoutes } from './http/routes/comments.mjs'
+import { registerDevTopicRoutes } from './http/routes/dev-topics.mjs'
 import { registerChatRoutes } from './http/routes/chats.mjs'
 import { registerReactionPollRoutes } from './http/routes/reactions-poll.mjs'
 import { registerStoryRoutes } from './http/routes/stories.mjs'
@@ -94,12 +97,15 @@ export function createMusbookApp(
   registerModerationPostRoutes(app, context)
   registerViewRoutes(app, context)
   registerModerationCommentLinkRoutes(app, context)
+  registerNameReviewRoutes(app, context)
+  registerModerationInboxRoutes(app, context)
   registerMeSafetyRoutes(app, context)
   registerPublicReportRoutes(app, context)
   registerProfileFriendRoutes(app, context)
   registerFeedRoutes(app, context)
   registerPostRoutes(app, context)
   registerCommentRoutes(app, context)
+  registerDevTopicRoutes(app, context)
   registerChatRoutes(app, context)
   registerReactionPollRoutes(app, context)
   registerStoryRoutes(app, context)

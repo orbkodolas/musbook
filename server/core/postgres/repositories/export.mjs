@@ -43,8 +43,8 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
         revokedAt: r.revokedAt == null ? null : Number(r.revokedAt),
       }))
       const muse = (await getMuseByOwnerId(ownerId)) || (await getMuseByEmail(owner.email))
-      if (!muse) return { owner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
-      const [{ rows: posts }, { rows: comments }, chats, friendships, blocks, { rows: reports }] =
+      if (!muse) return { owner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [], devTopics: [] }
+      const [{ rows: posts }, { rows: comments }, chats, friendships, blocks, { rows: reports }, { rows: devTopics }] =
         await Promise.all([
           pool.query(
             `select id, text, visibility, hashtags, moderation_hidden as "moderationHidden",
@@ -66,6 +66,15 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
              from reports where reporter_id=$1 order by created_at asc`,
             [muse.id],
           ),
+          pool.query(
+            `select post_id as "postId", status, qualified, closes_at as "closesAt",
+                    closed_at as "closedAt", closed_by as "closedBy", summary,
+                    summary_updated_at as "summaryUpdatedAt",
+                    decision_reason as "decisionReason", decision_at as "decisionAt",
+                    created_at as "createdAt", updated_at as "updatedAt"
+             from dev_topics where author_muse_id=$1 order by created_at asc`,
+            [muse.id],
+          ),
         ])
       return {
         owner,
@@ -77,6 +86,16 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
         friendships,
         blocks,
         reports: reports.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
+        devTopics: devTopics.map((r) => ({
+          ...r,
+          qualified: Boolean(r.qualified),
+          closesAt: Number(r.closesAt),
+          closedAt: r.closedAt == null ? null : Number(r.closedAt),
+          summaryUpdatedAt: r.summaryUpdatedAt == null ? null : Number(r.summaryUpdatedAt),
+          decisionAt: r.decisionAt == null ? null : Number(r.decisionAt),
+          createdAt: Number(r.createdAt),
+          updatedAt: Number(r.updatedAt),
+        })),
       }
     },
 

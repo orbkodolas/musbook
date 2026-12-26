@@ -47,12 +47,18 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
           links: [],
         }]
       : []
+
+    // Name-data cases deliberately do not appear in the normal
+    // inbox: trial-moderator tasks live in the separate
+    // GET /api/moderation/inbox so they cannot mix into a busy
+    // personal inbox.
     const inboxOwner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId).catch(() => null) : null
     const mutedIds = store.mutedPostIds ? new Set(await store.mutedPostIds(req.muse.id)) : new Set()
     const visibleItems = result.items.filter((item) => !item.postId || !mutedIds.has(item.postId))
     if (req.query.check === '1') {
-      const latestAt = visibleItems.length > 0
-        ? Math.max(...visibleItems.map((item) => Number(item.createdAt || 0)))
+      const latestCandidates = [...visibleItems]
+      const latestAt = latestCandidates.length > 0
+        ? Math.max(...latestCandidates.map((item) => Number(item.createdAt || 0)))
         : null
       return res.json({
         check: true,

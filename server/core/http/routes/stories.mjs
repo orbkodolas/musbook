@@ -127,7 +127,7 @@ export function registerStoryRoutes(app, { store, imageStorage, authMuse, authMu
       return res.status(400).json({ error: err?.message || 'A story előnézeti képe nem feldolgozható' })
     }
     const contactSheet = await makeStoryContactSheet(frameWebps)
-    const aiModeration = await moderatePostWithAi({ text: meta.caption || 'Story videó', links: [], imageWebp: contactSheet })
+    const aiModeration = await moderatePostWithAi({ text: meta.caption || 'Story videó', links: [], imageWebp: contactSheet, authorMuse: req.muse })
     if (aiModeration?.decision === 'block') {
       await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'story_create', ...aiModeration })
       return res.status(400).json({ error: 'A story automatikus moderáció miatt nem küldhető be.', code: 'ai_moderation_blocked', moderation: { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason } })

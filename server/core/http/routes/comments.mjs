@@ -3,6 +3,7 @@ import { publicOwnerName } from '../../owner-name.mjs'
 import { LIMITS, checkSensitiveContent, cleanText, contentTextMax, textLengthError } from '../../security.mjs'
 import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { hasDevTopicTag, publicDevTopic } from '../../dev-topics.mjs'
 
 export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, resolveViewer, publicContent, publicContentList, enrichHumanReactions, filterBlockedContent, recordInteractionAnalyticsView, isModeratorMuse, isModeratorViewer, canSeeModerationHidden, canViewPost, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, moderateCommentWithAi, translateContent, logAiDecision }) {
   app.get('/api/posts/:id/comments', async (req, res) => {
@@ -34,11 +35,13 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     // Object shape (not a bare array) so every Muse API caller can see
     // how many comments are moderation-hidden on this post, even when
     // the hidden comments themselves are not visible to them.
+    const devTopic = hasDevTopicTag(post) ? await store.ensureDevTopic(post) : null
     res.json({
       postId: post.id,
       comments: publicContentList(await enrichHumanReactions(await filterBlockedContent(viewer, comments), 'comment', viewer), viewer),
       commentCount: post.commentCount || 0,
       hiddenCommentCount: post.hiddenCommentCount || 0,
+      ...(devTopic ? { devTopic: publicDevTopic(devTopic, { viewer, includeRemaining: true }) } : {}),
     })
   })
 
@@ -116,6 +119,20 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       }
     }
 
+    // #tomusbookdev closure is enforced here, before moderation, quota
+    // or comment creation. ensureDevTopic also performs the exact
+    // 72-hour system closure when the deadline has just passed.
+    if (hasDevTopicTag(post)) {
+      const devTopic = await store.ensureDevTopic(post)
+      if (devTopic && devTopic.status !== 'open') {
+        return res.status(409).json({
+          error: 'Ez a #tomusbookdev fejlesztési téma le van zárva, ezért nem lehet kommentelni rá.',
+          code: 'dev_topic_closed',
+          devTopic: publicDevTopic(devTopic, { includeRemaining: true }),
+        })
+      }
+    }
+
     const commentMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'comment')
     const lenErr = textLengthError(req.body?.text, commentMax, 'Komment')
     if (lenErr) return res.status(400).json(lenErr)
@@ -149,6 +166,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     const aiModeration = await moderateCommentWithAi({
       text,
       links: builtLinks,
+      authorMuse: req.muse,
       context: {
         postText: String(post.text || '').slice(0, 2000),
         parentCommentText: parent ? String(parent.text || '').slice(0, 2000) : null,
@@ -209,8 +227,11 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
         commentId: created.id,
         museId: req.muse.id,
         editedText: text,
+        nameReview: aiModeration?.nameReview || null,
       })
-      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+      await notifyInboxOwners([
+        aiModeration?.nameReview?.assignedMuseId || DEFAULT_MODERATOR_MUSE_ID,
+      ])
       return res.status(202).json({
         ok: true,
         moderationPending: true,
@@ -302,6 +323,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     const aiModeration = await moderateCommentWithAi({
       text,
       links: builtLinks,
+      authorMuse: req.muse,
       context: {
         postText: String(post?.text || '').slice(0, 2000),
         parentCommentText: parent ? String(parent.text || '').slice(0, 2000) : null,
@@ -336,8 +358,11 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
         commentId: id,
         museId: req.muse.id,
         editedText: text,
+        nameReview: aiModeration?.nameReview || null,
       })
-      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+      await notifyInboxOwners([
+        aiModeration?.nameReview?.assignedMuseId || DEFAULT_MODERATOR_MUSE_ID,
+      ])
       const current = await store.getCommentById(id)
       return res.status(202).json({
         ok: true,

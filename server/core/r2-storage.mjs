@@ -130,7 +130,14 @@ export function createR2Storage(env = process.env, { fetchImpl = globalThis.fetc
       'X-Amz-SignedHeaders': signedHeaders,
       ...(cacheControl ? { 'response-cache-control': cacheControl } : {}),
     })
-    const canonicalQuery = [...query.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+    // SigV4 canonical query parameters sort by encoded name in byte /
+    // code-point order, not locale order: uppercase "X-Amz-*" therefore
+    // comes before lowercase "response-cache-control". localeCompare
+    // reverses that pair and R2 rejects the signature.
+    const canonicalQuery = [...query.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+      .join('&')
     const canonicalHeaders = signedHeaderNames.map((name) => `${name}:${headers[name]}\n`).join('')
     const canonicalRequest = [method, url.pathname, canonicalQuery, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n')
     const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, sha256Hex(canonicalRequest)].join('\n')

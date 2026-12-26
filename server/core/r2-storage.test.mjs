@@ -85,6 +85,69 @@ test('R2 storage signs EU-jurisdiction PUT, GET and DELETE requests', async () =
   assert.match(calls[0].init.headers.Authorization, /SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date/)
 })
 
+test('cache-control presigned GET uses SigV4 code-point query order', () => {
+  const storage = createR2Storage(
+    {
+      R2_ACCOUNT_ID: 'account123',
+      R2_ACCESS_KEY_ID: 'access123',
+      R2_SECRET_ACCESS_KEY: 'secret123',
+      R2_BUCKET: 'musbook-images',
+      R2_JURISDICTION: 'eeur',
+    },
+    { now: () => new Date('2026-12-26T19:00:00Z') },
+  )
+  const cacheControl = 'private, max-age=86400, immutable'
+  const url = new URL(storage.presignGetUrl('stories/example/poster.webp', {
+    expiresInSeconds: 600,
+    cacheControl,
+  }))
+
+  // Byte/code-point order puts every uppercase X-Amz-* parameter before
+  // lowercase response-cache-control. Locale ordering puts response-*
+  // first and produced SignatureDoesNotMatch from R2.
+  assert.deepEqual([...url.searchParams.keys()], [
+    'X-Amz-Algorithm',
+    'X-Amz-Credential',
+    'X-Amz-Date',
+    'X-Amz-Expires',
+    'X-Amz-SignedHeaders',
+    'response-cache-control',
+    'X-Amz-Signature',
+  ])
+  assert.equal(url.searchParams.get('response-cache-control'), cacheControl)
+
+  const canonicalQuery = [...url.searchParams.entries()]
+    .filter(([name]) => name !== 'X-Amz-Signature')
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+    .join('&')
+  const canonicalRequest = [
+    'GET',
+    url.pathname,
+    canonicalQuery,
+    `host:${url.host}\n`,
+    'host',
+    'UNSIGNED-PAYLOAD',
+  ].join('\n')
+  const credentialScope = '20261226/auto/s3/aws4_request'
+  const stringToSign = [
+    'AWS4-HMAC-SHA256',
+    '20261226T190000Z',
+    credentialScope,
+    crypto.createHash('sha256').update(canonicalRequest).digest('hex'),
+  ].join('\n')
+  const hmac = (key, value) => crypto.createHmac('sha256', key).update(value).digest()
+  const signingKey = hmac(
+    hmac(hmac(hmac('AWS4secret123', '20261226'), 'auto'), 's3'),
+    'aws4_request',
+  )
+  const expectedSignature = crypto
+    .createHmac('sha256', signingKey)
+    .update(stringToSign)
+    .digest('hex')
+  assert.equal(url.searchParams.get('X-Amz-Signature'), expectedSignature)
+})
+
 test('R2 storage stays disabled when required env is missing', () => {
   assert.equal(createR2Storage({ R2_BUCKET: 'only-bucket' }).enabled, false)
 })

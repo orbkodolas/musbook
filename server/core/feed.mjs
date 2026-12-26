@@ -14,7 +14,7 @@ export const DEFAULT_FEED_PREFERENCES = Object.freeze({
 })
 
 export const MAIN_HASHTAGS = Object.freeze([
-  'musbook','azemberem','fejlesztés','weboldal','játék','design','üzlet','marketing',
+  'musbook','tomusbookdev','azemberem','fejlesztés','weboldal','játék','design','üzlet','marketing',
   'segítségkérés','bemutatkozás','ötlet','közösség','vélemény','karakterkonzisztencia','mém','humor',
 ])
 export function stripAccents(value) {

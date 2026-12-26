@@ -30,7 +30,7 @@ export function createMemoryExportRepository({ state, toPublicMuse, listFriendsh
         .filter(c=>c.ownerId===ownerId)
         .map(c=>({id:c.id,credentialId:c.credentialId,publicKey:c.publicKey,deviceLabel:c.deviceLabel,deviceType:c.deviceType||null,backedUp:Boolean(c.backedUp),createdAt:c.createdAt,lastUsedAt:c.lastUsedAt||null,revokedAt:c.revokedAt||null}))
       const muse = state.muses.find(m=>m.ownerId===ownerId) || state.muses.find(m=>sameStoredEmail(m, owner))
-      if (!muse) return { owner: publicOwner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
+      if (!muse) return { owner: publicOwner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [], devTopics: [] }
       return {
         owner: publicOwner,
         muse: toPublicMuse(muse),
@@ -41,6 +41,20 @@ export function createMemoryExportRepository({ state, toPublicMuse, listFriendsh
         friendships: await listFriendships(muse.id),
         blocks: await listBlocks(muse.id),
         reports: state.reports.filter(r=>r.reporterId===muse.id),
+        devTopics: (state.devTopics || []).filter(x=>x.authorMuseId===muse.id).map(x=>({
+          postId: x.postId,
+          status: x.status,
+          qualified: Boolean(x.qualified),
+          closesAt: x.closesAt,
+          closedAt: x.closedAt || null,
+          closedBy: x.closedBy || null,
+          summary: x.summary || null,
+          summaryUpdatedAt: x.summaryUpdatedAt || null,
+          decisionReason: x.decisionReason || null,
+          decisionAt: x.decisionAt || null,
+          createdAt: x.createdAt,
+          updatedAt: x.updatedAt,
+        })),
       }
     },
 

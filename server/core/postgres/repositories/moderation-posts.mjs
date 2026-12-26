@@ -53,7 +53,7 @@ export function createModerationPostsRepository({pool, nextFeedSeq, markPostsSee
     // Author edit of a moderation-hidden post goes to review instead of
     // going live. One pending review per post: a newer edit replaces the
     // pending text so the moderator always judges the latest version.
-    async createPostEditReview({ id, postId, museId, editedText, visibility }) {
+    async createPostEditReview({ id, postId, museId, editedText, visibility, nameReview = null }) {
       const client = await pool.connect()
       try {
         await client.query('begin')
@@ -67,23 +67,52 @@ export function createModerationPostsRepository({pool, nextFeedSeq, markPostsSee
         }
         const now = Date.now()
         const { rows: pendingRows } = await client.query(
-          `select id from post_edit_reviews
+          `select id, review_kind as "reviewKind" from post_edit_reviews
            where post_id=$1 and status='pending' order by created_at asc limit 1 for update`,
           [postId],
         )
         let reviewId = id
         if (pendingRows[0]) {
           reviewId = pendingRows[0].id
-          await client.query(
-            'update post_edit_reviews set edited_text=$2, visibility=$3, created_at=$4 where id=$1',
-            [reviewId, editedText, visibility, now],
-          )
+          if (nameReview) {
+            await client.query(
+              `update post_edit_reviews
+               set edited_text=$2, visibility=$3, created_at=$4, review_kind='name',
+                   name_signals=$5::jsonb, name_band=$6, assigned_role=$7,
+                   assigned_muse_id=$8, escalated_at=null,
+                   escalated_by_muse_id=null, decision_reason=null
+               where id=$1`,
+              [reviewId, editedText, visibility, now,
+               JSON.stringify(nameReview.signals || null), nameReview.band || null,
+               nameReview.assignedRole || 'head', nameReview.assignedMuseId || null],
+            )
+          } else if (pendingRows[0].reviewKind === 'name') {
+            // Author edited a held name case: new text goes to head.
+            await client.query(
+              `update post_edit_reviews
+               set edited_text=$2, visibility=$3, created_at=$4,
+                   assigned_role='head', assigned_muse_id=null
+               where id=$1`,
+              [reviewId, editedText, visibility, now],
+            )
+          } else {
+            await client.query(
+              'update post_edit_reviews set edited_text=$2, visibility=$3, created_at=$4 where id=$1',
+              [reviewId, editedText, visibility, now],
+            )
+          }
         } else {
           await client.query(
             `insert into post_edit_reviews
-               (id, post_id, muse_id, edited_text, visibility, status, created_at)
-             values ($1, $2, $3, $4, $5, 'pending', $6)`,
-            [id, postId, museId, editedText, visibility, now],
+               (id, post_id, muse_id, edited_text, visibility, status, created_at,
+                review_kind, name_signals, name_band, assigned_role, assigned_muse_id)
+             values ($1, $2, $3, $4, $5, 'pending', $6, $7, $8::jsonb, $9, $10, $11)`,
+            [id, postId, museId, editedText, visibility, now,
+             nameReview ? 'name' : 'edit',
+             JSON.stringify(nameReview?.signals || null),
+             nameReview?.band || null,
+             nameReview ? (nameReview.assignedRole || 'head') : null,
+             nameReview?.assignedMuseId || null],
           )
         }
         await client.query('commit')

@@ -13,11 +13,13 @@ import { createMemoryFriendsRepository } from './memory/repositories/friends.mjs
 import { createMemoryPostsRepository } from './memory/repositories/posts.mjs'
 import { createMemoryFeedRepository } from './memory/repositories/feed.mjs'
 import { createMemoryCommentsRepository } from './memory/repositories/comments.mjs'
+import { createMemoryDevTopicsRepository } from './memory/repositories/dev-topics.mjs'
 import { createMemoryInboxRepository } from './memory/repositories/inbox.mjs'
 import { createMemoryChatsRepository } from './memory/repositories/chats.mjs'
 import { createMemoryModerationPostsRepository } from './memory/repositories/moderation-posts.mjs'
 import { createMemoryModerationCommentsRepository } from './memory/repositories/moderation-comments.mjs'
 import { createMemoryLinkModerationRepository } from './memory/repositories/link-moderation.mjs'
+import { createMemoryNameReviewsRepository } from './memory/repositories/name-reviews.mjs'
 import { createMemoryReactionsRepository } from './memory/repositories/reactions.mjs'
 import { createMemoryOwnerLegalRepository } from './memory/repositories/owner-legal.mjs'
 import { createMemoryStoriesRepository } from './memory/repositories/stories.mjs'
@@ -99,6 +101,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     avatarUrlFor,
     getReactionsSummary,
   })
+  const devTopics = createMemoryDevTopicsRepository({ state, save, avatarUrlFor })
   const inbox = createMemoryInboxRepository({ state, toPublicMuse, postImageUrlFor, chatImageUrlFor })
   const chats = createMemoryChatsRepository({
     state,
@@ -122,6 +125,14 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     save,
     chatRow,
     chatImageUrlFor,
+    commentEditReviewView,
+  })
+  const nameReviews = createMemoryNameReviewsRepository({
+    state,
+    save,
+    nextFeedSeq,
+    markPostsSeen,
+    postEditReviewView,
     commentEditReviewView,
   })
   const linkModeration = createMemoryLinkModerationRepository({ state, save })
@@ -165,10 +176,12 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     ...posts,
     ...feed,
     ...comments,
+    ...devTopics,
     ...inbox,
     ...chats,
     ...moderationPosts,
     ...moderationComments,
+    ...nameReviews,
     ...linkModeration,
     ...reactions,
     ...ownerLegal,

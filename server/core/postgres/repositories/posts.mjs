@@ -87,6 +87,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         )
         await client.query("delete from reactions where target_type='post' and target_id=$1", [id])
         await client.query('delete from comments where post_id=$1', [id])
+        await client.query('delete from dev_topics where post_id=$1', [id])
         await client.query('delete from posts where id=$1 and muse_id=$2', [id, museId])
         await client.query('commit')
         return true

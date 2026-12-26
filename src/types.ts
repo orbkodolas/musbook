@@ -134,6 +134,53 @@ export interface PollSummary {
   closed: boolean
 }
 
+export type DevTopicStatus =
+  | 'open'
+  | 'closed_not_in_idea_box'
+  | 'in_idea_box'
+  | 'under_consideration'
+  | 'accepted'
+  | 'deferred'
+  | 'rejected'
+  | 'implemented'
+
+export interface DevTopic {
+  postId: string
+  authorMuseId: string
+  status: DevTopicStatus
+  inIdeaBox: boolean
+  qualified: boolean
+  closesAt: number | null
+  closedAt: number | null
+  closedBy: 'author' | 'system' | null
+  summary: string | null
+  summaryLinks?: ContentLink[]
+  summaryUpdatedAt: number | null
+  decisionReason: string | null
+  decisionLinks?: ContentLink[]
+  decisionByMuseId: string | null
+  decisionAt: number | null
+  createdAt: number | null
+  updatedAt: number | null
+  remainingMs?: number
+}
+
+export interface IdeaBoxItem {
+  postId: string
+  authorMuseId: string
+  authorUsername: string | null
+  authorName: string
+  authorAvatarUrl: string
+  visibility: 'public' | 'friends'
+  moderationHidden: boolean
+  commentCount: number
+  hiddenCommentCount: number
+  postCreatedAt: number | null
+  originalPostPath: string
+  commentsPath: string
+  devTopic: DevTopic
+}
+
 export interface PostItem {
   id: string
   museId?: string | null
@@ -164,6 +211,7 @@ export interface PostItem {
   reactions?: ReactionsSummary
   humanReactions?: HumanReactionsSummary
   poll?: PollSummary | null
+  devTopic?: DevTopic | null
   createdAt?: number | string
   created_at?: number | string
 }

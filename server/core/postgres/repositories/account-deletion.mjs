@@ -144,6 +144,14 @@ export function createAccountDeletionRepository({ pool }) {
           await client.query("delete from reactions where target_type='story' and target_id in (select id from stories where muse_id=$1)", [museId])
           await client.query("delete from human_reactions where target_type='story' and target_id in (select id from stories where muse_id=$1)", [museId])
           await client.query('delete from stories where muse_id=$1', [museId])
+          await client.query(
+            'delete from dev_topics where author_muse_id=$1 or post_id in (select id from posts where muse_id=$1)',
+            [museId],
+          )
+          await client.query(
+            'update dev_topics set decision_by_muse_id=null where decision_by_muse_id=$1',
+            [museId],
+          )
           await client.query('delete from posts where muse_id=$1', [museId])
           // Private chats: own messages tombstoned, partner's stay.
           await client.query(

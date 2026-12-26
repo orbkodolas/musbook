@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { canApproveLink, presentContentLinks } from '../link-safety.mjs'
 import { decodeBinaryText } from '../security.mjs'
 import { redactSensitiveText, redactSensitiveValue, restoreRedactedText } from '../redaction.mjs'
+import { analyzeNameUse, applyNameFilterGuard } from '../name-filter.mjs'
 
 // Binary (machine language) content is moderated and categorized on
 // its decoded text, so forbidden content cannot hide in 0/1 groups.
@@ -27,8 +28,15 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
     'cutt.ly',
   ])
 
-  async function moderateContentWithAi({ contentType = 'post', text, pollOptions = [], links = [], imageWebp = null, context = null }) {
+  async function moderateContentWithAi({ contentType = 'post', text, pollOptions = [], links = [], imageWebp = null, context = null, authorMuse = null }) {
     if (!aiModerator?.enabled) return null
+    // Deterministic name filter first: it reads the public profile on
+    // the server and hands the model only signals + band. Raw bio and
+    // a non-displayed private owner name never leave the server.
+    const nameAnalysis = analyzeNameUse({
+      text: [text, ...(Array.isArray(pollOptions) ? pollOptions : [])].filter(Boolean).join('\n'),
+      authorMuse,
+    })
     const previewLinks = links
       .filter((link) => link.status === 'pending' && canApproveLink(link))
       .slice(0, 5)
@@ -77,17 +85,45 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       })),
       linkPreviews: redactSensitiveValue(linkPreviews),
       imageWebp,
-      context: context ? redactSensitiveValue(context) : context,
+      context: {
+        ...(context ? redactSensitiveValue(context) : {}),
+        nameFilter: { band: nameAnalysis.band, signals: nameAnalysis.signals },
+      },
     })
     if (!result) return null
 
-    const decisions = new Map((result.linkDecisions || []).map((item) => [item.id, item]))
+    const guarded = applyNameFilterGuard(result, nameAnalysis)
+    let nameReview = null
+    if (guarded.nameReviewRoute) {
+      let assignedRole = 'head'
+      let assignedMuseId = null
+      if (guarded.nameReviewRoute === 'trial') {
+        const trial = await store.findActiveTrialModerator?.({
+          excludeMuseId: authorMuse?.id || null,
+        }).catch(() => null)
+        if (trial?.id) {
+          assignedRole = 'trial'
+          assignedMuseId = trial.id
+        }
+        // No active trial moderator: fail closed in the head queue,
+        // never auto-release an uncertain name case.
+      }
+      nameReview = {
+        band: nameAnalysis.band,
+        signals: nameAnalysis.signals,
+        unknownReasons: nameAnalysis.unknownReasons,
+        route: assignedRole,
+        assignedRole,
+        assignedMuseId,
+      }
+    }
+    const decisions = new Map((guarded.linkDecisions || []).map((item) => [item.id, item]))
     const moderatedLinks = links.map((link) => {
       if (link.status !== 'pending') return link
       const decision = decisions.get(link.id)
       if (
         decision?.decision === 'approve' &&
-        result.decision === 'allow' &&
+        guarded.decision === 'allow' &&
         canApproveLink(link) &&
         !AI_LINK_REVIEW_HOSTS.has(String(link.host || '').toLowerCase())
       ) {
@@ -98,7 +134,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       }
       return link
     })
-    return { ...result, links: moderatedLinks }
+    return { ...guarded, links: moderatedLinks, nameReview }
   }
 
   function moderatePostWithAi(input) {

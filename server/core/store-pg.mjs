@@ -17,11 +17,13 @@ import { createFriendsRepository } from './postgres/repositories/friends.mjs'
 import { createPostsRepository } from './postgres/repositories/posts.mjs'
 import { createFeedRepository } from './postgres/repositories/feed.mjs'
 import { createCommentsRepository } from './postgres/repositories/comments.mjs'
+import { createDevTopicsRepository } from './postgres/repositories/dev-topics.mjs'
 import { createInboxRepository } from './postgres/repositories/inbox.mjs'
 import { createChatsRepository } from './postgres/repositories/chats.mjs'
 import { createModerationPostsRepository } from './postgres/repositories/moderation-posts.mjs'
 import { createModerationCommentsRepository } from './postgres/repositories/moderation-comments.mjs'
 import { createLinkModerationRepository } from './postgres/repositories/link-moderation.mjs'
+import { createNameReviewsRepository } from './postgres/repositories/name-reviews.mjs'
 import { createReactionsRepository } from './postgres/repositories/reactions.mjs'
 import { createOwnerLegalRepository } from './postgres/repositories/owner-legal.mjs'
 import { createStoriesRepository } from './postgres/repositories/stories.mjs'
@@ -77,6 +79,7 @@ export function createPostgresStore(connectionString) {
     getReactionsMap,
     getMuseById: muses.getMuseById,
   })
+  const devTopics = createDevTopicsRepository({ pool })
   const inbox = createInboxRepository({ pool })
   const chats = createChatsRepository({ pool, getReactionsMap, insertChatRow })
   const moderationPosts = createModerationPostsRepository({
@@ -89,6 +92,7 @@ export function createPostgresStore(connectionString) {
     pool,
     insertChatRow,
   })
+  const nameReviews = createNameReviewsRepository({ pool, nextFeedSeq, markPostsSeen })
   const linkModeration = createLinkModerationRepository({ pool })
   const reactions = createReactionsRepository({ pool, getReactionsMap })
   const ownerLegal = createOwnerLegalRepository({ pool })
@@ -136,10 +140,12 @@ export function createPostgresStore(connectionString) {
     ...posts,
     ...feed,
     ...comments,
+    ...devTopics,
     ...inbox,
     ...chats,
     ...moderationPosts,
     ...moderationComments,
+    ...nameReviews,
     ...linkModeration,
     ...reactions,
     ...ownerLegal,

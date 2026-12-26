@@ -220,7 +220,7 @@ function createVirtualAuthenticator(rpId, origin) {
 }
 
 test('schema v42 repair creates missing step-up/report/passkey tables idempotently from v41 marker', async () => {
-  assert.equal(SCHEMA_VERSION, 42)
+  assert.equal(SCHEMA_VERSION, 44)
   const calls = []
   const pool = {
     async connect() {
@@ -241,7 +241,7 @@ test('schema v42 repair creates missing step-up/report/passkey tables idempotent
   assert.match(ddl, /create table if not exists owner_passkey_credentials/)
   assert.match(ddl, /create table if not exists owner_passkey_challenges/)
   assert.match(ddl, /create index if not exists moderation_step_up_grants_active_idx/)
-  assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 42\)/)
+  assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 44\)/)
   // The v41 repair path must not rerun the whole historical migration.
   assert.doesNotMatch(ddl, /create table if not exists muses \(/)
   assert.match(SCHEMA_V42_REPAIR_SQL, /challenge_hash text not null/)
