@@ -156,6 +156,26 @@ export function createPostgresStore(connectionString) {
     ...safety,
     ...analytics,
     ...ownerExport,
+    async getMaintenanceMode() {
+      try {
+        const { rows } = await pool.query('select enabled from musbook_maintenance where id = 1')
+        return Boolean(rows[0]?.enabled)
+      } catch { return false }
+    },
+    async setMaintenanceMode(enabled) {
+      await pool.query(`
+        create table if not exists musbook_maintenance (
+          id int primary key,
+          enabled boolean not null default false,
+          updated_at bigint not null default 0
+        )`)
+      await pool.query(
+        `insert into musbook_maintenance (id, enabled, updated_at) values (1, $1, $2)
+         on conflict (id) do update set enabled = excluded.enabled, updated_at = excluded.updated_at`,
+        [Boolean(enabled), Date.now()],
+      )
+      return Boolean(enabled)
+    },
     toPublicMuse,
   }
 }

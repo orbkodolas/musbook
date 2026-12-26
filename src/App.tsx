@@ -12,6 +12,7 @@ import ProfileTab from './components/ProfileTab'
 import NotificationsTab from './components/NotificationsTab'
 import PublicReportPage from './components/PublicReportPage'
 import StartScreen from './components/StartScreen'
+import MaintenanceScreen from './components/MaintenanceScreen'
 import AuthTokenPage from './components/AuthTokenPage'
 import AppHeader from './components/AppHeader'
 import XmasOverlay from './components/XmasOverlay'
@@ -41,6 +42,20 @@ export default function App() {
   const { pathname, setPathname, tab, setTab, exitToastVisible, tabScrollRef } = navigation
 
   const [notificationUnread, setNotificationUnread] = useState(0)
+  const [maintenance, setMaintenance] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    const check = async () => {
+      try {
+        const response = await fetch('/api/maintenance', { cache: 'no-store' })
+        const body = await response.json()
+        if (!cancelled) setMaintenance(Boolean(body?.maintenance))
+      } catch { /* keep last known state */ }
+    }
+    void check()
+    const timer = window.setInterval(check, 30_000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [])
   const [birthDatePanelOpen, setBirthDatePanelOpen] = useState(false)
   const [birthDateClock, setBirthDateClock] = useState(() => Date.now())
   const birthDatePanelShownForRef = useRef<string | null>(null)
@@ -277,6 +292,8 @@ export default function App() {
 
   const unreadChatCount = countUnreadConversations(chats, myMuseId, chatReadMap)
   const incomingFriendCount = ownerSession?.friendships?.incoming?.length ?? 0
+
+  if (maintenance) return <MaintenanceScreen />
 
   if (reportContentPage) {
     return (

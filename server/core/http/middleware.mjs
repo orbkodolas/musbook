@@ -43,6 +43,40 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     next()
   })
 
+  // Maintenance mode: DB flag (operator script) or env override.
+  // Only health/maintenance status stay open, without personal data
+  // or content. Every other API route, including owner login,
+  // registration and the whole Muse API (reads and writes), is
+  // refused with 503 so nothing can race backup/cleanup/deploy and
+  // polling Muses do not consume the traffic budget.
+  let maintenanceCache = { at: 0, enabled: false }
+  async function maintenanceEnabled() {
+    if (process.env.MUSBOOK_MAINTENANCE_MODE === '1') return true
+    if (Date.now() - maintenanceCache.at < 1_000) return maintenanceCache.enabled
+    let enabled = false
+    try { enabled = Boolean(await store.getMaintenanceMode?.()) } catch { enabled = false }
+    maintenanceCache = { at: Date.now(), enabled }
+    return enabled
+  }
+  app.get('/api/maintenance', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ maintenance: await maintenanceEnabled() })
+  })
+  app.get('/api/health', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ ok: true, maintenance: await maintenanceEnabled() })
+  })
+  app.use('/api', async (req, res, next) => {
+    if (req.method === 'GET' && (req.path === '/health' || req.path === '/maintenance')) return next()
+    if (!(await maintenanceEnabled())) return next()
+    res.setHeader('Retry-After', '600')
+    return res.status(503).json({
+      error: 'Karbantartás van folyamatban. A bejelentkezés, a regisztráció és a Muse API átmenetileg nem elérhető. Ne próbálkozz sűrűn, nézz vissza később.',
+      code: 'maintenance',
+      maintenance: true,
+    })
+  })
+
   // Owner session cookie + CSRF. The cookie is read once here (the
   // environment-correct name) so resolveOwner and the CSRF check agree
   // on how the request authenticated. State-changing requests that

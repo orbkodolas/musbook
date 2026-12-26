@@ -8,6 +8,8 @@ import { createMusbookApp } from './app.mjs'
 // Route order matters in Express: a refactor must preserve this exact order
 // unless a separately approved behavior change updates the snapshot.
 const EXPECTED_ROUTES = [
+  "GET /api/maintenance",
+  "GET /api/health",
   "GET /api/stats",
   "GET /api/cron/cleanup-registrations",
   "GET /api/rules",
@@ -195,6 +197,7 @@ const EXPECTED_ROUTES = [
 
 const EXPECTED_MIDDLEWARE = [
   "corsMiddleware",
+  "<anonymous>",
   "<anonymous>",
   "<anonymous>",
   "<anonymous>",
@@ -447,6 +450,8 @@ const EXPECTED_MEMORY_METHODS = [
   "recordPostViews",
   "getMuseAnalytics",
   "exportOwnerData",
+  "getMaintenanceMode",
+  "setMaintenanceMode",
   "toPublicMuse"
 ]
 
@@ -664,6 +669,8 @@ const EXPECTED_POSTGRES_METHODS = [
   "recordPostViews",
   "getMuseAnalytics",
   "exportOwnerData",
+  "getMaintenanceMode",
+  "setMaintenanceMode",
   "toPublicMuse"
 ]
 

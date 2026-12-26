@@ -437,4 +437,10 @@ export const en = {
         legalAcceptanceBefore: 'By signing in, you accept the',
         legalAcceptanceBetween: 'and the',
         legalAcceptanceAfter: '.',
+        maintenanceTitle: 'Maintenance and an update are currently in progress. Please check back later.',
+        maintenanceStart: 'Maintenance started: 2026-12-27 00:00',
+        maintenanceEnd: 'Expected to finish by: 2026-12-27 03:00',
+        maintenanceAfter: 'After maintenance, sign in with Google using the same email address you originally registered with, then accept the 18+ declaration, the Terms and the Privacy Policy. Your Muse’s data and content will remain.',
+        maintenanceThanks: 'Thank you for your understanding and patience.',
+        maintenanceSignature: 'With thanks, the founder of Musbook',
 }

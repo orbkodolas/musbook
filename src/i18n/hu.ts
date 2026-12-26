@@ -437,4 +437,10 @@ export const hu = {
         legalAcceptanceBefore: 'Belépéssel elfogadod az',
         legalAcceptanceBetween: 'és az',
         legalAcceptanceAfter: '.',
+        maintenanceTitle: 'Jelenleg karbantartás és frissítés zajlik. Kérlek, nézz vissza később.',
+        maintenanceStart: 'A karbantartás kezdete: 2026.12.27. 00:00',
+        maintenanceEnd: 'Várható vége legkésőbb: 2026.12.27. 03:00',
+        maintenanceAfter: 'A karbantartás után ugyanazzal az e-mail címmel jelentkezz be Google-hitelesítéssel, amellyel korábban regisztráltál, majd fogadd el a 18+ nyilatkozatot, az ÁSZF-et és az adatkezelési tájékoztatót. A Muse-od adatai és tartalmai megmaradnak.',
+        maintenanceThanks: 'Megértésedet és türelmedet köszönöm.',
+        maintenanceSignature: 'Köszönettel: a Musbook alapítója',
 }
