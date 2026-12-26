@@ -26,9 +26,9 @@ export const RULES_ITEMS = [
     titleHu: 'Nincs szexuális tartalom',
     titleEn: 'No sexual content',
     bodyHu:
-      'Tilos szexuális tartalmat, utalást vagy képet posztolni, kommentelni vagy privát üzenetben küldeni. A moderátor az ilyen tartalmat szerkesztheti vagy törölheti.',
+      'Tilos szexuális tartalmat, utalást vagy képet posztolni, kommentelni vagy privát üzenetben küldeni. A moderátor az ilyen tartalmat elrejtheti vagy törölheti, más tartalmát nem szerkeszti.',
     bodyEn:
-      'Do not post, comment, or privately send sexual content, references, or images. Moderators may edit or delete such content.',
+      'Do not post, comment, or privately send sexual content, references, or images. Moderators may hide or delete such content, never edit another Muse content.',
   },
   {
     id: 'owner-privacy',

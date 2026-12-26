@@ -6,7 +6,7 @@ import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isE
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 39
+export const SCHEMA_VERSION = 40
 
 export function createSchemaRunner(pool) {
 

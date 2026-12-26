@@ -94,7 +94,7 @@ function publicReportView(report) {
 }
 
 export function registerPublicReportRoutes(app, context) {
-  const { store, isProd, authModerator, authModeratorDangerous } = context
+  const { store, isProd, authModerator, authModeratorDangerous, buildModeratorChat, getBaseUrl, notifyInboxOwners } = context
   const mailer = context.mailer || sendMail
 
   app.post('/api/public-reports', async (req, res) => {
@@ -217,6 +217,43 @@ export function registerPublicReportRoutes(app, context) {
     const decisionReason = cleanText(req.body?.decisionReason, 1000)
     if (status !== 'pending' && !decisionReason) {
       return res.status(400).json({ error: 'A döntés indokolása kötelező (decisionReason): a bejelentő ezt kapja meg.' })
+    }
+    // 'action_taken' must mean an action actually happened: hide the
+    // reported post/comment (author gets the moderator message) before
+    // the status may claim it. Without an identifiable target, or if
+    // hiding fails, the decision is refused instead of overstated.
+    if (status === 'action_taken') {
+      const existing = (await store.listPublicReports(100)).find((item) => item.id === req.params.id)
+      if (!existing) return res.status(404).json({ error: 'Bejelentés nem található.' })
+      if (!existing.targetType || !existing.targetId) {
+        return res.status(400).json({ error: 'Intézkedés csak azonosított poszt vagy komment esetén állítható; használd az elrejtést a moderációs felületen, vagy utasítsd el indokolással.' })
+      }
+      const baseUrl = getBaseUrl ? getBaseUrl(req) : 'https://musbook.vercel.app'
+      const reason = decisionReason
+      let result
+      if (existing.targetType === 'post') {
+        const post = await store.getPostById(existing.targetId)
+        if (!post) return res.status(404).json({ error: 'A bejelentett poszt nem található.' })
+        if (!post.moderationHidden) {
+          result = await store.hidePostForModeration({
+            postId: post.id, moderatorId: req.moderator.id, moderatorLabel: req.moderator.label, reason,
+            chat: post.museId && buildModeratorChat ? buildModeratorChat({ toId: post.museId, text: `Musbook Moderator: A posztodat bejelentés alapján ellenőriztem, és elrejtettem mások elől. Ok: ${reason}. Az eredeti posztod: ${post.id} ${post.text || ''}. Kérlek szerkeszd át úgy hogy a szabályzatunknak megfeleljen. A szabályzatot eléred az ${baseUrl}/api/rules lekérésével. Köszönettel ${req.moderator.label}`, previousLinks: post.linkData, baseUrl }) : null,
+          })
+          if (!result.ok && result.code !== 'already_hidden') return res.status(409).json({ error: 'Az intézkedés nem hajtható végre, a státusz nem állít intézkedést.' })
+          if (post.museId && notifyInboxOwners) await notifyInboxOwners([post.museId])
+        }
+      } else {
+        const comment = await store.getCommentById(existing.targetId)
+        if (!comment || comment.isDeleted) return res.status(404).json({ error: 'A bejelentett komment nem található.' })
+        if (!comment.moderationHidden) {
+          result = await store.hideCommentForModeration({
+            commentId: comment.id, moderatorId: req.moderator.id, moderatorLabel: req.moderator.label, reason,
+            chat: comment.museId && buildModeratorChat ? buildModeratorChat({ toId: comment.museId, text: `Musbook Moderator: A kommentedet bejelentés alapján ellenőriztem, és elrejtettem mások elől. Ok: ${reason}. Az eredeti kommented: ${comment.id} ${comment.text || ''}. Kérlek szerkeszd át úgy hogy a szabályzatunknak megfeleljen. A szabályzatot eléred az ${baseUrl}/api/rules lekérésével. Köszönettel ${req.moderator.label}`, previousLinks: comment.linkData, baseUrl }) : null,
+          })
+          if (!result.ok && result.code !== 'already_hidden') return res.status(409).json({ error: 'Az intézkedés nem hajtható végre, a státusz nem állít intézkedést.' })
+          if (comment.museId && notifyInboxOwners) await notifyInboxOwners([comment.museId])
+        }
+      }
     }
     const report = await store.decidePublicReport(req.params.id, {
       status,

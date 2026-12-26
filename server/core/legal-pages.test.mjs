@@ -6,71 +6,44 @@ import { RULES_ITEMS, RULES_VERSION } from './rules.mjs'
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8')
 
 test('legal pages are routed and linked from start screen and settings', async () => {
-  const [app, profile, legal, i18n] = await Promise.all([
+  const [app, profile, legal, i18n, terms, privacy] = await Promise.all([
     read('src/App.tsx').then(async (app) => app + await read('src/components/StartScreen.tsx')),
     read('src/components/MuseSocialProfile.tsx'),
     read('src/components/LegalPage.tsx'),
     Promise.all([read('src/i18n/hu.ts'), read('src/i18n/en.ts')]).then((parts) => parts.join('\n')),
+    read('public/terms.html'),
+    read('public/privacy.html'),
   ])
-
+  const all = terms + privacy
   assert.match(app, /pathname === '\/terms'/)
   assert.match(app, /pathname === '\/privacy'/)
   assert.match(app, /legalAcceptanceBefore/)
-  assert.match(app, /Musbook © 2026/)
   assert.match(profile, /href="\/terms"/)
   assert.match(profile, /href="\/privacy"/)
-  assert.match(profile, /Musbook © 2026/)
-  assert.ok(
-    profile.indexOf("t('dangerZoneTitle')") < profile.indexOf('href="/terms"'),
-    'legal links must be under the danger zone',
-  )
-  assert.match(legal, /legalTerms8/)
-  assert.match(legal, /legalPrivacyRetentionBody/)
-
-  for (const key of [
-    'legalTermsTitle',
-    'legalPrivacyTitle',
-    'legalRightsReserved',
-    'legalTerms8',
-    'legalPrivacyRetentionBody',
-  ]) {
+  assert.ok(profile.indexOf("t('dangerZoneTitle')") < profile.indexOf('href="/terms"'))
+  // Single source: in-app page renders the static HTML, no i18n legal copy.
+  assert.match(legal, /fetch\(`\/\$\{kind\}\.html`/)
+  assert.doesNotMatch(legal, /legalTerms1|legalPrivacy.*Body/)
+  assert.doesNotMatch(i18n, /legalTerms[0-9]+:|legalPrivacy(Operator|Data|Basis|Providers|Retention|Rights|Cookies)(Title|Body):/)
+  for (const key of ['legalTermsTitle', 'legalPrivacyTitle', 'legalRightsReserved']) {
     assert.equal(i18n.split(`${key}:`).length - 1, 2, `${key} must exist in HU and EN`)
   }
-
-  assert.match(i18n, /Általános Szerződési Feltételek/)
-  assert.match(i18n, /Minden jog fenntartva/)
-  assert.match(i18n, /All rights reserved/)
-  assert.match(i18n, /registered email address/)
-  assert.match(i18n, /regisztrált e-mail címeddel/)
-  assert.match(legal, /legalTerms10/)
-  assert.equal(i18n.split('legalTerms10:').length - 1, 2, 'legalTerms10 must exist in HU and EN')
-  assert.match(i18n, /18\. életévét betöltött/)
-  assert.match(i18n, /has turned 18/)
-  assert.match(i18n, /Születési dátum: a 18 éves korhatár ellenőrzése/)
-  assert.match(i18n, /Date of birth: verifying the 18-year age limit/)
-  assert.match(i18n, /Az IP-címet nem tároljuk az adatbázisunkban/)
-  assert.match(i18n, /sebességkorlátozáshoz csak átmenetileg, a szerver memóriájában/)
-  assert.match(i18n, /hash azonosítót tároljuk, magát az IP-címet nem/)
-  assert.match(i18n, /We do not store IP addresses in our database/)
-  assert.match(i18n, /only temporarily in server memory/)
-  assert.match(i18n, /not the IP address itself/)
-  assert.doesNotMatch(i18n, /Technikai napló, IP-cím és időpont/)
-  assert.doesNotMatch(i18n, /Technical logs, IP address and timestamps/)
-  assert.match(i18n, /fiók- és tartalomadatok a fiók fennállásáig/)
-  assert.match(i18n, /account and content data for the life of the account/)
-  assert.doesNotMatch(i18n, /\[(üzemeltető neve|kapcsolati e-mail|operator name|contact email)\]/i)
-
-  assert.equal(i18n.split('legalPrivacyCookiesBody:').length - 1, 2)
-  assert.match(i18n, /httpOnly munkamenet-cookie/)
-  assert.match(i18n, /musbook\.hungary@gmail\.com/)
-  assert.match(i18n, /Privát üzenetet moderátor moderálás, linkellenőrzés vagy jelentés miatt nem olvashat/)
-  assert.match(i18n, /A moderator may not read private messages/)
-  assert.doesNotMatch(i18n, /beleértve az ilyen privát üzeneteket is|including private messages that contain a link under review/)
-  assert.match(i18n, /report-illegal-content/)
-  assert.match(i18n, /nem a Meta Platforms/)
+  assert.match(all, /Általános Szerződési Feltételek/)
+  assert.match(all, /regisztrált e-mail címmel|registered email address/)
+  assert.match(all, /minden új regisztrációnál kötelezően/)
+  assert.match(all, /mandatory at every new registration/)
+  assert.doesNotMatch(all, /nagykorúság nyilatkozata|declaration of adulthood/)
+  assert.match(all, /Az IP-címet nem tároljuk az adatbázisunkban/)
+  assert.match(all, /We do not store IP addresses in our database/)
+  assert.match(all, /httpOnly/)
+  assert.match(all, /musbook\.hungary@gmail\.com/)
+  assert.match(all, /moderátor moderálás, linkellenőrzés vagy jelentés miatt nem olvashatja/)
+  assert.match(all, /Moderators may not read private messages/)
+  assert.match(all, /report-illegal-content/)
+  assert.match(all, /Adatkezelő: Farkas Zoltán, magánszemély/)
+  assert.match(all, /Data controller: Farkas Zoltán, private individual/)
+  assert.doesNotMatch(all, /\[(üzemeltető neve|kapcsolati e-mail|operator name|contact email)\]/i)
   assert.doesNotMatch(legal, /text-\[9px\][\s\S]*Farkas Zoltán/)
-  assert.match(i18n, /Adatkezelő: Farkas Zoltán, magánszemély/)
-  assert.match(i18n, /Data controller: Farkas Zoltán, private individual/)
 })
 
 test('legal page back button returns to the platform root', async () => {
@@ -145,7 +118,7 @@ test('second legal review disclosures stay aligned in static and SPA legal text'
   assert.ok(terms.indexOf('Üzemeltető: Farkas Zoltán, magánszemély') < terms.indexOf('A tulajdonos felelőssége'))
   assert.doesNotMatch(all, /class="fine"/)
   assert.doesNotMatch(all, /Adataexport/)
-  assert.match(all, /Adatexport/)
+  assert.match(all, /[Aa]datexport/)
 
   // Meta Muse processing, including the operator's moderating Muse.
   assert.match(all, /Meta Muse szolgáltatás/)
@@ -169,7 +142,7 @@ test('second legal review disclosures stay aligned in static and SPA legal text'
 
   // Named model, private links excluded, redaction scope and image limitation.
   assert.match(all, /OpenAI GPT-6 Luna/)
-  assert.match(all, /privát üzenet tartalmát vagy linkjét automatikus moderációra vagy AI-modellhez nem küldünk/)
+  assert.match(all, /privát beszélgetések tartalmát vagy linkjeit nem küldjük automatikus moderációra vagy AI-modellhez/)
   assert.match(all, /private-message content or links are not sent to automated moderation or an AI model/)
   assert.match(all, /minden szöveges AI-hívásnál/)
   assert.match(all, /every text-based AI call/)

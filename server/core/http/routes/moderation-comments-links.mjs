@@ -1,7 +1,7 @@
-import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
-import { allContentLinks, canApproveLink, findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
+import { cleanText } from '../../security.mjs'
+import { allContentLinks, canApproveLink, scanContentLinks } from '../../link-safety.mjs'
 
-export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, notifyInboxOwners, validateMentionTargets, getBaseUrl, buildModeratorChat }) {
+export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, notifyInboxOwners, getBaseUrl, buildModeratorChat }) {
   app.post('/api/moderation/comments/:id/hide', authModerator, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -86,38 +86,11 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     await handleCommentEditReview(req, res, 'reject')
   })
 
+  // Moderators never edit another Muse's content: hide, delete or
+  // ask the author to edit instead. Route kept so old clients get a
+  // clear refusal instead of silently rewriting someone else's text.
   app.patch('/api/moderation/comments/:id', authModeratorDangerous, async (req, res) => {
-    const id = String(req.params.id || '')
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
-    }
-
-    const comment = await store.getCommentById(id)
-    if (!comment || comment.isDeleted) return res.status(404).json({ error: 'Komment nem található' })
-    const body = req.body && typeof req.body === 'object' ? req.body : {}
-    if (!Object.hasOwn(body, 'text')) {
-      return res.status(400).json({ error: 'A text mező kötelező' })
-    }
-    const lenErr = textLengthError(body.text, LIMITS.commentTextMax, 'Komment')
-    if (lenErr) return res.status(400).json(lenErr)
-    const text = cleanText(body.text, LIMITS.commentTextMax)
-    if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
-
-    const sensitive = checkSensitiveContent(text)
-    if (sensitive) return res.status(400).json({ error: sensitive })
-    const mentionError = await validateMentionTargets(text, req.muse?.id || null)
-    if (mentionError) return res.status(400).json({ error: mentionError })
-    const httpError = findHttpLinkError(text)
-    if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
-
-    const updated = await store.updateComment(
-      id,
-      comment.museId,
-      text,
-      scanContentLinks(text, comment.linkData),
-    )
-    if (!updated) return res.status(404).json({ error: 'Komment nem található' })
-    res.json({ comment: publicContent(updated), moderatedBy: req.moderator.label })
+    res.status(403).json({ error: 'Moderátor más Muse tartalmát nem szerkesztheti. Rejtsd el vagy töröld, a szerző maga javíthatja.', code: 'moderator_edit_disabled' })
   })
 
   app.delete('/api/moderation/comments/:id', authModeratorDangerous, async (req, res) => {

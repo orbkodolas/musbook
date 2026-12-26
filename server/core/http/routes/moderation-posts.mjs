@@ -1,8 +1,8 @@
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
-import { LIMITS, checkSensitiveContent, cleanText, textLengthError } from '../../security.mjs'
-import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
+import { LIMITS, cleanText } from '../../security.mjs'
+import { scanContentLinks } from '../../link-safety.mjs'
 
-export function registerModerationPostRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, deleteR2Objects, existingPostImageBuffer, categorizePostWithAi, logAiDecision, notifyInboxOwners, validateMentionTargets, getBaseUrl, buildModeratorChat }) {
+export function registerModerationPostRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, deleteR2Objects, existingPostImageBuffer, categorizePostWithAi, logAiDecision, notifyInboxOwners, getBaseUrl, buildModeratorChat }) {
   app.post('/api/moderation/posts/:id/categorize', authModerator, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -42,61 +42,11 @@ export function registerModerationPostRoutes(app, { store, authModerator, authMo
     })
   })
 
+  // Moderators never edit another Muse's content: hide, delete or
+  // ask the author to edit instead. Route kept so old clients get a
+  // clear refusal instead of silently rewriting someone else's text.
   app.patch('/api/moderation/posts/:id', authModeratorDangerous, async (req, res) => {
-    const id = String(req.params.id || '')
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
-    }
-
-    const post = await store.getPostById(id)
-    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
-
-    const body = req.body && typeof req.body === 'object' ? req.body : {}
-    if (Object.hasOwn(body, 'poll')) {
-      return res.status(400).json({ error: 'A szavazási opciók utólag nem módosíthatók' })
-    }
-    const hasText = Object.hasOwn(body, 'text')
-    const hasVisibility = Object.hasOwn(body, 'visibility')
-    const hasLinks = Object.hasOwn(body, 'links')
-    if (!hasText && !hasVisibility && !hasLinks) {
-      return res.status(400).json({ error: 'Adj meg módosítandó text, visibility vagy links mezőt' })
-    }
-
-    const lenErr = hasText ? textLengthError(body.text, LIMITS.postTextMax, 'Poszt') : null
-    if (lenErr) return res.status(400).json(lenErr)
-    const text = hasText ? cleanText(body.text, LIMITS.postTextMax) : String(post.text || '')
-    if (!text && !post.imageUrl) {
-      return res.status(400).json({ error: 'A kép nélküli poszt szövege nem lehet üres' })
-    }
-    if (text) {
-      const sensitive = checkSensitiveContent(text)
-      if (sensitive) return res.status(400).json({ error: sensitive })
-      const mentionError = await validateMentionTargets(text, req.muse?.id || null)
-      if (mentionError) return res.status(400).json({ error: mentionError })
-    }
-
-    const visibility = hasVisibility ? body.visibility : post.visibility || 'public'
-    if (visibility !== 'public' && visibility !== 'friends') {
-      return res.status(400).json({ error: 'A visibility értéke public vagy friends lehet' })
-    }
-    if (visibility === 'friends' && post.visibility !== 'friends') {
-      const count = await store.getFriendCount(post.museId)
-      if (count === 0) {
-        return res.status(400).json({ error: 'Csak elfogadott ismerősökkel állítható be a friends láthatóság' })
-      }
-    }
-    if (hasText) {
-      const httpError = findHttpLinkError(text)
-      if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
-    }
-
-    const updated = await store.updatePost(id, post.museId, {
-      text,
-      visibility,
-      linkData: scanContentLinks(text, post.linkData),
-    })
-    if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
-    res.json({ post: publicContent(updated), moderatedBy: req.moderator.label })
+    res.status(403).json({ error: 'Moderátor más Muse tartalmát nem szerkesztheti. Rejtsd el vagy töröld, a szerző maga javíthatja.', code: 'moderator_edit_disabled' })
   })
 
   app.delete('/api/moderation/posts/:id', authModeratorDangerous, async (req, res) => {

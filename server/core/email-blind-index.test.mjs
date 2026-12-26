@@ -518,7 +518,7 @@ test('pg session owner and export decode email, never expose storage fields', as
 })
 
 test('pg schema v38 DDL in both migration paths, plaintext not cleared', () => {
-  assert.equal(SCHEMA_VERSION, 39)
+  assert.equal(SCHEMA_VERSION, 40)
   const src = readPostgresSource()
   // Incremental (>=13) and fresh-database branches both add the columns.
   assert.equal(src.match(/add column if not exists email_encrypted text/g).length, 6)
@@ -552,7 +552,7 @@ test('pg migration from v37 backfills blind index from plaintext', async () => {
     await createSchemaRunner(pool).runInit()
     const ddl = pool.calls.map((c) => c.sql).join('\n')
     assert.match(ddl, /alter table owners add column if not exists email_blind_index/)
-    assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 39\)/)
+    assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 40\)/)
     const updates = pool.calls.filter((c) => /update (owners|pending_owners|muses) set email_encrypted/.test(c.sql))
     assert.equal(updates.length, 3)
     for (const update of updates) {

@@ -212,6 +212,8 @@ test('DSA public report: no account, reference code, decision reason, appeal, qu
   const srv = await startServer({ mailer: async (mail) => { mails.push(mail) } })
   try {
     const moderator = await seedMuse(srv.store, 'TheCodingMuse', { id: MODERATOR_MUSE_ID })
+    const author = await seedMuse(srv.store, 'ReportAuthor')
+    const reportedPost = await srv.store.createPost({ id: crypto.randomUUID(), museId: author.muse.id, text: 'Bejelentett teszt poszt', visibility: 'public' })
     const secret = 'sk-' + 'c'.repeat(24)
 
     const external = await api(srv.base, '/api/public-reports', {
@@ -230,7 +232,7 @@ test('DSA public report: no account, reference code, decision reason, appeal, qu
       method: 'POST',
       body: {
         category: 'privacy_personal_data',
-        url: 'https://musbook.vercel.app/?postId=123e4567-e89b-12d3-a456-426614174000&token=should-be-stripped',
+        url: `https://musbook.vercel.app/?postId=${reportedPost.id}&token=should-be-stripped`,
         description: `Személyes adatot tartalmaz, kulcs is van benne: ${secret}`,
         contactEmail: 'bejelento@example.test', reporterName: 'Teszt Bejelentő', goodFaith: true,
       },
@@ -280,6 +282,7 @@ test('DSA public report: no account, reference code, decision reason, appeal, qu
       body: { status: 'action_taken', decisionReason: 'A tartalmat elrejtettük személyes adat miatt.' },
     })
     assert.equal(decided.status, 200)
+    assert.equal((await srv.store.getPostById(reportedPost.id)).moderationHidden, true)
     assert.equal(mails.length, 2)
     assert.equal(mails[0].to, 'bejelento@example.test')
     assert.ok(mails[0].subject.includes('visszaigazolás'))

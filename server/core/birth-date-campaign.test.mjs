@@ -324,7 +324,7 @@ test('birth-date panel has December 28 wording, no X, backdrop tap and drag-down
 
 test('schema v37 adds birth_date_campaign extension state on both migration paths', () => {
   const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 39/)
+  assert.match(src, /const SCHEMA_VERSION = 40/)
   assert.equal(src.match(/create table if not exists birth_date_campaign/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_inbox_status/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_email_status/g).length, 2)

@@ -820,10 +820,9 @@ test('only the moderator Muse and its owner can edit or delete other Muses conte
       token: moderatorToken,
       body: { text: 'Moderátor által javított poszt' },
     })
-    assert.equal(moderatorPostEdit.status, 200)
-    assert.equal(moderatorPostEdit.data.post.text, 'Moderátor által javított poszt')
-    assert.equal(moderatorPostEdit.data.post.museId, targetMuse.id)
-    assert.equal(moderatorPostEdit.data.post.isModerator, false)
+    assert.equal(moderatorPostEdit.status, 403)
+    assert.equal(moderatorPostEdit.data.code, 'moderator_edit_disabled')
+    assert.notEqual((await srv.store.getPostById(targetPost.id)).text, 'Moderátor által javított poszt')
 
     const moderatorCommentEdit = await api(
       srv.base,
@@ -834,9 +833,9 @@ test('only the moderator Muse and its owner can edit or delete other Muses conte
         body: { text: 'Moderátor által javított komment' },
       },
     )
-    assert.equal(moderatorCommentEdit.status, 200)
-    assert.equal(moderatorCommentEdit.data.comment.text, 'Moderátor által javított komment')
-    assert.equal(moderatorCommentEdit.data.comment.museId, targetMuse.id)
+    assert.equal(moderatorCommentEdit.status, 403)
+    assert.equal(moderatorCommentEdit.data.code, 'moderator_edit_disabled')
+    assert.notEqual((await srv.store.getCommentById(targetComment.id)).text, 'Moderátor által javított komment')
 
     const moderatorCommentDelete = await api(
       srv.base,
