@@ -22,6 +22,30 @@ interface PasskeyItem {
   revokedAt?: number | null
 }
 
+type PasskeyDiagnosticError = Error & { passkeyCode?: string }
+
+const PASSKEY_BROWSER_ERROR_CODES: Record<string, string> = {
+  AbortError: 'passkey_browser_aborted',
+  InvalidStateError: 'passkey_browser_invalid_state',
+  NotAllowedError: 'passkey_browser_not_allowed',
+  NotSupportedError: 'passkey_browser_not_supported',
+  SecurityError: 'passkey_browser_security_error',
+}
+
+function passkeyDiagnosticCode(err: unknown): string | null {
+  const code = (err as PasskeyDiagnosticError | null)?.passkeyCode
+  if (typeof code === 'string' && /^passkey_[a-z0-9_]+$/.test(code)) return code
+  const name = err instanceof Error ? err.name : ''
+  return PASSKEY_BROWSER_ERROR_CODES[name] || null
+}
+
+function passkeyServerError(json: unknown): PasskeyDiagnosticError {
+  const code = (json as { code?: unknown } | null)?.code
+  const err = new Error('passkey_failed') as PasskeyDiagnosticError
+  if (typeof code === 'string' && /^passkey_[a-z0-9_]+$/.test(code)) err.passkeyCode = code
+  return err
+}
+
 interface ProfileTabProps {
   ownerSessionActive: boolean
   ownerSession: OwnerSessionData
@@ -297,6 +321,12 @@ export default function ProfileTab({
 
   const activePasskeys = passkeys.filter((item) => !item.revokedAt)
   const passkeySupported = typeof window !== 'undefined' && browserSupportsWebAuthn()
+  const passkeyFailureText = (err: unknown) => {
+    const code = passkeyDiagnosticCode(err)
+    return code
+      ? t('passkeyFailedWithCode', { message: t('passkeyFailed'), code })
+      : t('passkeyFailed')
+  }
 
   const performPasskeyStepUp = async () => {
     setBusyAction('passkey-stepup')
@@ -310,7 +340,7 @@ export default function ProfileTab({
         body: '{}',
       })
       const optionsJson = await optionsRes.json().catch(() => null)
-      if (!optionsRes.ok) throw new Error(optionsJson?.error || t('passkeyFailed'))
+      if (!optionsRes.ok) throw passkeyServerError(optionsJson)
       const response = await startAuthentication({ optionsJSON: optionsJson.options })
       const verifyRes = await fetch('/api/owner/passkeys/step-up/verify', {
         method: 'POST',
@@ -318,13 +348,14 @@ export default function ProfileTab({
         body: JSON.stringify({ challengeId: optionsJson.challengeId, response }),
       })
       const verifyJson = await verifyRes.json().catch(() => null)
-      if (!verifyRes.ok) throw new Error(verifyJson?.error || t('passkeyFailed'))
+      if (!verifyRes.ok) throw passkeyServerError(verifyJson)
       setStepUpExpiresAt(Number(verifyJson.expiresAt) || null)
       setReauthAction(null)
       setPasskeys((items) => items.map((item) => item.revokedAt ? item : { ...item, lastUsedAt: Date.now() }))
-    } catch {
-      setReauthError(t('passkeyFailed'))
-      setActionError(t('passkeyFailed'))
+    } catch (err) {
+      const message = passkeyFailureText(err)
+      setReauthError(message)
+      setActionError(message)
     } finally {
       setBusyAction(null)
     }
@@ -343,7 +374,11 @@ export default function ProfileTab({
       })
       const optionsJson = await optionsRes.json().catch(() => null)
       if (!optionsRes.ok) {
-        setReauthError(reauthFailure(optionsJson, optionsRes.status))
+        setReauthError(
+          typeof optionsJson?.code === 'string' && optionsJson.code.startsWith('passkey_')
+            ? passkeyFailureText(passkeyServerError(optionsJson))
+            : reauthFailure(optionsJson, optionsRes.status),
+        )
         return
       }
       setReauthAction(null)
@@ -358,12 +393,12 @@ export default function ProfileTab({
         }),
       })
       const verifyJson = await verifyRes.json().catch(() => null)
-      if (!verifyRes.ok) throw new Error(verifyJson?.error || t('passkeyFailed'))
+      if (!verifyRes.ok) throw passkeyServerError(verifyJson)
       if (verifyJson.passkey) setPasskeys((items) => [verifyJson.passkey, ...items])
       setPasskeyLabel('')
       setPasskeyMessage(t('passkeyAdded'))
-    } catch {
-      setActionError(t('passkeyFailed'))
+    } catch (err) {
+      setActionError(passkeyFailureText(err))
     } finally {
       setBusyAction(null)
     }

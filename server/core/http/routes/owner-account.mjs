@@ -185,7 +185,7 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
   }
 
   function passkeyFailure(res, code = 'passkey_verification_failed') {
-    const status = code === 'passkey_not_registered' ? 404 : 400
+    const status = code === 'passkey_not_registered' ? 404 : code === 'passkey_storage_failed' ? 500 : 400
     return res.status(status).json({
       error: 'A passkey-megerősítés nem sikerült. Próbáld újra, vagy használd a Google-/jelszavas megerősítést.',
       code,

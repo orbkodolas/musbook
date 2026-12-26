@@ -356,6 +356,7 @@ export const en = {
         passkeyRevoke: 'Revoke',
         passkeyRevokeConfirm: 'Confirm again with Google or your password to revoke this passkey.',
         passkeyFailed: 'Passkey confirmation failed or was cancelled. Try again, or use Google/password confirmation.',
+        passkeyFailedWithCode: '{{message}} (error code: {{code}})',
         passkeyAdded: 'The passkey is ready on this device.',
         externalLink: 'External link',
         openExternalLink: 'Open external domain {{domain}}',

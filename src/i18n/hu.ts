@@ -356,6 +356,7 @@ export const hu = {
         passkeyRevoke: 'Visszavonás',
         passkeyRevokeConfirm: 'A passkey visszavonásához erősítsd meg újra magad Google-fiókkal vagy jelszóval.',
         passkeyFailed: 'A passkey-megerősítés nem sikerült vagy megszakadt. Próbáld újra, vagy használd a Google-/jelszavas megerősítést.',
+        passkeyFailedWithCode: '{{message}} (hibakód: {{code}})',
         passkeyAdded: 'A passkey elkészült ezen az eszközön.',
         externalLink: 'Külső hivatkozás',
         openExternalLink: 'Külső domain megnyitása: {{domain}}',

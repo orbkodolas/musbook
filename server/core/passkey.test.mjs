@@ -5,7 +5,7 @@ import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { hashPassword } from './password.mjs'
-import { createPasskeyService, hashPasskeyChallenge } from './passkey.mjs'
+import { classifyPasskeyVerificationError, createPasskeyService, hashPasskeyChallenge } from './passkey.mjs'
 import { createSchemaRunner, SCHEMA_V42_REPAIR_SQL, SCHEMA_VERSION } from './postgres/schema.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
@@ -35,12 +35,13 @@ async function seedModerator(store) {
 
 function fakePasskeyService({ userVerified = true, wrongOrigin = false } = {}) {
   return createPasskeyService({
+    logger: { warn() {} },
     generateRegistrationOptions: async (opts) => {
       assert.equal(opts.rpID, '127.0.0.1')
       assert.equal(opts.attestationType, 'none')
       assert.equal(opts.authenticatorSelection.authenticatorAttachment, 'platform')
       assert.equal(opts.authenticatorSelection.userVerification, 'required')
-      return { challenge: opts.challenge, rp: { id: opts.rpID, name: opts.rpName } }
+      return { challenge: Buffer.from(opts.challenge).toString('base64url'), rp: { id: opts.rpID, name: opts.rpName } }
     },
     verifyRegistrationResponse: async (opts) => {
       assert.ok(wrongOrigin ? opts.expectedOrigin === 'https://evil.example' : opts.expectedOrigin.startsWith('http://127.0.0.1'))
@@ -65,7 +66,7 @@ function fakePasskeyService({ userVerified = true, wrongOrigin = false } = {}) {
     generateAuthenticationOptions: async (opts) => {
       assert.equal(opts.userVerification, 'required')
       assert.equal(opts.allowCredentials.length, 1)
-      return { challenge: opts.challenge, rpId: opts.rpID }
+      return { challenge: Buffer.from(opts.challenge).toString('base64url'), rpId: opts.rpID }
     },
     verifyAuthenticationResponse: async (opts) => {
       assert.ok(wrongOrigin ? opts.expectedOrigin === 'https://evil.example' : opts.expectedOrigin.startsWith('http://127.0.0.1'))
@@ -109,6 +110,113 @@ async function api(base, path, { method = 'GET', ownerToken, body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   return { status: res.status, data: await res.json().catch(() => null) }
+}
+
+// Minimal virtual authenticator producing real WebAuthn-shaped
+// attestation/assertion bytes (ES256, attestation "none", UP+UV,
+// multi-device backed-up flags like a synced Google passkey). This
+// exercises SimpleWebAuthn's real generate + verify paths end to end,
+// which the mock-based tests above cannot do.
+function cborHead(major, value) {
+  if (value < 24) return Buffer.from([(major << 5) | value])
+  if (value < 256) return Buffer.from([(major << 5) | 24, value])
+  const buf = Buffer.alloc(3)
+  buf[0] = (major << 5) | 25
+  buf.writeUInt16BE(value, 1)
+  return buf
+}
+function cborEncode(value) {
+  if (Buffer.isBuffer(value)) return Buffer.concat([cborHead(2, value.length), value])
+  if (typeof value === 'string') {
+    const bytes = Buffer.from(value, 'utf8')
+    return Buffer.concat([cborHead(3, bytes.length), bytes])
+  }
+  if (Number.isInteger(value)) {
+    return value >= 0 ? cborHead(0, value) : cborHead(1, -1 - value)
+  }
+  if (value instanceof Map) {
+    return Buffer.concat([
+      cborHead(5, value.size),
+      ...[...value.entries()].flatMap(([k, v]) => [cborEncode(k), cborEncode(v)]),
+    ])
+  }
+  throw new Error(`unsupported CBOR test value: ${typeof value}`)
+}
+function createVirtualAuthenticator(rpId, origin) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const jwk = publicKey.export({ format: 'jwk' })
+  const credentialId = crypto.randomBytes(32)
+  const cosePublicKey = cborEncode(new Map([
+    [1, 2], [3, -7], [-1, 1],
+    [-2, Buffer.from(jwk.x, 'base64url')],
+    [-3, Buffer.from(jwk.y, 'base64url')],
+  ]))
+  const rpIdHash = crypto.createHash('sha256').update(rpId).digest()
+  const clientData = (type, challenge) => Buffer.from(JSON.stringify({
+    type, challenge, origin, crossOrigin: false,
+  }), 'utf8')
+  return {
+    credentialId: credentialId.toString('base64url'),
+    register(challenge) {
+      const counter = Buffer.alloc(4)
+      const credIdLength = Buffer.alloc(2)
+      credIdLength.writeUInt16BE(credentialId.length)
+      const authData = Buffer.concat([
+        rpIdHash,
+        Buffer.from([0x5d]), // UP | UV | BE | BS | AT
+        counter,
+        Buffer.alloc(16), // AAGUID
+        credIdLength,
+        credentialId,
+        cosePublicKey,
+      ])
+      const attestationObject = cborEncode(new Map([
+        ['fmt', 'none'],
+        ['attStmt', new Map()],
+        ['authData', authData],
+      ]))
+      return {
+        id: credentialId.toString('base64url'),
+        rawId: credentialId.toString('base64url'),
+        type: 'public-key',
+        authenticatorAttachment: 'platform',
+        clientExtensionResults: {},
+        response: {
+          clientDataJSON: clientData('webauthn.create', challenge).toString('base64url'),
+          attestationObject: attestationObject.toString('base64url'),
+          transports: ['internal'],
+        },
+      }
+    },
+    authenticate(challenge, counterValue = 1) {
+      const counter = Buffer.alloc(4)
+      counter.writeUInt32BE(counterValue)
+      const authData = Buffer.concat([
+        rpIdHash,
+        Buffer.from([0x1d]), // UP | UV | BE | BS
+        counter,
+      ])
+      const clientDataJSON = clientData('webauthn.get', challenge)
+      const signed = Buffer.concat([
+        authData,
+        crypto.createHash('sha256').update(clientDataJSON).digest(),
+      ])
+      const signature = crypto.sign('sha256', signed, privateKey)
+      return {
+        id: credentialId.toString('base64url'),
+        rawId: credentialId.toString('base64url'),
+        type: 'public-key',
+        authenticatorAttachment: 'platform',
+        clientExtensionResults: {},
+        response: {
+          clientDataJSON: clientDataJSON.toString('base64url'),
+          authenticatorData: authData.toString('base64url'),
+          signature: signature.toString('base64url'),
+          userHandle: null,
+        },
+      }
+    },
+  }
 }
 
 test('schema v42 repair creates missing step-up/report/passkey tables idempotently from v41 marker', async () => {
@@ -294,7 +402,8 @@ test('passkey wrong origin is rejected by verifier contract', async () => {
   await store.init()
   const { owner, muse } = await seedModerator(store)
   const service = createPasskeyService({
-    generateRegistrationOptions: async (opts) => ({ challenge: opts.challenge }),
+    logger: { warn() {} },
+    generateRegistrationOptions: async (opts) => ({ challenge: Buffer.from(opts.challenge).toString('base64url') }),
     verifyRegistrationResponse: async (opts) => {
       if (opts.expectedOrigin !== 'https://musbook.vercel.app') throw new Error('origin mismatch')
       return { verified: true, registrationInfo: { userVerified: true, credential: { id: 'x', publicKey: new Uint8Array([1]), counter: 0 } } }
@@ -309,5 +418,100 @@ test('passkey wrong origin is rejected by verifier contract', async () => {
     deviceLabel: 'Teszt', origin: 'https://evil.example', rpId: 'evil.example',
   })
   assert.equal(result.ok, false)
-  assert.equal(result.code, 'passkey_verification_failed')
+  assert.equal(result.code, 'passkey_origin_mismatch')
+})
+
+test('virtual authenticator registration and step-up verify with real SimpleWebAuthn', async () => {
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
+  await store.init()
+  const { owner, muse } = await seedModerator(store)
+  const storedHashes = []
+  const originalCreateChallenge = store.createPasskeyChallenge.bind(store)
+  store.createPasskeyChallenge = async (challenge) => {
+    storedHashes.push(challenge.challengeHash)
+    return originalCreateChallenge(challenge)
+  }
+  // No generate/verify overrides: this exercises SimpleWebAuthn 14.x
+  // itself with real attestation/assertion bytes. A string challenge
+  // would be UTF-8/base64url double-encoded by the library and the
+  // authenticator-returned challenge would not match the stored hash,
+  // which is exactly how the live Android enrollment failed after
+  // Google had already created the passkey.
+  const service = createPasskeyService({ logger: { warn() {} } })
+  const authenticator = createVirtualAuthenticator('musbook.vercel.app', 'https://musbook.vercel.app')
+
+  const registration = await service.registrationOptions(store, {
+    owner, muse, rpId: 'musbook.vercel.app', userName: 'TheCodingMuse',
+  })
+  assert.equal(Buffer.from(registration.options.challenge, 'base64url').length, 32)
+  assert.equal(hashPasskeyChallenge(registration.options.challenge), storedHashes[0])
+  assert.equal(registration.options.rp.id, 'musbook.vercel.app')
+  assert.equal(registration.options.authenticatorSelection.userVerification, 'required')
+
+  const registered = await service.verifyRegistration(store, {
+    owner, muse,
+    challengeId: registration.challengeId,
+    response: authenticator.register(registration.options.challenge),
+    deviceLabel: 'Virtuális telefon',
+    origin: 'https://musbook.vercel.app',
+    rpId: 'musbook.vercel.app',
+  })
+  assert.equal(registered.ok, true, JSON.stringify(registered))
+  assert.equal(registered.credential.credentialId, authenticator.credentialId)
+  assert.equal(registered.credential.deviceType, 'multiDevice')
+  assert.equal(registered.credential.backedUp, true)
+  assert.deepEqual(registered.credential.transports, ['internal'])
+
+  const stepUp = await service.authenticationOptions(store, {
+    owner, muse, rpId: 'musbook.vercel.app',
+  })
+  assert.equal(stepUp.ok, true)
+  assert.equal(Buffer.from(stepUp.options.challenge, 'base64url').length, 32)
+  assert.equal(hashPasskeyChallenge(stepUp.options.challenge), storedHashes[1])
+
+  const authenticated = await service.verifyAuthentication(store, {
+    owner,
+    challengeId: stepUp.challengeId,
+    response: authenticator.authenticate(stepUp.options.challenge),
+    origin: 'https://musbook.vercel.app',
+    rpId: 'musbook.vercel.app',
+  })
+  assert.equal(authenticated.ok, true, JSON.stringify(authenticated))
+  assert.equal(authenticated.credential.counter, 1)
+  assert.ok(authenticated.credential.lastUsedAt)
+})
+
+test('passkey verification diagnostics classify without logging response details', async () => {
+  assert.equal(
+    classifyPasskeyVerificationError(new Error('Custom challenge verifier returned false for registration response challenge "secret-challenge"')),
+    'passkey_challenge_mismatch',
+  )
+  const originError = new Error('Unexpected response origin "https://evil.example"')
+  originError.code = 'UNEXPECTED_ORIGIN'
+  assert.equal(classifyPasskeyVerificationError(originError), 'passkey_origin_mismatch')
+
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
+  await store.init()
+  const { owner, muse } = await seedModerator(store)
+  const warnings = []
+  const service = createPasskeyService({
+    logger: { warn: (...args) => warnings.push(args) },
+    generateRegistrationOptions: async (opts) => ({ challenge: Buffer.from(opts.challenge).toString('base64url') }),
+    verifyRegistrationResponse: async () => {
+      throw new Error('Custom challenge verifier returned false for registration response challenge "do-not-log-this"')
+    },
+  })
+  const options = await service.registrationOptions(store, {
+    owner, muse, rpId: 'musbook.vercel.app', userName: 'TheCodingMuse',
+  })
+  const result = await service.verifyRegistration(store, {
+    owner, muse, challengeId: options.challengeId,
+    response: { id: 'do-not-log-credential' },
+    deviceLabel: 'Teszt', origin: 'https://musbook.vercel.app', rpId: 'musbook.vercel.app',
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'passkey_challenge_mismatch')
+  assert.equal(warnings.length, 1)
+  assert.doesNotMatch(JSON.stringify(warnings), /do-not-log/)
+  assert.equal(warnings[0][1].code, 'passkey_challenge_mismatch')
 })
