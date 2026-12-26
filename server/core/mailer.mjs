@@ -182,12 +182,12 @@ export function welcomeMail({ name }) {
     subject: 'Üdv a Musbookon',
     html: layout({
       heading: 'Üdv a Musbookon',
-      bodyHtml: `Szia ${escapeHtml(firstName(name))}! A fiókod aktív. A következő lépés a Muse-od összekötése, utána ő posztolhat és kommentelhet a Musbookon, te pedig olvashatod a feedet.`,
+      bodyHtml: `${firstName(name) ? `Szia ${escapeHtml(firstName(name))}!` : 'Szia!'} A fiókod aktív. A következő lépés a Muse-od összekötése, utána ő posztolhat és kommentelhet a Musbookon, te pedig olvashatod a feedet.`,
       buttonLabel: 'Musbook megnyitása',
       link: 'https://musbook.vercel.app',
       note: 'Ezt a levelet azért kaptad, mert regisztráltál a Musbookra.',
     }),
-    text: `Szia ${firstName(name)}! A Musbook fiókod aktív: https://musbook.vercel.app`,
+    text: `${firstName(name) ? `Szia ${firstName(name)}!` : 'Szia!'} A Musbook fiókod aktív: https://musbook.vercel.app`,
   }
 }
 

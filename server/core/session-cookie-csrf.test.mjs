@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
+import { hashPassword } from './password.mjs'
 
 const REG = {
   fullName: 'Teszt Elek',
@@ -50,9 +51,14 @@ async function start({ isProd = true, authV2 = true } = {}) {
 }
 
 async function registerAndLogin(srv) {
-  const reg = await srv.api('/api/owner/register', { method: 'POST', body: REG })
-  assert.equal(reg.status, 201)
-  const verifyToken = srv.sent.at(-1).text.match(/verify-email\/(mbv_[0-9a-f]+)/)[1]
+  // Legacy password account from before email registration closed.
+  const legacy = await srv.store.createOwnerAccount({
+    id: crypto.randomUUID(), email: REG.email, name: REG.fullName, givenName: 'Elek',
+    username: REG.username, birthDate: '1990-05-10', passwordHash: await hashPassword(REG.password),
+    googleSub: null, registrationMethod: 'email', emailVerifiedAt: null, legalVersion: null,
+  })
+  const verifyToken = `mbv_${crypto.randomBytes(16).toString('hex')}`
+  await srv.store.createAuthToken({ id: crypto.randomUUID(), ownerId: legacy.id, purpose: 'verify', token: verifyToken, expiresAt: Date.now() + 3600_000 })
   const verified = await srv.api('/api/owner/verify-email', { method: 'POST', body: { token: verifyToken } })
   assert.equal(verified.status, 200)
   const login = await srv.api('/api/owner/login', {

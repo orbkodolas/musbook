@@ -5,13 +5,13 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
   const repository = {
     async exportOwnerData(ownerId) {
       const { rows: ownerRows } = await pool.query(
-        `select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", username, birth_date as "birthDate",
+        `select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", username, birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
                 registration_method as "registrationMethod", email_verified_at as "emailVerifiedAt",
                 legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
          from owners where id=$1
          union all
-         select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", username, birth_date as "birthDate",
+         select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", username, birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
                 registration_method as "registrationMethod", email_verified_at as "emailVerifiedAt",
                 legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"

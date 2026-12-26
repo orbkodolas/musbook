@@ -337,7 +337,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       // Birth-date backfill: after the campaign deadline passes with
       // the birth date still missing, Muse writes are restricted.
       // Reads stay open; safety/moderation/admin paths returned above.
-      if (owner && !owner.birthDate && store.getBirthDateCampaign) {
+      if (owner && !owner.birthDate && !owner.adultDeclaredAt && store.getBirthDateCampaign) {
         const campaign = await store.getBirthDateCampaign(owner.id).catch(() => null)
         if (campaign && Number(campaign.deadlineAt) <= Date.now()) {
           req.muse = muse

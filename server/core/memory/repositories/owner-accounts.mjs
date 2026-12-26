@@ -24,7 +24,7 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
         state.muses.some((m) => m.username && m.username.toLowerCase() === norm)
     },
 
-    async createOwnerAccount({ id, email, name, givenName, username, birthDate, passwordHash, googleSub, registrationMethod, emailVerifiedAt, legalVersion }) {
+    async createOwnerAccount({ id, email, name, givenName, username, birthDate, passwordHash, googleSub, registrationMethod, emailVerifiedAt, legalVersion, adultDeclaredAt, adultDeclaredVersion }) {
       state.pendingOwners = state.pendingOwners || []
       const owner = {
         id,
@@ -40,6 +40,8 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
         registrationMethod,
         emailVerifiedAt: emailVerifiedAt || null,
         legalVersion: legalVersion || null,
+        adultDeclaredAt: adultDeclaredAt || null,
+        adultDeclaredVersion: adultDeclaredVersion || null,
         legalAcceptedAt: legalVersion ? Date.now() : null,
         autoStoryApproved: false,
         uncheckedLinkTitles: false,
@@ -89,7 +91,7 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
 
     async listBirthDateCampaignTargets() {
       return all()
-        .filter((o) => !o.birthDate)
+        .filter((o) => !o.birthDate && !o.adultDeclaredAt)
         .map((o) => {
           const muse = state.muses.find((m) => m.ownerId === o.id) || null
           return {

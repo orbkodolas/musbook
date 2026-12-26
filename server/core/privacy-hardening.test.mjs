@@ -54,7 +54,10 @@ test('pepper legacy hash verifies and reports legacy', async () => {
 
 async function start(mailer) {
   const store = createMemoryStore({ persistPath: `/tmp/musbook-privacy-test-${Date.now()}-${Math.random()}.json` })
-  const app = createMusbookApp(store, { isProd: true, authV2: true, mailer })
+  const app = createMusbookApp(store, { isProd: true, authV2: true, mailer,
+    verifyGoogleToken: async (token) => token === 'google-token-privacy'
+      ? { ok: true, email: 'googleprivacy@example.com', sub: 'google-sub-privacy', name: 'Google Privacy', givenName: 'Google' }
+      : { ok: false, error: 'Google hitelesítés sikertelen' } })
   const server = app.listen(0)
   const base = `http://127.0.0.1:${server.address().port}`
   const post = async (path, body) => {
@@ -71,13 +74,18 @@ const REG = {
   username: 'elekember2', birthDate: '1990.05.10', legalAccepted: true,
 }
 
-test('registration mail failure is visible and logged; resend answer is uniform', async () => {
+async function seedLegacy(store) {
+  return store.createOwnerAccount({
+    id: crypto.randomUUID(), email: REG.email, name: REG.fullName, givenName: 'Elek',
+    username: REG.username, birthDate: '1990-05-10', passwordHash: await hashPassword(REG.password),
+    googleSub: null, registrationMethod: 'email', emailVerifiedAt: null, legalVersion: null,
+  })
+}
+
+test('resend mail failure is logged; resend and forgot answers are uniform', async () => {
   const { store, post, close } = await start(async () => { throw new Error('smtp down') })
   try {
-    const reg = await post('/api/owner/register', REG)
-    assert.equal(reg.status, 201)
-    assert.equal(reg.body.mailDelivery, 'failed')
-    assert.ok(reg.body.message)
+    await seedLegacy(store)
     const unknown = await post('/api/owner/resend-verification', { email: 'nincs@example.com' })
     const known = await post('/api/owner/resend-verification', { email: REG.email })
     assert.deepEqual(unknown.body, known.body)
@@ -98,7 +106,7 @@ test('google link to unverified email account drops pre-set password', async () 
   const sent = []
   const { store, post, close } = await start(async (mail) => { sent.push(mail) })
   try {
-    assert.equal((await post('/api/owner/register', REG)).status, 201)
+    await seedLegacy(store)
     const owner = await store.getOwnerAccountByEmail(REG.email)
     assert.ok(owner.passwordHash)
     await store.linkGoogleToOwner(owner.id, 'google-sub-1')
@@ -110,11 +118,20 @@ test('google link to unverified email account drops pre-set password', async () 
   } finally { close() }
 })
 
-test('birth date is required for email and google registration forms', async () => {
-  const { post, close } = await start(async () => {})
+test('email registration is closed and google registration needs both ticks, no birth date', async () => {
+  const { store, post, close } = await start(async () => {})
   try {
-    const noBirth = { ...REG }
-    delete noBirth.birthDate
-    assert.equal((await post('/api/owner/register', noBirth)).status, 400)
+    const closed = await post('/api/owner/register', REG)
+    assert.equal(closed.status, 410)
+    assert.equal(closed.body.code, 'google_registration_only')
+    assert.equal((await post('/api/owner/google/register', { googleToken: 'google-token-privacy', legalAccepted: true })).status, 400)
+    assert.equal((await post('/api/owner/google/register', { googleToken: 'google-token-privacy', adultDeclared: true })).status, 400)
+    const reg = await post('/api/owner/google/register', { googleToken: 'google-token-privacy', adultDeclared: true, legalAccepted: true })
+    assert.equal(reg.status, 200)
+    const owner = await store.getOwnerAccountByEmail('googleprivacy@example.com')
+    assert.equal(owner.name, null)
+    assert.equal(owner.birthDate, null)
+    assert.equal(owner.passwordHash, null)
+    assert.ok(owner.adultDeclaredAt)
   } finally { close() }
 })

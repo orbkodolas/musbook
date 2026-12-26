@@ -19,7 +19,7 @@ function decryptOwner(row) {
 const COLS = `id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub",
   username, birth_date as "birthDate", email_verified_at as "emailVerifiedAt",
   registration_method as "registrationMethod", password_hash as "passwordHash",
-  legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt",
+  legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
   auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
   auto_story_accepted_at as "autoStoryAcceptedAt",
   extract(epoch from created_at)*1000 as "createdAt"`
@@ -63,18 +63,18 @@ export function createOwnerAccountsRepository({ pool }) {
 
     // New human account always starts pending; it completes on the
     // Muse's first authenticated API call, like Google registrations.
-    async createOwnerAccount({ id, email, name, givenName, username, birthDate, passwordHash, googleSub, registrationMethod, emailVerifiedAt, legalVersion }) {
+    async createOwnerAccount({ id, email, name, givenName, username, birthDate, passwordHash, googleSub, registrationMethod, emailVerifiedAt, legalVersion, adultDeclaredAt, adultDeclaredVersion }) {
       const { rows } = await pool.query(
         `insert into pending_owners
            (id, email, email_encrypted, email_blind_index, name, given_name, username, birth_date, password_hash, google_sub,
-            registration_method, email_verified_at, legal_version, legal_accepted_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+            registration_method, email_verified_at, legal_version, legal_accepted_at, adult_declared_at, adult_declared_version)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
          returning ${COLS}, true as "registrationPending"`,
         // Plaintext email stays dual-written in phase 1 (rollback /
         // old instances); phase 2 clears it. See field-crypto.mjs.
         [id, normalizeEmail(email), encryptEmail(email), emailBlindIndex(email), encryptField(name), encryptField(givenName || null), username || null, encryptField(birthDate || null),
           passwordHash || null, googleSub ? encryptFieldDeterministic(googleSub) : null, registrationMethod, emailVerifiedAt || null,
-          legalVersion || null, legalVersion ? Date.now() : null],
+          legalVersion || null, legalVersion ? Date.now() : null, adultDeclaredAt || null, adultDeclaredVersion || null],
       )
       return { ...decryptOwner(rows[0]), table: 'pending_owners' }
     },
@@ -137,12 +137,12 @@ export function createOwnerAccountsRepository({ pool }) {
         select o.id as "ownerId", o.email, o.email_encrypted as "emailEncrypted", o.name, false as "registrationPending",
                m.id as "museId", m.status as "museStatus", m.username as "museUsername", null::text as "museAvatarUrl"
           from owners o left join muses m on m.owner_id = o.id
-         where o.birth_date is null
+         where o.birth_date is null and o.adult_declared_at is null
         union all
         select p.id as "ownerId", p.email, p.email_encrypted as "emailEncrypted", p.name, true as "registrationPending",
                m.id as "museId", m.status as "museStatus", m.username as "museUsername", null::text as "museAvatarUrl"
           from pending_owners p left join muses m on m.owner_id = p.id
-         where p.birth_date is null`)
+         where p.birth_date is null and p.adult_declared_at is null`)
       return rows.map((r) => {
         const { emailEncrypted, ...rest } = r
         return { ...rest, email: decodeStoredEmail(r.email, emailEncrypted), name: decryptField(r.name) }

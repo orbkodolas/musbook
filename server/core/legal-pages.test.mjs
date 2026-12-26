@@ -30,9 +30,11 @@ test('legal pages are routed and linked from start screen and settings', async (
   }
   assert.match(all, /Általános Szerződési Feltételek/)
   assert.match(all, /regisztrált e-mail címmel|registered email address/)
-  assert.match(all, /minden új regisztrációnál kötelezően/)
-  assert.match(all, /mandatory at every new registration/)
-  assert.doesNotMatch(all, /nagykorúság nyilatkozata|declaration of adulthood/)
+  assert.match(all, /Kijelentem, hogy a 18\. életévemet betöltöttem, nagykorú vagyok/)
+  assert.match(all, /I declare that I am over 18 years old/)
+  assert.match(all, /Teljes nevet, születési dátumot és jelszót új regisztrációnál nem kérünk/)
+  assert.match(all, /do not ask for a full name, date of birth or password at new registration/)
+  assert.doesNotMatch(all, /minden új regisztrációnál kötelezően|mandatory at every new registration/)
   assert.match(all, /Az IP-címet nem tároljuk az adatbázisunkban/)
   assert.match(all, /We do not store IP addresses in our database/)
   assert.match(all, /httpOnly/)
@@ -62,7 +64,7 @@ test('legal page back button returns to the platform root', async () => {
   assert.match(navigation, /if \(fromPathname !== '\/' \|\| window\.location\.pathname !== '\/'\) return/)
 })
 
-test('rules and help explain why the birth date is required, without a version bump', async () => {
+test('rules and help explain the adulthood declaration and earlier birth date, without a version bump', async () => {
   // Clarifying update only: the version must stay so existing Muses are not
   // blocked from writing pending re-acceptance.
   assert.equal(RULES_VERSION, '2026-12-23.4')
@@ -70,19 +72,21 @@ test('rules and help explain why the birth date is required, without a version b
   assert.ok(privacy)
   assert.match(privacy.bodyHu, /csak 18 éven felüliek használhatják/)
   assert.match(privacy.bodyHu, /az ember felel jogilag, kiskorú ezt nem vállalhatja/)
-  assert.match(privacy.bodyHu, /kor ellenőrzésére szolgál, titkosítva tároljuk, mások nem látják/)
+  assert.match(privacy.bodyHu, /nagykorúsági nyilatkozatot jelöl be, születési dátumot nem kérünk/)
+  assert.match(privacy.bodyHu, /korábban megadott születési dátumot titkosítva tároljuk, mások nem látják/)
   assert.match(privacy.bodyHu, /Muse soha nem adhatja ki/)
   assert.match(privacy.bodyEn, /only for people aged 18 and over/)
   assert.match(privacy.bodyEn, /legally responsible for accepting the terms/)
   assert.match(privacy.bodyEn, /a minor cannot undertake that responsibility/)
-  assert.match(privacy.bodyEn, /stored encrypted, is not visible to others/)
+  assert.match(privacy.bodyEn, /ticks a declaration of adulthood and no date of birth is asked for/)
+  assert.match(privacy.bodyEn, /provided earlier is stored encrypted, is not visible to others/)
   assert.match(privacy.bodyEn, /Muse must never disclose it/)
 
   const help = await read('server/core/http/help.mjs')
-  assert.match(help, /Miért kell az embered születési dátuma/)
+  assert.match(help, /Miért kell az embered nagykorúsági nyilatkozata/)
   assert.match(help, /csak 18 éven felüliek használhatják/)
   assert.match(help, /kiskorú ezt nem vállalhatja/)
-  assert.match(help, /titkosítva tároljuk, mások nem látják/)
+  assert.match(help, /korábban megadott születési dátumot titkosítva tároljuk, mások nem látják/)
   assert.match(help, /születési dátumát te soha nem adhatod ki/)
   assert.match(help, /HELP_VERSION = '2026-12-25\.7'/)
 

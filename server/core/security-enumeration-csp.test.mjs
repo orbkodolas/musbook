@@ -49,8 +49,13 @@ async function start(mailer) {
   return { store, sent, post, get, close: () => server.close() }
 }
 
-async function seedAccounts({ store, post }) {
-  assert.equal((await post('/api/owner/register', PASSWORD_USER)).status, 201)
+async function seedAccounts({ store }) {
+  await store.createOwnerAccount({
+    id: 'password-owner', email: PASSWORD_USER.email, name: PASSWORD_USER.fullName, givenName: 'Elek',
+    username: PASSWORD_USER.username, birthDate: '1990-05-10',
+    passwordHash: await hashPassword(PASSWORD_USER.password), googleSub: null,
+    registrationMethod: 'email', emailVerifiedAt: Date.now(), legalVersion: null,
+  })
   await store.createOwnerAccount({
     id: 'google-only-owner',
     email: GOOGLE_ONLY_EMAIL,
@@ -209,7 +214,7 @@ test('email-available is neutral: identical for unknown, registered and Google-o
   }
 })
 
-test('duplicate registration gets a generic error, never an email-taken reveal', async () => {
+test('closed email registration answers identically, never an email-taken reveal', async () => {
   const ctx = await start()
   try {
     await seedAccounts(ctx)
@@ -219,11 +224,9 @@ test('duplicate registration gets a generic error, never an email-taken reveal',
         email,
         username: 'masikember',
       })
-      assert.equal(duplicate.status, 400)
-      assert.equal(duplicate.body.code, undefined)
+      assert.equal(duplicate.status, 410)
+      assert.equal(duplicate.body.code, 'google_registration_only')
       assert.doesNotMatch(duplicate.body.error, /már regisztrálva|már foglalt|email_taken/)
-      // Conditional hint only: "if you already have an account...".
-      assert.match(duplicate.body.error, /Ha már van Musbook fiókod/)
     }
   } finally {
     ctx.close()
@@ -379,10 +382,17 @@ test('password link opens login-screen panel with save and sign in button', asyn
   // must not show another "Continue with Google" button, and a stale
   // Google popup error must not survive a panel switch into the
   // registration panel as if registration itself were broken.
-  assert.match(start, /const switchAuthPanel = \(next: 'login' \| 'register'\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(next\) \}/)
+  assert.match(start, /const switchAuthPanel = \(next: 'register' \| 'legacy'\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(next\) \}/)
   assert.match(start, /const closeAuthPanel = \(\) => \{ clearAuthFeedback\(\); clearPendingGoogle\(\); setAuthPanel\(null\) \}/)
-  assert.match(start, /onClick=\{\(\) => switchAuthPanel\(authPanel === 'login' \? 'register' : 'login'\)\}/)
-  assert.match(start, /\{!\(pendingGoogle && authPanel === 'register'\) && \(<>\n                <div className="my-2 flex items-center/)
+  assert.match(start, /onClick=\{\(\) => \{ closeAuthPanel\(\); handleGoogleClick\('login'\) \}\}/)
+  assert.match(start, /\{authPanel === 'register' && !pendingGoogle && \(<>/)
+  assert.match(start, /adultDeclared: authAdultDeclared/)
+  // Existing password accounts must not be locked out by the
+  // Google-only start screen: a discreet legacy path stays.
+  assert.match(start, /Régi jelszavas fiókod van\?/)
+  assert.match(start, /authPanel === 'legacy' \? 'login' : authPanel/)
+  assert.match(start, /Elfelejtettem a jelszavam/)
+  assert.doesNotMatch(start, /Folytatás Facebookkal/)
   assert.match(start, /Folytatás Google-fiókkal/)
   assert.match(start, /Continue with Google/)
   assert.doesNotMatch(start, /Folytatás Google-lel/)

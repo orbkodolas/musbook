@@ -6,13 +6,13 @@ export function createOwnerNotificationsRepository({pool}) {
     async getOwnerBySession(sessionToken) {
       if (!sessionToken) return null
       const { rows } = await pool.query(
-        `select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub", username, birth_date as "birthDate",
+        `select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub", username, birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
                 session_expires_at as "sessionExpiresAt", legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", false as "registrationPending"
          from owners where session_token=$1
            and session_expires_at is not null and session_expires_at > $2
          union all
-         select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub", username, birth_date as "birthDate",
+         select id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub", username, birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
                 session_expires_at as "sessionExpiresAt", legal_version as "legalVersion", legal_accepted_at as "legalAcceptedAt", auto_story_approved as "autoStoryApproved", auto_story_version as "autoStoryVersion", unchecked_link_titles as "uncheckedLinkTitles", unchecked_link_titles_version as "uncheckedLinkTitlesVersion", unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
                 extract(epoch from created_at)*1000 as "createdAt", true as "registrationPending"
          from pending_owners where session_token=$1

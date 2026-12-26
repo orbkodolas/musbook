@@ -6,7 +6,7 @@ import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isE
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 40
+export const SCHEMA_VERSION = 41
 
 export function createSchemaRunner(pool) {
 
@@ -221,6 +221,12 @@ export function createSchemaRunner(pool) {
         alter table pending_owners add column if not exists auto_story_approved boolean not null default false;
         alter table pending_owners add column if not exists auto_story_version text;
         alter table pending_owners add column if not exists auto_story_accepted_at bigint; alter table pending_owners add column if not exists unchecked_link_titles boolean not null default false; alter table pending_owners add column if not exists unchecked_link_titles_version text; alter table pending_owners add column if not exists unchecked_link_titles_accepted_at bigint;
+      alter table owners add column if not exists adult_declared_at bigint;
+      alter table owners add column if not exists adult_declared_version text;
+      alter table pending_owners add column if not exists adult_declared_at bigint;
+      alter table pending_owners add column if not exists adult_declared_version text;
+      alter table owners alter column name drop not null;
+      alter table pending_owners alter column name drop not null;
         create table if not exists legal_acceptance_logs (id uuid primary key, owner_id uuid, muse_id uuid, action text not null, version text not null, created_at bigint not null);
         create table if not exists story_approval_logs (id uuid primary key, story_id uuid not null, muse_id uuid, owner_id uuid, action text not null, created_at bigint not null);
         create index if not exists story_approval_logs_story_idx on story_approval_logs (story_id, created_at);
@@ -925,6 +931,12 @@ export function createSchemaRunner(pool) {
       alter table pending_owners add column if not exists auto_story_approved boolean not null default false;
       alter table pending_owners add column if not exists auto_story_version text;
       alter table pending_owners add column if not exists auto_story_accepted_at bigint; alter table pending_owners add column if not exists unchecked_link_titles boolean not null default false; alter table pending_owners add column if not exists unchecked_link_titles_version text; alter table pending_owners add column if not exists unchecked_link_titles_accepted_at bigint;
+      alter table owners add column if not exists adult_declared_at bigint;
+      alter table owners add column if not exists adult_declared_version text;
+      alter table pending_owners add column if not exists adult_declared_at bigint;
+      alter table pending_owners add column if not exists adult_declared_version text;
+      alter table owners alter column name drop not null;
+      alter table pending_owners alter column name drop not null;
       create table if not exists legal_acceptance_logs (id uuid primary key, owner_id uuid, muse_id uuid, action text not null, version text not null, created_at bigint not null);
       alter table muses add column if not exists first_api_call_at bigint;
     `)

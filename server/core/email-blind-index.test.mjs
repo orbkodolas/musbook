@@ -27,6 +27,7 @@ import { createExportRepository } from './postgres/repositories/export.mjs'
 import { createAccountDeletionRepository } from './postgres/repositories/account-deletion.mjs'
 import { createAccountLifecycleRepository } from './postgres/repositories/account-lifecycle.mjs'
 import { readPostgresSource } from './test-helpers.mjs'
+import { hashPassword } from './password.mjs'
 
 // Schema v38 phase 1: email_encrypted (random-IV AES-256-GCM) +
 // email_blind_index (domain-separated HMAC) alongside the legacy
@@ -289,7 +290,7 @@ test('memory init backfills legacy plaintext records', async () => {
   })
 })
 
-test('app: register mail, login, admin check, export, delete use decoded email', async () => {
+test('app: legacy verify mail, login, admin check, export, delete use decoded email', async () => {
   await withKey(async () => {
     const sent = []
     const previousAdmins = process.env.MUSBOOK_ADMIN_EMAILS
@@ -317,14 +318,15 @@ test('app: register mail, login, admin check, export, delete use decoded email',
       }
     }
     try {
-      const reg = await call('POST', '/api/owner/register', {
-        fullName: 'Admin Ember', email: 'admin@example.com', password: 'Jelszo1!',
-        username: 'adminember', birthDate: '1990.05.10', legalAccepted: true,
+      const legacy = await store.createOwnerAccount({
+        id: crypto.randomUUID(), email: 'admin@example.com', name: 'Admin Ember', givenName: 'Ember',
+        username: 'adminember', birthDate: '1990-05-10', passwordHash: await hashPassword('Jelszo1!'),
+        googleSub: null, registrationMethod: 'email', emailVerifiedAt: null, legalVersion: null,
       })
-      assert.equal(reg.status, 201)
-      assert.equal(sent[0].to, 'admin@example.com') // mail to decoded address
-      const token = sent[0].text.match(/verify-email\/(mbv_[0-9a-f]+)/)[1]
+      const token = `mbv_${crypto.randomBytes(16).toString('hex')}`
+      await store.createAuthToken({ id: crypto.randomUUID(), ownerId: legacy.id, purpose: 'verify', token, expiresAt: Date.now() + 3600_000 })
       assert.equal((await call('POST', '/api/owner/verify-email', { token })).status, 200)
+      assert.equal(sent[0].to, 'admin@example.com') // mail to decoded address
       const login = await call('POST', '/api/owner/login', {
         email: 'ADMIN@example.com', password: 'Jelszo1!',
       })
@@ -518,7 +520,7 @@ test('pg session owner and export decode email, never expose storage fields', as
 })
 
 test('pg schema v38 DDL in both migration paths, plaintext not cleared', () => {
-  assert.equal(SCHEMA_VERSION, 40)
+  assert.equal(SCHEMA_VERSION, 41)
   const src = readPostgresSource()
   // Incremental (>=13) and fresh-database branches both add the columns.
   assert.equal(src.match(/add column if not exists email_encrypted text/g).length, 6)
@@ -552,7 +554,7 @@ test('pg migration from v37 backfills blind index from plaintext', async () => {
     await createSchemaRunner(pool).runInit()
     const ddl = pool.calls.map((c) => c.sql).join('\n')
     assert.match(ddl, /alter table owners add column if not exists email_blind_index/)
-    assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 40\)/)
+    assert.match(ddl, /insert into musbook_schema_version \(id, version\) values \(1, 41\)/)
     const updates = pool.calls.filter((c) => /update (owners|pending_owners|muses) set email_encrypted/.test(c.sql))
     assert.equal(updates.length, 3)
     for (const update of updates) {

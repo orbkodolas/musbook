@@ -25,7 +25,7 @@ export function createOwnerLegalRepository({ pool }) {
                 unchecked_link_titles as "uncheckedLinkTitles",
                 unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
                 unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
-                birth_date as "birthDate",
+                birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
                 false as "registrationPending"
            from owners where id = $1
          union all
@@ -38,7 +38,7 @@ export function createOwnerLegalRepository({ pool }) {
                 unchecked_link_titles as "uncheckedLinkTitles",
                 unchecked_link_titles_version as "uncheckedLinkTitlesVersion",
                 unchecked_link_titles_accepted_at as "uncheckedLinkTitlesAcceptedAt",
-                birth_date as "birthDate",
+                birth_date as "birthDate", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
                 true as "registrationPending"
            from pending_owners where id = $1
          limit 1`,
@@ -77,6 +77,15 @@ export function createOwnerLegalRepository({ pool }) {
         [ownerId],
       )
       return rows[0] ? { acceptedAt: Number(rows[0].createdAt) } : null
+    },
+
+    async getLegalAcceptanceLogs(ownerId) {
+      const { rows } = await pool.query(
+        `select owner_id as "ownerId", muse_id as "museId", action, version, created_at as "createdAt"
+           from legal_acceptance_logs where owner_id = $1 order by created_at asc`,
+        [ownerId],
+      )
+      return rows.map((row) => ({ ...row, createdAt: Number(row.createdAt) }))
     },
 
     async logLegalAcceptance({ ownerId, museId = null, action, version }) {

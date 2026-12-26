@@ -122,7 +122,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
   async function authMuseWrite(req, res, next) {
     await authMuse(req, res, async () => {
       const owner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
-      if (owner && !owner.birthDate && store.getBirthDateCampaign) {
+      if (owner && !owner.birthDate && !owner.adultDeclaredAt && store.getBirthDateCampaign) {
         const campaign = await store.getBirthDateCampaign(owner.id).catch(() => null)
         if (campaign && Number(campaign.deadlineAt) <= Date.now()) {
           return res.status(403).json({

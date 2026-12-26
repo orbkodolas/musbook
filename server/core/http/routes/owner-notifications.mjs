@@ -98,7 +98,7 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
   }
 
   app.get('/api/owner/notifications', authOwner, async (req, res) => {
-    if ('birthDate' in req.owner && !req.owner.birthDate) {
+    if ('birthDate' in req.owner && !req.owner.birthDate && !req.owner.adultDeclaredAt) {
       await ensureBirthDateSystemNotification(store, req.owner).catch(() => null)
     }
     const muse = await ownerMuse(req.owner)

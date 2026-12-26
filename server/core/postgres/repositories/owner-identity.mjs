@@ -18,7 +18,7 @@ export function createOwnerIdentityRepository({pool}) {
       const cols = `id, email, email_encrypted as "emailEncrypted", name, given_name as "givenName", google_sub as "googleSub",
                     session_expires_at as "sessionExpiresAt",
                     legal_version as "legalVersion",
-                    legal_accepted_at as "legalAcceptedAt",
+                    legal_accepted_at as "legalAcceptedAt", adult_declared_at as "adultDeclaredAt", adult_declared_version as "adultDeclaredVersion",
                     auto_story_approved as "autoStoryApproved",
                     auto_story_version as "autoStoryVersion",
                     auto_story_accepted_at as "autoStoryAcceptedAt",
@@ -144,11 +144,11 @@ export function createOwnerIdentityRepository({pool}) {
               `insert into owners (
                  id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub, created_at,
                  legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
-                 password_hash, username, birth_date, email_verified_at, registration_method
+                 password_hash, username, birth_date, email_verified_at, registration_method, adult_declared_at, adult_declared_version
                )
                select id, email, email_encrypted, email_blind_index, name, given_name, session_token, session_expires_at, google_sub, created_at,
                       legal_version, legal_accepted_at, auto_story_approved, auto_story_version, auto_story_accepted_at, unchecked_link_titles, unchecked_link_titles_version, unchecked_link_titles_accepted_at,
-                      password_hash, username, birth_date, email_verified_at, registration_method
+                      password_hash, username, birth_date, email_verified_at, registration_method, adult_declared_at, adult_declared_version
                from pending_owners where id = $1
                on conflict (id) do update set
                  email_encrypted = coalesce(owners.email_encrypted, excluded.email_encrypted),

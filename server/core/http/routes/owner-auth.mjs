@@ -4,7 +4,7 @@ import { ownerGivenName } from '../../owner-name.mjs'
 import { LIMITS, makeToken, makeInviteCode, validateUsername, protectedNameError } from '../../security.mjs'
 import { verifyGoogleToken } from '../../google-auth.mjs'
 import { reauthMethodFor } from '../../reauth.mjs'
-import { hashPassword, verifyPasswordDetailed, validatePassword, validateFullName, parseBirthDate, validateEmail } from '../../password.mjs'
+import { hashPassword, verifyPasswordDetailed, validatePassword, parseBirthDate, validateEmail } from '../../password.mjs'
 import { sendMail, verificationMail, passwordResetMail, passwordSetupMail, welcomeMail, normalizeMailLanguage } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { setOwnerSessionCookie } from '../session-cookie.mjs'
@@ -42,7 +42,10 @@ export function registerOwnerAuthRoutes(app, context) {
   // starts when the campaign notice is dispatched (see
   // birth-date-campaign routes), not merely when the panel is seen.
   function birthDatePromptRequired(owner) {
-    return 'birthDate' in owner ? !owner.birthDate : false
+    // New Google registrants declare adulthood with a checkbox instead
+    // of a birth date; only pre-declaration accounts missing a birth
+    // date stay in the backfill campaign.
+    return 'birthDate' in owner ? !owner.birthDate && !owner.adultDeclaredAt : false
   }
 
   async function sessionResponse(owner) {
@@ -89,7 +92,7 @@ export function registerOwnerAuthRoutes(app, context) {
     return {
       registrationPending: Boolean(owner.registrationPending),
       isAdmin: isAdminOwner(owner),
-      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, reauthMethod, birthDateMissing: 'birthDate' in owner ? !owner.birthDate : false, birthDatePromptRequired: birthDatePromptRequired(owner), birthDateDeadlineAt },
+      owner: { id: owner.id, email: owner.email, name: givenName, username: owner.username || null, reauthMethod, birthDateMissing: birthDatePromptRequired(owner), adultDeclared: Boolean(owner.adultDeclaredAt), birthDatePromptRequired: birthDatePromptRequired(owner), birthDateDeadlineAt },
       muse: muse ? publicMuse(muse) : null,
       pendingApiKey: muse?.pendingApiKey || null,
       ...ownerSessionExtras(muse, owner),
@@ -116,19 +119,13 @@ export function registerOwnerAuthRoutes(app, context) {
     return { ok: true, username: check.username }
   }
 
-  function validateRegistration(body, { needPassword }) {
-    const name = validateFullName(body?.fullName)
-    if (!name.ok) return name
-    const email = validateEmail(body?.email)
-    if (!email.ok) return email
-    const birth = parseBirthDate(body?.birthDate)
-    if (!birth.ok) return birth
+  // One-tap Google registration: two ticks only. No full name, no
+  // birth date and no password are asked for or stored for new
+  // accounts; the Google profile name is not persisted either.
+  function validateGoogleRegistration(body) {
+    if (body?.adultDeclared !== true) return { ok: false, error: 'Ki kell jelentened, hogy a 18. életévedet betöltötted, nagykorú vagy.' }
     if (body?.legalAccepted !== true) return { ok: false, error: 'El kell fogadnod az ÁSZF-t és az adatkezelési tájékoztatót' }
-    if (needPassword) {
-      const pw = validatePassword(body?.password)
-      if (!pw.ok) return pw
-    }
-    return { ok: true, name: name.name, email: email.email, birthDate: birth.birthDate }
+    return { ok: true }
   }
 
   // Every transactional mail attempt is logged (purpose + outcome only,
@@ -154,47 +151,11 @@ export function registerOwnerAuthRoutes(app, context) {
   }
 
   if (authV2) {
+    // Email+password registration is closed for new accounts: new
+    // owners register with Google and two ticks only. Existing
+    // password accounts keep login/reset/verify below.
     app.post('/api/owner/register', async (req, res) => {
-      try {
-        const valid = validateRegistration(req.body, { needPassword: true })
-        if (!valid.ok) return res.status(400).json({ error: valid.error })
-        const username = await checkUsername(req.body?.username)
-        if (!username.ok) return res.status(400).json({ error: username.error })
-        if (await store.ownerEmailExists(valid.email)) {
-          // Generic error only: never confirm that this email already
-          // has an account (enumeration). The conditional hint still
-          // helps the legitimate owner find the login/reset path.
-          return res.status(400).json({ error: 'Ezekkel az adatokkal nem tudjuk létrehozni a fiókot. Ha már van Musbook fiókod, jelentkezz be, vagy kérj jelszó-visszaállító levelet.' })
-        }
-        const owner = await store.createOwnerAccount({
-          id: crypto.randomUUID(),
-          email: valid.email,
-          name: valid.name,
-          givenName: ownerGivenName({ fullName: valid.name, email: valid.email }),
-          username: username.username,
-          birthDate: valid.birthDate,
-          passwordHash: await hashPassword(String(req.body.password)),
-          registrationMethod: 'email',
-          legalVersion: RULES_VERSION,
-        })
-        if (store.createSystemNotification) await store.createSystemNotification(welcomeSystemNotification(owner.id))
-        try {
-          await sendVerification(owner)
-        } catch (err) {
-          // Account exists but the letter did not go out: say so, so the
-          // user asks for a resend instead of waiting for a dead letter.
-          console.error('verification mail failed', err?.message)
-          return res.status(201).json({
-            ok: true, emailVerificationRequired: true, email: owner.email,
-            mailDelivery: 'failed',
-            message: 'A fiókod létrejött, de a megerősítő levelet nem sikerült elküldeni. Kérd újra a megerősítő levél küldését.',
-          })
-        }
-        res.status(201).json({ ok: true, emailVerificationRequired: true, email: owner.email, mailDelivery: 'sent' })
-      } catch (err) {
-        console.error('owner register failed', err?.message)
-        res.status(500).json({ error: 'Regisztrációs hiba, próbáld újra egy perc múlva.' })
-      }
+      return res.status(410).json({ error: 'Új Musbook fiók csak Google-fiókkal hozható létre. Jelentkezz be Google-fiókkal, vagy regisztrálj a két pipa bejelölésével.', code: 'google_registration_only' })
     })
 
     app.post('/api/owner/verify-email', async (req, res) => {
@@ -303,7 +264,7 @@ export function registerOwnerAuthRoutes(app, context) {
       try {
         const google = await verifyGoogle(req.body?.googleToken)
         if (!google.ok) return res.status(401).json({ error: google.error })
-        const valid = validateRegistration({ ...req.body, email: google.email, fullName: req.body?.fullName || google.name }, { needPassword: false })
+        const valid = validateGoogleRegistration(req.body)
         if (!valid.ok) return res.status(400).json({ error: valid.error })
         const username = await checkUsername(req.body?.username)
         if (!username.ok) return res.status(400).json({ error: username.error })
@@ -313,28 +274,35 @@ export function registerOwnerAuthRoutes(app, context) {
             return res.status(409).json({ error: 'Ez az e-mail cím egy másik Google-fiókhoz tartozik a Musbookon.' })
           }
           if (!existing.googleSub) await store.linkGoogleToOwner(existing.id, google.sub)
-          // Birth date is required at registration; an older account
-          // that lacks it gets it filled from this registration form.
-          if (!existing.birthDate || !existing.username) {
-            await store.fillMissingOwnerProfile?.(existing.id, { birthDate: valid.birthDate, username: username.username })
-            if (!existing.birthDate) await resolveBirthDateSystemNotification(store, existing.id).catch(() => null)
+          // Existing accounts keep their earlier state: a missing
+          // birth date stays in the backfill campaign, the new
+          // declaration does not retroactively replace it. Only a
+          // missing optional username may be filled here.
+          if (!existing.username && username.username) {
+            await store.fillMissingOwnerProfile?.(existing.id, { username: username.username })
           }
-          return startSession(res, { ...existing, googleSub: google.sub, birthDate: existing.birthDate || valid.birthDate, emailVerifiedAt: existing.emailVerifiedAt || Date.now() })
+          return startSession(res, { ...existing, googleSub: google.sub, username: existing.username || username.username, emailVerifiedAt: existing.emailVerifiedAt || Date.now() })
         }
+        const declaredAt = Date.now()
         const owner = await store.createOwnerAccount({
           id: crypto.randomUUID(),
           email: google.email,
-          name: valid.name,
-          givenName: ownerGivenName({ givenName: google.givenName, fullName: valid.name, email: google.email }),
+          name: null,
+          givenName: null,
           username: username.username,
-          birthDate: valid.birthDate,
+          birthDate: null,
+          passwordHash: null,
           googleSub: google.sub,
           registrationMethod: 'google',
-          emailVerifiedAt: Date.now(),
+          emailVerifiedAt: declaredAt,
           legalVersion: RULES_VERSION,
+          adultDeclaredAt: declaredAt,
+          adultDeclaredVersion: RULES_VERSION,
         })
+        await store.logLegalAcceptance?.({ ownerId: owner.id, museId: null, action: 'adult_declared', version: RULES_VERSION })
+        await store.logLegalAcceptance?.({ ownerId: owner.id, museId: null, action: 'legal_accepted', version: RULES_VERSION })
         if (store.createSystemNotification) await store.createSystemNotification(welcomeSystemNotification(owner.id))
-        try { await sendLoggedMail(owner, 'welcome', welcomeMail({ name: owner.name })) } catch { /* best effort */ }
+        try { await sendLoggedMail(owner, 'welcome', welcomeMail({ name: owner.username || '' })) } catch { /* best effort */ }
         return startSession(res, owner)
       } catch (err) {
         console.error('google register failed', err?.message)

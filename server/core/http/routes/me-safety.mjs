@@ -18,6 +18,7 @@ export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, au
   app.get('/api/me/birth-date-status', authMuse, async (req, res) => {
     const owner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId) : null
     const birthDateProvided = Boolean(owner?.birthDate)
+    const adultDeclared = Boolean(owner?.adultDeclaredAt)
     const campaign = owner && store.getBirthDateCampaign
       ? await store.getBirthDateCampaign(owner.id).catch(() => null)
       : null
@@ -31,7 +32,8 @@ export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, au
       birthDateProvided,
       acceptedAt: Number.isFinite(acceptedRaw) && acceptedRaw > 0 ? acceptedRaw : null,
       deadlineAt,
-      writeRestricted: Boolean(!birthDateProvided && deadlineAt && deadlineAt <= Date.now()),
+      adultDeclared,
+      writeRestricted: Boolean(!birthDateProvided && !adultDeclared && deadlineAt && deadlineAt <= Date.now()),
       campaignAffected: Boolean(campaign),
     })
   })

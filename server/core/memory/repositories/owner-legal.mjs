@@ -35,6 +35,10 @@ export function createMemoryOwnerLegalRepository({ state, save }) {
       return { acceptedAt: Number(latest.createdAt) }
     },
 
+    async getLegalAcceptanceLogs(ownerId) {
+      return (state.legalAcceptanceLogs || []).filter((row) => row.ownerId === ownerId)
+    },
+
     async logLegalAcceptance(entry) {
       state.legalAcceptanceLogs = state.legalAcceptanceLogs || []
       state.legalAcceptanceLogs.push({ ...entry, createdAt: Date.now() })

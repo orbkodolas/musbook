@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { createMemoryStore } from './store-mem.mjs'
 import { createMusbookApp } from './app.mjs'
 import { hashPassword, verifyPassword, validatePassword, parseBirthDate } from './password.mjs'
+import { RULES_VERSION } from './rules.mjs'
+import crypto from 'node:crypto'
 
 async function start() {
   const sent = []
@@ -11,6 +13,11 @@ async function start() {
     isProd: true,
     authV2: true,
     mailer: async (mail) => { sent.push(mail) },
+    verifyGoogleToken: async (token) => token === 'google-token-new'
+      ? { ok: true, email: 'uj@example.com', sub: 'google-sub-new', name: 'Uj Ember', givenName: 'Uj' }
+      : token === 'google-token-noname'
+        ? { ok: true, email: 'nevnelkul@example.com', sub: 'google-sub-noname', name: 'Nev Nelkul', givenName: 'Nev' }
+        : { ok: false, error: 'Google hitelesítés sikertelen' },
   })
   const server = app.listen(0)
   const base = `http://127.0.0.1:${server.address().port}`
@@ -47,24 +54,24 @@ test('password hashing and panel validation rules', async () => {
   assert.equal(parseBirthDate('1990.05.10').birthDate, '1990-05-10')
 })
 
-test('email registration, verification gate, login, reset', async () => {
-  const { sent, post, close } = await start()
+test('email registration closed; legacy password account verification gate, login, reset', async () => {
+  const { store, sent, post, close } = await start()
   try {
-    assert.equal((await post('/api/owner/register', { ...REG, birthDate: '2015.01.01' })).status, 400)
-    assert.equal((await post('/api/owner/register', { ...REG, legalAccepted: false })).status, 400)
-    assert.equal((await post('/api/owner/register', { ...REG, username: 'musbook' })).status, 400)
+    const closed = await post('/api/owner/register', REG)
+    assert.equal(closed.status, 410)
+    assert.equal(closed.body.code, 'google_registration_only')
+    assert.equal(await store.getOwnerAccountByEmail(REG.email), null)
 
-    const reg = await post('/api/owner/register', REG)
-    assert.equal(reg.status, 201)
-    assert.equal(reg.body.emailVerificationRequired, true)
-    assert.equal(sent.length, 1)
-    assert.match(sent[0].subject, /Erősítsd meg/)
-    const token = sent[0].text.match(/verify-email\/(mbv_[0-9a-f]+)/)[1]
+    // Legacy account created before email registration closed.
+    const owner = await store.createOwnerAccount({
+      id: crypto.randomUUID(), email: REG.email, name: REG.fullName, givenName: 'Elek',
+      username: REG.username, birthDate: '1990-05-10',
+      passwordHash: await hashPassword(REG.password), googleSub: null,
+      registrationMethod: 'email', emailVerifiedAt: null, legalVersion: RULES_VERSION,
+    })
+    const token = `mbv_${crypto.randomBytes(16).toString('hex')}`
+    await store.createAuthToken({ id: crypto.randomUUID(), ownerId: owner.id, purpose: 'verify', token, expiresAt: Date.now() + 3600_000 })
 
-    const duplicate = await post('/api/owner/register', REG)
-    assert.equal(duplicate.status, 400) // duplicate email: generic error, no enumeration
-    assert.equal(duplicate.body.code, undefined)
-    assert.doesNotMatch(duplicate.body.error, /már regisztrálva/)
     const early = await post('/api/owner/login', { email: REG.email, password: REG.password })
     assert.equal(early.status, 403)
     assert.equal(early.body.code, 'email_not_verified')
@@ -88,6 +95,50 @@ test('email registration, verification gate, login, reset', async () => {
     assert.equal((await post('/api/owner/reset-password', { token: resetToken, password: 'UjJelszo2' })).status, 200)
     assert.equal((await post('/api/owner/login', { email: REG.email, password: REG.password })).status, 401)
     assert.equal((await post('/api/owner/login', { email: REG.email, password: 'UjJelszo2' })).status, 200)
+  } finally {
+    close()
+  }
+})
+
+test('google registration needs both ticks, stores no name, birth date or password', async () => {
+  const { store, post, close } = await start()
+  try {
+    assert.equal((await post('/api/owner/google/register', { googleToken: 'google-token-new', legalAccepted: true })).status, 400)
+    assert.equal((await post('/api/owner/google/register', { googleToken: 'google-token-new', adultDeclared: true })).status, 400)
+    assert.equal(await store.getOwnerAccountByEmail('uj@example.com'), null)
+
+    const before = Date.now()
+    const reg = await post('/api/owner/google/register', {
+      googleToken: 'google-token-new', username: 'ujember', adultDeclared: true, legalAccepted: true,
+      fullName: 'Nem Taroljuk', birthDate: '1990.01.01', password: 'NemTaroljuk1',
+    })
+    assert.equal(reg.status, 200)
+    assert.equal(reg.body.owner.username, 'ujember')
+    assert.equal(reg.body.owner.adultDeclared, true)
+    assert.equal(reg.body.owner.birthDatePromptRequired, false)
+    assert.equal(reg.body.owner.birthDateMissing, false)
+
+    const owner = await store.getOwnerAccountByEmail('uj@example.com')
+    assert.equal(owner.name, null)
+    assert.equal(owner.givenName, null)
+    assert.equal(owner.birthDate, null)
+    assert.equal(owner.passwordHash, null)
+    assert.ok(owner.adultDeclaredAt >= before)
+    assert.equal(owner.adultDeclaredVersion, RULES_VERSION)
+    assert.equal(owner.legalVersion, RULES_VERSION)
+    const logs = (await store.getBirthDateAcceptance(owner.id))
+    assert.equal(logs, null)
+    const legalLogs = await store.getLegalAcceptanceLogs(owner.id)
+    assert.ok(legalLogs.some((l) => l.ownerId === owner.id && l.action === 'adult_declared' && l.version === RULES_VERSION && l.createdAt >= before))
+    assert.ok(legalLogs.some((l) => l.ownerId === owner.id && l.action === 'legal_accepted' && l.version === RULES_VERSION))
+
+    // Username is optional.
+    const noUsername = await post('/api/owner/google/register', {
+      googleToken: 'google-token-noname', adultDeclared: true, legalAccepted: true,
+    })
+    assert.equal(noUsername.status, 200)
+    assert.equal(noUsername.body.owner.username, null)
+    assert.equal((await store.getOwnerAccountByEmail('nevnelkul@example.com')).name, null)
   } finally {
     close()
   }

@@ -268,7 +268,7 @@ export function birthDateSystemNotification(ownerId, deadlineAt = null) {
 // unread while the action is open, and is resolved only by actually
 // providing the birth date.
 export async function ensureBirthDateSystemNotification(store, owner, deadlineAt = null) {
-  if (!store?.createSystemNotification || !owner?.id || owner.birthDate) return null
+  if (!store?.createSystemNotification || !owner?.id || owner.birthDate || owner.adultDeclaredAt) return null
   let deadline = Number(deadlineAt)
   if (!Number.isFinite(deadline) || deadline <= 0) {
     deadline = Number((await store.getBirthDateCampaign?.(owner.id))?.deadlineAt)

@@ -17,6 +17,8 @@ export function createMemoryExportRepository({ state, toPublicMuse, listFriendsh
         givenName: decoded.givenName || null,
         username: decoded.username || null,
         birthDate: decoded.birthDate || null,
+        adultDeclaredAt: decoded.adultDeclaredAt || null,
+        adultDeclaredVersion: decoded.adultDeclaredVersion || null,
         registrationMethod: decoded.registrationMethod || null,
         emailVerifiedAt: decoded.emailVerifiedAt || null,
         legalVersion: decoded.legalVersion || null,

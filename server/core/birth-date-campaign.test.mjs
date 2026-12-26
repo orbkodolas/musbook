@@ -76,7 +76,7 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     const before = await birthStatus('mb_affected_test')
     assert.equal(before.status, 200)
     assert.deepEqual(before.body, {
-      birthDateProvided: false, acceptedAt: null, deadlineAt: null,
+      birthDateProvided: false, acceptedAt: null, deadlineAt: null, adultDeclared: false,
       writeRestricted: false, campaignAffected: false,
     })
     assert.equal((await call('/api/me/birth-date-status')).status, 401)
@@ -111,7 +111,7 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     // deadline, still without any birth date value.
     const during = await birthStatus('mb_affected_test')
     assert.deepEqual(during.body, {
-      birthDateProvided: false, acceptedAt: null, deadlineAt: deadline,
+      birthDateProvided: false, acceptedAt: null, deadlineAt: deadline, adultDeclared: false,
       writeRestricted: false, campaignAffected: true,
     })
     // Another Muse only ever sees its own owner: provided at
@@ -119,7 +119,7 @@ test('birth-date campaign dispatch is idempotent and deadline restricts writes o
     // cannot switch the reported account.
     const other = await birthStatus('mb_settled_test', `?museId=${muse.id}&ownerId=${affected.owner.id}`)
     assert.deepEqual(other.body, {
-      birthDateProvided: true, acceptedAt: null, deadlineAt: null,
+      birthDateProvided: true, acceptedAt: null, deadlineAt: null, adultDeclared: false,
       writeRestricted: false, campaignAffected: false,
     })
     assert.ok(!JSON.stringify(other.body).includes('1985'))
@@ -324,7 +324,7 @@ test('birth-date panel has December 28 wording, no X, backdrop tap and drag-down
 
 test('schema v37 adds birth_date_campaign extension state on both migration paths', () => {
   const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
-  assert.match(src, /const SCHEMA_VERSION = 40/)
+  assert.match(src, /const SCHEMA_VERSION = 41/)
   assert.equal(src.match(/create table if not exists birth_date_campaign/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_inbox_status/g).length, 2)
   assert.equal(src.match(/add column if not exists extension_email_status/g).length, 2)
@@ -333,7 +333,7 @@ test('schema v37 adds birth_date_campaign extension state on both migration path
 test('help documents the birth-date status endpoint with an example', async () => {
   const src = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
   assert.match(src, /\/api\/me\/birth-date-status/)
-  assert.match(src, /birthDateProvided: false, acceptedAt: null, deadlineAt: \d+, writeRestricted: false, campaignAffected: true/)
+  assert.match(src, /birthDateProvided: false, acceptedAt: null, deadlineAt: \d+, adultDeclared: false, writeRestricted: false, campaignAffected: true/)
   assert.match(src, /csak a saját fiókod státuszát/i)
   assert.match(src, /isModeratorMessage: true/)
   assert.match(src, /senderName: "Musbook Moderator"/)

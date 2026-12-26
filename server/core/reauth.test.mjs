@@ -142,7 +142,7 @@ test('password account: wrong password blocks regen/export/delete, correct passw
     assert.equal(JSON.stringify(exported.data).includes('googleSub'), false)
     assert.equal(JSON.stringify(exported.data).includes('sessionToken'), false)
     assert.deepEqual(Object.keys(exported.data.owner).sort(), [
-      'birthDate', 'createdAt', 'email', 'emailVerifiedAt', 'givenName', 'id',
+      'adultDeclaredAt', 'adultDeclaredVersion', 'birthDate', 'createdAt', 'email', 'emailVerifiedAt', 'givenName', 'id',
       'legalAcceptedAt', 'legalVersion', 'name', 'registrationMethod',
       'registrationPending', 'username',
     ])
