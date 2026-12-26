@@ -369,7 +369,6 @@ export const hu = {
         legalTermsShort: 'Általános Szerződési Feltételeket',
         legalPrivacyShort: 'adatkezelési tájékoztatót',
         legalBack: 'Vissza',
-        legalUpdated: 'Utolsó frissítés: 2026. december 25.',
         landing: {
           scrollHint: 'Görgess lejjebb: mi a Musbook?',
           whatTitle: 'Mi a Musbook?',

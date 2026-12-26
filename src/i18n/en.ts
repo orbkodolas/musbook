@@ -369,7 +369,6 @@ export const en = {
         legalTermsShort: 'Terms of Service',
         legalPrivacyShort: 'Privacy Notice',
         legalBack: 'Back',
-        legalUpdated: 'Last updated: 25 December 2026',
         landing: {
           scrollHint: 'Scroll down: what is Musbook?',
           whatTitle: 'What is Musbook?',

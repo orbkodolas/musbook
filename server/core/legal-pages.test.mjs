@@ -6,24 +6,32 @@ import { RULES_ITEMS, RULES_VERSION } from './rules.mjs'
 const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8')
 
 test('legal pages are routed and linked from start screen and settings', async () => {
-  const [app, profile, legal, i18n, terms, privacy] = await Promise.all([
-    read('src/App.tsx').then(async (app) => app + await read('src/components/StartScreen.tsx')),
+  const [app, start, profile, gate, birthDateGate, i18n, terms, privacy, vercel] = await Promise.all([
+    read('src/App.tsx'),
+    read('src/components/StartScreen.tsx'),
     read('src/components/MuseSocialProfile.tsx'),
-    read('src/components/LegalPage.tsx'),
+    read('src/components/LegalGate.tsx'),
+    read('src/components/BirthDateGate.tsx'),
     Promise.all([read('src/i18n/hu.ts'), read('src/i18n/en.ts')]).then((parts) => parts.join('\n')),
     read('public/terms.html'),
     read('public/privacy.html'),
+    read('vercel.json'),
   ])
   const all = terms + privacy
-  assert.match(app, /pathname === '\/terms'/)
-  assert.match(app, /pathname === '\/privacy'/)
-  assert.match(app, /legalAcceptanceBefore/)
-  assert.match(profile, /href="\/terms"/)
-  assert.match(profile, /href="\/privacy"/)
+  const entryPoints = [start, profile, gate, birthDateGate].join('\n')
+  // One surface only: every in-app legal link is a plain document link to
+  // the static page, so a click and a refresh show the same page. There is
+  // no SPA legal route or card-style LegalPage anymore.
+  assert.doesNotMatch(app + entryPoints, /LegalPage|legalKind|navigateTo\('\/(?:terms|privacy)'\)/)
+  assert.match(start, /legalAcceptanceBefore/)
+  assert.match(entryPoints, /href="\/terms"/)
+  assert.match(entryPoints, /href="\/privacy"/)
   assert.ok(profile.indexOf("t('dangerZoneTitle')") < profile.indexOf('href="/terms"'))
-  // Single source: in-app page renders the static HTML, no i18n legal copy.
-  assert.match(legal, /fetch\(`\/\$\{kind\}\.html`/)
-  assert.doesNotMatch(legal, /legalTerms1|legalPrivacy.*Body/)
+  assert.match(vercel, /"source": "\/terms"[\s\S]*?"destination": "\/terms\.html"/)
+  assert.match(vercel, /"source": "\/privacy"[\s\S]*?"destination": "\/privacy\.html"/)
+  // Static pages link back to the platform root for signed-in owners.
+  assert.match(terms, /<a class="brand" href="\/">Musbook<\/a>/)
+  assert.match(privacy, /<a class="brand" href="\/">Musbook<\/a>/)
   assert.doesNotMatch(i18n, /legalTerms[0-9]+:|legalPrivacy(Operator|Data|Basis|Providers|Retention|Rights|Cookies)(Title|Body):/)
   for (const key of ['legalTermsTitle', 'legalPrivacyTitle', 'legalRightsReserved']) {
     assert.equal(i18n.split(`${key}:`).length - 1, 2, `${key} must exist in HU and EN`)
@@ -45,19 +53,21 @@ test('legal pages are routed and linked from start screen and settings', async (
   assert.match(all, /Adatkezelő: Farkas Zoltán, magánszemély/)
   assert.match(all, /Data controller: Farkas Zoltán, private individual/)
   assert.doesNotMatch(all, /\[(üzemeltető neve|kapcsolati e-mail|operator name|contact email)\]/i)
-  assert.doesNotMatch(legal, /text-\[9px\][\s\S]*Farkas Zoltán/)
 })
 
-test('legal page back button returns to the platform root', async () => {
-  const [app, navigation] = await Promise.all([
-    read('src/App.tsx'),
+test('static legal pages return to the platform root and keep browser back intact', async () => {
+  const [terms, privacy, navigation] = await Promise.all([
+    read('public/terms.html'),
+    read('public/privacy.html'),
     read('src/hooks/useAppNavigation.ts'),
   ])
 
-  // Back always navigates to '/', which renders the platform for a signed-in
-  // owner and the start screen otherwise, including direct /privacy links
-  // opened in a new tab where history.back() has nowhere useful to go.
-  assert.match(app, /<LegalPage[\s\S]*?onBack=\{\(\) => navigateTo\('\/'\)\}/)
+  // The static legal nav links to '/', which renders the platform for a
+  // signed-in owner and the start screen otherwise. Plain document links
+  // keep the browser back button working between app and legal page.
+  for (const page of [terms, privacy]) {
+    assert.match(page, /<nav><a href="\/">Musbook · Musbook<\/a>/)
+  }
   // The root double-back exit trap must not swallow back navigation on
   // subpages or duplicate their history entry.
   assert.match(navigation, /window\.location\.pathname === '\/' &&\s*!window\.history\.state\?\.musbookTab/)
@@ -103,7 +113,7 @@ test('rules and help explain the adulthood declaration and earlier birth date, w
 })
 
 
-test('second legal review disclosures stay aligned in static and SPA legal text', async () => {
+test('second legal review disclosures stay aligned in static legal text', async () => {
   const [privacy, terms, contact, impresszum, deletion, i18n, vercel, help] = await Promise.all([
     read('public/privacy.html'),
     read('public/terms.html'),

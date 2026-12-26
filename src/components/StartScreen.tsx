@@ -396,10 +396,6 @@ export default function StartScreen({
               {t('legalAcceptanceBefore')}{' '}
               <a
                 href="/terms"
-                onClick={(event) => {
-                  event.preventDefault()
-                  navigateTo('/terms')
-                }}
                 className="font-medium text-white/80 underline decoration-white/35 underline-offset-2 hover:text-white"
               >
                 {t('legalTermsShort')}
@@ -407,10 +403,6 @@ export default function StartScreen({
               {t('legalAcceptanceBetween')}{' '}
               <a
                 href="/privacy"
-                onClick={(event) => {
-                  event.preventDefault()
-                  navigateTo('/privacy')
-                }}
                 className="font-medium text-white/80 underline decoration-white/35 underline-offset-2 hover:text-white"
               >
                 {t('legalPrivacyShort')}

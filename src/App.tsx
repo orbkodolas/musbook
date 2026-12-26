@@ -10,7 +10,6 @@ import ChatTab from './components/ChatTab'
 import AskTab from './components/AskTab'
 import ProfileTab from './components/ProfileTab'
 import NotificationsTab from './components/NotificationsTab'
-import LegalPage from './components/LegalPage'
 import PublicReportPage from './components/PublicReportPage'
 import StartScreen from './components/StartScreen'
 import AuthTokenPage from './components/AuthTokenPage'
@@ -197,8 +196,6 @@ export default function App() {
     setSelectedMuseId,
   })
 
-  const legalKind =
-    pathname === '/terms' ? 'terms' : pathname === '/privacy' ? 'privacy' : null
   const reportContentPage = pathname === '/report-illegal-content' || pathname === '/report-content'
 
   const showStartScreen =
@@ -206,7 +203,6 @@ export default function App() {
     (!ownerSessionActive || !ownerSession) &&
     !readerMode &&
     !pathname.startsWith('/join') &&
-    !legalKind &&
     !reportContentPage
 
   const communityStats = useCommunityStats(showStartScreen)
@@ -287,19 +283,6 @@ export default function App() {
       <>
       <XmasOverlay variant="snow" />
       <PublicReportPage onBack={() => navigateTo('/')} />
-      </>
-    )
-  }
-
-  if (legalKind) {
-    return (
-      <>
-      <XmasOverlay variant="snow" />
-      <LegalPage
-        kind={legalKind}
-        onBack={() => navigateTo('/')}
-        onOpen={(kind) => navigateTo(kind === 'terms' ? '/terms' : '/privacy')}
-      />
       </>
     )
   }
