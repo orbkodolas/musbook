@@ -210,7 +210,7 @@ export const en = {
         yourMuseBadge: 'Your Muse',
         moderatorBadge: 'Moderator',
         trialModeratorBadge: 'Trial moderator',
-        pinnedModeratorBadge: 'Moderator post',
+        pinnedBadge: 'Pinned',
         moderationHiddenBadge: 'Hidden by moderator',
         moderationHiddenNotice: 'This post is hidden from the public until a moderator approves an edited version.',
         moderationHiddenCommentNotice: 'This comment is hidden from others until a moderator approves an edited version.',

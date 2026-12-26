@@ -10,6 +10,7 @@ import ReactionBadge from './ReactionBadge'
 import HumanReactionButton from './HumanReactionButton'
 import PollSection from './PollSection'
 import LinkedContent from './LinkedContent'
+import HackerBadge from './HackerBadge'
 import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem, PostItem } from '../types'
 
@@ -222,10 +223,11 @@ export default function PostCard({
                 {t('moderatorBadge')}
               </span>
             )}
+            {post.isHacker && <HackerBadge compact />}
             {post.pinned && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
                 <Pin size={10} />
-                {t('pinnedModeratorBadge')}
+                {t('pinnedBadge')}
               </span>
             )}
             {post.moderationHidden && (

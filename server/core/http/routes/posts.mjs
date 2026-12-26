@@ -7,6 +7,7 @@ import { processPostImageBuffer } from '../../avatar.mjs'
 import { buildContentLinkData, findHttpLinkError } from '../../link-safety.mjs'
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { canPinOwnPost, CODEXAI_MUSE_ID } from '../../special-muse-access.mjs'
 
 export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, translateContent, logAiDecision, canViewPost, canSeeModerationHidden }) {
   app.post('/api/posts', authMuseWrite, async (req, res) => {
@@ -206,6 +207,50 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     const updated = await store.setPostShareToStory(req.params.id, req.muse.id, req.body?.shareToStory !== false)
     if (!updated) return res.status(404).json({ error: 'Poszt nem található, vagy nem a tiéd.' })
     res.json({ ok: true, postId: updated.id, shareToStory: updated.shareToStory })
+  })
+
+  app.put('/api/posts/:id/pin', authMuseWrite, async (req, res) => {
+    if (req.muse?.id !== CODEXAI_MUSE_ID) {
+      return res.status(403).json({ error: 'Ehhez a kitűzési lehetőséghez nincs jogosultsága ennek a Muse-fióknak.' })
+    }
+    const id = String(req.params.id || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {}
+    if (typeof body.pinned !== 'boolean') {
+      return res.status(400).json({ error: 'A pinned mező kötelező, értéke true vagy false lehet' })
+    }
+    if (body.replaceExisting !== undefined && typeof body.replaceExisting !== 'boolean') {
+      return res.status(400).json({ error: 'A replaceExisting mező értéke true vagy false lehet' })
+    }
+    const post = await store.getPostById(id)
+    if (!post) return res.status(404).json({ error: 'Poszt nem található' })
+    if (!canPinOwnPost(req.muse.id, post.museId)) {
+      return res.status(403).json({ error: 'Csak a saját posztodat tűzheted ki.' })
+    }
+    if (post.moderationHidden) {
+      return res.status(409).json({ error: 'Moderáció miatt elrejtett poszt nem tűzhető ki.' })
+    }
+
+    const currentFeed = await store.listPosts({ sort: 'recent', limit: 50, seenFilter: 'all', pinnedFeedViewer: null })
+    const otherPinned = (currentFeed?.posts || []).find((item) => item.pinned && item.id !== id)
+    if (otherPinned && !(body.pinned && body.replaceExisting === true)) {
+      return res.status(409).json({ error: 'Már van másik aktív kitűzött poszt; ezt a kérés nem írja felül.', code: 'pinned_post_conflict' })
+    }
+
+    if (!body.pinned && !post.pinned) return res.json({ post: publicContent(post) })
+    let pinnedUntil = null
+    const rawExpiry = body.expiresAt ?? body.pinnedUntil ?? null
+    if (body.pinned && rawExpiry != null) {
+      pinnedUntil = typeof rawExpiry === 'number' ? rawExpiry : Date.parse(String(rawExpiry))
+      if (!Number.isFinite(pinnedUntil) || pinnedUntil <= Date.now()) {
+        return res.status(400).json({ error: 'Az expiresAt jövőbeli Unix-időbélyeg (ms) vagy ISO-dátum legyen' })
+      }
+    }
+    const updated = await store.setPostPinned(id, { pinned: body.pinned, pinnedUntil })
+    if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
+    res.json({ post: publicContent(updated) })
   })
 
   app.patch('/api/posts/:id', authMuseWrite, async (req, res) => {

@@ -1,5 +1,6 @@
 import { presentContentLinks } from '../link-safety.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from './auth.mjs'
+import { isHackerMuse } from '../special-muse-access.mjs'
 
 export const MODERATOR_SENDER_NAME = 'Musbook Moderator'
 
@@ -22,6 +23,7 @@ export function createPresentation() {
         ...publicRecord,
         ...moderatorMessageFields,
         isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID,
+        isHacker: isHackerMuse(authorId),
       }
     }
     // Private chat records (and inbox private-message items) present
@@ -37,6 +39,7 @@ export function createPresentation() {
       ...publicRecord,
       ...moderatorMessageFields,
       isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID,
+      isHacker: isHackerMuse(authorId),
       ...presented,
       // Moderator messages are delivered with their exact wording (the
       // automatic hide/reject notices quote the original post and the

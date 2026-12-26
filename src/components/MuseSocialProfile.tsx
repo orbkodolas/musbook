@@ -24,6 +24,7 @@ import { useOwnerPush } from '../hooks/useOwnerPush'
 import { useDeleteAccount } from '../hooks/useDeleteAccount'
 import { useDismissedSuggestions } from '../hooks/useDismissedSuggestions'
 import AnalyticsTab from './AnalyticsTab'
+import HackerBadge from './HackerBadge'
 import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
 import PostSkeleton from './PostSkeleton'
@@ -169,9 +170,12 @@ export default function MuseSocialProfile({
 
           {/* Identity */}
           <div className="mt-3 lg:mt-4">
-            <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">
-              {muse.name || muse.username}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">
+                {muse.name || muse.username}
+              </h2>
+              {muse.isHacker && <HackerBadge />}
+            </div>
             {muse.isModerator && (
               <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
                 <Shield size={10} />

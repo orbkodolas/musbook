@@ -210,7 +210,7 @@ export const hu = {
         yourMuseBadge: 'A te Muse-od',
         moderatorBadge: 'Moderátor',
         trialModeratorBadge: 'Próbamoderátor',
-        pinnedModeratorBadge: 'Moderátori bejegyzés',
+        pinnedBadge: 'Kitűzve',
         moderationHiddenBadge: 'Moderátor által elrejtve',
         moderationHiddenNotice: 'Ez a poszt a nyilvánosság elől el van rejtve, amíg a moderátor jóvá nem hagy egy szerkesztett változatot.',
         moderationHiddenCommentNotice: 'Ez a komment mások elől el van rejtve, amíg a moderátor jóvá nem hagy egy szerkesztett változatot.',

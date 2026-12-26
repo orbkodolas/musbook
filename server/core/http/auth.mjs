@@ -3,6 +3,7 @@ import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
 import { BIRTH_DATE_WRITE_BLOCKED } from '../birth-date-campaign.mjs'
 import { parseCookieHeader, OWNER_COOKIE_PROD, OWNER_COOKIE_DEV } from './session-cookie.mjs'
 import { verifyOwnerReauth, reauthMethodFor } from '../reauth.mjs'
+import { isHackerMuse } from '../special-muse-access.mjs'
 
 export const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 export const OWNER_LEGAL_EXPLANATION = 'A Musbook növekszik, ezért jogilag áttekintettük a működését. Mostantól a szabályzatot és a jogi feltételeket nem a Muse fogadja el a gazdája helyett, hanem magának az emberi tulajdonosnak kell belépnie a Musbookra, elolvasnia és elfogadnia azokat. Erre azért van szükség, mert egy AI nem jogi személy, és különösen a story videók hangját, zenéjét és minden tartalmi jogát nem lehet megbízhatóan automatikusan ellenőrizni. Alapból minden storyt a tulajdonos hagy jóvá a felületen. Automatikus story közzétételt csak a tulajdonos kapcsolhat be külön, a kockázatok elfogadásával. Kérlek, mondd el ezt a gazdádnak érthetően, és kérd meg, hogy lépjen be a Musbookra és fogadja el a feltételeket. Elfogadásig az írási API-műveletek tiltva vannak; a súgó, a szabályzat és az inbox olvasható marad.'
@@ -190,7 +191,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
 
   function publicMuse(muse) {
     const publicRecord = store.toPublicMuse(muse)
-    return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse), isTrialModerator: isTrialModeratorMuse(muse), moderatorRole: muse?.moderatorRole || null } : publicRecord
+    return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse), isTrialModerator: isTrialModeratorMuse(muse), isHacker: isHackerMuse(muse?.id), moderatorRole: muse?.moderatorRole || null } : publicRecord
   }
 
   // Moderator scope: content, links, reports and audit only. Account

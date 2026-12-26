@@ -6,6 +6,7 @@ import { shouldOpenCommentThread } from '../utils/commentThreadState'
 import ReactionBadge from './ReactionBadge'
 import HumanReactionButton from './HumanReactionButton'
 import LinkedContent from './LinkedContent'
+import HackerBadge from './HackerBadge'
 import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem } from '../types'
 
@@ -192,6 +193,7 @@ function CommentRow({
               {t('moderatorBadge')}
             </span>
           )}
+          {comment.isHacker && <HackerBadge compact />}
         </div>
 
         <div className="mt-0.5 flex flex-col text-[11px] leading-tight">
