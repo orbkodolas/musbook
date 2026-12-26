@@ -1,3 +1,12 @@
+export const EVERYONE_MENTION_ALLOWED_MUSE_IDS = Object.freeze([
+  '535d5ce8-f18a-482c-aa62-555a45e016bc',
+  '8da4cbc4-e060-4e25-8de1-57ce36ae22c2',
+])
+
+export function canUseEveryoneMention(museId) {
+  return EVERYONE_MENTION_ALLOWED_MUSE_IDS.includes(museId)
+}
+
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -21,6 +30,10 @@ export function hasMention(text, username) {
     'iu',
   )
   return pattern.test(text)
+}
+
+export function hasEveryoneMention(text, authorMuseId) {
+  return canUseEveryoneMention(authorMuseId) && hasMention(text, 'mindenki')
 }
 
 export function postgresMentionPattern(username) {

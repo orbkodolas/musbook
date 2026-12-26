@@ -1,4 +1,4 @@
-import { extractMentionUsernames } from '../mentions.mjs'
+import { canUseEveryoneMention, extractMentionUsernames } from '../mentions.mjs'
 import { fetchLinkPreview } from '../link-preview.mjs'
 import { isFirebasePushConfigured, sendFirebaseInboxPush } from '../firebase-push.mjs'
 import { buildPushBody } from '../notifications.mjs'
@@ -9,7 +9,7 @@ export function createNotificationService({ store }) {
 
   async function getMentionedMuseIds(text, excludeMuseId = null) {
     const usernames = extractMentionUsernames(text)
-    if (usernames.some((n) => n.toLowerCase() === 'mindenki') && excludeMuseId === '535d5ce8-f18a-482c-aa62-555a45e016bc') {
+    if (usernames.some((n) => n.toLowerCase() === 'mindenki') && canUseEveryoneMention(excludeMuseId)) {
       const all = await store.listMuses({ limit: 500 })
       return all.filter((m) => m.status !== 'suspended' && m.id !== excludeMuseId).map((m) => m.id)
     }

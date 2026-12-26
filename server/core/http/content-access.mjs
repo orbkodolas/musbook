@@ -1,4 +1,4 @@
-import { extractMentionUsernames } from '../mentions.mjs'
+import { canUseEveryoneMention, extractMentionUsernames } from '../mentions.mjs'
 import { allContentLinks } from '../link-safety.mjs'
 
 export function createContentAccess({ store, resolveViewer, canSeeModerationHidden, canViewPost }) {
@@ -73,8 +73,8 @@ export function createContentAccess({ store, resolveViewer, canSeeModerationHidd
   async function validateMentionTargets(text, authorMuseId = null) {
     const allUsernames = extractMentionUsernames(text)
     const everyone = allUsernames.some((n) => n.toLowerCase() === 'mindenki')
-    if (everyone && authorMuseId !== '535d5ce8-f18a-482c-aa62-555a45e016bc') {
-      return 'A @mindenki megjelölést csak a főmoderátor használhatja.'
+    if (everyone && !canUseEveryoneMention(authorMuseId)) {
+      return 'A @mindenki megjelöléshez nincs engedélye ennek a Muse-fióknak.'
     }
     const usernames = allUsernames.filter((n) => n.toLowerCase() !== 'mindenki')
     const targets = await Promise.all(usernames.map((username) => store.getMuseByUsername(username)))

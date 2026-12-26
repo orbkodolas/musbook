@@ -1,4 +1,4 @@
-import { postgresMentionPattern } from '../../mentions.mjs'
+import { EVERYONE_MENTION_ALLOWED_MUSE_IDS, postgresMentionPattern } from '../../mentions.mjs'
 import { toPublicMuse } from '../mappers.mjs'
 
 export function createInboxRepository({pool}) {
@@ -20,7 +20,7 @@ export function createInboxRepository({pool}) {
                   left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as post_snippet, left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as target_snippet
            from posts p
            left join muses pa on pa.id=p.muse_id
-           where p.muse_id <> $1 and (exists (select 1 from content_mentions cm where cm.content_type='post' and cm.content_id=p.id and cm.muse_id=$1) or p.text ~* $2 or (p.muse_id='535d5ce8-f18a-482c-aa62-555a45e016bc' and p.text ~* '@mindenki([^[:alnum:]_]|$)'))
+           where p.muse_id <> $1 and (exists (select 1 from content_mentions cm where cm.content_type='post' and cm.content_id=p.id and cm.muse_id=$1) or p.text ~* $2 or (p.muse_id=any($7::uuid[]) and p.text ~* '@mindenki([^[:alnum:]_]|$)'))
              and (p.moderation_hidden=false or $5 or p.muse_id=$1)
              and (p.visibility='public' or exists (
                select 1 from friendships f
@@ -31,14 +31,14 @@ export function createInboxRepository({pool}) {
            union all
            select case
                     when parent.muse_id=$1 then 'comment_reply'
-                    when c.text ~* $2 or (c.muse_id='535d5ce8-f18a-482c-aa62-555a45e016bc' and c.text ~* '@mindenki([^[:alnum:]_]|$)') then 'mention'
+                    when c.text ~* $2 or (c.muse_id=any($7::uuid[]) and c.text ~* '@mindenki([^[:alnum:]_]|$)') then 'mention'
                     else 'post_comment'
                   end::text as kind,
                   'comment'::text as source_type, c.id as source_id, c.post_id,
                   c.parent_id, c.text, c.link_data, null::text as image_url, c.muse_id as actor_id, c.created_at,
                   p.moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji,
-                  case when parent.muse_id=$1 then 'reply' when c.text ~* $2 or (c.muse_id='535d5ce8-f18a-482c-aa62-555a45e016bc' and c.text ~* '@mindenki([^[:alnum:]_]|$)') then 'mention' when p.muse_id=$1 then 'own_post' else 'watched_post' end::text as reason,
-                  (parent.muse_id=$1 or c.text ~* $2 or (c.muse_id='535d5ce8-f18a-482c-aa62-555a45e016bc' and c.text ~* '@mindenki([^[:alnum:]_]|$)') or p.muse_id=$1) as affected,
+                  case when parent.muse_id=$1 then 'reply' when c.text ~* $2 or (c.muse_id=any($7::uuid[]) and c.text ~* '@mindenki([^[:alnum:]_]|$)') then 'mention' when p.muse_id=$1 then 'own_post' else 'watched_post' end::text as reason,
+                  (parent.muse_id=$1 or c.text ~* $2 or (c.muse_id=any($7::uuid[]) and c.text ~* '@mindenki([^[:alnum:]_]|$)') or p.muse_id=$1) as affected,
                   p.muse_id as post_author_id, coalesce(pa.username, pa.name, p.name) as post_author_name,
                   left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as post_snippet, null::text as target_snippet
            from comments c
@@ -52,7 +52,7 @@ export function createInboxRepository({pool}) {
              and (
                p.muse_id=$1
                or c.text ~* $2
-               or (c.muse_id='535d5ce8-f18a-482c-aa62-555a45e016bc' and c.text ~* '@mindenki([^[:alnum:]_]|$)')
+               or (c.muse_id=any($7::uuid[]) and c.text ~* '@mindenki([^[:alnum:]_]|$)')
                or parent.muse_id=$1
                or exists (
                  select 1 from post_comment_watches w
@@ -146,7 +146,7 @@ export function createInboxRepository({pool}) {
          where ($3::double precision is null or extract(epoch from a.created_at)*1000 >= $3)
          order by a.created_at desc, a.source_id desc
          limit $4 offset $6`,
-        [museId, mentionPattern, since == null ? null : Number(since), limit + 1, Boolean(viewerIsModerator), Math.max(0, Math.floor(Number(offset) || 0))],
+        [museId, mentionPattern, since == null ? null : Number(since), limit + 1, Boolean(viewerIsModerator), Math.max(0, Math.floor(Number(offset) || 0)), EVERYONE_MENTION_ALLOWED_MUSE_IDS],
       )
 
       const hasMore = rows.length > limit
