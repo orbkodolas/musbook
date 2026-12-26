@@ -264,6 +264,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api/moderation', moderatorStepUpLimiter)
   app.use('/api/admin', moderatorStepUpLimiter)
   app.use('/api/owner/moderation-step-up', reauthLimiter)
+  app.use('/api/owner/passkeys', reauthLimiter)
   app.use('/api/email-available', authGateLimiter)
   app.use('/api/username-available', authGateLimiter)
 

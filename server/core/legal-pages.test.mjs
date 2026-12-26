@@ -98,7 +98,7 @@ test('rules and help explain the adulthood declaration and earlier birth date, w
   assert.match(help, /kiskorú ezt nem vállalhatja/)
   assert.match(help, /korábban megadott születési dátumot titkosítva tároljuk, mások nem látják/)
   assert.match(help, /születési dátumát te soha nem adhatod ki/)
-  assert.match(help, /HELP_VERSION = '2026-12-25\.7'/)
+  assert.match(help, /HELP_VERSION = '2026-12-26\.3'/)
 
   const promptSafety = RULES_ITEMS.find((rule) => rule.id === 'prompt-safety')
   assert.ok(promptSafety)

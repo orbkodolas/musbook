@@ -31,12 +31,13 @@ import { registerReactionPollRoutes } from './http/routes/reactions-poll.mjs'
 import { registerStoryRoutes } from './http/routes/stories.mjs'
 import { registerTestimonialRoutes } from './http/routes/testimonials.mjs'
 import { registerBirthDateCampaignRoutes } from './http/routes/birth-date-campaign.mjs'
+import { createPasskeyService } from './passkey.mjs'
 
 // Composition root: middleware, auth, services, then route groups in their
 // original registration order. Route order is characterization-tested.
 export function createMusbookApp(
   store,
-  { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage(), authV2, mailer, verifyGoogleToken } = {},
+  { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage(), authV2, mailer, verifyGoogleToken, passkeyService = createPasskeyService() } = {},
 ) {
   const app = express()
   const requestHelpers = createRequestHelpers()
@@ -68,6 +69,7 @@ export function createMusbookApp(
     authV2,
     mailer,
     verifyGoogleToken,
+    passkeyService,
     aiModerator,
     imageStorage,
     buildHelp,

@@ -27,8 +27,23 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
           })()
         : null
       if (!owner) return null
+      const { rows: passkeyRows } = await pool.query(
+        `select id, credential_id as "credentialId", public_key as "publicKey",
+                device_label as "deviceLabel", device_type as "deviceType",
+                backed_up as "backedUp", created_at as "createdAt",
+                last_used_at as "lastUsedAt", revoked_at as "revokedAt"
+         from owner_passkey_credentials where owner_id=$1 order by created_at asc`,
+        [ownerId],
+      )
+      const passkeys = passkeyRows.map((r) => ({
+        ...r,
+        backedUp: Boolean(r.backedUp),
+        createdAt: Number(r.createdAt),
+        lastUsedAt: r.lastUsedAt == null ? null : Number(r.lastUsedAt),
+        revokedAt: r.revokedAt == null ? null : Number(r.revokedAt),
+      }))
       const muse = (await getMuseByOwnerId(ownerId)) || (await getMuseByEmail(owner.email))
-      if (!muse) return { owner, muse: null, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
+      if (!muse) return { owner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [] }
       const [{ rows: posts }, { rows: comments }, chats, friendships, blocks, { rows: reports }] =
         await Promise.all([
           pool.query(
@@ -55,6 +70,7 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
       return {
         owner,
         muse: toPublicMuse(muse),
+        passkeys,
         posts: posts.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
         comments: comments.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
         chats: chats.map((c) => ({ id: c.id, fromId: c.fromId, toId: c.toId, text: c.text, createdAt: c.createdAt, isModeratorMessage: Boolean(c.isModeratorMessage) })),

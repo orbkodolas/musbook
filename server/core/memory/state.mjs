@@ -43,6 +43,8 @@ export function emptyState() {
     reports: [],
     publicContentReports: [],
     moderationStepUpGrants: [],
+    ownerPasskeyCredentials: [],
+    ownerPasskeyChallenges: [],
     blocks: [],
     moderationAudit: [],
     birthDateCampaigns: [],

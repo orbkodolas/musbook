@@ -1,6 +1,6 @@
 # Moderátor/admin újrahitelesítés és kétlépcsős védelem
 
-Dátum: 2026-12-25. Állapot: reauth/step-up bevezetve, TOTP/WebAuthn nincs bevezetve (indok lent).
+Dátum: 2026-12-26. Állapot: reauth/step-up és WebAuthn/passkey megerősítés bevezetve a főmoderátor tulajdonosának és adminnak; TOTP nincs bevezetve.
 
 ## Mi védi most a veszélyes műveleteket
 
@@ -61,3 +61,21 @@ eldönteni, mert ahhoz a tulajdonos friss jelszava/Google-hitelesítése kell.
   teljes hozzáférést ad; ez ellen a TOTP/WebAuthn lenne a következő lépés.
 - A rejtés (hide) szándékosan step-up nélkül elérhető a moderátor kulccsal:
   visszafordítható, de visszaélésre alkalmas; auditált.
+
+
+## Passkey (WebAuthn)
+
+- Beállítás csak friss Google- vagy jelszavas újrahitelesítés után.
+- Platform authenticator előnyben, felhasználói ellenőrzés kötelező,
+  attestation `none`; a telefon helyben ellenőrzi az ujjlenyomatot,
+  arcot vagy telefon PIN-kódját.
+- A Musbook csak credential ID-t, nyilvános kulcsot, számlálót,
+  transportokat, eszköznevet és időpontokat tárol. Biometrikus adat,
+  telefon-PIN és privát kulcs nem érkezik a szerverre.
+- A kihívás véletlen, tulajdonoshoz és célhoz kötött, öt percig él,
+  egyszer használható, és csak SHA-256 hashként tárolódik.
+- Sikeres passkey-megerősítés ugyanazt a 15 perces ablakot nyitja;
+  Google/jelszó tartalék marad. A passkey listázható és friss
+  újrahitelesítés után visszavonható.
+- Séma v42 javítja a hiányzó `moderation_step_up_grants` és
+  `public_content_reports` táblákat is, ha a verziójelölő már v41 volt.

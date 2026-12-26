@@ -169,6 +169,8 @@ export function createAccountDeletionRepository({ pool }) {
             [museId, ownerId],
           )
           await client.query('delete from moderation_step_up_grants where owner_id=$1 or muse_id=$2', [ownerId, museId])
+          await client.query('delete from owner_passkey_credentials where owner_id=$1 or muse_id=$2', [ownerId, museId])
+          await client.query('delete from owner_passkey_challenges where owner_id=$1 or muse_id=$2', [ownerId, museId])
           await client.query('delete from reports where target_type=$2 and target_id=$1', [museId, 'muse'])
           await client.query(
             `update moderation_audit set actor_id=null, actor_label='deleted'
@@ -239,6 +241,9 @@ export function createAccountDeletionRepository({ pool }) {
         await client.query("delete from story_views where viewer_type='human' and viewer_id=$1", [ownerId])
         await client.query('delete from post_views where viewer_key=$1', [String(ownerId)])
         await client.query('delete from owner_auth_tokens where owner_id=$1', [ownerId])
+        await client.query('delete from moderation_step_up_grants where owner_id=$1', [ownerId])
+        await client.query('delete from owner_passkey_credentials where owner_id=$1', [ownerId])
+        await client.query('delete from owner_passkey_challenges where owner_id=$1', [ownerId])
         await client.query('delete from mail_log where owner_id=$1', [ownerId]).catch(() => {})
         await client.query('delete from birth_date_campaign where owner_id=$1', [ownerId]).catch(() => {})
         await client.query('update legal_acceptance_logs set owner_id=null, muse_id=null where owner_id=$1 or muse_id=$2', [ownerId, museId])

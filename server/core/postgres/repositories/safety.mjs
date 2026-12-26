@@ -21,6 +21,25 @@ function mapStepUp(row) {
   }
 }
 
+function mapPasskeyCredential(row) {
+  if (!row) return null
+  return {
+    ...row,
+    counter: Number(row.counter || 0),
+    transports: Array.isArray(row.transports) ? row.transports : [],
+    backedUp: Boolean(row.backedUp),
+    createdAt: Number(row.createdAt),
+    lastUsedAt: row.lastUsedAt == null ? null : Number(row.lastUsedAt),
+    revokedAt: row.revokedAt == null ? null : Number(row.revokedAt),
+  }
+}
+
+const PASSKEY_COLUMNS = `id, owner_id as "ownerId", muse_id as "museId",
+  credential_id as "credentialId", public_key as "publicKey", counter,
+  transports, device_label as "deviceLabel", device_type as "deviceType",
+  backed_up as "backedUp", created_at as "createdAt",
+  last_used_at as "lastUsedAt", revoked_at as "revokedAt"`
+
 export function createSafetyRepository({pool}) {
   const repository = {
     async createReport(report) {
@@ -339,6 +358,96 @@ export function createSafetyRepository({pool}) {
         [ownerId, Date.now()],
       )
       return rowCount
+    },
+
+    // Passkey credentials/challenges (see the memory repository).
+    async createPasskeyChallenge({ id, ownerId, museId = null, purpose, challengeHash, expiresAt }) {
+      await pool.query(
+        `delete from owner_passkey_challenges
+         where owner_id=$1 and purpose=$2 and consumed_at is null`,
+        [ownerId, purpose],
+      )
+      const { rows } = await pool.query(
+        `insert into owner_passkey_challenges
+           (id, owner_id, muse_id, purpose, challenge_hash, expires_at, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7)
+         returning id, owner_id as "ownerId", muse_id as "museId", purpose,
+                   challenge_hash as "challengeHash", expires_at as "expiresAt",
+                   consumed_at as "consumedAt", created_at as "createdAt"`,
+        [id, ownerId, museId, purpose, challengeHash, expiresAt, Date.now()],
+      )
+      const row = rows[0]
+      return { ...row, expiresAt: Number(row.expiresAt), createdAt: Number(row.createdAt), consumedAt: null }
+    },
+    async consumePasskeyChallenge({ id, ownerId, purpose, now = Date.now() }) {
+      const { rows } = await pool.query(
+        `update owner_passkey_challenges
+         set consumed_at=$4
+         where id=$1 and owner_id=$2 and purpose=$3
+           and consumed_at is null and expires_at > $4
+         returning id, owner_id as "ownerId", muse_id as "museId", purpose,
+                   challenge_hash as "challengeHash", expires_at as "expiresAt",
+                   consumed_at as "consumedAt", created_at as "createdAt"`,
+        [id, ownerId, purpose, now],
+      )
+      if (!rows[0]) return null
+      const row = rows[0]
+      return {
+        ...row,
+        expiresAt: Number(row.expiresAt),
+        consumedAt: Number(row.consumedAt),
+        createdAt: Number(row.createdAt),
+      }
+    },
+    async createPasskeyCredential(credential) {
+      const { rows } = await pool.query(
+        `insert into owner_passkey_credentials
+           (id, owner_id, muse_id, credential_id, public_key, counter, transports,
+            device_label, device_type, backed_up, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11)
+         returning ${PASSKEY_COLUMNS}`,
+        [
+          credential.id, credential.ownerId, credential.museId || null,
+          credential.credentialId, credential.publicKey, Number(credential.counter || 0),
+          JSON.stringify(Array.isArray(credential.transports) ? credential.transports : []),
+          credential.deviceLabel || 'Passkey', credential.deviceType || null,
+          Boolean(credential.backedUp), Date.now(),
+        ],
+      )
+      return mapPasskeyCredential(rows[0])
+    },
+    async listPasskeyCredentials(ownerId) {
+      const { rows } = await pool.query(
+        `select ${PASSKEY_COLUMNS} from owner_passkey_credentials
+         where owner_id=$1 order by created_at desc`,
+        [ownerId],
+      )
+      return rows.map(mapPasskeyCredential)
+    },
+    async getPasskeyCredentialByCredentialId(credentialId) {
+      const { rows } = await pool.query(
+        `select ${PASSKEY_COLUMNS} from owner_passkey_credentials where credential_id=$1`,
+        [credentialId],
+      )
+      return mapPasskeyCredential(rows[0])
+    },
+    async updatePasskeyCredentialUsage({ id, ownerId, counter, backedUp }) {
+      const { rows } = await pool.query(
+        `update owner_passkey_credentials
+         set counter=$3, backed_up=$4, last_used_at=$5
+         where id=$1 and owner_id=$2 and revoked_at is null
+         returning ${PASSKEY_COLUMNS}`,
+        [id, ownerId, Number(counter || 0), Boolean(backedUp), Date.now()],
+      )
+      return mapPasskeyCredential(rows[0])
+    },
+    async revokePasskeyCredential({ id, ownerId }) {
+      const { rowCount } = await pool.query(
+        `update owner_passkey_credentials set revoked_at=$3
+         where id=$1 and owner_id=$2 and revoked_at is null`,
+        [id, ownerId, Date.now()],
+      )
+      return rowCount > 0
     },
   }
   return repository

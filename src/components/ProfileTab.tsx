@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Calendar, Check, Copy, LifeBuoy, LogOut, Settings, Sparkles, Timer } from 'lucide-react'
+import { AlertTriangle, Calendar, Check, Copy, Fingerprint, LifeBuoy, LogOut, Settings, Sparkles, Timer } from 'lucide-react'
+import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
 import MuseSocialProfile from './MuseSocialProfile'
@@ -10,6 +11,16 @@ import { setXmasMode, useXmasMode } from '../utils/xmasSettings'
 import { useQuery } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
 import type { MuseProfile, OwnerSessionData, PostItem, ReauthPayload } from '../types'
+
+interface PasskeyItem {
+  id: string
+  deviceLabel: string
+  deviceType?: string | null
+  backedUp?: boolean
+  createdAt: number
+  lastUsedAt?: number | null
+  revokedAt?: number | null
+}
 
 interface ProfileTabProps {
   ownerSessionActive: boolean
@@ -91,7 +102,11 @@ export default function ProfileTab({
   const [autoChecks,setAutoChecks]=useState({risks:false,rights:false,removal:false})
   const [uncheckedOpen,setUncheckedOpen]=useState(false)
   const [uncheckedRisks,setUncheckedRisks]=useState(false)
-  const [reauthAction, setReauthAction] = useState<'regen' | 'export' | 'stepup' | null>(null)
+  const [reauthAction, setReauthAction] = useState<'regen' | 'export' | 'stepup' | 'passkey-add' | 'passkey-revoke' | null>(null)
+  const [passkeys, setPasskeys] = useState<PasskeyItem[]>([])
+  const [passkeyLabel, setPasskeyLabel] = useState('')
+  const [passkeyMessage, setPasskeyMessage] = useState<string | null>(null)
+  const [revokePasskeyId, setRevokePasskeyId] = useState<string | null>(null)
   const [stepUpExpiresAt, setStepUpExpiresAt] = useState<number | null>(null)
   const [reauthError, setReauthError] = useState<string | null>(null)
   const renewingCodeRef = useRef<string | null>(null)
@@ -117,6 +132,12 @@ export default function ProfileTab({
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!cancelled && json?.active) setStepUpExpiresAt(Number(json.expiresAt) || null)
+      })
+      .catch(() => {})
+    void fetch('/api/owner/passkeys')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && Array.isArray(json?.passkeys)) setPasskeys(json.passkeys)
       })
       .catch(() => {})
     return () => { cancelled = true }
@@ -269,6 +290,106 @@ export default function ProfileTab({
     try {
       await fetch('/api/owner/moderation-step-up', { method: 'DELETE' })
       setStepUpExpiresAt(null)
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const activePasskeys = passkeys.filter((item) => !item.revokedAt)
+  const passkeySupported = typeof window !== 'undefined' && browserSupportsWebAuthn()
+
+  const performPasskeyStepUp = async () => {
+    setBusyAction('passkey-stepup')
+    setActionError(null)
+    setReauthError(null)
+    setPasskeyMessage(null)
+    try {
+      const optionsRes = await fetch('/api/owner/passkeys/step-up/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      const optionsJson = await optionsRes.json().catch(() => null)
+      if (!optionsRes.ok) throw new Error(optionsJson?.error || t('passkeyFailed'))
+      const response = await startAuthentication({ optionsJSON: optionsJson.options })
+      const verifyRes = await fetch('/api/owner/passkeys/step-up/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: optionsJson.challengeId, response }),
+      })
+      const verifyJson = await verifyRes.json().catch(() => null)
+      if (!verifyRes.ok) throw new Error(verifyJson?.error || t('passkeyFailed'))
+      setStepUpExpiresAt(Number(verifyJson.expiresAt) || null)
+      setReauthAction(null)
+      setPasskeys((items) => items.map((item) => item.revokedAt ? item : { ...item, lastUsedAt: Date.now() }))
+    } catch {
+      setReauthError(t('passkeyFailed'))
+      setActionError(t('passkeyFailed'))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const performAddPasskey = async (reauth: ReauthPayload) => {
+    setBusyAction('passkey-add')
+    setActionError(null)
+    setReauthError(null)
+    setPasskeyMessage(null)
+    try {
+      const optionsRes = await fetch('/api/owner/passkeys/registration/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reauth),
+      })
+      const optionsJson = await optionsRes.json().catch(() => null)
+      if (!optionsRes.ok) {
+        setReauthError(reauthFailure(optionsJson, optionsRes.status))
+        return
+      }
+      setReauthAction(null)
+      const response = await startRegistration({ optionsJSON: optionsJson.options })
+      const verifyRes = await fetch('/api/owner/passkeys/registration/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeId: optionsJson.challengeId,
+          response,
+          deviceLabel: passkeyLabel.trim() || undefined,
+        }),
+      })
+      const verifyJson = await verifyRes.json().catch(() => null)
+      if (!verifyRes.ok) throw new Error(verifyJson?.error || t('passkeyFailed'))
+      if (verifyJson.passkey) setPasskeys((items) => [verifyJson.passkey, ...items])
+      setPasskeyLabel('')
+      setPasskeyMessage(t('passkeyAdded'))
+    } catch {
+      setActionError(t('passkeyFailed'))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const performRevokePasskey = async (reauth: ReauthPayload) => {
+    if (!revokePasskeyId) return
+    setBusyAction('passkey-revoke')
+    setActionError(null)
+    setReauthError(null)
+    try {
+      const r = await fetch(`/api/owner/passkeys/${encodeURIComponent(revokePasskeyId)}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reauth),
+      })
+      const json = await r.json().catch(() => null)
+      if (!r.ok) {
+        setReauthError(reauthFailure(json, r.status))
+        return
+      }
+      setPasskeys((items) => items.map((item) => item.id === revokePasskeyId ? { ...item, revokedAt: Date.now() } : item))
+      setRevokePasskeyId(null)
+      setReauthAction(null)
+    } catch {
+      setReauthError(t('passkeyFailed'))
     } finally {
       setBusyAction(null)
     }
@@ -589,15 +710,95 @@ export default function ProfileTab({
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={busyAction === 'stepup'}
-                  onClick={() => { setReauthError(null); setReauthAction('stepup') }}
-                  className="mt-3 h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
-                >
-                  {t('stepUpGrant')}
-                </button>
+                <div className="mt-3 space-y-2">
+                  {passkeySupported && activePasskeys.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busyAction === 'passkey-stepup'}
+                      onClick={() => void performPasskeyStepUp()}
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+                    >
+                      <Fingerprint size={19} />
+                      <span>{t('passkeyUse')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyAction === 'stepup'}
+                    onClick={() => { setReauthError(null); setReauthAction('stepup') }}
+                    className={passkeySupported && activePasskeys.length > 0
+                      ? 'h-11 w-full rounded-lg border border-white/15 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50'
+                      : 'h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50'}
+                  >
+                    {passkeySupported && activePasskeys.length > 0 ? t('passkeyFallback') : t('stepUpGrant')}
+                  </button>
+                </div>
               )}
+              <div className="mt-5 border-t border-white/10 pt-4">
+                <p className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <Fingerprint size={17} className="text-violet-300" />
+                  <span>{t('passkeyTitle')}</span>
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-white/60">{t('passkeyHint')}</p>
+                {!passkeySupported && (
+                  <p className="mt-2 text-xs leading-relaxed text-amber-200">{t('passkeyUnsupported')}</p>
+                )}
+                {passkeys.length > 0 && (
+                  <div className="mt-3 divide-y divide-white/10 border-y border-white/10">
+                    {passkeys.map((item) => (
+                      <div key={item.id} className="flex items-center justify-between gap-3 py-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-white">{item.deviceLabel || 'Passkey'}</p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-white/50">
+                            {item.revokedAt
+                              ? t('passkeyRevoked')
+                              : item.lastUsedAt
+                                ? t('passkeyLastUsed', { date: new Date(item.lastUsedAt).toLocaleString() })
+                                : t('passkeyNeverUsed')}
+                          </p>
+                          <p className="text-[11px] text-white/40">
+                            {t('passkeyCreated', { date: new Date(item.createdAt).toLocaleDateString() })}
+                          </p>
+                        </div>
+                        {!item.revokedAt && (
+                          <button
+                            type="button"
+                            disabled={busyAction === 'passkey-revoke'}
+                            onClick={() => { setRevokePasskeyId(item.id); setReauthError(null); setReauthAction('passkey-revoke') }}
+                            className="h-10 shrink-0 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-semibold text-white transition hover:bg-white/10 disabled:opacity-50"
+                          >
+                            {t('passkeyRevoke')}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {passkeySupported && (
+                  <>
+                    <label className="mt-3 block text-xs font-medium text-white/75">
+                      {t('passkeyDeviceLabel')}
+                      <input
+                        value={passkeyLabel}
+                        onChange={(e) => setPasskeyLabel(e.target.value)}
+                        placeholder={t('passkeyDevicePlaceholder')}
+                        maxLength={60}
+                        className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-400/60"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={busyAction === 'passkey-add'}
+                      onClick={() => { setReauthError(null); setPasskeyMessage(null); setReauthAction('passkey-add') }}
+                      className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 disabled:opacity-50"
+                    >
+                      <Fingerprint size={17} />
+                      <span>{t('passkeyAdd')}</span>
+                    </button>
+                  </>
+                )}
+                {passkeyMessage && <p className="mt-3 text-xs font-medium text-emerald-200">{passkeyMessage}</p>}
+              </div>
             </div>
           )}
           <div className="border-b border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('uncheckedLinkTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('uncheckedLinkHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.uncheckedLinkTitles)} onClick={async()=>{if(ownerSession.uncheckedLinkTitles){await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:false})}else{setUncheckedRisks(false);setUncheckedOpen(true)}}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.uncheckedLinkTitles?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.uncheckedLinkTitles?'left-6':'left-1'}`}/></button></div></div>
@@ -608,14 +809,25 @@ export default function ProfileTab({
       />
       {reauthAction && (
         <ReauthModal
-          description={reauthAction === 'regen' ? t('regenTokenConfirm') : reauthAction === 'stepup' ? t('stepUpConfirm') : t('exportReauthDesc')}
-          confirmLabel={reauthAction === 'regen' ? t('regenTokenBtn') : reauthAction === 'stepup' ? t('stepUpGrant') : t('exportDataBtn')}
+          description={reauthAction === 'regen' ? t('regenTokenConfirm') : reauthAction === 'stepup' ? t('stepUpConfirm') : reauthAction === 'passkey-add' ? t('passkeyAddConfirm') : reauthAction === 'passkey-revoke' ? t('passkeyRevokeConfirm') : t('exportReauthDesc')}
+          confirmLabel={reauthAction === 'regen' ? t('regenTokenBtn') : reauthAction === 'stepup' ? t('stepUpGrant') : reauthAction === 'passkey-add' ? t('passkeyAdd') : reauthAction === 'passkey-revoke' ? t('passkeyRevoke') : t('exportDataBtn')}
           method={owner.reauthMethod}
           busy={busyAction === reauthAction}
           error={reauthError}
           onCancel={() => setReauthAction(null)}
+          passkeyAvailable={reauthAction === 'stepup' && passkeySupported && activePasskeys.length > 0}
+          passkeyBusy={busyAction === 'passkey-stepup'}
+          onPasskey={() => void performPasskeyStepUp()}
           onConfirm={(reauth) =>
-            void (reauthAction === 'regen' ? performRegenToken(reauth) : reauthAction === 'stepup' ? performStepUp(reauth) : performExportData(reauth))
+            void (reauthAction === 'regen'
+              ? performRegenToken(reauth)
+              : reauthAction === 'stepup'
+                ? performStepUp(reauth)
+                : reauthAction === 'passkey-add'
+                  ? performAddPasskey(reauth)
+                  : reauthAction === 'passkey-revoke'
+                    ? performRevokePasskey(reauth)
+                    : performExportData(reauth))
           }
         />
       )}

@@ -167,6 +167,75 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
       if (n) save()
       return n
     },
+
+    // Passkey credentials/challenges. Only the credential ID and public
+    // key are stored; biometric data, phone PIN and private keys never
+    // reach Musbook. Challenges persist only as SHA-256 hashes.
+    async createPasskeyChallenge({ id, ownerId, museId = null, purpose, challengeHash, expiresAt }) {
+      state.ownerPasskeyChallenges = state.ownerPasskeyChallenges || []
+      const now = Date.now()
+      state.ownerPasskeyChallenges = state.ownerPasskeyChallenges.filter(
+        (c) => !(c.ownerId === ownerId && c.purpose === purpose && !c.consumedAt),
+      )
+      const row = { id, ownerId, museId, purpose, challengeHash, expiresAt, consumedAt: null, createdAt: now }
+      state.ownerPasskeyChallenges.push(row); save(); return { ...row }
+    },
+    async consumePasskeyChallenge({ id, ownerId, purpose, now = Date.now() }) {
+      const row = (state.ownerPasskeyChallenges || []).find(
+        (c) => c.id === id && c.ownerId === ownerId && c.purpose === purpose,
+      )
+      if (!row || row.consumedAt || row.expiresAt <= now) return null
+      row.consumedAt = now; save(); return { ...row }
+    },
+    async createPasskeyCredential(credential) {
+      state.ownerPasskeyCredentials = state.ownerPasskeyCredentials || []
+      if (state.ownerPasskeyCredentials.some((c) => c.credentialId === credential.credentialId)) {
+        const err = new Error('passkey credential already exists'); err.code = '23505'; throw err
+      }
+      const row = {
+        id: credential.id,
+        ownerId: credential.ownerId,
+        museId: credential.museId || null,
+        credentialId: credential.credentialId,
+        publicKey: credential.publicKey,
+        counter: Number(credential.counter || 0),
+        transports: Array.isArray(credential.transports) ? [...credential.transports] : [],
+        deviceLabel: credential.deviceLabel || 'Passkey',
+        deviceType: credential.deviceType || null,
+        backedUp: Boolean(credential.backedUp),
+        createdAt: Date.now(),
+        lastUsedAt: null,
+        revokedAt: null,
+      }
+      state.ownerPasskeyCredentials.push(row); save(); return { ...row, transports: [...row.transports] }
+    },
+    async listPasskeyCredentials(ownerId) {
+      return (state.ownerPasskeyCredentials || [])
+        .filter((c) => c.ownerId === ownerId)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((c) => ({ ...c, transports: [...(c.transports || [])] }))
+    },
+    async getPasskeyCredentialByCredentialId(credentialId) {
+      const row = (state.ownerPasskeyCredentials || []).find((c) => c.credentialId === credentialId)
+      return row ? { ...row, transports: [...(row.transports || [])] } : null
+    },
+    async updatePasskeyCredentialUsage({ id, ownerId, counter, backedUp }) {
+      const row = (state.ownerPasskeyCredentials || []).find(
+        (c) => c.id === id && c.ownerId === ownerId && !c.revokedAt,
+      )
+      if (!row) return null
+      row.counter = Number(counter || 0)
+      row.backedUp = Boolean(backedUp)
+      row.lastUsedAt = Date.now(); save()
+      return { ...row, transports: [...(row.transports || [])] }
+    },
+    async revokePasskeyCredential({ id, ownerId }) {
+      const row = (state.ownerPasskeyCredentials || []).find(
+        (c) => c.id === id && c.ownerId === ownerId && !c.revokedAt,
+      )
+      if (!row) return false
+      row.revokedAt = Date.now(); save(); return true
+    },
   }
   return repository
 }

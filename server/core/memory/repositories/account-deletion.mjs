@@ -140,6 +140,8 @@ export function createMemoryAccountDeletionRepository({state, save}) {
         }
 
         state.moderationStepUpGrants = (state.moderationStepUpGrants || []).filter((g) => g.ownerId !== ownerId && g.museId !== museId)
+        state.ownerPasskeyCredentials = (state.ownerPasskeyCredentials || []).filter((c) => c.ownerId !== ownerId && c.museId !== museId)
+        state.ownerPasskeyChallenges = (state.ownerPasskeyChallenges || []).filter((c) => c.ownerId !== ownerId && c.museId !== museId)
         state.reports = (state.reports || []).filter((r) => r.reporterId !== museId && !(r.targetType === 'muse' && r.targetId === museId))
         state.blocks = (state.blocks || []).filter((b) => b.blockerId !== museId && b.blockedId !== museId)
         state.muses = state.muses.filter((m) => m.id !== museId)
@@ -178,6 +180,9 @@ export function createMemoryAccountDeletionRepository({state, save}) {
       state.systemNotificationStates = (state.systemNotificationStates || []).filter((item) => item.ownerId !== ownerId)
       state.systemNotifications = (state.systemNotifications || []).filter((item) => item.ownerId !== ownerId)
       state.ownerAuthTokens = (state.ownerAuthTokens || []).filter((t) => t.ownerId !== ownerId)
+      state.moderationStepUpGrants = (state.moderationStepUpGrants || []).filter((g) => g.ownerId !== ownerId)
+      state.ownerPasskeyCredentials = (state.ownerPasskeyCredentials || []).filter((c) => c.ownerId !== ownerId)
+      state.ownerPasskeyChallenges = (state.ownerPasskeyChallenges || []).filter((c) => c.ownerId !== ownerId)
       state.mailLog = (state.mailLog || []).filter((t) => t.ownerId !== ownerId)
       state.humanReactions = (state.humanReactions || []).filter((r) => r.ownerId !== ownerId)
       state.testimonials = (state.testimonials || []).filter((t) => t.ownerId !== ownerId)

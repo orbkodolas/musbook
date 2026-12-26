@@ -3,8 +3,10 @@ import { RULES_VERSION } from '../../rules.mjs'
 import { ownerGivenName, displayOwnerName } from '../../owner-name.mjs'
 import { LIMITS, checkSensitiveContent, makeToken, makeInviteCode, cleanText } from '../../security.mjs'
 import { verifyOwnerReauth } from '../../reauth.mjs'
+import { createPasskeyService, publicPasskeyCredential } from '../../passkey.mjs'
 
-export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects, verifyGoogleToken, isModeratorMuse, isAdminOwner }) {
+export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extractBearer, ownerSessionExtras, publicMuse, deleteR2Objects, verifyGoogleToken, isModeratorMuse, isAdminOwner, getBaseUrl, passkeyService }) {
+  const passkeys = passkeyService || createPasskeyService()
   // Sensitive actions need more than the session: the owner re-proves
   // the account credential (password, or fresh Google confirmation).
   async function requireReauth(req, res) {
@@ -156,12 +158,152 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
       id: crypto.randomUUID(),
       actorType: 'owner',
       actorId: req.owner.id,
-      actorLabel: 'Gazda',
+      actorLabel: 'Tulajdonos',
       action: 'POST /api/owner/moderation-step-up',
       target: grant.museId || null,
       statusCode: 201,
     })?.catch?.(() => {})
     res.status(201).json({ ok: true, expiresAt: grant.expiresAt, windowMinutes: 15 })
+  })
+
+
+  async function moderationStepUpContext(req) {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    const isHeadModeratorOwner = Boolean(muse && isModeratorMuse?.(muse))
+    return {
+      muse,
+      isHeadModeratorOwner,
+      allowed: isHeadModeratorOwner || Boolean(isAdminOwner?.(req.owner)),
+    }
+  }
+
+  function passkeyOrigin(req) {
+    const origin = getBaseUrl ? getBaseUrl(req) : 'https://musbook.vercel.app'
+    return { origin, rpId: new URL(origin).hostname }
+  }
+
+  function passkeyFailure(res, code = 'passkey_verification_failed') {
+    const status = code === 'passkey_not_registered' ? 404 : 400
+    return res.status(status).json({
+      error: 'A passkey-megerősítés nem sikerült. Próbáld újra, vagy használd a Google-/jelszavas megerősítést.',
+      code,
+    })
+  }
+
+  // Passkey enrollment and step-up are limited to the same owners who
+  // may open the moderator window. The phone checks fingerprint/face
+  // or its PIN locally; Musbook stores only the public key.
+  app.get('/api/owner/passkeys', authOwner, async (req, res) => {
+    const context = await moderationStepUpContext(req)
+    if (!context.allowed) return res.status(403).json({ error: 'Passkey csak a főmoderátor tulajdonosának vagy adminnak állítható be.' })
+    const credentials = await store.listPasskeyCredentials(req.owner.id)
+    res.json({ passkeys: credentials.map(publicPasskeyCredential) })
+  })
+
+  app.post('/api/owner/passkeys/registration/options', authOwner, async (req, res) => {
+    const context = await moderationStepUpContext(req)
+    if (!context.allowed) return res.status(403).json({ error: 'Passkey csak a főmoderátor tulajdonosának vagy adminnak állítható be.' })
+    if (!(await requireReauth(req, res))) return
+    const { origin, rpId } = passkeyOrigin(req)
+    const result = await passkeys.registrationOptions(store, {
+      owner: req.owner,
+      muse: context.isHeadModeratorOwner ? context.muse : null,
+      origin,
+      rpId,
+      userName: context.muse?.username || req.owner.username || 'Musbook moderator',
+    })
+    res.json(result)
+  })
+
+  app.post('/api/owner/passkeys/registration/verify', authOwner, async (req, res) => {
+    const context = await moderationStepUpContext(req)
+    if (!context.allowed) return res.status(403).json({ error: 'Passkey csak a főmoderátor tulajdonosának vagy adminnak állítható be.' })
+    const { origin, rpId } = passkeyOrigin(req)
+    const result = await passkeys.verifyRegistration(store, {
+      owner: req.owner,
+      muse: context.isHeadModeratorOwner ? context.muse : null,
+      challengeId: String(req.body?.challengeId || ''),
+      response: req.body?.response,
+      deviceLabel: cleanText(req.body?.deviceLabel, 60) || 'Passkey',
+      origin,
+      rpId,
+    })
+    if (!result.ok) return passkeyFailure(res, result.code)
+    await store.createModerationAudit?.({
+      id: crypto.randomUUID(),
+      actorType: 'owner',
+      actorId: req.owner.id,
+      actorLabel: 'Tulajdonos',
+      action: 'POST /api/owner/passkeys/registration/verify',
+      target: result.credential.id,
+      statusCode: 201,
+    })?.catch?.(() => {})
+    res.status(201).json({ ok: true, passkey: publicPasskeyCredential(result.credential) })
+  })
+
+  app.post('/api/owner/passkeys/step-up/options', authOwner, async (req, res) => {
+    const context = await moderationStepUpContext(req)
+    if (!context.allowed) return res.status(403).json({ error: 'Moderátori megerősítési ablakot csak a főmoderátor tulajdonosa vagy admin adhat.' })
+    const { origin, rpId } = passkeyOrigin(req)
+    const result = await passkeys.authenticationOptions(store, {
+      owner: req.owner,
+      muse: context.isHeadModeratorOwner ? context.muse : null,
+      origin,
+      rpId,
+    })
+    if (!result.ok) return passkeyFailure(res, result.code)
+    res.json({ challengeId: result.challengeId, expiresAt: result.expiresAt, options: result.options })
+  })
+
+  app.post('/api/owner/passkeys/step-up/verify', authOwner, async (req, res) => {
+    const context = await moderationStepUpContext(req)
+    if (!context.allowed) return res.status(403).json({ error: 'Moderátori megerősítési ablakot csak a főmoderátor tulajdonosa vagy admin adhat.' })
+    const { origin, rpId } = passkeyOrigin(req)
+    const result = await passkeys.verifyAuthentication(store, {
+      owner: req.owner,
+      challengeId: String(req.body?.challengeId || ''),
+      response: req.body?.response,
+      origin,
+      rpId,
+    })
+    if (!result.ok) return passkeyFailure(res, result.code)
+    const expiresAt = Date.now() + 15 * 60_000
+    const grant = await store.createModerationStepUp({
+      id: crypto.randomUUID(),
+      ownerId: req.owner.id,
+      museId: context.isHeadModeratorOwner ? context.muse.id : null,
+      expiresAt,
+    })
+    await store.createModerationAudit?.({
+      id: crypto.randomUUID(),
+      actorType: 'owner',
+      actorId: req.owner.id,
+      actorLabel: 'Tulajdonos',
+      action: 'POST /api/owner/passkeys/step-up/verify',
+      target: grant.museId || null,
+      statusCode: 201,
+    })?.catch?.(() => {})
+    res.status(201).json({ ok: true, expiresAt: grant.expiresAt, windowMinutes: 15 })
+  })
+
+  app.delete('/api/owner/passkeys/:id', authOwner, async (req, res) => {
+    const context = await moderationStepUpContext(req)
+    if (!context.allowed) return res.status(403).json({ error: 'Passkey csak a főmoderátor tulajdonosának vagy adminnak állítható be.' })
+    if (!(await requireReauth(req, res))) return
+    const revoked = await store.revokePasskeyCredential({ id: req.params.id, ownerId: req.owner.id })
+    if (!revoked) return res.status(404).json({ error: 'A passkey nem található vagy már vissza van vonva.' })
+    await store.createModerationAudit?.({
+      id: crypto.randomUUID(),
+      actorType: 'owner',
+      actorId: req.owner.id,
+      actorLabel: 'Tulajdonos',
+      action: 'DELETE /api/owner/passkeys/:id',
+      target: req.params.id,
+      statusCode: 200,
+    })?.catch?.(() => {})
+    res.json({ ok: true, revoked: true })
   })
 
   app.get('/api/owner/moderation-step-up', authOwner, async (req, res) => {

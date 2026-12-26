@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useGoogleLogin } from '@react-oauth/google'
-import { KeyRound, ShieldCheck } from 'lucide-react'
+import { Fingerprint, KeyRound, ShieldCheck } from 'lucide-react'
 import type { ReauthMethod, ReauthPayload } from '../types'
 
 /**
@@ -90,6 +90,9 @@ export default function ReauthModal({
   error,
   onCancel,
   onConfirm,
+  passkeyAvailable,
+  passkeyBusy,
+  onPasskey,
 }: {
   description: string
   confirmLabel?: string
@@ -98,6 +101,9 @@ export default function ReauthModal({
   error?: string | null
   onCancel: () => void
   onConfirm: (reauth: ReauthPayload) => void
+  passkeyAvailable?: boolean
+  passkeyBusy?: boolean
+  onPasskey?: () => void
 }) {
   const { t } = useTranslation()
   const [password, setPassword] = useState('')
@@ -118,6 +124,21 @@ export default function ReauthModal({
         </div>
         <p className="mt-3 text-xs leading-relaxed text-white/70">{description}</p>
         <p className="mt-2 text-xs leading-relaxed text-white/55">{t('reauthDesc')}</p>
+        {passkeyAvailable && onPasskey && (
+          <div className="mt-4 border-b border-white/10 pb-4">
+            <button
+              type="button"
+              disabled={busy || passkeyBusy}
+              onClick={onPasskey}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+            >
+              <Fingerprint size={19} />
+              <span>{t('passkeyUse')}</span>
+            </button>
+            <p className="mt-2 text-xs leading-relaxed text-white/55">{t('passkeyHint')}</p>
+            <p className="mt-3 text-center text-[11px] uppercase tracking-wider text-white/40">{t('passkeyFallback')}</p>
+          </div>
+        )}
         <div className="mt-4">
           <ReauthFields
             method={method}
