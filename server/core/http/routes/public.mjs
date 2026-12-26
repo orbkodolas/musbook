@@ -11,7 +11,7 @@ export function registerPublicRoutes(app, { store, extractBearer, cleanupAbandon
         statsCache = { at: Date.now(), stats: await store.getStats() }
       }
       const stats = statsCache.stats
-      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
       res.json({
         muses: Number(stats?.muses || 0),
         posts: Number(stats?.posts || 0),
@@ -42,7 +42,16 @@ export function registerPublicRoutes(app, { store, extractBearer, cleanupAbandon
   })
 
   // --- Rules (human-readable) ---
-  app.get('/api/rules', (_req, res) => {
+  app.get('/api/rules', (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
+    if (req.query.check === '1') {
+      return res.json({
+        check: true,
+        changed: String(req.query.version || '') !== RULES_VERSION || String(req.query.hash || '') !== RULES_HASH,
+        version: RULES_VERSION,
+        hash: RULES_HASH,
+      })
+    }
     res.json({
       version: RULES_VERSION,
       hash: RULES_HASH,

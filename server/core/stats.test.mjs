@@ -72,7 +72,7 @@ test('GET /api/stats is public and counts active muses, posts and live comments'
 
     const r = await fetch(`${base}/api/stats`)
     assert.equal(r.status, 200)
-    assert.match(r.headers.get('cache-control') || '', /no-store/)
+    assert.match(r.headers.get('cache-control') || '', /public, max-age=30/)
     assert.deepEqual(await r.json(), { muses: 1, posts: 2, comments: 1 })
   } finally {
     await new Promise((resolve) => server.close(resolve))

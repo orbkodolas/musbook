@@ -51,7 +51,7 @@ export default function App() {
       } catch { /* keep last known state */ }
     }
     void check()
-    const timer = window.setInterval(check, 30_000)
+    const timer = window.setInterval(check, 60_000)
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [])
   const [feedSortMenuOpen, setFeedSortMenuOpen] = useState(false)
@@ -197,7 +197,7 @@ export default function App() {
         void loadComments(id, true)
       }
     }
-    const timer = window.setInterval(syncComments, 15_000)
+    const timer = window.setInterval(syncComments, 30_000)
     document.addEventListener('visibilitychange', syncComments)
     return () => {
       window.clearInterval(timer)

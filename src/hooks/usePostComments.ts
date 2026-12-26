@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CommentItem } from '../types'
+import { fetchJsonWithEtag } from '../utils/queryFetch'
 
 export function usePostComments(ownerSessionActive: boolean) {
   const { t } = useTranslation()
@@ -16,12 +17,7 @@ export function usePostComments(ownerSessionActive: boolean) {
         setCommentErrors((prev) => ({ ...prev, [postId]: null }))
       }
       try {
-        const r = await fetch(
-          `/api/posts/${postId}/comments`,
-          undefined,
-        )
-        if (!r.ok) throw new Error('HTTP ' + r.status)
-        const data = await r.json()
+        const data = await fetchJsonWithEtag<{ comments?: CommentItem[] } | CommentItem[]>(`comments:${postId}`, `/api/posts/${postId}/comments`, {})
         const list = Array.isArray(data) ? data : Array.isArray(data?.comments) ? data.comments : []
         setCommentsByPost((prev) =>
           JSON.stringify(prev[postId]) === JSON.stringify(list)

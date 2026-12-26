@@ -231,6 +231,7 @@ const EXPECTED_MIDDLEWARE = [
   "<anonymous>",
   "<anonymous>",
   "<anonymous>",
+  "<anonymous>",
   "rawParser",
   "jsonParser",
   "rawParser",

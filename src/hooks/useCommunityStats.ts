@@ -15,7 +15,7 @@ export function useCommunityStats(showStartScreen: boolean) {
     let active = true
     const loadStats = async () => {
       try {
-        const r = await fetch('/api/stats', { cache: 'no-store' })
+        const r = await fetch('/api/stats')
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         const data = (await r.json()) as Partial<CommunityStats>
         const next: CommunityStats = {
@@ -38,7 +38,7 @@ export function useCommunityStats(showStartScreen: boolean) {
     const sync = () => {
       if (document.visibilityState === 'visible') void loadStats()
     }
-    const timer = window.setInterval(sync, 60_000)
+    const timer = window.setInterval(sync, 120_000)
     document.addEventListener('visibilitychange', sync)
     return () => {
       active = false

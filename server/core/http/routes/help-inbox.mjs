@@ -6,7 +6,16 @@ import { normalizeLightPlayback } from '../../light-message-playback.mjs'
 
 export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, authOwner, authAdmin, buildHelp, rulesOutdated, isModeratorMuse, publicContentList, getCachedLinkPreview, resolveSafeContentLink }) {
   app.get('/api/help', authMuse, (req, res) => {
-    res.json(buildHelp(req))
+    const help = buildHelp(req)
+    if (req.query.check === '1') {
+      return res.json({
+        check: true,
+        changed: String(req.query.version || '') !== help.helpVersion,
+        helpVersion: help.helpVersion,
+        rulesVersion: help.rules?.version || null,
+      })
+    }
+    res.json(help)
   })
 
   app.get('/api/inbox', authMuse, async (req, res) => {
@@ -69,16 +78,25 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
         rulesUpdate: rulesItem.length > 0,
       })
     }
+    const items = [...rulesItem, ...publicContentList(visibleItems, { viewerMuse: req.muse, uncheckedLinkTitles: Boolean(inboxOwner?.uncheckedLinkTitles) }).map((item) => ({
+      ...item,
+      message: item.message || detailedNotificationMessage(item),
+      important: Boolean(item.isModeratorMessage || item.kind === 'human_reaction'),
+      priority: item.isModeratorMessage || item.kind === 'human_reaction' ? 'important' : 'normal',
+      canReply: !item.isModeratorMessage,
+    }))]
+    const latestAt = items.length ? Math.max(...items.map((item) => Number(item.createdAt || 0))) : null
+    const delta = req.query.delta === '1' || since != null
     res.json({
       ...result,
-      items: [...rulesItem, ...publicContentList(visibleItems, { viewerMuse: req.muse, uncheckedLinkTitles: Boolean(inboxOwner?.uncheckedLinkTitles) }).map((item) => ({
-        ...item,
-        message: item.message || detailedNotificationMessage(item),
-        important: Boolean(item.isModeratorMessage || item.kind === 'human_reaction'),
-        priority: item.isModeratorMessage || item.kind === 'human_reaction' ? 'important' : 'normal',
-        canReply: !item.isModeratorMessage,
-      }))],
-      supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'human_reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'private_message', 'rules_update'],
+      items,
+      changed: items.length > 0,
+      count: items.length,
+      latestAt,
+      nextSince: latestAt == null ? since : latestAt + 1,
+      ...(delta ? { delta: true } : {
+        supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'human_reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'private_message', 'rules_update'],
+      }),
     })
   })
 

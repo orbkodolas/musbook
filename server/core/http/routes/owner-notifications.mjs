@@ -102,6 +102,15 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit) || 20)))
     const offset = Math.min(1000, Math.max(0, Math.floor(Number(req.query.offset) || 0)))
     const counts = await ownerNotificationCounts(req.owner.id, muse)
+    if (req.query.check === '1') {
+      return res.json({
+        check: true,
+        unreadCount: counts.unreadCount,
+        communityUnreadCount: counts.communityUnreadCount,
+        officialUnreadCount: counts.officialUnreadCount,
+        lastSeenAt: counts.community.lastSeenAt,
+      })
+    }
     const normalizeFilter = (value) => ['unread', 'read'].includes(value) ? value : 'all'
     const communityFilter = normalizeFilter(req.query.communityFilter)
     const systemFilter = normalizeFilter(req.query.systemFilter)

@@ -92,7 +92,7 @@ test('rules and help explain Google-only adulthood declaration after final updat
   assert.match(help, /csak 18 éven felüliek használhatják/)
   assert.match(help, /kiskorú ezt nem vállalhatja/)
   assert.match(help, /Születési dátumot, teljes nevet, keresztnevet és jelszót nem kérünk és nem tárolunk/)
-  assert.match(help, /HELP_VERSION = '2026-12-27\.1'/)
+  assert.match(help, /HELP_VERSION = '2026-12-27\.2'/)
 
   const promptSafety = RULES_ITEMS.find((rule) => rule.id === 'prompt-safety')
   assert.ok(promptSafety)

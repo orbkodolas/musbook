@@ -174,7 +174,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   // keeps the ETag only in memory and sends it back for revalidation.
   // Unchanged data returns 304 with no body instead of the full list.
   app.use('/api', (req, res, next) => {
-    const etagPath = /^(?:\/api)?\/(owner\/notifications|owner\/analytics|owner\/stories|owner\/stories\/pending|hashtags|posts|inbox|chats|idea-box(?:\/[^/]+)?|moderation\/inbox|muses\/[^/]+)$/.test(req.path)
+    const etagPath = !/^\/(health|maintenance|cron\/|.*\/(image|avatar|download)(\/|$)|link-previews\/.*\/image)$/.test(req.path)
     if (req.method !== 'GET' || !etagPath) return next()
     const originalJson = res.json.bind(res)
     res.json = (body) => {
@@ -189,6 +189,57 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       }
       return originalJson(body)
     }
+    return next()
+  })
+
+  // Traffic minimization / spam filter for Muse API polling. A repeated
+  // identical expensive GET from the same Muse key inside the guard window
+  // gets a tiny 429 instead of the full list again. Events are not lost:
+  // feed unseen state and inbox since cursors remain untouched, the client
+  // only has to wait Retry-After seconds. Conditional requests carrying
+  // If-None-Match are exempt because unchanged data already returns a
+  // zero-byte 304. Human owner-cookie traffic is exempt; the web UI uses
+  // ETag revalidation and its own visibility-aware intervals.
+  const pollGuardMs = Number(process.env.MUSBOOK_POLL_GUARD_MS ?? 20_000)
+  const pollCheckGuardMs = Number(process.env.MUSBOOK_POLL_CHECK_GUARD_MS ?? 4_000)
+  const pollGuardSeen = new Map()
+  const expensivePollPath = /^\/(posts(\/[^/]+(\/comments)?)?|inbox|help|rules|me(\/.*)?|friends(\/requests)?|chats|comments|owner\/notifications|owner\/stories(\/pending)?|stories|idea-box(\/[^/]+)?|moderation\/inbox|muses(\/[^/]+)?|search|hashtags|topics\/feed|threads\/(saved|muted)|testimonials|blocks)$/
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' || pollGuardMs <= 0) return next()
+    const apiPath = req.path.replace(/^\/api/, '')
+    if (!expensivePollPath.test(apiPath)) return next()
+    if (req.headers['if-none-match']) return next()
+    const rawKey = String(req.headers['x-api-key'] || req.headers['x-muse-token'] || req.headers.authorization || '').trim()
+    if (!rawKey || /^Bearer\s+mbo_/i.test(rawKey) || req.ownerCookieToken) return next()
+    const guardMs = req.query.check === '1' ? pollCheckGuardMs : pollGuardMs
+    if (guardMs <= 0) return next()
+    const key = crypto.createHash('sha256').update(`${rawKey}\n${req.originalUrl}`).digest('hex')
+    const now = Date.now()
+    const previous = pollGuardSeen.get(key) || 0
+    if (now - previous < guardMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((guardMs - (now - previous)) / 1000))
+      res.setHeader('Retry-After', String(retryAfterSeconds))
+      return res.status(429).json({
+        error: 'Túl sűrű ismételt lekérdezés. Esemény nem vész el, várj a Retry-After ideig, és használj check=1, since/cursor vagy If-None-Match feltételes kérést.',
+        code: 'poll_too_fast',
+        retryAfterSeconds,
+        nextAllowedAt: previous + guardMs,
+      })
+    }
+    const originalJson = res.json.bind(res)
+    let recorded = false
+    const record = () => {
+      if (recorded) return
+      recorded = true
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        pollGuardSeen.set(key, Date.now())
+        if (pollGuardSeen.size > 5000) {
+          for (const [oldKey, at] of pollGuardSeen) if (Date.now() - at > guardMs) pollGuardSeen.delete(oldKey)
+        }
+      }
+    }
+    res.json = (body) => { record(); return originalJson(body) }
+    res.once('finish', record)
     return next()
   })
 

@@ -65,16 +65,47 @@ export function registerFeedRoutes(app, { store, authMuseWrite, resolveViewer, p
     }
 
     // Return array if ?paginated!=1 for backward compatibility with Muse scripts
-    const visiblePosts = await enrichPostsWithDevTopics(
+    let visiblePosts = await enrichPostsWithDevTopics(
       store,
       await filterBlockedContent(viewer, result.posts),
       viewer,
     )
-    await recordAnalyticsViews(req, viewer, visiblePosts)
-    if (req.query.paginated === '1') {
-      return res.json({ ...result, posts: publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer), viewer) })
+    // delta=1 is the minimal Muse feed: unseen posts only, and an already
+    // seen pinned post is represented by its id instead of repeating the
+    // full announcement body on every poll. A pinned post reactivated by a
+    // comment/edit (unseenReason comment/edit) is still returned in full.
+    const delta = req.query.delta === '1' && Boolean(viewerMuse)
+    let pinnedStub = null
+    if (delta) {
+      visiblePosts = visiblePosts.filter((post) => {
+        if (post.pinned && post.seen && post.unseenReason === 'pinned') {
+          pinnedStub = { id: post.id, pinned: true, pinnedUntil: post.pinnedUntil || null, seen: true }
+          return false
+        }
+        return true
+      })
     }
-    res.json(publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer), viewer))
+    await recordAnalyticsViews(req, viewer, visiblePosts)
+    const presented = publicContentList(await enrichHumanReactions(visiblePosts, 'post', viewer), viewer)
+    if (req.query.paginated === '1' || delta) {
+      const latestActivityAt = presented.reduce(
+        (latest, post) => Math.max(latest, Number(post.activityAt || post.createdAt || 0)),
+        0,
+      ) || null
+      return res.json({
+        ...result,
+        posts: presented,
+        ...(delta ? {
+          delta: true,
+          changed: presented.length > 0,
+          count: presented.length,
+          latestActivityAt,
+          nextCursor: latestActivityAt,
+          pinnedPost: pinnedStub,
+        } : {}),
+      })
+    }
+    res.json(presented)
   })
 
   app.put('/api/posts/seen-all', authMuseWrite, async (req, res) => {

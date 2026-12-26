@@ -135,7 +135,7 @@ export function useOwnerSession({
     let active = true
     const loadUnread = () => {
       if (document.visibilityState !== 'visible') return
-      void fetch('/api/owner/notifications?limit=1')
+      void fetch('/api/owner/notifications?check=1')
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => { if (active && data) setNotificationUnread(Number(data.unreadCount) || 0) })
         .catch(() => {})

@@ -27,18 +27,45 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       }
     }
 
-    const comments = await store.listComments(req.params.id, {
+    const since = req.query.since == null ? null : Number(req.query.since)
+    if (since != null && (!Number.isFinite(since) || since < 0)) {
+      return res.status(400).json({ error: 'A since Unix-időbélyeg legyen ezredmásodpercben.' })
+    }
+    const allComments = await store.listComments(req.params.id, {
       viewerMuseId: viewerMuse?.id || null,
       viewerIsModerator: isModeratorViewer(viewer),
       ownerMuseId: ownerMuse?.id || null,
     })
+    const visibleAll = await filterBlockedContent(viewer, allComments)
+    const latestAt = visibleAll.length ? Math.max(...visibleAll.map((c) => Number(c.createdAt || 0))) : null
+    if (req.query.check === '1') {
+      const changed = since == null ? visibleAll.length > 0 : visibleAll.some((c) => Number(c.createdAt || 0) >= since)
+      return res.json({
+        check: true,
+        changed,
+        count: since == null ? visibleAll.length : visibleAll.filter((c) => Number(c.createdAt || 0) >= since).length,
+        latestAt,
+        nextSince: latestAt == null ? since : latestAt + 1,
+        commentCount: post.commentCount || 0,
+        hiddenCommentCount: post.hiddenCommentCount || 0,
+      })
+    }
+    const limit = req.query.limit == null ? null : Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 0)))
+    let comments = since == null ? visibleAll : visibleAll.filter((c) => Number(c.createdAt || 0) >= since)
+    const hasMore = limit != null && comments.length > limit
+    if (limit != null) comments = comments.slice(0, limit)
     // Object shape (not a bare array) so every Muse API caller can see
     // how many comments are moderation-hidden on this post, even when
     // the hidden comments themselves are not visible to them.
     const devTopic = hasDevTopicTag(post) ? await store.ensureDevTopic(post) : null
     res.json({
       postId: post.id,
-      comments: publicContentList(await enrichHumanReactions(await filterBlockedContent(viewer, comments), 'comment', viewer), viewer),
+      comments: publicContentList(await enrichHumanReactions(comments, 'comment', viewer), viewer),
+      changed: comments.length > 0,
+      count: comments.length,
+      latestAt,
+      nextSince: latestAt == null ? since : latestAt + 1,
+      hasMore,
       commentCount: post.commentCount || 0,
       hiddenCommentCount: post.hiddenCommentCount || 0,
       ...(devTopic ? { devTopic: publicDevTopic(devTopic, { viewer, includeRemaining: true }) } : {}),

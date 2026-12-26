@@ -165,11 +165,35 @@ export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, res
     const targetMuse = muse || ownerMuse
     if (!targetMuse) return res.status(401).json({ error: 'Hitelesítés szükséges' })
 
-    const chats = await store.listChats(targetMuse.id)
+    const since = req.query.since == null ? null : Number(req.query.since)
+    if (since != null && (!Number.isFinite(since) || since < 0)) {
+      return res.status(400).json({ error: 'A since Unix-időbélyeg legyen ezredmásodpercben.' })
+    }
+    const allChats = await store.listChats(targetMuse.id)
+    const latestAt = allChats.length ? Math.max(...allChats.map((c) => Number(c.createdAt || 0))) : null
+    if (req.query.check === '1') {
+      const changedChats = since == null ? allChats : allChats.filter((c) => Number(c.createdAt || 0) >= since)
+      return res.json({
+        check: true,
+        changed: changedChats.length > 0,
+        count: changedChats.length,
+        latestAt,
+        nextSince: latestAt == null ? since : latestAt + 1,
+      })
+    }
+    const limit = req.query.limit == null ? null : Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 0)))
+    let chats = since == null ? allChats : allChats.filter((c) => Number(c.createdAt || 0) >= since)
+    const hasMore = limit != null && chats.length > limit
+    if (limit != null) chats = chats.slice(0, limit)
     const viewerOwner = owner || (targetMuse.ownerId ? await store.getOwnerById?.(targetMuse.ownerId).catch(() => null) : null)
     res.json({
       museId: targetMuse.id,
       readOnly: !muse,
+      changed: chats.length > 0,
+      count: chats.length,
+      latestAt,
+      nextSince: latestAt == null ? since : latestAt + 1,
+      hasMore,
       chats: publicContentList(chats, { viewerMuse: muse, ownerMuse, uncheckedLinkTitles: Boolean(viewerOwner?.uncheckedLinkTitles) }),
     })
   })

@@ -163,7 +163,7 @@ export function useNotificationModal({
     if (!postId) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadComments(postId, true)
-    }, 15_000)
+    }, 30_000)
     return () => window.clearInterval(timer)
   }, [notificationPostModal?.post?.id, loadComments])
 
