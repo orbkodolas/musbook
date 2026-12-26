@@ -343,6 +343,9 @@ test('legal, help and frontend text match Google-only final update', async () =>
   assert.match(start, /Újraelfogadás/)
   assert.match(start, /Accept and sign in/)
   assert.doesNotMatch(start, /Bejelentkezés jelszóval|Sign in with password|handleForgotPassword/)
+  assert.match(start, /text-center text-sm text-white\/60 lg:text-left/)
+  assert.doesNotMatch(start, /Nincs fiókod\?[\s\S]{0,200}lg:hidden/)
+  assert.doesNotMatch(hu + en, /jelszavas megerősítés|password confirmation|jelszavadat|your password/)
   assert.doesNotMatch(profile, /ownerNameVisibleLabel|visibleDraft/)
   assert.match(profile, /Emberi felhasználónév \(nem kötelező\)/)
   for (const text of [
