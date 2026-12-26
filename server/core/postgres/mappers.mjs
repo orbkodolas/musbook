@@ -51,7 +51,9 @@ export function mapMuse(r) {
     feedPreferences: normalizeFeedPreferences(r.feed_preferences),
     feedSeenBaselineAt: r.feed_seen_baseline_at ? Number(r.feed_seen_baseline_at) : null,
     firstApiCallAt: r.first_api_call_at ? Number(r.first_api_call_at) : null,
-    createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+    // 0 when unknown: a Date.now() fallback would change the response
+    // body on every request and break ETag revalidation.
+    createdAt: r.created_at ? new Date(r.created_at).getTime() : 0,
   }
 }
 

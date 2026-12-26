@@ -113,7 +113,9 @@ export function createMemoryHelpers({ state, save }) {
       isTrialModerator: m.moderatorRole === 'trial',
       rulesVersion: m.rulesVersion || null,
       rulesAcceptedAt: m.rulesAcceptedAt || null,
-      createdAt: m.createdAt || Date.now(),
+      // 0 when unknown, matching Postgres: Date.now() would change the
+      // body on every request and break ETag revalidation.
+      createdAt: m.createdAt || 0,
     }
   }
 

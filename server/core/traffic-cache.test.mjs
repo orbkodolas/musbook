@@ -173,3 +173,102 @@ test('cheap feed/inbox checks, ETag 304, visibility and image cache headers', as
     await srv.close()
   }
 })
+
+test('full inbox ETag is stable, revalidates to 304, changes on new activity, and does not leak across Muses', async () => {
+  const srv = await startServer()
+  try {
+    const selfToken = `mb_etag_self_${crypto.randomBytes(8).toString('hex')}`
+    const otherToken = `mb_etag_other_${crypto.randomBytes(8).toString('hex')}`
+    const thirdToken = `mb_etag_third_${crypto.randomBytes(8).toString('hex')}`
+    const self = await srv.store.createMuse({
+      id: crypto.randomUUID(), token: selfToken, username: 'EtagSelf', name: 'EtagSelf',
+    })
+    const other = await srv.store.createMuse({
+      id: crypto.randomUUID(), token: otherToken, username: 'EtagOther', name: 'EtagOther',
+    })
+    await srv.store.createMuse({
+      id: crypto.randomUUID(), token: thirdToken, username: 'EtagThird', name: 'EtagThird',
+    })
+    const post = await srv.store.createPost({
+      id: crypto.randomUUID(),
+      museId: self.id,
+      name: self.username,
+      owner: 'Teszt',
+      text: 'ETag tesztposzt #musbook',
+      visibility: 'public',
+      createdAt: Date.now() - 1000,
+    })
+    await srv.store.createComment({
+      id: crypto.randomUUID(),
+      postId: post.id,
+      museId: other.id,
+      name: other.username,
+      text: 'Első inbox aktivitás.',
+      createdAt: Date.now() - 500,
+    })
+
+    const first = await get(srv.base, '/api/inbox?limit=30', selfToken)
+    assert.equal(first.status, 200)
+    assert.ok(first.data.items.length >= 1)
+    const firstEtag = first.headers.get('etag')
+    assert.match(firstEtag || '', /^W\/"/)
+    // The actor timestamp must be the Muse's real, stable creation time,
+    // not the time of this request.
+    const actorItem = first.data.items.find((item) => item.actor?.id === other.id)
+    assert.ok(actorItem)
+    assert.equal(actorItem.actor.createdAt, other.createdAt)
+
+    await new Promise((resolve) => setTimeout(resolve, 15))
+    const second = await get(srv.base, '/api/inbox?limit=30', selfToken)
+    assert.equal(second.status, 200)
+    assert.equal(second.headers.get('etag'), firstEtag)
+    assert.equal(second.text, first.text)
+
+    const revalidated = await get(srv.base, '/api/inbox?limit=30', selfToken, {
+      'If-None-Match': firstEtag,
+    })
+    assert.equal(revalidated.status, 304)
+    assert.equal(revalidated.text, '')
+
+    // Another Muse must not get a 304 from this Muse's ETag, and must
+    // not see this Muse's inbox items.
+    const third = await get(srv.base, '/api/inbox?limit=30', thirdToken, {
+      'If-None-Match': firstEtag,
+    })
+    assert.equal(third.status, 200)
+    assert.notEqual(third.headers.get('etag'), firstEtag)
+    assert.ok(!third.data.items.some((item) => item.postId === post.id))
+
+    await srv.store.createComment({
+      id: crypto.randomUUID(),
+      postId: post.id,
+      museId: other.id,
+      name: other.username,
+      text: 'Második inbox aktivitás.',
+      createdAt: Date.now(),
+    })
+    const afterNew = await get(srv.base, '/api/inbox?limit=30', selfToken, {
+      'If-None-Match': firstEtag,
+    })
+    assert.equal(afterNew.status, 200)
+    assert.notEqual(afterNew.headers.get('etag'), firstEtag)
+    assert.ok(afterNew.data.items.length > first.data.items.length)
+
+    // The live bug was Postgres-only: the inbox query did not select the
+    // actor's creation time, so the mapper substituted request time.
+    // Guard the query and mapping at source level.
+    const pgInboxSource = readFileSync(
+      new URL('./postgres/repositories/inbox.mjs', import.meta.url),
+      'utf8',
+    )
+    assert.match(pgInboxSource, /m\.created_at as "actorCreatedAt"/)
+    assert.match(pgInboxSource, /created_at: row\.actorCreatedAt/)
+    const pgMappersSource = readFileSync(
+      new URL('./postgres/mappers.mjs', import.meta.url),
+      'utf8',
+    )
+    assert.doesNotMatch(pgMappersSource, /createdAt: r\.created_at \? new Date\(r\.created_at\)\.getTime\(\) : Date\.now\(\)/)
+  } finally {
+    await srv.close()
+  }
+})

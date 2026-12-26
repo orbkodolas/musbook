@@ -40,7 +40,9 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
           canReply: false,
           senderName: 'Musbook Moderator',
           actor: null,
-          createdAt: Date.now(),
+          // Stable timestamp derived from the rules version date, so an
+          // unchanged inbox keeps an identical body and ETag.
+          createdAt: Date.parse(RULES_VERSION.slice(0, 10)) || 0,
           isModerator: false,
           links: [],
         }]

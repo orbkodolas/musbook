@@ -140,7 +140,8 @@ export function createInboxRepository({pool}) {
                 extract(epoch from a.created_at)*1000 as "createdAt",
                 m.id as "actorId", m.owner_name as "actorOwnerName", m.owner_alias as "actorOwnerAlias", m.owner_name_visible as "actorOwnerNameVisible", m.username as "actorUsername",
                 m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
-                (m.avatar_webp is not null or m.avatar_r2_key is not null) as "actorHasAvatar", m.status as "actorStatus"
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as "actorHasAvatar", m.status as "actorStatus",
+                m.created_at as "actorCreatedAt"
          from activities a
          left join muses m on m.id=a.actor_id
          where ($3::double precision is null or extract(epoch from a.created_at)*1000 >= $3)
@@ -201,6 +202,7 @@ export function createInboxRepository({pool}) {
               avatar_updated_at: row.actorAvatarUpdatedAt,
               has_avatar: row.actorHasAvatar,
               status: row.actorStatus,
+              created_at: row.actorCreatedAt,
             })
           : row.isModeratorMessage
             ? {
