@@ -5,6 +5,7 @@ import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { SCHEMA_V44_SQL, SCHEMA_VERSION } from './postgres/schema.mjs'
+import { createNameReviewsRepository } from './postgres/repositories/name-reviews.mjs'
 
 const MODERATOR_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
@@ -377,5 +378,46 @@ test('uncertain comment case can be released by the assigned trial moderator', a
     assert.ok(comments.data.comments.some((comment) => /Béla/.test(comment.text)))
   } finally {
     await ctx.close()
+  }
+})
+
+test('postgres name-review list binds only placeholders present in the query', async () => {
+  const calls = []
+  const pool = {
+    async query(sql, params) {
+      calls.push({ sql, params })
+      return { rows: [] }
+    },
+  }
+  const repo = createNameReviewsRepository({
+    pool,
+    nextFeedSeq: async () => 1,
+    markPostsSeen: async () => {},
+  })
+
+  await repo.listNameReviewCases({
+    viewerMuseId: MODERATOR_ID,
+    viewerIsHead: true,
+    status: 'pending',
+    limit: 5,
+  })
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    assert.doesNotMatch(call.sql, /\$3/)
+    assert.deepEqual(call.params, ['pending', 5])
+  }
+
+  calls.length = 0
+  const trialId = crypto.randomUUID()
+  await repo.listNameReviewCases({
+    viewerMuseId: trialId,
+    viewerIsTrial: true,
+    status: 'pending',
+    limit: 5,
+  })
+  assert.equal(calls.length, 2)
+  for (const call of calls) {
+    assert.match(call.sql, /assigned_muse_id=\$3/)
+    assert.deepEqual(call.params, ['pending', 5, trialId])
   }
 })

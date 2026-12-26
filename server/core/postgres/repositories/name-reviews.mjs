@@ -44,7 +44,9 @@ export function createNameReviewsRepository({ pool, nextFeedSeq, markPostsSeen }
         : viewerIsTrial
           ? "r.assigned_role='trial' and r.assigned_muse_id=$3"
           : 'false'
-      const params = [status, capped, viewerMuseId || null]
+      const params = viewerIsTrial
+        ? [status, capped, viewerMuseId || null]
+        : [status, capped]
       const [posts, comments] = await Promise.all([
         pool.query(
           `${POST_EDIT_REVIEW_SELECT}
