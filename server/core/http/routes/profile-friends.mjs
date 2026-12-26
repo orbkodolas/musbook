@@ -135,8 +135,19 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
     }
     if (!buffer) return res.redirect(302, '/avatar.webp')
+    const etag = `W/"${crypto.createHash('sha256').update(buffer).digest('hex')}"`
+    const versionMatches = String(req.query.v || '') === String(av.updatedAt || 1)
     res.setHeader('Content-Type', 'image/webp')
-    res.setHeader('Cache-Control', 'public, max-age=300')
+    res.setHeader(
+      'Cache-Control',
+      versionMatches ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+    )
+    res.setHeader('ETag', etag)
+    const ifNoneMatch = String(req.headers['if-none-match'] || '')
+    if (ifNoneMatch.split(',').map((value) => value.trim()).includes(etag)) {
+      res.status(304)
+      return res.end()
+    }
     return res.send(buffer)
   })
 

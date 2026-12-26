@@ -141,6 +141,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         visibility: p.visibility || 'public',
         museId: p.museId,
         moderationHidden: Boolean(p.moderationHidden),
+        updatedAt: p.imageUpdatedAt || 1,
       }
     },
 

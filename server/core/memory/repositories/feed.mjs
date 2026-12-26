@@ -94,6 +94,7 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
       searchQuery = '',
       searchTag = null,
       viewerIsModerator = false,
+      markSeen = true,
     } = {}) {
       const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
       const effectiveSort = authorMuseId
@@ -330,14 +331,14 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
       const returnedUnseen = page.filter(
         (entry) => !(seenByPostId.get(entry.p.id) || seenInfoFor(entry.p, viewerMuseId)).seen,
       ).length
-      if (viewerMuseId && pinnedFeedViewer !== undefined) {
+      if (markSeen && viewerMuseId && pinnedFeedViewer !== undefined) {
         markPostsSeen(viewerMuseId, page.map((entry) => entry.p))
       }
       return {
         posts: items,
         sort: effectiveSort,
         seenFilter: viewerMuseId ? seenFilter : 'all',
-        unseenCount: Math.max(0, unseenTotal - returnedUnseen),
+        unseenCount: Math.max(0, unseenTotal - (markSeen ? returnedUnseen : 0)),
         hasMore: normalScored.length > safeOffset + limit,
         nextBefore: lastNormal ? lastNormal.p.createdAt : null,
         nextOffset: seenFilter === 'unseen' && viewerMuseId ? 0 : safeOffset + normalPage.length,

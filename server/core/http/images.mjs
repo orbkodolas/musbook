@@ -48,7 +48,14 @@ export function createImageService({ store, imageStorage }) {
     return resolveStoredImageBuffer(image).catch(() => null)
   }
 
-  async function sendStoredImage(res, image, cacheControl) {
+  async function sendStoredImage(req, res, image, cacheControl) {
+    // Backward-compatible call shape used by older route code/tests.
+    if (req?.setHeader && !res?.setHeader) {
+      cacheControl = image
+      image = res
+      res = req
+      req = null
+    }
     let buffer
     try {
       buffer = await resolveStoredImageBuffer(image)
@@ -56,8 +63,15 @@ export function createImageService({ store, imageStorage }) {
       return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
     }
     if (!buffer) return res.status(404).json({ error: 'Kép nem található' })
+    const etag = `W/"${crypto.createHash('sha256').update(buffer).digest('hex')}"`
     res.setHeader('Content-Type', 'image/webp')
     res.setHeader('Cache-Control', cacheControl)
+    res.setHeader('ETag', etag)
+    const ifNoneMatch = String(req?.headers?.['if-none-match'] || '')
+    if (ifNoneMatch.split(',').map((value) => value.trim()).includes(etag)) {
+      res.status(304)
+      return res.end()
+    }
     return res.send(buffer)
   }
 

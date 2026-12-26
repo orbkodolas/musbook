@@ -111,7 +111,7 @@ export function createR2Storage(env = process.env, { fetchImpl = globalThis.fetc
       : new URL(`https://${bucket}.${accountId}${jurisdiction && jurisdiction !== 'none' ? `.${jurisdiction}` : ''}.r2.cloudflarestorage.com/${encodedObjectKey(key)}`)
   }
 
-  function presignedUrl(method, key, { expiresInSeconds = 600, contentType = null } = {}) {
+  function presignedUrl(method, key, { expiresInSeconds = 600, contentType = null, cacheControl = null } = {}) {
     if (!enabled) throw new Error('Cloudflare R2 nincs beállítva')
     const url = objectUrl(key)
     const date = now()
@@ -128,6 +128,7 @@ export function createR2Storage(env = process.env, { fetchImpl = globalThis.fetc
       'X-Amz-Date': amzDate,
       'X-Amz-Expires': String(Math.max(60, Math.min(3600, Math.floor(expiresInSeconds) || 600))),
       'X-Amz-SignedHeaders': signedHeaders,
+      ...(cacheControl ? { 'response-cache-control': cacheControl } : {}),
     })
     const canonicalQuery = [...query.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
     const canonicalHeaders = signedHeaderNames.map((name) => `${name}:${headers[name]}\n`).join('')

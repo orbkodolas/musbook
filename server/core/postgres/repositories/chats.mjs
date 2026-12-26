@@ -31,11 +31,11 @@ export function createChatsRepository({pool, getReactionsMap, insertChatRow}) {
 
     async getChatImage(id) {
       const { rows } = await pool.query(
-        'select image_webp, image_r2_key, from_id as "fromId", to_id as "toId" from chats where id=$1 and (image_webp is not null or image_r2_key is not null)',
+        'select image_webp, image_r2_key, image_updated_at, from_id as "fromId", to_id as "toId" from chats where id=$1 and (image_webp is not null or image_r2_key is not null)',
         [id],
       )
       if (!rows[0]) return null
-      return { buffer: rows[0].image_webp || null, r2Key: rows[0].image_r2_key || null, fromId: rows[0].fromId, toId: rows[0].toId }
+      return { buffer: rows[0].image_webp || null, r2Key: rows[0].image_r2_key || null, fromId: rows[0].fromId, toId: rows[0].toId, updatedAt: Number(rows[0].image_updated_at || 1) }
     },
 
     async createChat(c) {

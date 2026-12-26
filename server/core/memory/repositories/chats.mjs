@@ -26,6 +26,7 @@ export function createMemoryChatsRepository({state, save, toPublicMuse, chatImag
         r2Key: c.imageR2Key || null,
         fromId: c.fromId,
         toId: c.toId,
+        updatedAt: c.imageUpdatedAt || 1,
       }
     },
 

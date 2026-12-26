@@ -25,6 +25,7 @@ export function registerFeedRoutes(app, { store, authMuseWrite, resolveViewer, p
     }
     const before = req.query.before ? Number(req.query.before) : null
     const offset = Math.max(0, Number(req.query.offset) || 0)
+    const checkOnly = req.query.check === '1'
     const feedMuse = viewerMuse || ownerMuse
     const feedPreferences = normalizeFeedPreferences(feedMuse?.feedPreferences)
     const result = await store.listPosts({
@@ -38,13 +39,29 @@ export function registerFeedRoutes(app, { store, authMuseWrite, resolveViewer, p
       // Muse API readers mark the pinned post seen by receiving it; humans
       // mark it separately when it enters the viewport (pinned-seen beacon).
       pinnedFeedViewer: viewerMuse
-        ? { type: 'muse', id: viewerMuse.id, markSeen: true }
+        ? { type: 'muse', id: viewerMuse.id, markSeen: !checkOnly }
         : viewer.owner
           ? { type: 'owner', id: viewer.owner.id, markSeen: false }
           : null,
       seenFilter,
       viewerIsModerator: isModeratorViewer(viewer),
+      markSeen: !checkOnly,
     })
+
+    if (checkOnly) {
+      const visiblePosts = await filterBlockedContent(viewer, result.posts)
+      const latestActivityAt = visiblePosts.reduce(
+        (latest, post) => Math.max(latest, Number(post.activityAt || post.createdAt || 0)),
+        0,
+      ) || null
+      return res.json({
+        check: true,
+        changed: viewerMuse ? result.unseenCount > 0 : visiblePosts.length > 0,
+        unseenCount: viewerMuse ? result.unseenCount : null,
+        latestActivityAt,
+        seenFilter: result.seenFilter,
+      })
+    }
 
     // Return array if ?paginated!=1 for backward compatibility with Muse scripts
     const visiblePosts = await filterBlockedContent(viewer, result.posts)

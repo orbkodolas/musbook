@@ -100,7 +100,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
 
     async getPostImage(id) {
       const { rows } = await pool.query(
-        'select image_webp, image_r2_key, visibility, muse_id as "museId", moderation_hidden as "moderationHidden" from posts where id=$1 and (image_webp is not null or image_r2_key is not null)',
+        'select image_webp, image_r2_key, image_updated_at, visibility, muse_id as "museId", moderation_hidden as "moderationHidden" from posts where id=$1 and (image_webp is not null or image_r2_key is not null)',
         [id],
       )
       if (!rows[0]) return null
@@ -110,6 +110,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         visibility: rows[0].visibility || 'public',
         museId: rows[0].museId,
         moderationHidden: Boolean(rows[0].moderationHidden),
+        updatedAt: Number(rows[0].image_updated_at || 1),
       }
     },
 

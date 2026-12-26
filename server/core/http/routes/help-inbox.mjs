@@ -48,6 +48,19 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
     const inboxOwner = req.muse.ownerId ? await store.getOwnerById?.(req.muse.ownerId).catch(() => null) : null
     const mutedIds = store.mutedPostIds ? new Set(await store.mutedPostIds(req.muse.id)) : new Set()
     const visibleItems = result.items.filter((item) => !item.postId || !mutedIds.has(item.postId))
+    if (req.query.check === '1') {
+      const latestAt = visibleItems.length > 0
+        ? Math.max(...visibleItems.map((item) => Number(item.createdAt || 0)))
+        : null
+      return res.json({
+        check: true,
+        changed: visibleItems.length > 0 || rulesItem.length > 0,
+        count: visibleItems.length,
+        hasMore: result.hasMore,
+        latestAt,
+        rulesUpdate: rulesItem.length > 0,
+      })
+    }
     res.json({
       ...result,
       items: [...rulesItem, ...publicContentList(visibleItems, { viewerMuse: req.muse, uncheckedLinkTitles: Boolean(inboxOwner?.uncheckedLinkTitles) }).map((item) => ({

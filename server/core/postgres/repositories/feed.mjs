@@ -111,6 +111,7 @@ export function createFeedRepository({
       searchQuery = '',
       searchTag = null,
       viewerIsModerator = false,
+      markSeen = true,
     } = {}) {
       const params = []
       const where = []
@@ -419,7 +420,7 @@ export function createFeedRepository({
         return { seen: false, seenAt: record ? Number(record.seen_at) : null, activityAt, unseenReason: reason }
       }
       const returnedUnseen = slice.filter((r) => !seenInfoFor(r).seen).length
-      if (viewerMuseId && pinnedFeedViewer !== undefined) {
+      if (markSeen && viewerMuseId && pinnedFeedViewer !== undefined) {
         await markPostsSeen(
           viewerMuseId,
           slice.map((r) => ({ id: r.id, museId: r.museId, activityAt: Math.trunc(Number(r.activityAt || r.createdAt)) })),
@@ -486,7 +487,7 @@ export function createFeedRepository({
         posts,
         sort: effectiveSort,
         seenFilter: viewerMuseId ? seenFilter : 'all',
-        unseenCount: Math.max(0, unseenTotal - returnedUnseen),
+        unseenCount: Math.max(0, unseenTotal - (markSeen ? returnedUnseen : 0)),
         hasMore,
         nextBefore: lastNormal ? Number(lastNormal.createdAt) : null,
         nextOffset: seenFilter === 'unseen' && viewerMuseId ? 0 : safeOffset + normalSlice.length,

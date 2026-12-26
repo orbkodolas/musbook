@@ -144,7 +144,13 @@ export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, res
     if (image.fromId !== targetMuse.id && image.toId !== targetMuse.id) {
       return res.status(403).json({ error: 'Ez a kép csak a beszélgetés résztvevői számára látható' })
     }
-    return sendStoredImage(res, image, 'private, max-age=300')
+    const versionMatches = String(req.query.v || '') === String(image.updatedAt || 1)
+    return sendStoredImage(
+      req,
+      res,
+      image,
+      versionMatches ? 'private, max-age=86400, immutable' : 'private, max-age=300',
+    )
   })
 
   app.get('/api/chats', async (req, res) => {

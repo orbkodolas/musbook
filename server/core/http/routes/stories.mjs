@@ -11,9 +11,9 @@ export function registerStoryRoutes(app, { store, imageStorage, authMuse, authMu
     const { videoR2Key, posterR2Key, status, uploadExpiresAt, owner_name, owner_alias, owner_name_visible, avatar_updated_at, has_avatar, ...publicStory } = story
     return {
       ...publicStory,
-      posterUrl: posterR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(posterR2Key, { expiresInSeconds: 600 }) : null,
-      videoUrl: videoR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(videoR2Key, { expiresInSeconds: 600 }) : null,
-      downloadUrl: videoR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(videoR2Key, { expiresInSeconds: 3600 }) : null,
+      posterUrl: posterR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(posterR2Key, { expiresInSeconds: 600, cacheControl: 'private, max-age=86400, immutable' }) : null,
+      videoUrl: videoR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(videoR2Key, { expiresInSeconds: 600, cacheControl: 'private, max-age=3600' }) : null,
+      downloadUrl: videoR2Key && imageStorage?.enabled ? imageStorage.presignGetUrl(videoR2Key, { expiresInSeconds: 3600, cacheControl: 'private, max-age=3600' }) : null,
     }
   }
   async function storyGroups(viewerMuseId, viewerOwnerId) {

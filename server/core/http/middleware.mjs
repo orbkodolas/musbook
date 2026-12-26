@@ -141,7 +141,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   // keeps the ETag only in memory and sends it back for revalidation.
   // Unchanged data returns 304 with no body instead of the full list.
   app.use('/api', (req, res, next) => {
-    const etagPath = /^(?:\/api)?\/(owner\/notifications|owner\/analytics|owner\/stories|owner\/stories\/pending|hashtags|posts|chats|muses\/[^/]+)$/.test(req.path)
+    const etagPath = /^(?:\/api)?\/(owner\/notifications|owner\/analytics|owner\/stories|owner\/stories\/pending|hashtags|posts|inbox|chats|muses\/[^/]+)$/.test(req.path)
     if (req.method !== 'GET' || !etagPath) return next()
     const originalJson = res.json.bind(res)
     res.json = (body) => {
