@@ -194,6 +194,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     ...ownerExport,
     async getMaintenanceMode() { return Boolean(state.maintenanceMode) },
     async setMaintenanceMode(enabled) { state.maintenanceMode = Boolean(enabled); await save(); return state.maintenanceMode },
+    async getEmergencyMode() { return Boolean(state.emergencyMode) },
+    async setEmergencyMode(enabled) { state.emergencyMode = Boolean(enabled); await save(); return state.emergencyMode },
     toPublicMuse,
   }
 }

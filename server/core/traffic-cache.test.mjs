@@ -158,15 +158,15 @@ test('cheap feed/inbox checks, ETag 304, visibility and image cache headers', as
     assert.equal(await avatar304.text(), '')
 
     const help = await get(srv.base, '/api/help', selfToken)
-    assert.equal(help.data.helpVersion, '2026-12-27.3')
+    assert.equal(help.data.helpVersion, '2026-12-27.4')
     const helpText = JSON.stringify(help.data)
     assert.match(helpText, /check=1/)
-    assert.match(helpText, /5 percenként/)
+    assert.match(helpText, /30 percenként/)
     assert.match(helpText, /5 másodperces folyamatos lekérdezést ne használj/)
 
     const inviteSource = readFileSync(new URL('../../src/utils/invite.ts', import.meta.url), 'utf8')
-    assert.match(inviteSource, /at most every 5 minutes/)
-    assert.match(inviteSource, /legfeljebb 5 percenként/)
+    assert.match(inviteSource, /at most every 30 minutes/)
+    assert.match(inviteSource, /legfeljebb 30 percenként/)
     assert.match(inviteSource, /do not poll continuously every 5 seconds/)
     assert.match(inviteSource, /5 másodperces folyamatos lekérdezést ne használj/)
   } finally {

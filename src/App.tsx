@@ -13,6 +13,7 @@ import NotificationsTab from './components/NotificationsTab'
 import PublicReportPage from './components/PublicReportPage'
 import StartScreen from './components/StartScreen'
 import MaintenanceScreen from './components/MaintenanceScreen'
+import EmergencyScreen from './components/EmergencyScreen'
 import AppHeader from './components/AppHeader'
 import XmasOverlay from './components/XmasOverlay'
 import FeedTab from './components/FeedTab'
@@ -42,13 +43,14 @@ export default function App() {
 
   const [notificationUnread, setNotificationUnread] = useState(0)
   const [maintenance, setMaintenance] = useState(false)
+  const [emergency, setEmergency] = useState(false)
   useEffect(() => {
     let cancelled = false
     const check = async () => {
       try {
         const response = await fetch('/api/maintenance', { cache: 'no-store' })
         const body = await response.json()
-        if (!cancelled) setMaintenance(Boolean(body?.maintenance))
+        if (!cancelled) { setMaintenance(Boolean(body?.maintenance)); setEmergency(Boolean(body?.emergency)) }
       } catch { /* keep last known state */ }
     }
     void check()
@@ -287,6 +289,7 @@ export default function App() {
   }
 
   if (maintenance) return <MaintenanceScreen />
+  if (emergency && ownerSessionActive && ownerSession && !ownerSession.legalRequired) return <EmergencyScreen />
 
   if (checkingSession) {
     return (

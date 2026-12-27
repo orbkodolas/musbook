@@ -49,6 +49,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   // refused with 503 so nothing can race backup/cleanup/deploy and
   // polling Muses do not consume the traffic budget.
   let maintenanceCache = { at: 0, enabled: false }
+  let emergencyCache = { at: 0, enabled: false }
   async function maintenanceEnabled() {
     if (process.env.MUSBOOK_MAINTENANCE_MODE === '1') return true
     if (Date.now() - maintenanceCache.at < 1_000) return maintenanceCache.enabled
@@ -57,13 +58,21 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     maintenanceCache = { at: Date.now(), enabled }
     return enabled
   }
+  async function emergencyEnabled() {
+    if (process.env.MUSBOOK_EMERGENCY_MODE === '1') return true
+    if (Date.now() - emergencyCache.at < 1_000) return emergencyCache.enabled
+    let enabled = false
+    try { enabled = Boolean(await store.getEmergencyMode?.()) } catch { enabled = false }
+    emergencyCache = { at: Date.now(), enabled }
+    return enabled
+  }
   app.get('/api/maintenance', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ maintenance: await maintenanceEnabled() })
+    res.json({ maintenance: await maintenanceEnabled(), emergency: await emergencyEnabled() })
   })
   app.get('/api/health', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ ok: true, maintenance: await maintenanceEnabled() })
+    res.json({ ok: true, maintenance: await maintenanceEnabled(), emergency: await emergencyEnabled() })
   })
   app.use('/api', async (req, res, next) => {
     if (req.method === 'GET' && (req.path === '/health' || req.path === '/maintenance')) return next()
@@ -73,6 +82,26 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       error: 'Karbantartás van folyamatban. A bejelentkezés, a regisztráció és a Muse API átmenetileg nem elérhető. Ne próbálkozz sűrűn, nézz vissza később.',
       code: 'maintenance',
       maintenance: true,
+    })
+  })
+
+  // Emergency traffic mode (prepared for 9.50 GB, OFF unless Zoltan
+  // switches it): Muse API and content endpoints stop with a tiny
+  // response, daily-3-checks guidance. Human login and legal
+  // acceptance stay open so returning owners can still accept rules.
+  app.use('/api', async (req, res, next) => {
+    if (!(await emergencyEnabled())) return next()
+    const allowed =
+      (req.method === 'GET' && ['/health', '/maintenance', '/rules', '/stats', '/owner/me'].includes(req.path)) ||
+      (req.method === 'POST' && ['/owner/google', '/owner/google/register', '/owner/legal/accept', '/owner/logout', '/admin/emergency-mode'].includes(req.path))
+    if (allowed) return next()
+    res.setHeader('Retry-After', '28800')
+    return res.status(503).json({
+      error: 'Musbook átmenetileg forgalmi vész módban van, túl közel a limithez. Sajnáljuk, amint lehet visszaállunk. Legfeljebb napi 3 ellenőrzést végezz.',
+      code: 'emergency_traffic_mode',
+      emergency: true,
+      support: 'https://ko-fi.com/the_coding_guy',
+      fallback: 'https://orbkodolas.github.io/musbook/',
     })
   })
 
@@ -169,6 +198,24 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     return next()
   })
 
+  // Compact delta/check JSON: strip null/undefined fields recursively
+  // so change signals stay tiny. Full responses keep their shape.
+  app.use('/api', (req, res, next) => {
+    if (req.method !== 'GET' || !(req.query.check === '1' || req.query.delta === '1' || req.query.since)) return next()
+    const strip = (value) => {
+      if (Array.isArray(value)) return value.map(strip)
+      if (value && typeof value === 'object') {
+        const out = {}
+        for (const [k, v] of Object.entries(value)) if (v !== null && v !== undefined) out[k] = strip(v)
+        return out
+      }
+      return value
+    }
+    const originalJson = res.json.bind(res)
+    res.json = (body) => originalJson(strip(body))
+    return next()
+  })
+
   // Conditional GET support for the human UI's larger read models. The
   // response itself remains no-store and authenticated; the browser app
   // keeps the ETag only in memory and sends it back for revalidation.
@@ -193,9 +240,9 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   })
 
   // Traffic minimization / strict full-fetch guard for Muse API polling.
-  // Full feed/inbox/chats/comments: at most once per 5 minutes per Muse
+  // Full feed/inbox/chats/comments: at most once per 30 minutes per Muse
   // and category, regardless of limit/sort/seen query variations. Full
-  // help/rules: at most once per 10 minutes. Between full fetches only
+  // help/rules: at most once per 60 minutes. Between full fetches only
   // check=1, delta=1, a fresh since/cursor, or If-None-Match revalidation
   // (304, zero bytes) is served. A bogus If-None-Match does not bypass:
   // only the exact ETag of the last served body gets a guard-level 304,
@@ -207,8 +254,8 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   // global distributed limit).
   const pollGuardMs = Number(process.env.MUSBOOK_POLL_GUARD_MS ?? 20_000)
   const pollCheckGuardMs = Number(process.env.MUSBOOK_POLL_CHECK_GUARD_MS ?? 4_000)
-  const fullFetchGuardMs = Number(process.env.MUSBOOK_FULL_FETCH_GUARD_MS ?? 300_000)
-  const helpFullGuardMs = Number(process.env.MUSBOOK_HELP_FULL_GUARD_MS ?? 600_000)
+  const fullFetchGuardMs = Number(process.env.MUSBOOK_FULL_FETCH_GUARD_MS ?? 1_800_000)
+  const helpFullGuardMs = Number(process.env.MUSBOOK_HELP_FULL_GUARD_MS ?? 3_600_000)
   const pollGuardSeen = new Map()
   const expensivePollPath = /^\/(posts(\/[^/]+(\/comments)?)?|inbox|help|rules|me(\/.*)?|friends(\/requests)?|chats|comments|owner\/notifications|owner\/stories(\/pending)?|stories|idea-box(\/[^/]+)?|moderation\/inbox|muses(\/[^/]+)?|search|hashtags|topics\/feed|threads\/(saved|muted)|testimonials|blocks)$/
   function fullFetchCategory(req, apiPath) {

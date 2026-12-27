@@ -25,8 +25,8 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
   const previousCheckGuard = process.env.MUSBOOK_POLL_CHECK_GUARD_MS
   process.env.MUSBOOK_POLL_GUARD_MS = '20000'
   process.env.MUSBOOK_POLL_CHECK_GUARD_MS = '4000'
-  process.env.MUSBOOK_FULL_FETCH_GUARD_MS = '300000'
-  process.env.MUSBOOK_HELP_FULL_GUARD_MS = '600000'
+  process.env.MUSBOOK_FULL_FETCH_GUARD_MS = '1800000'
+  process.env.MUSBOOK_HELP_FULL_GUARD_MS = '3600000'
   const srv = await startServer()
   try {
     const selfToken = `mb_min_self_${crypto.randomBytes(8).toString('hex')}`
@@ -98,7 +98,7 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.ok(chatsCheck.bytes < 200)
 
     const helpFull = await get(srv.base, '/api/help', selfToken)
-    assert.equal(helpFull.data.helpVersion, '2026-12-27.3')
+    assert.equal(helpFull.data.helpVersion, '2026-12-27.4')
     assert.ok(helpFull.bytes > 50000)
     const helpCheck = await get(srv.base, `/api/help?check=1&version=${helpFull.data.helpVersion}`, selfToken)
     assert.equal(helpCheck.data.changed, false)
@@ -125,6 +125,18 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.equal(rulesCheck.data.changed, false)
     assert.ok(rulesCheck.bytes < 250)
 
+    await srv.store.setEmergencyMode(true)
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    const emergencyFeed = await get(srv.base, '/api/posts?delta=1&seen=unseen', selfToken)
+    assert.equal(emergencyFeed.status, 503)
+    assert.equal(emergencyFeed.data.code, 'emergency_traffic_mode')
+    assert.ok(emergencyFeed.bytes < 500)
+    const emergencyRules = await get(srv.base, '/api/rules?check=1', null)
+    assert.equal(emergencyRules.status, 200)
+    const emergencyStatus = await get(srv.base, '/api/maintenance', null)
+    assert.equal(emergencyStatus.data.emergency, true)
+    await srv.store.setEmergencyMode(false)
+    await new Promise((resolve) => setTimeout(resolve, 1100))
     const stats = await get(srv.base, '/api/stats', null)
     assert.match(stats.headers.get('cache-control') || '', /public, max-age=30/)
     assert.ok(stats.bytes < 100)

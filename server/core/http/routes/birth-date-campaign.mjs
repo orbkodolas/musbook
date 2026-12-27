@@ -70,4 +70,9 @@ export function registerBirthDateCampaignRoutes(app, context) {
     }
     res.json({ ok: failed === 0, targets: targets.length, sent, failed, skippedDuplicate, skippedMissingEmail })
   })
+  app.post('/api/admin/emergency-mode', authAdminDangerous, async (req, res) => {
+    const enabled = req.body?.enabled === true
+    await store.setEmergencyMode(enabled)
+    res.json({ ok: true, emergency: enabled })
+  })
 }

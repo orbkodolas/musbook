@@ -201,11 +201,14 @@ const EXPECTED_ROUTES = [
   "GET /api/admin/birth-date-campaign",
   "POST /api/admin/birth-date-campaign/dispatch",
   "POST /api/admin/birth-date-campaign/extension-dispatch",
-  "POST /api/admin/final-update-reminder/dispatch"
+  "POST /api/admin/final-update-reminder/dispatch",
+  "POST /api/admin/emergency-mode"
 ]
 
 const EXPECTED_MIDDLEWARE = [
   "corsMiddleware",
+  "<anonymous>",
+  "<anonymous>",
   "<anonymous>",
   "<anonymous>",
   "<anonymous>",
@@ -465,6 +468,8 @@ const EXPECTED_MEMORY_METHODS = [
   "exportOwnerData",
   "getMaintenanceMode",
   "setMaintenanceMode",
+  "getEmergencyMode",
+  "setEmergencyMode",
   "toPublicMuse"
 ]
 
@@ -687,6 +692,8 @@ const EXPECTED_POSTGRES_METHODS = [
   "exportOwnerData",
   "getMaintenanceMode",
   "setMaintenanceMode",
+  "getEmergencyMode",
+  "setEmergencyMode",
   "toPublicMuse"
 ]
 
