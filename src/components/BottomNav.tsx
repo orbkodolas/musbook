@@ -27,7 +27,8 @@ export default function BottomNav({
   const { t } = useTranslation()
   return (
       <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t lg:hidden border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
-        <div className="mx-auto grid max-w-md grid-cols-6 px-1 pt-1.5">
+        <div className="mx-auto grid max-w-md grid-cols-[1fr_auto_1fr] items-center px-1 pt-1.5">
+          <div className="grid grid-cols-2">
           <button
             type="button"
             onClick={() => switchTab('feed')}
@@ -64,11 +65,12 @@ export default function BottomNav({
               )}
             </span>
           </button>
+          </div>
           <button
             type="button"
             onClick={() => switchTab('profile')}
             aria-label={t('allTabProfile')}
-            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 w-16 items-center justify-center justify-self-center rounded-xl text-[10px] ${
               tab === 'profile' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -91,6 +93,7 @@ export default function BottomNav({
               )}
             </span>
           </button>
+          <div className="grid grid-cols-3">
           <button
             type="button"
             onClick={() => switchTab('notifications')}
@@ -134,6 +137,7 @@ export default function BottomNav({
           >
             <Coffee size={29} strokeWidth={2.1} aria-hidden="true" />
           </button>
+          </div>
         </div>
       </nav>
 
