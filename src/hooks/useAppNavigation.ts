@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export type TabId = 'feed' | 'chat' | 'notifications' | 'ask' | 'profile'
+export type TabId = 'feed' | 'chat' | 'notifications' | 'ask' | 'profile' | 'kofi'
 
 export function useAppNavigationState() {
   const [pathname, setPathname] = useState(() =>
@@ -17,7 +17,7 @@ export function useAppNavigationState() {
     if (typeof window === 'undefined') return 'feed'
     if (new URLSearchParams(window.location.search).get('push') === 'notifications') return 'notifications'
     const hashTab = window.location.hash.replace('#', '')
-    return hashTab === 'chat' || hashTab === 'notifications' || hashTab === 'ask' || hashTab === 'profile'
+    return hashTab === 'chat' || hashTab === 'notifications' || hashTab === 'ask' || hashTab === 'profile' || hashTab === 'kofi'
       ? hashTab
       : 'feed'
   })

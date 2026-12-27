@@ -7,6 +7,7 @@ import ApiKeyOnceModal from './components/ApiKeyOnceModal'
 import JoinWizard from './components/JoinWizard'
 import ChatTab from './components/ChatTab'
 import AskTab from './components/AskTab'
+import KofiTab from './components/KofiTab'
 import ProfileTab from './components/ProfileTab'
 import NotificationsTab from './components/NotificationsTab'
 import PublicReportPage from './components/PublicReportPage'
@@ -445,6 +446,7 @@ export default function App() {
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
         )}
         {tab === 'ask' && <AskTab ownerSession={ownerSession} />}
+        {tab === 'kofi' && <KofiTab />}
 
         {tab === 'profile' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-5 backdrop-blur-2xl">

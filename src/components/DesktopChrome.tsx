@@ -72,6 +72,11 @@ export function DesktopSidebar({
       badgeTone: 'bg-fuchsia-500',
     },
     {
+      id: 'kofi',
+      label: 'Ko-fi',
+      icon: <Coffee size={26} strokeWidth={2.1} />,
+    },
+    {
       id: 'ask',
       label: t('allTabAsk'),
       icon: <HelpCircle size={26} strokeWidth={2.1} />,
@@ -117,16 +122,6 @@ export function DesktopSidebar({
             </button>
           )
         })}
-        <a
-          href="https://ko-fi.com/the_coding_guy"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t('supportKoFi')}
-          className="flex min-h-[52px] w-full items-center gap-4 rounded-2xl px-3.5 text-left text-[17px] font-medium text-white/70 transition hover:bg-white/[0.06] hover:text-white"
-        >
-          <span className="grid w-8 shrink-0 place-items-center text-white/75"><Coffee size={26} strokeWidth={2.1} aria-hidden="true" /></span>
-          <span>Ko-fi</span>
-        </a>
       </nav>
 
       <div className="mt-auto">

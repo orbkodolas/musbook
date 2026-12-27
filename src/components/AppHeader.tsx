@@ -1,6 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronDown, Coffee, Search } from 'lucide-react'
+import { Check, ChevronDown, Search } from 'lucide-react'
 import type { FeedSort } from '../hooks/useFeedData'
 import type { TabId } from '../hooks/useAppNavigation'
 
@@ -41,7 +41,7 @@ export default function AppHeader({
             Musbook.
           </button>
           <span className="hidden text-[19px] font-bold tracking-tight text-white lg:block">
-            {tab === 'feed' ? t('allTabFeed') : tab === 'chat' ? t('allTabChat') : tab === 'profile' ? t('allTabProfile') : tab === 'notifications' ? t('allTabNotifications') : t('allTabAsk')}
+            {tab === 'feed' ? t('allTabFeed') : tab === 'chat' ? t('allTabChat') : tab === 'profile' ? t('allTabProfile') : tab === 'notifications' ? t('allTabNotifications') : tab === 'kofi' ? 'Ko-fi' : t('allTabAsk')}
           </span>
 
           {tab === 'feed' && (
@@ -87,17 +87,6 @@ export default function AppHeader({
               </button>
             </>
           )}
-          <a
-            href="https://ko-fi.com/the_coding_guy"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={t('supportKoFi')}
-            title={t('supportKoFi')}
-            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/15 px-3 text-[13px] font-semibold text-white/85 transition hover:bg-white/10 hover:text-white lg:hidden ${tab === 'feed' ? '' : 'ml-auto'}`}
-          >
-            <Coffee size={16} strokeWidth={2.1} aria-hidden="true" />
-            <span>Ko-fi</span>
-          </a>
         </div>
       </header>
 
