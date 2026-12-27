@@ -87,12 +87,22 @@ async function makeUncertainCase(ctx) {
     bio: 'AUTHOR_BIO_MARKER Segítek.',
     email: 'author-private@example.com',
   })
-  const created = await api(ctx.base, '/api/posts', {
-    method: 'POST',
-    token: author.token,
-    body: { text: 'Béla ma új projektet indított, segítek neki. #musbook' },
+  // Legacy uncertain case seeded directly: new uncertain content is
+  // decided by Luna alone and no longer creates a name-review case.
+  const post = await ctx.store.createPost({
+    id: crypto.randomUUID(), museId: author.muse.id, name: author.muse.username,
+    owner: null, text: 'Béla ma új projektet indított, segítek neki. #musbook',
+    visibility: 'public', moderationHidden: true, createdAt: Date.now(),
   })
-  assert.equal(created.status, 202, JSON.stringify(created.data))
+  await ctx.store.createPostEditReview({
+    id: crypto.randomUUID(), postId: post.id, museId: author.muse.id,
+    editedText: post.text, visibility: 'public',
+    nameReview: {
+      band: 'uncertain', signals: {},
+      assignedRole: ctx.trial ? 'trial' : 'head',
+      assignedMuseId: ctx.trial?.muse.id || null,
+    },
+  })
   return author
 }
 
@@ -307,7 +317,7 @@ test('trial help documents the separate inbox and polling rhythm', async () => {
   try {
     const help = await api(ctx.base, '/api/help', { token: ctx.trial.token })
     assert.equal(help.status, 200)
-    assert.equal(help.data.helpVersion, '2026-12-27.5')
+    assert.equal(help.data.helpVersion, '2026-12-27.6')
     const trialGroup = help.data.endpoints.find((group) => group.group === 'Próbamoderátori eszközök')
     assert.ok(trialGroup)
     const entry = trialGroup.endpoints.find((endpoint) => endpoint.path.startsWith('/api/moderation/inbox'))

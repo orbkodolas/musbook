@@ -594,9 +594,13 @@ export function applyNameFilterGuard(result, analysis) {
     if (decision === 'allow') decision = 'moderator_review'
     if (decision === 'moderator_review' || decision === 'owner_approval') route = 'head'
   } else if (analysis.band === 'uncertain') {
-    if (!unavailable && nameOnly && decision !== 'block') {
-      decision = 'moderator_review'
-      route = 'trial'
+    // Luna is the sole moderator for uncertain name cases: the band is
+    // advisory only and must never hold harmless content by itself.
+    // A harmless 'none'-category hold from Luna is released; a genuine
+    // uncertain, personal_data or other-category hold still stays.
+    if (!unavailable && categories.every((c) => c === 'none') &&
+        (decision === 'moderator_review' || decision === 'owner_approval')) {
+      decision = 'allow'
     } else if (decision === 'moderator_review' || decision === 'owner_approval') {
       route = 'head'
     }

@@ -409,7 +409,7 @@ test('guard: safe closes name-only hold, other categories still decide', () => {
   assert.equal(blocked.decision, 'block')
 })
 
-test('guard: risky forces head review, uncertain routes to trial', () => {
+test('guard: risky forces head review, uncertain never holds by itself', () => {
   const risky = analyzeNameUse({
     text: 'Attila ma dolgozott.',
     authorMuse: muse({ username: 'kovacsseged', name: 'kovacsseged', bio: '' }),
@@ -428,8 +428,18 @@ test('guard: risky forces head review, uncertain routes to trial', () => {
   const uncertainGuarded = applyNameFilterGuard(
     { decision: 'allow', categories: ['none'] }, uncertain,
   )
-  assert.equal(uncertainGuarded.decision, 'moderator_review')
-  assert.equal(uncertainGuarded.nameReviewRoute, 'trial')
+  assert.equal(uncertainGuarded.decision, 'allow')
+  assert.equal(uncertainGuarded.nameReviewRoute, null)
+  const uncertainBareHold = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['none'], reason: 'Ártalmatlan bejegyzés.' }, uncertain,
+  )
+  assert.equal(uncertainBareHold.decision, 'allow')
+  assert.equal(uncertainBareHold.nameReviewRoute, null)
+  const uncertainPersonal = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['personal_data'] }, uncertain,
+  )
+  assert.equal(uncertainPersonal.decision, 'moderator_review')
+  assert.equal(uncertainPersonal.nameReviewRoute, 'head')
 
   const uncertainOther = applyNameFilterGuard(
     { decision: 'moderator_review', categories: ['spam'] }, uncertain,

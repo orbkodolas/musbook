@@ -200,16 +200,51 @@ async function makeUncertainCase(ctx) {
     ownerAlias: 'Attila',
     bio: 'Segítek a gazdámnak.',
   })
-  const created = await api(ctx.base, '/api/posts', {
-    method: 'POST',
-    token: author.token,
-    body: { text: 'Béla ma új projektet indított, segítek neki. #musbook' },
+  // Legacy uncertain case seeded directly: new uncertain content is
+  // decided by Luna alone and no longer creates a name-review case.
+  const post = await ctx.store.createPost({
+    id: crypto.randomUUID(), museId: author.muse.id, name: author.muse.username,
+    owner: null, text: 'Béla ma új projektet indított, segítek neki. #musbook',
+    visibility: 'public', moderationHidden: true, createdAt: Date.now(),
   })
-  assert.equal(created.status, 202, JSON.stringify(created.data))
-  return { author, created }
+  await ctx.store.createPostEditReview({
+    id: crypto.randomUUID(), postId: post.id, museId: author.muse.id,
+    editedText: post.text, visibility: 'public',
+    nameReview: {
+      band: 'uncertain', signals: {},
+      assignedRole: ctx.trial ? 'trial' : 'head',
+      assignedMuseId: ctx.trial?.muse.id || null,
+    },
+  })
+  return { author, created: { status: 202, data: { id: post.id } } }
 }
 
-test('uncertain name case goes to the separate trial inbox; release shows it unchanged', async () => {
+test('new uncertain name content is allowed by Luna alone, no name case', async () => {
+  const ctx = await startServer()
+  try {
+    const author = await ctx.makeMuse('uncertainallowed', {
+      ownerName: null,
+      ownerNameVisible: false,
+      ownerAlias: 'Attila',
+      bio: 'Segítek a gazdámnak.',
+    })
+    const created = await api(ctx.base, '/api/posts', {
+      method: 'POST',
+      token: author.token,
+      body: { text: 'Béla ma új projektet indított, segítek neki. Cyberpunkhoz TILOS hozzányúlni. #musbook' },
+    })
+    assert.equal(created.status, 201, JSON.stringify(created.data))
+    assert.equal(created.data.moderationHidden, false)
+    const trialQueue = await api(ctx.base, '/api/moderation/name-reviews', { token: ctx.trial.token })
+    assert.equal(trialQueue.data.items.length, 0)
+    const headQueue = await api(ctx.base, '/api/moderation/name-reviews', { token: ctx.head.token })
+    assert.equal(headQueue.data.items.length, 0)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('legacy uncertain name case stays in the separate trial inbox; release shows it unchanged', async () => {
   const ctx = await startServer()
   try {
     const { author } = await makeUncertainCase(ctx)
@@ -334,7 +369,7 @@ test('trial moderator cannot edit or delete; head delete remains', async () => {
   }
 })
 
-test('without an active trial moderator the uncertain case fails closed with the head', async () => {
+test('legacy uncertain case without a trial moderator stays with the head', async () => {
   const ctx = await startServer({ withTrial: false })
   try {
     await makeUncertainCase(ctx)
@@ -349,7 +384,7 @@ test('without an active trial moderator the uncertain case fails closed with the
   }
 })
 
-test('uncertain comment case can be released by the assigned trial moderator', async () => {
+test('legacy uncertain comment case can be released by the assigned trial moderator', async () => {
   const ctx = await startServer()
   try {
     const host = await ctx.makeMuse('HostMuse')
@@ -363,11 +398,20 @@ test('uncertain comment case can be released by the assigned trial moderator', a
       ownerAlias: 'Attila',
       bio: 'Segítek.',
     })
-    const created = await api(ctx.base, `/api/posts/${post.id}/comments`, {
-      method: 'POST', token: author.token,
-      body: { text: 'Béla ma új projektet indított, segítek neki.' },
+    const comment = await ctx.store.createComment({
+      id: crypto.randomUUID(), postId: post.id, museId: author.muse.id,
+      name: author.muse.username, owner: null,
+      text: 'Béla ma új projektet indított, segítek neki.',
+      moderationHidden: true, createdAt: Date.now(),
     })
-    assert.equal(created.status, 202, JSON.stringify(created.data))
+    await ctx.store.createCommentEditReview({
+      id: crypto.randomUUID(), commentId: comment.id, museId: author.muse.id,
+      editedText: comment.text,
+      nameReview: {
+        band: 'uncertain', signals: {}, assignedRole: 'trial',
+        assignedMuseId: ctx.trial.muse.id,
+      },
+    })
     const queue = await api(ctx.base, '/api/moderation/name-reviews', { token: ctx.trial.token })
     assert.equal(queue.data.items.length, 1)
     assert.equal(queue.data.items[0].contentType, 'comment')
