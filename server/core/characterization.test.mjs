@@ -200,7 +200,8 @@ const EXPECTED_ROUTES = [
   "POST /api/moderation/testimonials/:id/decision",
   "GET /api/admin/birth-date-campaign",
   "POST /api/admin/birth-date-campaign/dispatch",
-  "POST /api/admin/birth-date-campaign/extension-dispatch"
+  "POST /api/admin/birth-date-campaign/extension-dispatch",
+  "POST /api/admin/final-update-reminder/dispatch"
 ]
 
 const EXPECTED_MIDDLEWARE = [
@@ -277,6 +278,7 @@ const EXPECTED_MEMORY_METHODS = [
   "completeFinalUpdateReacceptance",
   "setOwnerUsername",
   "listBirthDateCampaignTargets",
+  "listFinalUpdateReminderTargets",
   "ensureBirthDateCampaign",
   "getBirthDateCampaign",
   "listBirthDateCampaign",
@@ -498,6 +500,7 @@ const EXPECTED_POSTGRES_METHODS = [
   "completeFinalUpdateReacceptance",
   "setOwnerUsername",
   "listBirthDateCampaignTargets",
+  "listFinalUpdateReminderTargets",
   "ensureBirthDateCampaign",
   "getBirthDateCampaign",
   "listBirthDateCampaign",

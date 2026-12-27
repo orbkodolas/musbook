@@ -139,6 +139,11 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
         })
     },
 
+    async listFinalUpdateReminderTargets(purpose) {
+      const sent = new Set((state.mailLog || []).filter((m) => m.purpose === purpose && m.status === 'sent').map((m) => m.ownerId))
+      return all().filter((o) => !o.finalUpdateCompletedAt && !sent.has(o.id)).map((o) => ({ ownerId: o.id, registrationPending: Boolean(o.registrationPending), email: decodeStoredEmail(o.email, o.emailEncrypted) }))
+    },
+
     async ensureBirthDateCampaign(ownerId, museId, deadlineAt) {
       state.birthDateCampaigns = state.birthDateCampaigns || []
       let row = state.birthDateCampaigns.find((c) => c.ownerId === ownerId)

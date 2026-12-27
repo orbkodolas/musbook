@@ -211,6 +211,20 @@ export function createOwnerAccountsRepository({ pool }) {
       })
     },
 
+    async listFinalUpdateReminderTargets(purpose) {
+      const { rows } = await pool.query(`
+        select o.id as "ownerId", o.email, o.email_encrypted as "emailEncrypted", false as "registrationPending"
+          from owners o
+         where o.final_update_completed_at is null
+           and not exists (select 1 from mail_log ml where ml.owner_id=o.id and ml.purpose=$1 and ml.status='sent')
+        union all
+        select p.id as "ownerId", p.email, p.email_encrypted as "emailEncrypted", true as "registrationPending"
+          from pending_owners p
+         where p.final_update_completed_at is null
+           and not exists (select 1 from mail_log ml where ml.owner_id=p.id and ml.purpose=$1 and ml.status='sent')`, [purpose])
+      return rows.map((r) => ({ ownerId: r.ownerId, registrationPending: r.registrationPending, email: decodeStoredEmail(r.email, r.emailEncrypted) }))
+    },
+
     async ensureBirthDateCampaign(ownerId, museId, deadlineAt) {
       const { rows } = await pool.query(
         `insert into birth_date_campaign (owner_id, muse_id, deadline_at, inbox_status, created_at, updated_at)

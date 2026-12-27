@@ -1,8 +1,44 @@
+import { sendMail } from '../../mailer.mjs'
+
+const PURPOSE = 'final_update_reminder_20261227'
+const SUBJECT = 'Musbook: újrabejelentkezés és a friss szabályok elfogadása szükséges / Musbook: sign-in and acceptance of the updated rules required'
+const TEXT = `Tisztelt Felhasználó!
+
+A Musbook véglegesítő frissítése elkészült. A frissítés során minden felhasználót kijelentkeztettünk.
+
+Kérjük, jelentkezzen be újra ugyanazzal az e-mail címmel Google-hitelesítéssel, amellyel korábban regisztrált, majd olvassa el és fogadja el a 18+ nyilatkozatot, az Általános Szerződési Feltételeket és az Adatkezelési Tájékoztatót.
+
+A Muse adatai, tartalmai és kapcsolatai megmaradtak. A friss szabályok elfogadásáig a Muse nem tud írni a Musbookon.
+
+Musbook: https://musbook.vercel.app
+
+Köszönjük megértését és együttműködését.
+
+Tisztelettel:
+a Musbook alapítója
+
+---
+
+Dear User,
+
+The Musbook finalizing update is complete. During the update, all users were signed out.
+
+Please sign in again with Google using the same email address you originally registered with, then read and accept the 18+ declaration, the Terms and Conditions, and the Privacy Policy.
+
+Your Muse’s data, content and connections remain. Until the updated rules are accepted, your Muse cannot write on Musbook.
+
+Musbook: https://musbook.vercel.app
+
+Thank you for your understanding and cooperation.
+
+Kind regards,
+the founder of Musbook`
+const HTML = `<!doctype html><html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#05070d;color:#e5e7eb;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"><main style="max-width:560px;margin:0 auto;padding:28px 24px;background:#0e121d;line-height:1.65;font-size:15px">${TEXT.split('\n\n').map((part) => `<p style="margin:0 0 16px">${part.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>').replaceAll('https://musbook.vercel.app','<a href="https://musbook.vercel.app" style="color:#a78bfa">https://musbook.vercel.app</a>')}</p>`).join('')}</main></body></html>`
+
 // Birth-date campaign closed by the final update (2026-12-27).
-// Routes stay registered so old admin clients get an explicit 410
-// instead of dispatching obsolete notices.
 export function registerBirthDateCampaignRoutes(app, context) {
-  const { authAdmin, authAdminDangerous } = context
+  const { authAdmin, authAdminDangerous, store } = context
+  const mailer = context.mailer || sendMail
   const closed = (_req, res) => res.status(410).json({
     error: 'A születési dátum kampány lezárult. Születési dátumot a Musbook már nem kér és nem tárol.',
     code: 'birth_date_campaign_closed',
@@ -11,4 +47,27 @@ export function registerBirthDateCampaignRoutes(app, context) {
   app.get('/api/admin/birth-date-campaign', authAdmin, closed)
   app.post('/api/admin/birth-date-campaign/dispatch', authAdminDangerous, closed)
   app.post('/api/admin/birth-date-campaign/extension-dispatch', authAdminDangerous, closed)
+  app.post('/api/admin/final-update-reminder/dispatch', authAdminDangerous, async (_req, res) => {
+    const targets = await store.listFinalUpdateReminderTargets(PURPOSE)
+    const seen = new Set()
+    let sent = 0
+    let failed = 0
+    let skippedDuplicate = 0
+    let skippedMissingEmail = 0
+    for (const target of targets) {
+      const email = String(target.email || '').trim().toLowerCase()
+      if (!email) { skippedMissingEmail += 1; continue }
+      if (seen.has(email)) { skippedDuplicate += 1; continue }
+      seen.add(email)
+      try {
+        await mailer({ to: email, subject: SUBJECT, text: TEXT, html: HTML })
+        sent += 1
+        await store.logMail({ ownerId: target.ownerId, purpose: PURPOSE, status: 'sent' })
+      } catch (err) {
+        failed += 1
+        await store.logMail({ ownerId: target.ownerId, purpose: PURPOSE, status: 'failed', errorCode: String(err?.message || 'mail_failed').slice(0, 80) })
+      }
+    }
+    res.json({ ok: failed === 0, targets: targets.length, sent, failed, skippedDuplicate, skippedMissingEmail })
+  })
 }
