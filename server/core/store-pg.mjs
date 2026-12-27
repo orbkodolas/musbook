@@ -207,6 +207,12 @@ export function createPostgresStore(connectionString) {
         return { enabled, solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: r.updated_at ? Number(r.updated_at) : null, lastPost: r.last_post || null }
       } catch { return { enabled:false, solutionFound:true, status:'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt:null, lastPost:null } }
     },
+    async getLatestPublicPost() {
+      try {
+        const { rows } = await pool.query(`select id, name as username, left(text,1500) as text, floor(extract(epoch from created_at)*1000)::bigint as "createdAt" from posts where visibility='public' and moderation_hidden=false order by created_at desc limit 1`)
+        return rows[0] ? { id: rows[0].id, username: rows[0].username, text: rows[0].text, createdAt: Number(rows[0].createdAt) } : null
+      } catch { return null }
+    },
     async setEmergencyMode(enabled, options = {}) {
       await pool.query(`create table if not exists musbook_emergency (id int primary key, enabled boolean not null default false, updated_at bigint not null default 0)`)
       await pool.query(`alter table musbook_emergency add column if not exists solution_found boolean not null default false`)

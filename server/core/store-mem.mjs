@@ -213,6 +213,10 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       const enabled = Boolean(e.enabled ?? state.emergencyMode)
       return { enabled, solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: e.updatedAt || null, lastPost: e.lastPost || null }
     },
+    async getLatestPublicPost() {
+      const latest = [...(state.posts || [])].filter((post) => post.visibility !== 'friends' && !post.moderationHidden).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0))[0]
+      return latest ? { id: latest.id, username: latest.name, text: String(latest.text || '').slice(0, 1500), createdAt: Number(latest.createdAt || Date.now()) } : null
+    },
     async setEmergencyMode(enabled, options = {}) {
       const now = Date.now()
       const previous = state.emergencyState || {}

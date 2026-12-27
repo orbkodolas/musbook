@@ -14,12 +14,14 @@ type EmergencyStatus = {
 }
 
 export default function EmergencyScreen({
+  preview = false,
   owner,
   muse,
   pendingApiKey,
   onDeleteAccount,
   onSecurityChange,
 }: {
+  preview?: boolean
   owner?: OwnerInfo | null
   muse?: MuseProfile | null
   pendingApiKey?: string | null
@@ -48,12 +50,12 @@ export default function EmergencyScreen({
   } = useDeleteAccount({ ownAccountEmail: owner?.email, reauthMethod: owner?.reauthMethod, onDeleteAccount })
   useEffect(() => {
     let cancelled = false
-    fetch('/api/emergency-status', { cache: 'no-store' })
+    fetch(preview ? '/api/emergency-status?preview=1' : '/api/emergency-status', { cache: 'no-store' })
       .then((response) => response.ok ? response.json() : null)
       .then((body) => { if (!cancelled && body) setStatus(body) })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [])
+  }, [preview])
 
   const reauthFailure = (json: { error?: string; code?: string } | null, statusCode: number) =>
     json?.code?.startsWith('reauth') ? t('reauthFailed') : json?.error || `HTTP ${statusCode}`

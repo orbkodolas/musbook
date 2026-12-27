@@ -45,6 +45,7 @@ export default function App() {
   const [notificationUnread, setNotificationUnread] = useState(0)
   const [maintenance, setMaintenance] = useState(false)
   const [emergency, setEmergency] = useState(false)
+  const emergencyPreview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === 'veszleallas'
   useEffect(() => {
     let cancelled = false
     const check = async () => {
@@ -289,6 +290,7 @@ export default function App() {
     )
   }
 
+  if (emergencyPreview && !checkingSession) return <EmergencyScreen preview owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} />
   if (maintenance) return <MaintenanceScreen />
   if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} />
 

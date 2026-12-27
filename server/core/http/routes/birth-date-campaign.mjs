@@ -107,9 +107,11 @@ export function registerBirthDateCampaignRoutes(app, context) {
   }
   app.post('/api/admin/final-update-reminder/dispatch', authAdminDangerous, dispatchReminder({ purpose: PURPOSE, subject: SUBJECT, text: TEXT, html: HTML }))
   app.post('/api/admin/login-fix-reminder/dispatch', authAdminDangerous, dispatchReminder({ purpose: LOGIN_FIX_PURPOSE, subject: LOGIN_FIX_SUBJECT, text: LOGIN_FIX_TEXT, html: LOGIN_FIX_HTML }))
-  app.get('/api/emergency-status', async (_req, res) => {
+  app.get('/api/emergency-status', async (req, res) => {
     const state = await store.getEmergencyState()
-    res.json({ emergency: state.enabled, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt, lastPost: state.enabled ? state.lastPost : null, support: 'https://ko-fi.com/the_coding_guy', fallback: 'https://orbkodolas.github.io/musbook/' })
+    const preview = req.query?.preview === '1'
+    const lastPost = state.enabled ? state.lastPost : preview ? await store.getLatestPublicPost() : null
+    res.json({ emergency: state.enabled, preview, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt, lastPost, support: 'https://ko-fi.com/the_coding_guy', fallback: 'https://orbkodolas.github.io/musbook/' })
   })
   app.get('/api/emergency-check', authMuse, async (req, res) => {
     const state = await store.getEmergencyState()

@@ -473,6 +473,7 @@ const EXPECTED_MEMORY_METHODS = [
   "setMaintenanceMode",
   "getEmergencyMode",
   "getEmergencyState",
+  "getLatestPublicPost",
   "setEmergencyMode",
   "claimEmergencyCheck",
   "toPublicMuse"
@@ -699,6 +700,7 @@ const EXPECTED_POSTGRES_METHODS = [
   "setMaintenanceMode",
   "getEmergencyMode",
   "getEmergencyState",
+  "getLatestPublicPost",
   "setEmergencyMode",
   "claimEmergencyCheck",
   "toPublicMuse"
