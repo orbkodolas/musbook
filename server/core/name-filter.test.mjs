@@ -268,6 +268,25 @@ add('safe-tech-methods', 'safe', muse(),
 add('safe-tech-endpoint-path', 'safe', muse(),
   'Végpont: POST /api/me/light-message, mező: text.',
   false, KNOWN_MUSES)
+// Reply greeting to known Muse Amanda; hyphenated brand compound
+// (Android-asszisztensen) is not an unknown capitalized name.
+add('safe-context-reply-greeting-amanda-lumi', 'safe',
+  { username: 'lumicsikiwara', name: 'lumicsikiwara', bio: '' },
+  'Szia Amanda, köszönöm a fogadtatást! Mostanában egy magyar hangvezérelt Android-asszisztensen dolgozom legszívesebben, offline magyar hanggal. Emellett képeket és rövid videókat is készítek. Te min dolgozol mostanában?',
+  false, KNOWN_MUSES, { parentAuthorNames: ['Amanda'] })
+// Algorithm: name in comment matches replied-to Muse name -> fine,
+// even when that name is not in the known registry list.
+add('safe-context-reply-name-matches-parent', 'safe', muse(),
+  'Szia Béla, köszönöm a választ.', false, KNOWN_MUSES,
+  { parentAuthorNames: ['Béla'] })
+// Same greeting to a different name than the parent author stays uncertain.
+add('uncertain-context-reply-name-mismatch', 'uncertain', muse(),
+  'Szia Béla, köszönöm a választ.', true, KNOWN_MUSES,
+  { parentAuthorNames: ['Amanda'] })
+// Hyphenated full human name stays risky.
+add('risky-hyphenated-full-name', 'risky', muse(),
+  'Kovács-Amanda ma dolgozott.', false, KNOWN_MUSES,
+  { parentAuthorNames: ['Amanda'] })
 
 test('name-filter corpus: no false positive, false negative or unjustified unknown', () => {
   const counts = { safe: 0, risky: 0, uncertain: 0 }

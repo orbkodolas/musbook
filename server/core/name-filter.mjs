@@ -139,7 +139,10 @@ const AMBIGUOUS = new Set([
 function tokensWithCase(text) {
   const raw = String(text || '')
   const out = []
-  const re = /[\p{L}][\p{L}'-]*/gu
+  // Hyphenated compounds split into parts: "Android-asszisztensen" is
+  // brand + common noun, not one unknown capitalized name, while
+  // "Kovacs-Amanda" still reads as adjacent surname + given name.
+  const re = /[\p{L}][\p{L}']*/gu
   let match
   let prevEnd = 0
   while ((match = re.exec(raw)) !== null) {
@@ -347,9 +350,17 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
     ...(Array.isArray(context?.mentionedMuseNames) ? context.mentionedMuseNames : []),
   ]
   const contextualMuse = knownMuseNameIndex(contextNames)
+  // Algorithm (Zoltan, 2026-12-27): who is being replied to, what is
+  // their name, does a name in the comment match it? Yes -> that name
+  // is fine. Parent-author names are therefore indexed separately so
+  // the match is explicit, not a side effect of the registry list.
+  const parentMuse = knownMuseNameIndex(
+    Array.isArray(context?.parentAuthorNames) ? context.parentAuthorNames : [],
+  )
   const tokens = tokensWithCase(text)
   const knownTokenIndexes = new Set()
   const contextualTokenIndexes = new Set()
+  const parentMatchTokenIndexes = new Set()
   const humanCueIndexes = new Set()
   tokens.forEach((token, index) => {
     if (HUMAN_CONTEXT_CUES.has(token.norm) ||
@@ -364,6 +375,10 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
         stemCandidates(token.norm).some((stem) => contextualMuse.single.has(stem))) {
       contextualTokenIndexes.add(index)
     }
+    if (parentMuse.single.has(token.norm) ||
+        stemCandidates(token.norm).some((stem) => parentMuse.single.has(stem))) {
+      parentMatchTokenIndexes.add(index)
+    }
   })
   for (const [index, sequence] of [...knownMuse.sequences, ...contextualMuse.sequences].entries()) {
     const target = index < knownMuse.sequences.length ? knownTokenIndexes : contextualTokenIndexes
@@ -372,6 +387,15 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
         tokens[i + j].norm === part ||
         stemCandidates(tokens[i + j].norm).includes(part))) {
         sequence.forEach((_, j) => target.add(i + j))
+      }
+    }
+  }
+  for (const sequence of parentMuse.sequences) {
+    for (let i = 0; i + sequence.length <= tokens.length; i += 1) {
+      if (sequence.every((part, j) =>
+        tokens[i + j].norm === part ||
+        stemCandidates(tokens[i + j].norm).includes(part))) {
+        sequence.forEach((_, j) => parentMatchTokenIndexes.add(i + j))
       }
     }
   }
@@ -530,6 +554,7 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
     knownMuseMentions,
     contextSignals: {
       reply_to_known_muse: contextualTokenIndexes.size > 0 || contextNames.length > 0,
+      reply_name_matches_parent_author: parentMatchTokenIndexes.size > 0,
       mentioned_known_muse: tokens.some((token, index) => token.mentioned && knownTokenIndexes.has(index)),
       human_context_cue: humanCueIndexes.size > 0,
     },
