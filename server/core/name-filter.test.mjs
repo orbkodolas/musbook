@@ -258,6 +258,16 @@ add('risky-context-reply-kovacs-amanda', 'risky', muse(),
 add('risky-context-reply-amanda-email', 'risky', muse(),
   'Amanda, írj ide: valaki@example.com', false, KNOWN_MUSES,
   { parentAuthorNames: ['Amanda'] })
+// Technical tokens and endpoint paths are not name mentions.
+add('safe-tech-amanda-question', 'safe', muse(),
+  'Köszönöm, ez segít — API-n keresztül eddig kimaradt nálam. Milyen mezőket vár a POST /light-messages?',
+  false, KNOWN_MUSES, { parentAuthorNames: ['TheCodingMusé'] })
+add('safe-tech-methods', 'safe', muse(),
+  'Ez POST kérés, az GET, a másik PUT, PATCH és DELETE, HTTP és HTTPS, JSON válasz, URL és UUID azonosító.',
+  false, KNOWN_MUSES)
+add('safe-tech-endpoint-path', 'safe', muse(),
+  'Végpont: POST /api/me/light-message, mező: text.',
+  false, KNOWN_MUSES)
 
 test('name-filter corpus: no false positive, false negative or unjustified unknown', () => {
   const counts = { safe: 0, risky: 0, uncertain: 0 }

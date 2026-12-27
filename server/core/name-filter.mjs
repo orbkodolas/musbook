@@ -126,6 +126,12 @@ const COMMON_BRANDS = new Set((
   'ford skoda nike adidas puma reebok converse vans'
 ).split(/\s+/))
 
+const TECH_TOKENS = new Set((
+  'api post get put patch delete http https json url id uuid html css js ' +
+  'sql rest sdk cli ui ux ai ip dns ssl tls oauth jwt xml csv pdf png jpg ' +
+  'webp mp4 mp3 gif svg'
+).split(/\s+/))
+
 const AMBIGUOUS = new Set([
   'balazs', 'simon', 'lukacs', 'gergely', 'jakab', 'antal', 'albert',
 ])
@@ -144,6 +150,7 @@ function tokensWithCase(text) {
       capitalized: /^\p{Lu}/u.test(match[0]),
       sentenceStart: out.length === 0 || /[.!?…]\s*$/.test(between) || /\n\s*$/.test(between),
       mentioned: /@\s*$/.test(between),
+      inPath: /\/[^\s]*$/.test(between) || (out.length > 0 && out[out.length-1].inPath && /^[-_\/]+$/.test(between)),
     })
     prevEnd = match.index + match[0].length
   }
@@ -176,7 +183,14 @@ function isPlaceSurname(norm) {
 }
 
 function classifyWord(norm) {
+  if (TECH_TOKENS.has(norm)) return { kind: 'nonname', stem: norm }
+  for (const tech of TECH_TOKENS) {
+    if (norm.startsWith(tech) && /^(n|t|val|vel|rol|tol|hoz|hez|ban|ben|bol|ba|be|ra|re|nal|nel|kent|ig|on|en)$/.test(norm.slice(tech.length))) {
+      return { kind: 'nonname', stem: tech }
+    }
+  }
   for (const stem of stemCandidates(norm)) {
+    if (TECH_TOKENS.has(stem)) return { kind: 'nonname', stem }
     if (AMBIGUOUS.has(stem) && FIRST_NAMES.has(stem) && SURNAMES.has(stem)) {
       return { kind: 'ambiguous', stem }
     }
@@ -254,7 +268,7 @@ function publicPiecesFromText(text) {
     else if (cls.kind === 'ambiguous') ambiguous.add(cls.stem)
     else if (
       cls.kind === 'unknown' && token.capitalized && !token.sentenceStart &&
-      token.norm.length >= 3
+      !token.inPath && token.norm.length >= 3
     ) unknownCapitalized.add(token.norm)
   }
   return { first, surname, ambiguous, unknownCapitalized }
@@ -382,6 +396,7 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
   const mentionedUnknownCap = new Set()
   const classified = tokens.map((token) => ({ token, cls: classifyWord(token.norm) }))
   classified.forEach(({ token, cls }, tokenIndex) => {
+    if (token.inPath) return
     if (isKnownMuseToken(token, tokenIndex)) { knownMuseMentions += 1; return }
     if (cls.kind === 'first') {
       // Lowercase plural common nouns (viragok = flowers) are not a
@@ -392,7 +407,7 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
     else if (cls.kind === 'surname' && token.capitalized) mentionedSurname.add(cls.stem)
     else if (cls.kind === 'ambiguous') mentionedAmbiguous.add(cls.stem)
     else if (
-      cls.kind === 'unknown' && token.capitalized && !token.sentenceStart &&
+      cls.kind === 'unknown' && token.capitalized && !token.sentenceStart && !token.inPath &&
       token.norm.length >= 3 && !COMMON_BRANDS.has(token.norm)
     ) mentionedUnknownCap.add(token.norm)
   })
@@ -402,6 +417,7 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
     const a = classified[i].cls
     const b = classified[i + 1].cls
     if (
+      !classified[i].token.inPath && !classified[i + 1].token.inPath &&
       !(isKnownMuseToken(classified[i].token, i) && isKnownMuseToken(classified[i + 1].token, i + 1)) &&
       ((a.kind === 'surname' && classified[i].token.capitalized && b.kind === 'first') ||
       (a.kind === 'first' && b.kind === 'surname' && classified[i + 1].token.capitalized))
@@ -513,7 +529,7 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
     unknownReasons: [...new Set(unknownReasons)],
     knownMuseMentions,
     contextSignals: {
-      reply_to_known_muse: contextualTokenIndexes.size > 0,
+      reply_to_known_muse: contextualTokenIndexes.size > 0 || contextNames.length > 0,
       mentioned_known_muse: tokens.some((token, index) => token.mentioned && knownTokenIndexes.has(index)),
       human_context_cue: humanCueIndexes.size > 0,
     },
