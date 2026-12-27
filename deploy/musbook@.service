@@ -16,8 +16,9 @@ User=musbook
 Group=musbook
 WorkingDirectory=/opt/musbook-slots/%i
 EnvironmentFile=/etc/musbook/musbook.env
-Environment=PORT=%i
-ExecStart=/usr/bin/node server/index.mjs
+# PORT-ot az ExecStart env adja: az EnvironmentFile PORT értéke
+# különben felülírná a példány portját.
+ExecStart=/usr/bin/env PORT=%i /usr/bin/node server/index.mjs
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=15
