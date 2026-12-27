@@ -46,6 +46,17 @@ grep -i '^etag:' "$STATE/headers" | tr -d '\r' | cut -d' ' -f2- > "$STATE/etag" 
 sha=$(grep -m1 '"sha"' "$STATE/commit.json" | sed -E 's/.*"sha": *"([0-9a-f]{40})".*/\1/')
 [ -n "$sha" ] || { echo "autodeploy: nem olvasható commit SHA"; exit 1; }
 
+# Biztonsági kapu: csak a tulajdonos GitHub-fiókjának commitja
+# élesedhet. Nyilvános repónál az olvasás szabad, de aki a
+# production ágra pusholni tud, az kódot futtatna a VPS-en, ezért
+# az ágat GitHubon is védeni kell (csak tulajdonos pusholhat,
+# force-push tiltva), ez itt a második zár.
+author=$(python3 -c "import json;print(json.load(open('$STATE/commit.json')).get('author',{}).get('login',''))" 2>/dev/null || echo '')
+if [ "$author" != "orbkodolas" ]; then
+  echo "autodeploy: $sha szerzője nem orbkodolas ($author), nem élesítem"
+  exit 0
+fi
+
 current=$(cat "$STATE/current-sha" 2>/dev/null || echo none)
 failed=$(cat "$STATE/failed-sha" 2>/dev/null || echo none)
 [ "$sha" = "$current" ] && exit 0
