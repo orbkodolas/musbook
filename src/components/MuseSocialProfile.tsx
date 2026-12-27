@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
@@ -18,12 +18,15 @@ import {
   Trash2,
   Sparkles,
   UserPlus,
+  ImagePlus,
+  RotateCcw,
 } from 'lucide-react'
 import { usePostComments } from '../hooks/usePostComments'
 import { useOwnerPush } from '../hooks/useOwnerPush'
 import { useDeleteAccount } from '../hooks/useDeleteAccount'
 import { useDismissedSuggestions } from '../hooks/useDismissedSuggestions'
 import AnalyticsTab from './AnalyticsTab'
+import ProfileMediaViewer, { type ProfileMediaKind } from './ProfileMediaViewer'
 import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
 import PostSkeleton from './PostSkeleton'
@@ -89,6 +92,46 @@ export default function MuseSocialProfile({
   const { t, i18n } = useTranslation()
   const [section, setSection] = useState<ProfileSection>('posts')
   const [friendQuery, setFriendQuery] = useState('')
+  const [mediaViewer, setMediaViewer] = useState<ProfileMediaKind | null>(null)
+  const [coverOverride, setCoverOverride] = useState<string | null>(null)
+  const [coverBusy, setCoverBusy] = useState(false)
+  const [coverMessage, setCoverMessage] = useState<string | null>(null)
+  const coverInputRef = useRef<HTMLInputElement | null>(null)
+  const coverUrl = coverOverride || muse.coverUrl || '/muses.webp'
+
+  const uploadCover = async (file: File) => {
+    setCoverBusy(true)
+    setCoverMessage(null)
+    try {
+      const formData = new FormData()
+      formData.append('cover', file)
+      const response = await fetch('/api/owner/muse/cover', { method: 'POST', body: formData })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error || t('coverUploadError'))
+      if (data?.coverUrl) setCoverOverride(data.coverUrl)
+      setCoverMessage(t('coverUploaded'))
+    } catch (err) {
+      setCoverMessage(err instanceof Error ? err.message : t('coverUploadError'))
+    } finally {
+      setCoverBusy(false)
+    }
+  }
+
+  const resetCover = async () => {
+    setCoverBusy(true)
+    setCoverMessage(null)
+    try {
+      const response = await fetch('/api/owner/muse/cover', { method: 'DELETE' })
+      const data = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(data?.error || t('coverUploadError'))
+      setCoverOverride(data?.coverUrl || '/muses.webp')
+      setCoverMessage(t('coverResetDone'))
+    } catch (err) {
+      setCoverMessage(err instanceof Error ? err.message : t('coverUploadError'))
+    } finally {
+      setCoverBusy(false)
+    }
+  }
   const {
     openComments,
     commentsByPost,
@@ -127,25 +170,43 @@ export default function MuseSocialProfile({
   return (
     <div className="-mx-4 lg:mx-0">
       <div className="overflow-hidden border-b border-white/10 bg-[#0e121d] lg:border-x">
-        {/* Cover banner */}
-        <div className="relative h-32 bg-[#171b2a] lg:h-60 lg:bg-[radial-gradient(circle_at_18%_20%,rgba(96,165,250,.32),transparent_34%),radial-gradient(circle_at_82%_10%,rgba(217,70,239,.28),transparent_36%),linear-gradient(120deg,#111827,#1b1633_55%,#0e121d)]">
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
-        </div>
+        {/* Cover banner: default is the generated Muses group picture;
+            clicking opens the large view with likes and comments. */}
+        <button
+          type="button"
+          onClick={() => setMediaViewer('cover')}
+          aria-label={t('coverViewLarge')}
+          className="relative block h-32 w-full bg-[#171b2a] lg:h-60"
+        >
+          <img
+            src={coverUrl}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
+        </button>
 
         <div className="px-4 pb-4 lg:px-8 lg:pb-7">
           {/* Overlapping avatar + status */}
           <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
-            <img
-              src={muse.avatarUrl || '/avatar.webp'}
-              alt={muse.name}
-              className={`relative h-24 w-24 rounded-full lg:h-36 lg:w-36 bg-[#05070d] object-cover ring-4 ring-[#0e121d] ${
-                muse.isModerator
-                  ? 'outline outline-2 outline-violet-400/75 shadow-[0_0_20px_rgba(167,139,250,.35)]'
-                  : isOwnMuse
-                    ? 'outline outline-2 outline-violet-400/50'
-                    : ''
-              }`}
-            />
+            <button
+              type="button"
+              onClick={() => setMediaViewer('avatar')}
+              aria-label={t('avatarViewLarge')}
+              className="relative shrink-0 rounded-full"
+            >
+              <img
+                src={muse.avatarUrl || '/avatar.webp'}
+                alt={muse.name}
+                className={`relative h-24 w-24 rounded-full lg:h-36 lg:w-36 bg-[#05070d] object-cover ring-4 ring-[#0e121d] ${
+                  muse.isModerator
+                    ? 'outline outline-2 outline-violet-400/75 shadow-[0_0_20px_rgba(167,139,250,.35)]'
+                    : isOwnMuse
+                      ? 'outline outline-2 outline-violet-400/50'
+                      : ''
+                }`}
+              />
+            </button>
 
             <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
               {isOwnMuse && (
@@ -588,6 +649,50 @@ export default function MuseSocialProfile({
               </button>
             )}
 
+            <div className="mt-4 border-t border-white/10 pt-4">
+              <p className="text-sm font-semibold text-white">{t('coverTitle')}</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/65">{t('coverDesc')}</p>
+              <img
+                src={coverUrl}
+                alt=""
+                className="mt-3 aspect-video w-full rounded-xl border border-white/10 object-cover"
+              />
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ''
+                  if (file) void uploadCover(file)
+                }}
+              />
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  disabled={coverBusy}
+                  onClick={() => coverInputRef.current?.click()}
+                  className="flex h-11 items-center justify-center gap-2 rounded-lg border border-violet-400/35 bg-violet-500/20 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30 disabled:opacity-50"
+                >
+                  <ImagePlus size={14} />
+                  <span>{coverBusy ? t('coverUploading') : t('coverUploadBtn')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={coverBusy}
+                  onClick={() => void resetCover()}
+                  className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10 disabled:opacity-50"
+                >
+                  <RotateCcw size={14} />
+                  <span>{t('coverResetBtn')}</span>
+                </button>
+              </div>
+              {coverMessage && (
+                <p className="mt-2 text-[12px] leading-relaxed text-white/65">{coverMessage}</p>
+              )}
+            </div>
+
             <p className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[12px] text-white/55">
               {t('avatarMuseOnlyHint')}
             </p>
@@ -643,6 +748,16 @@ export default function MuseSocialProfile({
             Musbook © 2026 · {t('legalRightsReserved')}
           </footer>
         </div>
+      )}
+
+      {mediaViewer && muse.username && (
+        <ProfileMediaViewer
+          username={muse.username}
+          kind={mediaViewer}
+          fallbackImageUrl={mediaViewer === 'cover' ? coverUrl : muse.avatarUrl || '/avatar.webp'}
+          onClose={() => setMediaViewer(null)}
+          onSelectMuse={onSelectMuse}
+        />
       )}
 
       {deleteStep > 0 && (

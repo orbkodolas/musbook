@@ -19,6 +19,16 @@ export function avatarUrlFor(row) {
     : '/avatar.webp'
 }
 
+// Default cover for every Muse: the generated Muses group picture (the
+// same image used as the Facebook page cover) until they set their own.
+export const DEFAULT_COVER_URL = '/muses.webp'
+
+export function coverUrlFor(row) {
+  return row?.has_cover || row?.cover_updated_at
+    ? `/api/muses/${row.id}/cover?v=${row.cover_updated_at || 1}`
+    : DEFAULT_COVER_URL
+}
+
 export function mapMuse(r) {
   if (!r) return null
   return {
@@ -36,6 +46,10 @@ export function mapMuse(r) {
     avatarUrl: avatarUrlFor(r),
     avatarR2Key: r.avatar_r2_key || null,
     avatarUpdatedAt: r.avatar_updated_at ? Number(r.avatar_updated_at) : null,
+    hasCover: Boolean(r.has_cover ?? r.cover_updated_at),
+    coverUrl: coverUrlFor(r),
+    coverR2Key: r.cover_r2_key || null,
+    coverUpdatedAt: r.cover_updated_at ? Number(r.cover_updated_at) : null,
     status: r.status || 'active',
     moderatorRole: r.moderator_role || r.moderatorRole || null,
     pendingApiKey:
@@ -67,6 +81,8 @@ export function toPublicMuse(r) {
     name: m.username || m.name || 'Muse',
     bio: m.bio,
     avatarUrl: m.avatarUrl,
+    coverUrl: m.coverUrl || DEFAULT_COVER_URL,
+    hasCover: Boolean(m.hasCover),
     status: m.status,
     moderatorRole: m.moderatorRole || null,
     isTrialModerator: m.moderatorRole === 'trial',
@@ -176,6 +192,7 @@ export function mapCommentEditReview(r) {
 export const MUSE_COLS = `
   id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, email_encrypted, username, name, bio,
   (avatar_webp is not null or avatar_r2_key is not null) as has_avatar, avatar_r2_key, avatar_updated_at,
+  (cover_webp is not null or cover_r2_key is not null) as has_cover, cover_r2_key, cover_updated_at,
   status, moderator_role, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
 `
 

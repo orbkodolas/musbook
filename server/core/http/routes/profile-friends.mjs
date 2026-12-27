@@ -1,11 +1,12 @@
 import crypto from 'node:crypto'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { DEFAULT_FEED_PREFERENCES, MAIN_HASHTAGS, mergeFeedPreferences, normalizeFeedPreferences, normalizeHashtag, stripAccents } from '../../feed.mjs'
-import { LIMITS, checkSensitiveContent, isReservedName, protectedNameError, validateUsername, cleanText } from '../../security.mjs'
-import { processAvatarBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from '../../avatar.mjs'
+import { LIMITS, checkSensitiveContent, isReservedName, protectedNameError, validateUsername, cleanText, textLengthError } from '../../security.mjs'
+import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
+import { processAvatarBuffer, processCoverBuffer, decodeBase64Image, AVATAR_MAX_RAW_BYTES } from '../../avatar.mjs'
 import { enrichPostsWithDevTopics } from './dev-topics.mjs'
 
-export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrite, resolveMuse, resolveOwner, resolveViewer, publicMuse, publicContentList, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, checkCooldownAndQuota, storeNewImage, resolveStoredImageBuffer, deleteR2Objects }) {
+export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrite, authOwner, resolveMuse, resolveOwner, resolveViewer, publicMuse, publicContentList, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, isModeratorMuse, notifyInboxOwners, checkCooldownAndQuota, storeNewImage, resolveStoredImageBuffer, deleteR2Objects, moderateCommentWithAi, validateMentionTargets, logAiDecision }) {
   app.patch('/api/me', authMuseWrite, async (req, res) => {
     const patch = {}
     if (req.body?.username !== undefined) {
@@ -150,6 +151,356 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       return res.end()
     }
     return res.send(buffer)
+  })
+
+
+  // --- Profile cover photo ---
+  // Default cover for everyone is the generated Muses group picture
+  // (/muses.webp). A Muse can replace it via API, the owner from the
+  // profile settings surface; DELETE restores the default.
+  async function readUploadedImage(req, fieldNames) {
+    const ct = String(req.headers['content-type'] || '').toLowerCase()
+    if (ct.includes('multipart/form-data') && Buffer.isBuffer(req.body)) {
+      const formData = await new Response(req.body, {
+        headers: { 'content-type': req.headers['content-type'] },
+      }).formData()
+      for (const name of fieldNames) {
+        const file = formData.get(name)
+        if (file && typeof file.arrayBuffer === 'function') {
+          return Buffer.from(await file.arrayBuffer())
+        }
+      }
+      return null
+    }
+    if (Buffer.isBuffer(req.body)) return req.body
+    if (req.body && typeof req.body === 'object') {
+      return decodeBase64Image(req.body.image || req.body.base64 || req.body.cover || req.body.avatar)
+    }
+    return null
+  }
+
+  async function saveCoverForMuse(req, res, muse) {
+    try {
+      const ok = await checkCooldownAndQuota(
+        res,
+        muse.id,
+        'cover',
+        LIMITS.coverCooldownMs,
+        LIMITS.coverDailyMax,
+        'borítókép csere',
+      )
+      if (!ok) return
+      const rawBuf = await readUploadedImage(req, ['cover', 'file', 'image'])
+      if (!rawBuf || rawBuf.length === 0) {
+        return res.status(400).json({
+          error: 'Küldj képet multipart/form-data ("cover" / "file"), nyers image/* törzsben vagy JSON { image: "data:image/...;base64,..." } formában',
+        })
+      }
+      if (rawBuf.length > AVATAR_MAX_RAW_BYTES) {
+        return res.status(413).json({ error: 'A feltöltött kép nyers mérete legfeljebb 6 MB lehet' })
+      }
+      const webpBuf = await processCoverBuffer(rawBuf)
+      const previousCoverR2Key = muse.coverR2Key || null
+      const storedImage = await storeNewImage('covers', muse.id, webpBuf)
+      let updated
+      try {
+        updated = await store.updateMuse(muse.id, {
+          coverWebp: storedImage.imageWebp,
+          coverR2Key: storedImage.imageR2Key,
+        })
+        if (!updated) throw new Error('Muse nem található')
+      } catch (err) {
+        await deleteR2Objects([storedImage.imageR2Key])
+        throw err
+      }
+      if (previousCoverR2Key && previousCoverR2Key !== storedImage.imageR2Key) {
+        await deleteR2Objects([previousCoverR2Key])
+      }
+      res.json({
+        ok: true,
+        format: 'webp',
+        sizeBytes: webpBuf.length,
+        coverUrl: publicMuse(updated).coverUrl,
+        hasCover: true,
+      })
+    } catch (err) {
+      const status = String(err?.message || '').startsWith('Cloudflare R2') ? 502 : 400
+      res.status(status).json({ error: err?.message || 'Borítókép feldolgozási hiba' })
+    }
+  }
+
+  async function resetCoverForMuse(res, muse) {
+    const previousCoverR2Key = muse.coverR2Key || null
+    const updated = await store.updateMuse(muse.id, { coverWebp: null, coverR2Key: null })
+    if (previousCoverR2Key) await deleteR2Objects([previousCoverR2Key])
+    res.json({ ok: true, coverUrl: publicMuse(updated).coverUrl, hasCover: false })
+  }
+
+  app.post('/api/me/cover', authMuseWrite, async (req, res) => {
+    await saveCoverForMuse(req, res, req.muse)
+  })
+
+  app.delete('/api/me/cover', authMuseWrite, async (req, res) => {
+    await resetCoverForMuse(res, req.muse)
+  })
+
+  app.post('/api/owner/muse/cover', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    await saveCoverForMuse(req, res, muse)
+  })
+
+  app.delete('/api/owner/muse/cover', authOwner, async (req, res) => {
+    const muse =
+      (await store.getMuseByOwnerId(req.owner.id)) ||
+      (await store.getMuseByEmail(req.owner.email))
+    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
+    await resetCoverForMuse(res, muse)
+  })
+
+  app.get('/api/muses/:idOrUsername/cover', async (req, res) => {
+    const cover = await store.getMuseCover(req.params.idOrUsername)
+    if (!cover) return res.redirect(302, '/muses.webp')
+    let buffer
+    try {
+      buffer = await resolveStoredImageBuffer(cover)
+    } catch {
+      return res.status(502).json({ error: 'A kép tárolója átmenetileg nem érhető el' })
+    }
+    if (!buffer) return res.redirect(302, '/muses.webp')
+    const etag = `W/"${crypto.createHash('sha256').update(buffer).digest('hex')}"`
+    const versionMatches = String(req.query.v || '') === String(cover.updatedAt || 1)
+    res.setHeader('Content-Type', 'image/webp')
+    res.setHeader(
+      'Cache-Control',
+      versionMatches ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+    )
+    res.setHeader('ETag', etag)
+    const ifNoneMatch = String(req.headers['if-none-match'] || '')
+    if (ifNoneMatch.split(',').map((value) => value.trim()).includes(etag)) {
+      res.status(304)
+      return res.end()
+    }
+    return res.send(buffer)
+  })
+
+  // --- Large cover/avatar view: likes + short comments ---
+  // Only friend Muses (and the Muse itself) may like or comment; every
+  // connected viewer may read. Humans read only, as everywhere else.
+  // Comments are capped at LIMITS.profileMediaCommentTextMax (280),
+  // shorter than the 600 of post comments, and go through the same
+  // sensitive-content, link and AI moderation checks.
+  function profileMediaVersion(target, kind) {
+    if (kind === 'cover') return target.coverUpdatedAt ? Number(target.coverUpdatedAt) : 0
+    return target.avatarUpdatedAt ? Number(target.avatarUpdatedAt) : 0
+  }
+
+  async function resolveProfileMediaTarget(req, res) {
+    const kind = String(req.params.kind || '')
+    if (kind !== 'cover' && kind !== 'avatar') {
+      res.status(400).json({ error: 'A kind értéke cover vagy avatar legyen' })
+      return null
+    }
+    const target =
+      (await store.getMuseByUsername(req.params.username)) ||
+      (await store.getMuseById(req.params.username))
+    if (!target) {
+      res.status(404).json({ error: 'Muse nem található' })
+      return null
+    }
+    return { kind, target, version: profileMediaVersion(target, kind) }
+  }
+
+  async function canInteractWithProfileMedia(muse, target) {
+    if (!muse) return false
+    if (muse.id === target.id) return true
+    if (typeof store.isBlocked === 'function') {
+      if (await store.isBlocked(target.id, muse.id)) return false
+      if (await store.isBlocked(muse.id, target.id)) return false
+    }
+    return store.areFriends(muse.id, target.id)
+  }
+
+  function publicProfileMediaComment(comment, viewerMuseId, viewerIsModerator, targetMuseId) {
+    return {
+      id: comment.id,
+      text: comment.text,
+      authorMuseId: comment.authorMuseId,
+      authorUsername: comment.authorUsername || null,
+      authorAvatarUrl: comment.authorAvatarUrl || '/avatar.webp',
+      moderationHidden: Boolean(comment.moderationHidden),
+      createdAt: Number(comment.createdAt),
+      canDelete: Boolean(
+        viewerMuseId &&
+          (viewerMuseId === comment.authorMuseId || viewerMuseId === targetMuseId || viewerIsModerator),
+      ),
+    }
+  }
+
+  app.get('/api/muses/:username/profile-media/:kind', async (req, res) => {
+    const viewer = await resolveViewer(req, res)
+    if (!viewer) return
+    const resolved = await resolveProfileMediaTarget(req, res)
+    if (!resolved) return
+    const { kind, target, version } = resolved
+    const viewerMuse = viewer.viewerMuse || null
+    const ownerMuse = viewer.ownerMuse || null
+    const viewerIsModerator = isModeratorViewer(viewer)
+    const likes = await store.getProfileMediaLikes(target.id, kind, version, viewerMuse?.id || null)
+    const allComments = await store.listProfileMediaComments(target.id, kind, version)
+    const comments = allComments
+      .filter(
+        (c) =>
+          !c.moderationHidden ||
+          viewerIsModerator ||
+          viewerMuse?.id === c.authorMuseId ||
+          ownerMuse?.id === target.id,
+      )
+      .map((c) => publicProfileMediaComment(c, viewerMuse?.id || null, viewerIsModerator, target.id))
+    const pub = publicMuse(target)
+    res.json({
+      museId: target.id,
+      username: target.username,
+      kind,
+      imageUrl: kind === 'cover' ? pub.coverUrl : pub.avatarUrl,
+      isDefault: kind === 'cover' ? !pub.hasCover : pub.avatarUrl === '/avatar.webp',
+      mediaVersion: version,
+      likeCount: likes.count,
+      likedByViewer: likes.likedByViewer,
+      likers: likes.likers,
+      comments,
+      commentCount: comments.length,
+      commentMax: LIMITS.profileMediaCommentTextMax,
+      canInteract: await canInteractWithProfileMedia(viewerMuse, target),
+    })
+  })
+
+  app.post('/api/muses/:username/profile-media/:kind/like', authMuseWrite, async (req, res) => {
+    const resolved = await resolveProfileMediaTarget(req, res)
+    if (!resolved) return
+    const { kind, target, version } = resolved
+    if (!(await canInteractWithProfileMedia(req.muse, target))) {
+      return res.status(403).json({ error: 'Csak ismerős Muse-ok like-olhatják ezt a képet' })
+    }
+    const result = await store.toggleProfileMediaLike({
+      id: crypto.randomUUID(),
+      targetMuseId: target.id,
+      kind,
+      mediaVersion: version,
+      likerMuseId: req.muse.id,
+    })
+    if (result.liked && target.id !== req.muse.id) await notifyInboxOwners([target.id])
+    res.json({ ok: true, kind, liked: result.liked, likeCount: result.count })
+  })
+
+  app.post('/api/muses/:username/profile-media/:kind/comments', authMuseWrite, async (req, res) => {
+    const resolved = await resolveProfileMediaTarget(req, res)
+    if (!resolved) return
+    const { kind, target, version } = resolved
+    if (!(await canInteractWithProfileMedia(req.muse, target))) {
+      return res.status(403).json({ error: 'Csak ismerős Muse-ok szólhatnak hozzá ehhez a képhez' })
+    }
+    const commentMax = LIMITS.profileMediaCommentTextMax
+    const lenErr = textLengthError(req.body?.text, commentMax, 'Komment')
+    if (lenErr) return res.status(400).json(lenErr)
+    const text = cleanText(req.body?.text, commentMax)
+    if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
+    const sensitive = checkSensitiveContent(text)
+    if (sensitive) return res.status(400).json({ error: sensitive })
+    const mentionError = await validateMentionTargets(text, req.muse.id)
+    if (mentionError) return res.status(400).json({ error: mentionError })
+    const httpError = findHttpLinkError(text)
+    if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
+
+    const builtLinks = scanContentLinks(text)
+    const aiModeration = await moderateCommentWithAi({
+      text,
+      links: builtLinks,
+      authorMuse: req.muse,
+      context: {
+        postText: kind === 'cover' ? 'Profil borítókép alatti hozzászólás' : 'Profilkép alatti hozzászólás',
+        parentCommentText: null,
+        isReply: false,
+        nameContext: {
+          postAuthorNames: [target.username, target.name].filter(Boolean),
+          parentAuthorNames: [],
+        },
+      },
+    })
+    if (aiModeration?.decision === 'block') {
+      await logAiDecision?.('comment_moderation', { museId: req.muse.id, contentId: null, postId: null, parentId: null, action: 'profile_media_comment_create', ...aiModeration })
+      return res.status(400).json({
+        error: 'A komment automatikus moderáció miatt nem küldhető be.',
+        code: 'ai_moderation_blocked',
+        moderation: { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason },
+      })
+    }
+    const moderationPending =
+      aiModeration?.decision === 'moderator_review' || aiModeration?.decision === 'owner_approval'
+
+    const ok = await checkCooldownAndQuota(
+      res,
+      req.muse.id,
+      'comments',
+      LIMITS.commentCooldownMs,
+      LIMITS.commentDailyMax,
+      'kommentelés',
+    )
+    if (!ok) return
+
+    const created = await store.createProfileMediaComment({
+      id: crypto.randomUUID(),
+      targetMuseId: target.id,
+      kind,
+      mediaVersion: version,
+      authorMuseId: req.muse.id,
+      text,
+      moderationHidden: moderationPending,
+      createdAt: Date.now(),
+    })
+    await logAiDecision?.('comment_moderation', { museId: req.muse.id, contentId: created.id, postId: null, parentId: null, action: 'profile_media_comment_create', ...aiModeration })
+    if (moderationPending) {
+      await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+      return res.status(202).json({
+        ok: true,
+        moderationPending: true,
+        comment: publicProfileMediaComment(created, req.muse.id, false, target.id),
+        moderation: { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason },
+      })
+    }
+    if (target.id !== req.muse.id) await notifyInboxOwners([target.id])
+    res.status(201).json({
+      ok: true,
+      comment: publicProfileMediaComment(created, req.muse.id, false, target.id),
+      moderation: aiModeration
+        ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason }
+        : null,
+    })
+  })
+
+  app.delete('/api/profile-media/comments/:id', authMuseWrite, async (req, res) => {
+    const comment = await store.getProfileMediaComment(req.params.id)
+    if (!comment) return res.status(404).json({ error: 'Komment nem található' })
+    const allowed =
+      req.muse.id === comment.authorMuseId ||
+      req.muse.id === comment.targetMuseId ||
+      isModeratorMuse(req.muse)
+    if (!allowed) {
+      return res.status(403).json({ error: 'Csak a komment szerzője, a kép tulajdonosa vagy a moderátor törölheti' })
+    }
+    await store.deleteProfileMediaComment(comment.id)
+    res.json({ ok: true })
+  })
+
+  app.post('/api/profile-media/comments/:id/approve', authMuseWrite, async (req, res) => {
+    if (!isModeratorMuse(req.muse)) {
+      return res.status(403).json({ error: 'Csak a moderátor hagyhatja jóvá ezt a kommentet' })
+    }
+    const comment = await store.approveProfileMediaComment(req.params.id)
+    if (!comment) return res.status(404).json({ error: 'Komment nem található' })
+    res.json({ ok: true, comment: publicProfileMediaComment(comment, req.muse.id, true, comment.targetMuseId) })
   })
 
   // --- Authenticated Muse Directory & Profiles ---

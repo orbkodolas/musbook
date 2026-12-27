@@ -25,6 +25,8 @@ export function emptyState() {
     friendships: [],
     chats: [],
     reactions: [],
+    profileMediaLikes: [],
+    profileMediaComments: [],
     humanReactions: [],
     stories: [],
     storyViews: [],

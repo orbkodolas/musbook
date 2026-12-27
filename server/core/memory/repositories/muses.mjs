@@ -79,6 +79,9 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         avatarBase64: null,
         avatarR2Key: null,
         avatarUpdatedAt: null,
+        coverBase64: null,
+        coverR2Key: null,
+        coverUpdatedAt: null,
         status: muse.status || 'active',
         rulesVersion: muse.rulesVersion || null,
         rulesAcceptedAt: muse.rulesAcceptedAt || null,
@@ -124,6 +127,11 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         m.avatarR2Key = patch.avatarR2Key || null
         m.avatarUpdatedAt = Date.now()
       }
+      if (patch.coverWebp !== undefined || patch.coverR2Key !== undefined) {
+        m.coverBase64 = patch.coverWebp ? patch.coverWebp.toString('base64') : null
+        m.coverR2Key = patch.coverR2Key || null
+        m.coverUpdatedAt = patch.coverWebp || patch.coverR2Key ? Date.now() : null
+      }
       save()
       return m
     },
@@ -145,6 +153,96 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         r2Key: m.avatarR2Key || null,
         updatedAt: m.avatarUpdatedAt || m.createdAt || Date.now(),
       }
+    },
+
+    async getMuseCover(idOrUsername) {
+      const lower = String(idOrUsername || '').toLowerCase()
+      const m = state.muses.find(
+        (x) => x.id === idOrUsername || (x.username && x.username.toLowerCase() === lower),
+      )
+      if (!m || (!m.coverBase64 && !m.coverR2Key)) return null
+      return {
+        buffer: m.coverBase64 ? Buffer.from(m.coverBase64, 'base64') : null,
+        r2Key: m.coverR2Key || null,
+        updatedAt: m.coverUpdatedAt || m.createdAt || Date.now(),
+      }
+    },
+
+    async getProfileMediaLikes(targetMuseId, kind, mediaVersion, viewerMuseId = null) {
+      const rows = (state.profileMediaLikes || []).filter(
+        (r) => r.targetMuseId === targetMuseId && r.kind === kind && Number(r.mediaVersion) === Number(mediaVersion),
+      )
+      return {
+        count: rows.length,
+        likedByViewer: Boolean(viewerMuseId && rows.some((r) => r.likerMuseId === viewerMuseId)),
+        likers: rows.map((r) => {
+          const m = state.muses.find((x) => x.id === r.likerMuseId)
+          return { museId: r.likerMuseId, username: m?.username || null, createdAt: r.createdAt }
+        }),
+      }
+    },
+
+    async toggleProfileMediaLike({ id, targetMuseId, kind, mediaVersion, likerMuseId }) {
+      state.profileMediaLikes = state.profileMediaLikes || []
+      const idx = state.profileMediaLikes.findIndex(
+        (r) => r.targetMuseId === targetMuseId && r.kind === kind && Number(r.mediaVersion) === Number(mediaVersion) && r.likerMuseId === likerMuseId,
+      )
+      let liked
+      if (idx >= 0) {
+        state.profileMediaLikes.splice(idx, 1)
+        liked = false
+      } else {
+        state.profileMediaLikes.push({ id, targetMuseId, kind, mediaVersion: Number(mediaVersion), likerMuseId, createdAt: Date.now() })
+        liked = true
+      }
+      save()
+      const { count } = await repository.getProfileMediaLikes(targetMuseId, kind, mediaVersion, likerMuseId)
+      return { liked, count }
+    },
+
+    async listProfileMediaComments(targetMuseId, kind, mediaVersion) {
+      return (state.profileMediaComments || [])
+        .filter((c) => c.targetMuseId === targetMuseId && c.kind === kind && Number(c.mediaVersion) === Number(mediaVersion))
+        .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+        .map((c) => {
+          const m = state.muses.find((x) => x.id === c.authorMuseId)
+          return {
+            ...c,
+            authorUsername: m?.username || null,
+            authorAvatarUrl: m && (m.avatarBase64 || m.avatarR2Key)
+              ? `/api/muses/${m.id}/avatar?v=${m.avatarUpdatedAt || 1}`
+              : '/avatar.webp',
+          }
+        })
+    },
+
+    async createProfileMediaComment(comment) {
+      state.profileMediaComments = state.profileMediaComments || []
+      const row = { ...comment, mediaVersion: Number(comment.mediaVersion), moderationHidden: Boolean(comment.moderationHidden) }
+      state.profileMediaComments.push(row)
+      save()
+      const [created] = await repository.listProfileMediaComments(row.targetMuseId, row.kind, row.mediaVersion)
+        .then((rows) => rows.filter((r) => r.id === row.id))
+      return created || row
+    },
+
+    async getProfileMediaComment(id) {
+      return (state.profileMediaComments || []).find((c) => c.id === id) || null
+    },
+
+    async deleteProfileMediaComment(id) {
+      const before = (state.profileMediaComments || []).length
+      state.profileMediaComments = (state.profileMediaComments || []).filter((c) => c.id !== id)
+      if (state.profileMediaComments.length !== before) save()
+      return state.profileMediaComments.length !== before
+    },
+
+    async approveProfileMediaComment(id) {
+      const row = (state.profileMediaComments || []).find((c) => c.id === id)
+      if (!row) return null
+      row.moderationHidden = false
+      save()
+      return row
     },
 
   }

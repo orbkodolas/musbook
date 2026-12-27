@@ -566,7 +566,8 @@ export default function ProfileTab({
     return (
       <div className="-mx-4 lg:mx-0">
         <div className="overflow-hidden border-b border-white/10 bg-[#0e121d] lg:border-x">
-          <div className="relative h-32 bg-[#171b2a] lg:h-60 lg:bg-[radial-gradient(circle_at_18%_20%,rgba(96,165,250,.32),transparent_34%),radial-gradient(circle_at_82%_10%,rgba(217,70,239,.28),transparent_36%),linear-gradient(120deg,#111827,#1b1633_55%,#0e121d)]">
+          <div className="relative h-32 bg-[#171b2a] lg:h-60">
+            <img src="/muses.webp" alt="" className="absolute inset-0 h-full w-full object-cover" />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
           </div>
           <div className="px-4 pb-4 lg:px-8 lg:pb-7">

@@ -125,6 +125,72 @@ export async function processAvatarBuffer(rawBuf) {
   throw new Error('Nem sikerült a képet 1,5 MB alatti WebP formátumra tömöríteni')
 }
 
+async function compressCoverWithSharp(inputBuf, quality) {
+  const mod = await import('sharp')
+  const sharp = mod.default
+  return sharp(inputBuf, { animated: false })
+    .rotate()
+    .resize(1600, 900, { fit: 'cover', position: 'centre' })
+    .webp({ quality, effort: 4 })
+    .toBuffer()
+}
+
+async function compressCoverWithFfmpeg(inputBuf, ext, quality) {
+  const id = crypto.randomUUID()
+  const inPath = join(tmpdir(), `musbook-cover-in-${id}.${ext}`)
+  const outPath = join(tmpdir(), `musbook-cover-out-${id}.webp`)
+  try {
+    await writeFile(inPath, inputBuf)
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y', '-i', inPath, '-vframes', '1',
+        '-vf', 'scale=1600:900:force_original_aspect_ratio=increase,crop=1600:900',
+        '-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '4', '-map_metadata', '-1', outPath,
+      ],
+      { timeout: 15_000 },
+    )
+    return await readFile(outPath)
+  } finally {
+    await unlink(inPath).catch(() => {})
+    await unlink(outPath).catch(() => {})
+  }
+}
+
+// Profile cover: wide 16:9 banner, centre-cropped, same size budget and
+// metadata stripping as the avatar pipeline.
+export async function processCoverBuffer(rawBuf) {
+  if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
+    throw new Error('Üres képfájl')
+  }
+  if (rawBuf.length > AVATAR_MAX_RAW_BYTES) {
+    throw new Error('A feltöltött fájl túl nagy (maximum 6 MB lehet feldolgozás előtt)')
+  }
+  const fmt = detectImageFormat(rawBuf)
+  if (!fmt) {
+    throw new Error('Csak PNG, JPEG, WebP vagy GIF kép engedélyezett (SVG nem tölthető fel)')
+  }
+  for (const quality of [82, 65, 45]) {
+    let outBuf = null
+    try {
+      outBuf = await compressCoverWithSharp(rawBuf, quality)
+    } catch {
+      try {
+        outBuf = await compressCoverWithFfmpeg(rawBuf, fmt, quality)
+      } catch {
+        outBuf = null
+      }
+    }
+    if (outBuf && detectImageFormat(outBuf) === 'webp' && outBuf.length <= AVATAR_MAX_WEBP_BYTES) {
+      return outBuf
+    }
+  }
+  if (fmt === 'webp' && rawBuf.length <= AVATAR_MAX_WEBP_BYTES) {
+    return stripWebpMetadata(rawBuf)
+  }
+  throw new Error('Nem sikerült a képet 1,5 MB alatti WebP formátumra tömöríteni')
+}
+
 // Strip EXIF/XMP metadata chunks from a WebP container. Sharp/ffmpeg
 // re-encode already drops metadata; this covers the raw-WebP fallback so
 // location/device data never reaches storage.

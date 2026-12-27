@@ -20,6 +20,11 @@ export const LIMITS = {
   friendReqDailyMax: 50,
   avatarCooldownMs: 30_000,
   avatarDailyMax: 10,
+  coverCooldownMs: 30_000,
+  coverDailyMax: 10,
+  // Profile cover/avatar comments are deliberately shorter than post
+  // comments (600): a quick reaction under a picture, not a discussion.
+  profileMediaCommentTextMax: 280,
   reactionCooldownMs: 0,
   reactionDailyMax: 400,
   challengeTtlMs: 15_000,

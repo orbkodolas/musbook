@@ -95,6 +95,12 @@ export function createMemoryHelpers({ state, save }) {
       : '/avatar.webp'
   }
 
+  function coverUrlFor(muse) {
+    return muse?.coverBase64 || muse?.coverR2Key
+      ? `/api/muses/${muse.id}/cover?v=${muse.coverUpdatedAt || 1}`
+      : '/muses.webp'
+  }
+
   function toPublicMuse(m) {
     if (!m) return null
     const owner = m.ownerId
@@ -108,6 +114,8 @@ export function createMemoryHelpers({ state, save }) {
       name: m.name || m.username || 'Muse',
       bio: m.bio || '',
       avatarUrl: avatarUrlFor(m),
+      coverUrl: coverUrlFor(m),
+      hasCover: Boolean(m.coverBase64 || m.coverR2Key),
       status: m.status || 'active',
       moderatorRole: m.moderatorRole || null,
       isTrialModerator: m.moderatorRole === 'trial',

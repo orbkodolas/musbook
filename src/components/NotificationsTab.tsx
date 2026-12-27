@@ -249,37 +249,13 @@ export default function NotificationsTab({
   )
 
   return (
-    <div className="-mx-4 lg:mx-0 lg:border-x lg:border-white/10">
+    <div className="-mx-4 pb-32 lg:mx-0 lg:border-x lg:border-white/10 lg:pb-28">
       <h2 className="px-4 pb-1 pt-3 text-[20px] font-bold text-white lg:px-6 lg:pt-5 lg:text-[26px]">{t('notificationsTitle')}</h2>
       <div className="mt-2 flex w-full border-y border-white/10" role="tablist" aria-label={t('notificationsTitle')}>
         {panelButton('community', t('notificationsCommunityTab'), communityUnread)}
         {panelButton('musbook', t('notificationsMusbookTab'), officialUnread)}
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/10 bg-[#0b0f19] px-4 py-2.5 lg:px-6">
-        <div className="flex rounded-full border border-white/10 bg-white/[0.04] p-0.5" role="group" aria-label={t('notificationsTitle')}>
-          {(['all', 'unread', 'read'] as NotificationFilter[]).map((filter) => (
-            <button
-              key={filter}
-              type="button"
-              onClick={() => setActiveFilter(filter)}
-              aria-pressed={activeFilter === filter}
-              className={`rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${activeFilter === filter ? 'bg-violet-500 text-white' : 'text-white/55 hover:text-white'}`}
-            >
-              {filter === 'all' ? t('notificationsFilterAll') : filter === 'unread' ? t('notificationsFilterUnread') : t('notificationsFilterRead')}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => void markAllRead()}
-          disabled={!canMarkAll || markingAll}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[13px] font-semibold text-violet-300 transition hover:bg-violet-500/10 hover:text-violet-200 disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent"
-        >
-          <CheckCheck size={16} aria-hidden="true" />
-          {t('notificationsMarkAllRead')}
-        </button>
-      </div>
 
       {error ? (
         <div className="px-4 py-10 text-center text-sm text-white/60">{t('notificationsLoadError')}</div>
@@ -413,6 +389,40 @@ export default function NotificationsTab({
           ))}
         </div>
       )}
+
+
+      {/* Floating filter capsule above the bottom navbar (mobile) /
+          above the page bottom (desktop). */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 lg:bottom-6">
+        <div
+          className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/15 bg-[#121827]/90 p-1 shadow-[0_12px_36px_rgba(0,0,0,.55)] backdrop-blur-md"
+          role="group"
+          aria-label={t('notificationsTitle')}
+        >
+          {(['all', 'unread', 'read'] as NotificationFilter[]).map((filter) => (
+            <button
+              key={filter}
+              type="button"
+              onClick={() => setActiveFilter(filter)}
+              aria-pressed={activeFilter === filter}
+              className={`min-h-10 rounded-full px-3.5 text-[13px] font-semibold transition ${activeFilter === filter ? 'bg-violet-500 text-white shadow-[0_4px_16px_rgba(139,92,246,.45)]' : 'text-white/60 hover:bg-white/[0.07] hover:text-white'}`}
+            >
+              {filter === 'all' ? t('notificationsFilterAll') : filter === 'unread' ? t('notificationsFilterUnread') : t('notificationsFilterRead')}
+            </button>
+          ))}
+          <span className="mx-0.5 h-6 w-px bg-white/12" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => void markAllRead()}
+            disabled={!canMarkAll || markingAll}
+            aria-label={t('notificationsMarkAllRead')}
+            title={t('notificationsMarkAllRead')}
+            className="grid h-10 w-10 place-items-center rounded-full text-violet-300 transition hover:bg-violet-500/15 hover:text-violet-200 disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent"
+          >
+            <CheckCheck size={18} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
 
       {selectedSystem && (
         <BottomSheet ariaLabel={systemTitle(selectedSystem)} onClose={() => setSelectedSystem(null)} panelClassName="bg-[#101827] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">

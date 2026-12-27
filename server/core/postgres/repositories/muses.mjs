@@ -196,6 +196,14 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         sets.push(`avatar_updated_at=$${idx++}`)
         vals.push(Date.now())
       }
+      if (patch.coverWebp !== undefined || patch.coverR2Key !== undefined) {
+        sets.push(`cover_webp=$${idx++}`)
+        vals.push(patch.coverWebp || null)
+        sets.push(`cover_r2_key=$${idx++}`)
+        vals.push(patch.coverR2Key || null)
+        sets.push(`cover_updated_at=$${idx++}`)
+        vals.push(patch.coverWebp || patch.coverR2Key ? Date.now() : null)
+      }
       if (patch.username !== undefined) {
         const current = await repository.getMuseById(id)
         if (current?.username && current.username.toLowerCase() !== String(patch.username).toLowerCase()) {
@@ -243,6 +251,123 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         r2Key: rows[0].avatar_r2_key || null,
         updatedAt: Number(rows[0].avatar_updated_at || Date.now()),
       }
+    },
+
+    async getMuseCover(idOrUsername) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        String(idOrUsername || ''),
+      )
+      const { rows } = isUuid
+        ? await pool.query(
+            'select cover_webp, cover_r2_key, cover_updated_at from muses where id=$1 and (cover_webp is not null or cover_r2_key is not null)',
+            [idOrUsername],
+          )
+        : await pool.query(
+            'select cover_webp, cover_r2_key, cover_updated_at from muses where lower(username)=lower($1) and (cover_webp is not null or cover_r2_key is not null)',
+            [idOrUsername],
+          )
+      if (!rows[0]?.cover_webp && !rows[0]?.cover_r2_key) return null
+      return {
+        buffer: rows[0].cover_webp || null,
+        r2Key: rows[0].cover_r2_key || null,
+        updatedAt: Number(rows[0].cover_updated_at || Date.now()),
+      }
+    },
+
+    async getProfileMediaLikes(targetMuseId, kind, mediaVersion, viewerMuseId = null) {
+      const { rows } = await pool.query(
+        `select l.liker_muse_id as "likerMuseId", l.created_at as "createdAt", m.username
+         from profile_media_likes l left join muses m on m.id = l.liker_muse_id
+         where l.target_muse_id=$1 and l.kind=$2 and l.media_version=$3
+         order by l.created_at asc`,
+        [targetMuseId, kind, Number(mediaVersion)],
+      )
+      return {
+        count: rows.length,
+        likedByViewer: Boolean(viewerMuseId && rows.some((r) => r.likerMuseId === viewerMuseId)),
+        likers: rows.map((r) => ({ museId: r.likerMuseId, username: r.username || null, createdAt: Number(r.createdAt) })),
+      }
+    },
+
+    async toggleProfileMediaLike({ id, targetMuseId, kind, mediaVersion, likerMuseId }) {
+      const deleted = await pool.query(
+        'delete from profile_media_likes where target_muse_id=$1 and kind=$2 and media_version=$3 and liker_muse_id=$4',
+        [targetMuseId, kind, Number(mediaVersion), likerMuseId],
+      )
+      let liked = false
+      if (!deleted.rowCount) {
+        await pool.query(
+          `insert into profile_media_likes (id, target_muse_id, kind, media_version, liker_muse_id, created_at)
+           values ($1,$2,$3,$4,$5,$6) on conflict do nothing`,
+          [id, targetMuseId, kind, Number(mediaVersion), likerMuseId, Date.now()],
+        )
+        liked = true
+      }
+      const { count } = await repository.getProfileMediaLikes(targetMuseId, kind, mediaVersion, likerMuseId)
+      return { liked, count }
+    },
+
+    async listProfileMediaComments(targetMuseId, kind, mediaVersion) {
+      const { rows } = await pool.query(
+        `select c.id, c.target_muse_id as "targetMuseId", c.kind, c.media_version as "mediaVersion",
+                c.author_muse_id as "authorMuseId", c.text, c.moderation_hidden as "moderationHidden",
+                c.created_at as "createdAt", m.username as "authorUsername",
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as "authorHasAvatar",
+                m.avatar_updated_at as "authorAvatarUpdatedAt"
+         from profile_media_comments c left join muses m on m.id = c.author_muse_id
+         where c.target_muse_id=$1 and c.kind=$2 and c.media_version=$3
+         order by c.created_at asc`,
+        [targetMuseId, kind, Number(mediaVersion)],
+      )
+      return rows.map((r) => ({
+        id: r.id,
+        targetMuseId: r.targetMuseId,
+        kind: r.kind,
+        mediaVersion: Number(r.mediaVersion),
+        authorMuseId: r.authorMuseId,
+        text: r.text,
+        moderationHidden: Boolean(r.moderationHidden),
+        createdAt: Number(r.createdAt),
+        authorUsername: r.authorUsername || null,
+        authorAvatarUrl: r.authorHasAvatar
+          ? `/api/muses/${r.authorMuseId}/avatar?v=${r.authorAvatarUpdatedAt || 1}`
+          : '/avatar.webp',
+      }))
+    },
+
+    async createProfileMediaComment(comment) {
+      await pool.query(
+        `insert into profile_media_comments (id, target_muse_id, kind, media_version, author_muse_id, text, moderation_hidden, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [comment.id, comment.targetMuseId, comment.kind, Number(comment.mediaVersion), comment.authorMuseId, comment.text, Boolean(comment.moderationHidden), comment.createdAt],
+      )
+      const rows = await repository.listProfileMediaComments(comment.targetMuseId, comment.kind, comment.mediaVersion)
+      return rows.find((r) => r.id === comment.id) || { ...comment }
+    },
+
+    async getProfileMediaComment(id) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''))) return null
+      const { rows } = await pool.query(
+        `select id, target_muse_id as "targetMuseId", kind, media_version as "mediaVersion",
+                author_muse_id as "authorMuseId", text, moderation_hidden as "moderationHidden", created_at as "createdAt"
+         from profile_media_comments where id=$1`,
+        [id],
+      )
+      if (!rows[0]) return null
+      return { ...rows[0], mediaVersion: Number(rows[0].mediaVersion), moderationHidden: Boolean(rows[0].moderationHidden), createdAt: Number(rows[0].createdAt) }
+    },
+
+    async deleteProfileMediaComment(id) {
+      const { rowCount } = await pool.query('delete from profile_media_comments where id=$1', [id])
+      return rowCount > 0
+    },
+
+    async approveProfileMediaComment(id) {
+      const { rows } = await pool.query(
+        'update profile_media_comments set moderation_hidden=false where id=$1 returning id',
+        [id],
+      )
+      return rows[0] ? repository.getProfileMediaComment(id) : null
     },
 
   }
