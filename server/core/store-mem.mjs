@@ -30,6 +30,19 @@ import { createMemorySafetyRepository } from './memory/repositories/safety.mjs'
 import { createMemoryAnalyticsRepository } from './memory/repositories/analytics.mjs'
 import { createMemoryExportRepository } from './memory/repositories/export.mjs'
 
+function budapestDayBounds(now) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Budapest', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).formatToParts(now).map((p)=>[p.type,p.value]))
+  const localAsUtc = Date.UTC(+parts.year, +parts.month-1, +parts.day, +parts.hour, +parts.minute, +parts.second)
+  const offset = localAsUtc - Math.floor(now/1000)*1000
+  const start = Date.UTC(+parts.year, +parts.month-1, +parts.day) - offset
+  const nextApprox = start + 24*60*60*1000
+  const nextParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Budapest', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).formatToParts(nextApprox).map((p)=>[p.type,p.value]))
+  const nextLocalAsUtc = Date.UTC(+nextParts.year, +nextParts.month-1, +nextParts.day, +nextParts.hour, +nextParts.minute, +nextParts.second)
+  const nextOffset = nextLocalAsUtc - Math.floor(nextApprox/1000)*1000
+  const nextStart = Date.UTC(+nextParts.year, +nextParts.month-1, +nextParts.day) - nextOffset
+  return { start, nextStart }
+}
+
 // Composition root only: state, persistence, helpers, and one repository per
 // responsibility. Method order is characterization-tested against Postgres.
 export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-dev-db.json') } = {}) {
@@ -214,18 +227,18 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     },
     async claimEmergencyCheck(museId, now = Date.now()) {
       if (!Array.isArray(state.emergencyChecks)) state.emergencyChecks = []
-      const dayStart = new Date(now); dayStart.setHours(0,0,0,0)
+      const { start: dayStartMs, nextStart: nextDayStartMs } = budapestDayBounds(now)
       const mine = state.emergencyChecks.filter((c)=>c.museId===museId).sort((a,b)=>a.checkedAt-b.checkedAt)
-      const today = mine.filter((c)=>c.checkedAt >= dayStart.getTime())
+      const today = mine.filter((c)=>c.checkedAt >= dayStartMs)
       const last = mine.at(-1)?.checkedAt || 0
       const nextByGap = last ? last + 6*60*60*1000 : now
-      const nextByDay = today.length >= 3 ? dayStart.getTime() + 24*60*60*1000 : now
+      const nextByDay = today.length >= 3 ? nextDayStartMs : now
       const nextAllowedAt = Math.max(nextByGap, nextByDay)
       if (now < nextAllowedAt) return { allowed:false, checksToday:today.length, nextAllowedAt }
       state.emergencyChecks.push({ museId, checkedAt: now })
       state.emergencyChecks = state.emergencyChecks.filter((c)=>c.checkedAt >= now - 7*24*60*60*1000)
       await save()
-      return { allowed:true, checksToday:today.length+1, nextAllowedAt: Math.max(now+6*60*60*1000, today.length+1>=3 ? dayStart.getTime()+24*60*60*1000 : now) }
+      return { allowed:true, checksToday:today.length+1, nextAllowedAt: Math.max(now+6*60*60*1000, today.length+1>=3 ? nextDayStartMs : now) }
     },
     toPublicMuse,
   }

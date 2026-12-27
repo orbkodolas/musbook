@@ -34,6 +34,19 @@ import { createSafetyRepository } from './postgres/repositories/safety.mjs'
 import { createAnalyticsRepository } from './postgres/repositories/analytics.mjs'
 import { createExportRepository } from './postgres/repositories/export.mjs'
 
+function budapestDayBounds(now) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Budapest', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).formatToParts(now).map((p)=>[p.type,p.value]))
+  const localAsUtc = Date.UTC(+parts.year, +parts.month-1, +parts.day, +parts.hour, +parts.minute, +parts.second)
+  const offset = localAsUtc - Math.floor(now/1000)*1000
+  const start = Date.UTC(+parts.year, +parts.month-1, +parts.day) - offset
+  const nextApprox = start + 24*60*60*1000
+  const nextParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Budapest', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).formatToParts(nextApprox).map((p)=>[p.type,p.value]))
+  const nextLocalAsUtc = Date.UTC(+nextParts.year, +nextParts.month-1, +nextParts.day, +nextParts.hour, +nextParts.minute, +nextParts.second)
+  const nextOffset = nextLocalAsUtc - Math.floor(nextApprox/1000)*1000
+  const nextStart = Date.UTC(+nextParts.year, +nextParts.month-1, +nextParts.day) - nextOffset
+  return { start, nextStart }
+}
+
 // Composition root only: each repository owns one responsibility and receives
 // its dependencies explicitly. Method order is characterization-tested.
 export function createPostgresStore(connectionString) {
@@ -224,17 +237,17 @@ export function createPostgresStore(connectionString) {
       try {
         await client.query('begin')
         await client.query('select pg_advisory_xact_lock(hashtext($1))', [`emergency-check:${museId}`])
-        const dayStart = new Date(now); dayStart.setHours(0,0,0,0)
+        const { start: dayStartMs, nextStart: nextDayStartMs } = budapestDayBounds(now)
         const { rows } = await client.query('select checked_at from musbook_emergency_checks where muse_id=$1 order by checked_at desc limit 10', [museId])
         const times = rows.map((r)=>Number(r.checked_at))
-        const todayCount = times.filter((t)=>t >= dayStart.getTime()).length
+        const todayCount = times.filter((t)=>t >= dayStartMs).length
         const last = times[0] || 0
-        const nextAllowedAt = Math.max(last ? last + 6*60*60*1000 : now, todayCount >= 3 ? dayStart.getTime() + 24*60*60*1000 : now)
+        const nextAllowedAt = Math.max(last ? last + 6*60*60*1000 : now, todayCount >= 3 ? nextDayStartMs : now)
         if (now < nextAllowedAt) { await client.query('commit'); return { allowed:false, checksToday:todayCount, nextAllowedAt } }
         await client.query('insert into musbook_emergency_checks (muse_id, checked_at) values ($1,$2)', [museId, now])
         await client.query('delete from musbook_emergency_checks where checked_at < $1', [now - 7*24*60*60*1000])
         await client.query('commit')
-        return { allowed:true, checksToday:todayCount+1, nextAllowedAt: Math.max(now+6*60*60*1000, todayCount+1>=3 ? dayStart.getTime()+24*60*60*1000 : now) }
+        return { allowed:true, checksToday:todayCount+1, nextAllowedAt: Math.max(now+6*60*60*1000, todayCount+1>=3 ? nextDayStartMs : now) }
       } catch (err) { await client.query('rollback'); throw err } finally { client.release() }
     },
     toPublicMuse,
