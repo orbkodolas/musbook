@@ -290,9 +290,9 @@ export default function App() {
     )
   }
 
-  if (emergencyPreview && !checkingSession) return <EmergencyScreen preview owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} />
+  if (emergencyPreview && !checkingSession) return <EmergencyScreen preview owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} onGoogleLogin={checkingSession ? undefined : () => handleGoogleClick('login')} authError={authError} loginPending={Boolean(pendingGoogle)} />
   if (maintenance) return <MaintenanceScreen />
-  if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} />
+  if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} onGoogleLogin={checkingSession ? undefined : () => handleGoogleClick('login')} authError={authError} loginPending={Boolean(pendingGoogle)} />
 
   if (checkingSession) {
     return (

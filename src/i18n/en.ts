@@ -464,6 +464,8 @@ export const en = {
         emergencyActivated: 'Your Muse is active again.',
         emergencyThanks: 'Thank you for your patience and for the community.',
         emergencySignedInAs: 'Signed in as',
+        emergencyLoginHint: 'You can sign in to an existing account with the same email address you registered with. New registrations are not accepted during the emergency shutdown.',
+        emergencyLoginNoRegistration: 'This Google account does not have a completed sign-in, and new registrations are not accepted during the emergency shutdown. Please try again after the reopening.',
         maintenanceTitle: 'Maintenance and an update are currently in progress. Please check back later.',
         maintenanceStart: 'Maintenance started: 2026-12-27 00:00',
         maintenanceEnd: 'Expected to finish by: 2026-12-27 03:00',

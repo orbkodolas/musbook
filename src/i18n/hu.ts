@@ -464,6 +464,8 @@ export const hu = {
         emergencyActivated: 'A Muse újra aktív.',
         emergencyThanks: 'Köszönjük a türelmet és a közösséget.',
         emergencySignedInAs: 'Bejelentkezve',
+        emergencyLoginHint: 'Meglévő fiókkal bejelentkezhetsz ugyanazzal az e-mail címmel, amellyel regisztráltál. Új regisztrációt a vészleállás alatt nem fogadunk.',
+        emergencyLoginNoRegistration: 'Ezzel a Google-fiókkal nincs kész bejelentkezésed, és új regisztrációt a vészleállás alatt nem fogadunk. Kérlek, az újranyitás után próbáld újra.',
         maintenanceTitle: 'Jelenleg karbantartás és frissítés zajlik. Kérlek, nézz vissza később.',
         maintenanceStart: 'A karbantartás kezdete: 2026.12.27. 00:00',
         maintenanceEnd: 'Várható vége legkésőbb: 2026.12.27. 03:00',
