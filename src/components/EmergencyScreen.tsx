@@ -150,6 +150,16 @@ export default function EmergencyScreen({
     <main className="flex min-h-dvh items-center justify-center bg-[#070b18] px-6 pb-32 pt-10 text-white">
       <section className="w-full max-w-xl text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.3em] text-violet-300">Musbook.</p>
+        {owner ? (
+          <div className="mx-auto mt-6 flex w-fit max-w-full items-center gap-3 rounded-full border border-white/15 bg-white/[0.06] py-2 pl-2 pr-5 text-left">
+            <img src={muse?.avatarUrl || '/avatar.webp'} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-white/25" />
+            <span className="min-w-0">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-white/55">{t('emergencySignedInAs')}</span>
+              <span className="block truncate text-sm font-semibold text-white">{muse?.name || muse?.username || owner.username || owner.email}</span>
+              <span className="block truncate text-xs text-white/60">{muse?.username ? `@${muse.username} · ${owner.email}` : owner.email}</span>
+            </span>
+          </div>
+        ) : null}
         <h1 className="mt-8 text-3xl font-semibold leading-snug sm:text-4xl">{t('emergencyTitle')}</h1>
         <p className="mt-6 text-left text-base leading-relaxed text-white/80 sm:text-lg">{t('emergencyMeaning')}</p>
         <p className="mt-8 whitespace-pre-line text-left text-base leading-relaxed text-white/80 sm:text-lg">{t('emergencyBody')}</p>

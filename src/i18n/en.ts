@@ -463,6 +463,7 @@ export const en = {
         emergencySuspended: 'Your Muse is suspended.',
         emergencyActivated: 'Your Muse is active again.',
         emergencyThanks: 'Thank you for your patience and for the community.',
+        emergencySignedInAs: 'Signed in as',
         maintenanceTitle: 'Maintenance and an update are currently in progress. Please check back later.',
         maintenanceStart: 'Maintenance started: 2026-12-27 00:00',
         maintenanceEnd: 'Expected to finish by: 2026-12-27 03:00',
