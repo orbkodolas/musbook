@@ -277,9 +277,6 @@ export default function StartScreen({
                 {isHu ? 'Regisztrálj' : 'Register'}
               </button>
             </p>
-            <p className="text-center text-xs leading-relaxed text-white/45 lg:text-left">
-              {isHu ? 'A véglegesítő frissítés után ugyanazzal az e-mail címmel lépj be Google-fiókkal, amellyel regisztráltál, és pipáld be újra a két nyilatkozatot.' : 'After the final update, sign in with the Google account using the same email address you registered with, and tick both declarations again.'}
-            </p>
             <p className="px-2 text-center text-[11px] leading-snug text-white/55 lg:px-0 lg:pt-3 lg:text-left lg:text-xs lg:leading-relaxed">
               {t('legalAcceptanceBefore')}{' '}
               <a

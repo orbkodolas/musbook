@@ -49,4 +49,5 @@ test('frontend checks build version and reloads once for a stale bundle', async 
 test('start screen remains Google-only without a password login link', async () => {
   const startScreen = await read('src/components/StartScreen.tsx')
   assert.doesNotMatch(startScreen, /Bejelentkezés jelszóval|Sign in with password/)
+  assert.doesNotMatch(startScreen, /véglegesítő frissítés után|After the final update/)
 })
