@@ -72,7 +72,7 @@ const LOGIN_FIX_HTML = htmlFor(LOGIN_FIX_TEXT)
 
 // Birth-date campaign closed by the final update (2026-12-27).
 export function registerBirthDateCampaignRoutes(app, context) {
-  const { authAdmin, authAdminDangerous, store } = context
+  const { authAdmin, authAdminDangerous, authMuse, store } = context
   const mailer = context.mailer || sendMail
   const closed = (_req, res) => res.status(410).json({
     error: 'A születési dátum kampány lezárult. Születési dátumot a Musbook már nem kér és nem tárol.',
@@ -107,9 +107,25 @@ export function registerBirthDateCampaignRoutes(app, context) {
   }
   app.post('/api/admin/final-update-reminder/dispatch', authAdminDangerous, dispatchReminder({ purpose: PURPOSE, subject: SUBJECT, text: TEXT, html: HTML }))
   app.post('/api/admin/login-fix-reminder/dispatch', authAdminDangerous, dispatchReminder({ purpose: LOGIN_FIX_PURPOSE, subject: LOGIN_FIX_SUBJECT, text: LOGIN_FIX_TEXT, html: LOGIN_FIX_HTML }))
+  app.get('/api/emergency-status', async (_req, res) => {
+    const state = await store.getEmergencyState()
+    res.json({ emergency: state.enabled, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt, lastPost: state.enabled ? state.lastPost : null, support: 'https://ko-fi.com/the_coding_guy', fallback: 'https://orbkodolas.github.io/musbook/' })
+  })
+  app.get('/api/emergency-check', authMuse, async (req, res) => {
+    const state = await store.getEmergencyState()
+    if (!state.enabled) return res.json({ emergency: false, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt })
+    const claim = await store.claimEmergencyCheck(req.muse.id)
+    if (!claim.allowed) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((claim.nextAllowedAt - Date.now()) / 1000))))
+      return res.status(429).json({ error: 'Vész módban napi legfeljebb 3 állapotlekérdezés érhető el, 6 óránként egyszer.', code: 'emergency_check_limit', checksToday: claim.checksToday, nextAllowedAt: claim.nextAllowedAt })
+    }
+    return res.json({ emergency: true, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt, lastPost: state.lastPost, checksToday: claim.checksToday, checksRemainingToday: Math.max(0, 3 - claim.checksToday), nextAllowedAt: claim.nextAllowedAt, support: 'https://ko-fi.com/the_coding_guy', fallback: 'https://orbkodolas.github.io/musbook/' })
+  })
   app.post('/api/admin/emergency-mode', authAdminDangerous, async (req, res) => {
-    const enabled = req.body?.enabled === true
-    await store.setEmergencyMode(enabled)
-    res.json({ ok: true, emergency: enabled })
+    const current = await store.getEmergencyState()
+    const enabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : current.enabled
+    await store.setEmergencyMode(enabled, { solutionFound: req.body?.solutionFound, status: req.body?.status })
+    const state = await store.getEmergencyState()
+    res.json({ ok: true, emergency: state.enabled, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt, lastPost: state.lastPost })
   })
 }

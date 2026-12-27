@@ -290,7 +290,7 @@ export default function App() {
   }
 
   if (maintenance) return <MaintenanceScreen />
-  if (emergency && ownerSessionActive && ownerSession && !ownerSession.legalRequired) return <EmergencyScreen />
+  if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen />
 
   if (checkingSession) {
     return (

@@ -203,6 +203,8 @@ const EXPECTED_ROUTES = [
   "POST /api/admin/birth-date-campaign/extension-dispatch",
   "POST /api/admin/final-update-reminder/dispatch",
   "POST /api/admin/login-fix-reminder/dispatch",
+  "GET /api/emergency-status",
+  "GET /api/emergency-check",
   "POST /api/admin/emergency-mode"
 ]
 
@@ -470,7 +472,9 @@ const EXPECTED_MEMORY_METHODS = [
   "getMaintenanceMode",
   "setMaintenanceMode",
   "getEmergencyMode",
+  "getEmergencyState",
   "setEmergencyMode",
+  "claimEmergencyCheck",
   "toPublicMuse"
 ]
 
@@ -694,7 +698,9 @@ const EXPECTED_POSTGRES_METHODS = [
   "getMaintenanceMode",
   "setMaintenanceMode",
   "getEmergencyMode",
+  "getEmergencyState",
   "setEmergencyMode",
+  "claimEmergencyCheck",
   "toPublicMuse"
 ]
 

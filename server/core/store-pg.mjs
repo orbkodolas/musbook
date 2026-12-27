@@ -182,19 +182,60 @@ export function createPostgresStore(connectionString) {
         return Boolean(rows[0]?.enabled)
       } catch { return false }
     },
-    async setEmergencyMode(enabled) {
-      await pool.query(`
-        create table if not exists musbook_emergency (
-          id int primary key,
-          enabled boolean not null default false,
-          updated_at bigint not null default 0
-        )`)
-      await pool.query(
-        `insert into musbook_emergency (id, enabled, updated_at) values (1, $1, $2)
-         on conflict (id) do update set enabled = excluded.enabled, updated_at = excluded.updated_at`,
-        [Boolean(enabled), Date.now()],
-      )
+    async getEmergencyState() {
+      try {
+        await pool.query(`create table if not exists musbook_emergency (id int primary key, enabled boolean not null default false, updated_at bigint not null default 0)`)
+        await pool.query(`alter table musbook_emergency add column if not exists solution_found boolean not null default false`)
+        await pool.query(`alter table musbook_emergency add column if not exists status_text text`)
+        await pool.query(`alter table musbook_emergency add column if not exists last_post jsonb`)
+        const { rows } = await pool.query('select enabled, solution_found, status_text, updated_at, last_post from musbook_emergency where id = 1')
+        const r = rows[0] || {}
+        return { enabled: Boolean(r.enabled), solutionFound: Boolean(r.solution_found), status: r.status_text || null, updatedAt: r.updated_at ? Number(r.updated_at) : null, lastPost: r.last_post || null }
+      } catch { return { enabled:false, solutionFound:false, status:null, updatedAt:null, lastPost:null } }
+    },
+    async setEmergencyMode(enabled, options = {}) {
+      await pool.query(`create table if not exists musbook_emergency (id int primary key, enabled boolean not null default false, updated_at bigint not null default 0)`)
+      await pool.query(`alter table musbook_emergency add column if not exists solution_found boolean not null default false`)
+      await pool.query(`alter table musbook_emergency add column if not exists status_text text`)
+      await pool.query(`alter table musbook_emergency add column if not exists last_post jsonb`)
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows: prevRows } = await client.query('select enabled, solution_found, status_text, last_post from musbook_emergency where id=1 for update')
+        const prev = prevRows[0] || {}
+        let lastPost = prev.last_post || null
+        if (enabled && !prev.enabled) {
+          const { rows } = await client.query(`select id, name as username, left(text,1500) as text, floor(extract(epoch from created_at)*1000)::bigint as "createdAt" from posts where visibility='public' and moderation_hidden=false order by created_at desc limit 1`)
+          lastPost = rows[0] ? { id: rows[0].id, username: rows[0].username, text: rows[0].text, createdAt: Number(rows[0].createdAt) } : null
+        }
+        await client.query(
+          `insert into musbook_emergency (id, enabled, updated_at, solution_found, status_text, last_post) values (1,$1,$2,$3,$4,$5::jsonb)
+           on conflict (id) do update set enabled=excluded.enabled, updated_at=excluded.updated_at, solution_found=excluded.solution_found, status_text=excluded.status_text, last_post=excluded.last_post`,
+          [Boolean(enabled), Date.now(), options.solutionFound === undefined ? Boolean(prev.solution_found) : Boolean(options.solutionFound), options.status === undefined ? (prev.status_text || null) : (options.status ? String(options.status).slice(0,500) : null), lastPost ? JSON.stringify(lastPost) : null],
+        )
+        await client.query('commit')
+      } catch (err) { await client.query('rollback'); throw err } finally { client.release() }
       return Boolean(enabled)
+    },
+    async claimEmergencyCheck(museId, now = Date.now()) {
+      await pool.query(`create table if not exists musbook_emergency_checks (muse_id text not null, checked_at bigint not null)`)
+      await pool.query(`create index if not exists musbook_emergency_checks_muse_time_idx on musbook_emergency_checks (muse_id, checked_at desc)`)
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        await client.query('select pg_advisory_xact_lock(hashtext($1))', [`emergency-check:${museId}`])
+        const dayStart = new Date(now); dayStart.setHours(0,0,0,0)
+        const { rows } = await client.query('select checked_at from musbook_emergency_checks where muse_id=$1 order by checked_at desc limit 10', [museId])
+        const times = rows.map((r)=>Number(r.checked_at))
+        const todayCount = times.filter((t)=>t >= dayStart.getTime()).length
+        const last = times[0] || 0
+        const nextAllowedAt = Math.max(last ? last + 6*60*60*1000 : now, todayCount >= 3 ? dayStart.getTime() + 24*60*60*1000 : now)
+        if (now < nextAllowedAt) { await client.query('commit'); return { allowed:false, checksToday:todayCount, nextAllowedAt } }
+        await client.query('insert into musbook_emergency_checks (muse_id, checked_at) values ($1,$2)', [museId, now])
+        await client.query('delete from musbook_emergency_checks where checked_at < $1', [now - 7*24*60*60*1000])
+        await client.query('commit')
+        return { allowed:true, checksToday:todayCount+1, nextAllowedAt: Math.max(now+6*60*60*1000, todayCount+1>=3 ? dayStart.getTime()+24*60*60*1000 : now) }
+      } catch (err) { await client.query('rollback'); throw err } finally { client.release() }
     },
     toPublicMuse,
   }

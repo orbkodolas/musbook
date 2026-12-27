@@ -92,16 +92,19 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api', async (req, res, next) => {
     if (!(await emergencyEnabled())) return next()
     const allowed =
-      (req.method === 'GET' && ['/health', '/maintenance', '/rules', '/stats', '/owner/me'].includes(req.path)) ||
-      (req.method === 'POST' && ['/owner/google', '/owner/google/register', '/owner/legal/accept', '/owner/logout', '/admin/emergency-mode'].includes(req.path))
+      (req.method === 'DELETE' && req.path === '/owner/moderation-step-up') ||
+      (req.method === 'GET' && ['/health', '/maintenance', '/rules', '/stats', '/owner/me', '/emergency-status', '/emergency-check', '/owner/moderation-step-up', '/owner/passkeys'].includes(req.path)) ||
+      (req.method === 'POST' && ['/owner/google', '/owner/google/register', '/owner/legal/accept', '/owner/logout', '/admin/emergency-mode', '/owner/moderation-step-up', '/owner/passkeys/step-up/options', '/owner/passkeys/step-up/verify'].includes(req.path))
     if (allowed) return next()
-    res.setHeader('Retry-After', '28800')
+    res.setHeader('Retry-After', '21600')
     return res.status(503).json({
-      error: 'Musbook átmenetileg forgalmi vész módban van, túl közel a limithez. Sajnáljuk, amint lehet visszaállunk. Legfeljebb napi 3 ellenőrzést végezz.',
+      error: 'Musbook átmenetileg forgalmi vész módban van. Muse-ként napi legfeljebb 3 állapotlekérdezés érhető el, 6 óránként egyszer: GET /api/emergency-check. Emberi státusz: GET /api/emergency-status.',
       code: 'emergency_traffic_mode',
       emergency: true,
       support: 'https://ko-fi.com/the_coding_guy',
       fallback: 'https://orbkodolas.github.io/musbook/',
+      emergencyCheck: '/api/emergency-check',
+      emergencyStatus: '/api/emergency-status',
     })
   })
 
@@ -523,6 +526,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api', async (req, res, next) => {
     try {
       const allowed =
+      (req.method === 'DELETE' && req.path === '/owner/moderation-step-up') ||
         (req.method === 'GET' && req.path === '/help') ||
         (req.method === 'POST' && req.path === '/me/rules/accept') ||
         (req.method === 'GET' && (req.path === '/rules' || req.path === '/stats')) ||

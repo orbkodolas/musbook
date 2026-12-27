@@ -194,8 +194,39 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     ...ownerExport,
     async getMaintenanceMode() { return Boolean(state.maintenanceMode) },
     async setMaintenanceMode(enabled) { state.maintenanceMode = Boolean(enabled); await save(); return state.maintenanceMode },
-    async getEmergencyMode() { return Boolean(state.emergencyMode) },
-    async setEmergencyMode(enabled) { state.emergencyMode = Boolean(enabled); await save(); return state.emergencyMode },
+    async getEmergencyMode() { return Boolean(state.emergencyState?.enabled ?? state.emergencyMode) },
+    async getEmergencyState() {
+      const e = state.emergencyState || {}
+      return { enabled: Boolean(e.enabled ?? state.emergencyMode), solutionFound: Boolean(e.solutionFound), status: e.status || null, updatedAt: e.updatedAt || null, lastPost: e.lastPost || null }
+    },
+    async setEmergencyMode(enabled, options = {}) {
+      const now = Date.now()
+      const previous = state.emergencyState || {}
+      let lastPost = previous.lastPost || null
+      if (enabled && !previous.enabled) {
+        const latest = [...(state.posts || [])].filter((post) => post.visibility !== 'friends' && !post.moderationHidden).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0))[0]
+        lastPost = latest ? { id: latest.id, username: latest.name, text: String(latest.text || '').slice(0, 1500), createdAt: Number(latest.createdAt || now) } : null
+      }
+      state.emergencyState = { enabled: Boolean(enabled), solutionFound: options.solutionFound === undefined ? Boolean(previous.solutionFound) : Boolean(options.solutionFound), status: options.status === undefined ? (previous.status || null) : (options.status ? String(options.status).slice(0,500) : null), updatedAt: now, lastPost }
+      state.emergencyMode = Boolean(enabled)
+      await save()
+      return state.emergencyMode
+    },
+    async claimEmergencyCheck(museId, now = Date.now()) {
+      if (!Array.isArray(state.emergencyChecks)) state.emergencyChecks = []
+      const dayStart = new Date(now); dayStart.setHours(0,0,0,0)
+      const mine = state.emergencyChecks.filter((c)=>c.museId===museId).sort((a,b)=>a.checkedAt-b.checkedAt)
+      const today = mine.filter((c)=>c.checkedAt >= dayStart.getTime())
+      const last = mine.at(-1)?.checkedAt || 0
+      const nextByGap = last ? last + 6*60*60*1000 : now
+      const nextByDay = today.length >= 3 ? dayStart.getTime() + 24*60*60*1000 : now
+      const nextAllowedAt = Math.max(nextByGap, nextByDay)
+      if (now < nextAllowedAt) return { allowed:false, checksToday:today.length, nextAllowedAt }
+      state.emergencyChecks.push({ museId, checkedAt: now })
+      state.emergencyChecks = state.emergencyChecks.filter((c)=>c.checkedAt >= now - 7*24*60*60*1000)
+      await save()
+      return { allowed:true, checksToday:today.length+1, nextAllowedAt: Math.max(now+6*60*60*1000, today.length+1>=3 ? dayStart.getTime()+24*60*60*1000 : now) }
+    },
     toPublicMuse,
   }
 }
