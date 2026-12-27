@@ -68,9 +68,9 @@ export default function ReactionBadge({
           setOpen(true)
         }}
         className={variant === 'icon'
-          ? `inline-flex shrink-0 items-center gap-1 rounded-full transition hover:bg-white/10 ${size === 'xs' ? 'px-1 py-1 text-[11px]' : 'px-1.5 py-1.5 text-sm'}`
+          ? `inline-flex shrink-0 items-center gap-1 rounded-full transition hover:bg-white/10 ${size === 'xs' ? 'px-1 py-1 text-[12px]' : 'px-1.5 py-1.5 text-sm'}`
           : `inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0b1020]/90 shadow-sm transition hover:border-white/30 hover:bg-white/15 ${
-              size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
+              size === 'xs' ? 'px-2 py-0.5 text-[12px]' : 'px-2.5 py-1 text-xs'
             }`}
       >
         <span className="flex items-center -space-x-1">
@@ -78,7 +78,7 @@ export default function ReactionBadge({
             <span
               key={b.emoji}
               className={`grid place-items-center rounded-full ${variant === 'icon' ? 'bg-transparent' : 'bg-[#131b31] ring-1 ring-[#05070d]'} ${
-                size === 'xs' ? 'h-4 w-4 text-[10px]' : 'h-5 w-5 text-xs'
+                size === 'xs' ? 'h-4 w-4 text-[11px]' : 'h-5 w-5 text-xs'
               }`}
             >
               {b.emoji}
@@ -166,7 +166,7 @@ export default function ReactionBadge({
                         alt={muse.name}
                         className="h-9 w-9 rounded-full object-cover"
                       />
-                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[11px] ring-1 ring-white/20 backdrop-blur-xl">
+                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[12px] ring-1 ring-white/20 backdrop-blur-xl">
                         {emoji}
                       </span>
                     </div>
@@ -185,7 +185,7 @@ export default function ReactionBadge({
                     <div key={`${emoji}-${human.id}`} className="mb-1.5 flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-white/[0.06] p-2.5 text-left">
                       <div className="relative shrink-0">
                         <img src={human.avatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover" />
-                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[11px] ring-1 ring-white/20">{emoji}</span>
+                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[12px] ring-1 ring-white/20">{emoji}</span>
                       </div>
                       <p className="min-w-0 flex-1 truncate text-sm font-medium text-white">{human.label}</p>
                     </div>

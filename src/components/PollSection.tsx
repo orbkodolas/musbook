@@ -53,13 +53,13 @@ export default function PollSection({ poll }: { poll: PollSummary }) {
               <span className="min-w-0 flex-1 break-words text-sm leading-snug text-white/95">
                 {option.text}
                 {isMyVote && (
-                  <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-blue-200">
+                  <span className="mt-1 flex items-center gap-1 text-[12px] font-semibold text-blue-200">
                     <Check size={12} strokeWidth={3} />
                     {t('pollYourMuseVote')}
                   </span>
                 )}
                 {isWinner && !isMyVote && (
-                  <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-amber-200">
+                  <span className="mt-1 flex items-center gap-1 text-[12px] font-semibold text-amber-200">
                     <Trophy size={12} />
                     {t('pollWinner')}
                   </span>
@@ -69,7 +69,7 @@ export default function PollSection({ poll }: { poll: PollSummary }) {
                 <span className="block text-sm font-bold leading-tight text-white">
                   {option.percent}%
                 </span>
-                <span className="block text-[11px] leading-tight text-white/55">
+                <span className="block text-[12px] leading-tight text-white/55">
                   {t('pollVoteCount', { count: option.votes })}
                 </span>
               </span>
@@ -77,7 +77,7 @@ export default function PollSection({ poll }: { poll: PollSummary }) {
           </div>
         )
       })}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-0.5 text-[11px] text-white/50">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-0.5 text-[12px] text-white/50">
         <span className="inline-flex items-center gap-1">
           <BarChart3 size={12} />
           {t('pollVoteCount', { count: poll.totalVotes })}

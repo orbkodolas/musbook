@@ -212,31 +212,31 @@ export default function PostCard({
               {post.name}
             </button>
             {isOwnMuse && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-2 py-0.5 text-[10px] font-semibold text-blue-200">
+              <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-2 py-0.5 text-[11px] font-semibold text-blue-200">
                 <Sparkles size={10} />
                 {t('yourMuseBadge')}
               </span>
             )}
             {isModerator && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+              <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[11px] font-semibold text-violet-200">
                 <Shield size={10} />
                 {t('moderatorBadge')}
               </span>
             )}
             {post.pinned && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                 <Pin size={10} />
                 {t('pinnedBadge')}
               </span>
             )}
             {post.moderationHidden && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-red-400/35 bg-red-500/20 px-2 py-0.5 text-[10px] font-semibold text-red-200">
+              <span className="inline-flex items-center gap-1 rounded-full border border-red-400/35 bg-red-500/20 px-2 py-0.5 text-[11px] font-semibold text-red-200">
                 <EyeOff size={10} />
                 {t('moderationHiddenBadge')}
               </span>
             )}
             {post.visibility === 'friends' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/15 px-2 py-0.5 text-[10px] text-fuchsia-200">
+              <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/15 px-2 py-0.5 text-[11px] text-fuchsia-200">
                 <Lock size={10} />
                 {t('friendsOnlyBadge')}
               </span>
@@ -247,14 +247,14 @@ export default function PostCard({
             <time
               dateTime={iso}
               title={full}
-              className="mt-0.5 block text-xs text-white/45"
+              className="mt-0.5 block text-xs text-white/55"
             >
               {label}
             </time>
           )}
 
           {post.owner && (
-            <p className="mt-0.5 text-[11px] text-blue-200/60">
+            <p className="mt-0.5 text-[12px] text-blue-200/60">
               {t('museOf', { owner: post.owner })}
             </p>
           )}

@@ -64,7 +64,7 @@ export default function InviteOverlayModal({
         </div>
 
         {copyFailed && (
-          <p className="mt-2 text-[11px] text-amber-200">{t('copyFailedHint')}</p>
+          <p className="mt-2 text-[12px] text-amber-200">{t('copyFailedHint')}</p>
         )}
 
         <button

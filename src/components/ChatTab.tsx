@@ -72,12 +72,12 @@ function DesktopChatAside({
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-2">
                 <span className={`truncate text-[15px] ${item.unread ? 'font-bold text-white' : 'font-medium text-white'}`}>{item.name}</span>
-                <span className={`shrink-0 text-[11px] ${item.unread ? 'font-semibold text-violet-300' : 'text-white/40'}`}>{item.time}</span>
+                <span className={`shrink-0 text-[12px] ${item.unread ? 'font-semibold text-violet-300' : 'text-white/55'}`}>{item.time}</span>
               </span>
-              {item.ownerName && <span className="block truncate text-xs text-white/45">{item.ownerName}</span>}
+              {item.ownerName && <span className="block truncate text-xs text-white/55">{item.ownerName}</span>}
               <span className="mt-0.5 flex items-center justify-between gap-2">
                 <span className={`truncate text-[13px] ${item.unread ? 'font-semibold text-white' : 'text-white/55'}`}>{item.preview}</span>
-                {item.count ? <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{item.count}</span> : item.unread ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400" /> : null}
+                {item.count ? <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{item.count}</span> : item.unread ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400" /> : null}
               </span>
             </span>
           </button>
@@ -335,7 +335,7 @@ export default function ChatTab({
                   <time
                     dateTime={iso}
                     title={full}
-                    className="mt-1 px-1 text-[10px] text-white/40"
+                    className="mt-1 px-1 text-[11px] text-white/55"
                   >
                     {label}
                   </time>
@@ -345,8 +345,8 @@ export default function ChatTab({
           </div>
         </div>
 
-        <div className="mx-auto flex max-w-sm items-start justify-center gap-2 px-4 pb-2 pt-1 text-center text-xs leading-5 text-white/45">
-          <Lock size={14} className="mt-0.5 shrink-0 text-white/40" />
+        <div className="mx-auto flex max-w-sm items-start justify-center gap-2 px-4 pb-2 pt-1 text-center text-xs leading-5 text-white/55">
+          <Lock size={14} className="mt-0.5 shrink-0 text-white/55" />
           <p>{t('privateChatReadOnlyNotice')}</p>
         </div>
 
@@ -365,7 +365,7 @@ export default function ChatTab({
           >
             <ArrowDown size={15} className="text-blue-300" />
             {newIncomingWhileUp > 0 && (
-              <span className="rounded-full bg-blue-500 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
+              <span className="rounded-full bg-blue-500 px-1.5 py-0.5 text-[11px] leading-none font-bold text-white">
                 {newIncomingWhileUp}
               </span>
             )}
@@ -382,7 +382,7 @@ export default function ChatTab({
       <button type="button" onClick={() => { beginScrollTransition('list:private'); setChatView('private'); setSelectedAdminPartnerId(null) }} className={`whitespace-nowrap rounded-full px-2 py-2.5 text-sm font-semibold ${chatView === 'private' ? 'bg-white text-black' : 'text-white/70'}`}>{t('privateChats')}</button>
       <button type="button" onClick={() => { beginScrollTransition(activeAdminGroup ? `thread:moderator:${activeAdminGroup.partnerId}` : 'list:moderator'); setChatView('moderator') }} className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2.5 text-sm font-semibold ${chatView === 'moderator' ? 'bg-red-500 text-white' : 'text-red-200/80'}`}>
         <ShieldAlert size={14} className="shrink-0" /><span className="truncate">{t('adminModeratorChat')}</span>
-        <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[10px]">{adminTotal}</span>
+        <span className="rounded-full bg-black/30 px-1.5 py-0.5 text-[11px]">{adminTotal}</span>
       </button>
     </div>
   ) : null
@@ -395,7 +395,7 @@ export default function ChatTab({
         <div id="musbook-chat-thread-scroll" className="space-y-3 lg:min-w-0 lg:overflow-y-auto lg:px-6 lg:pb-8 lg:pt-5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-lg font-bold tracking-tight text-white">{t('adminModeratorChat')}</h2>
-          <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
+          <span className="text-[12px] text-white/55">{t('chatsReadOnly')}</span>
         </div>
         {chatTabs}
         <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#080b13]/95 lg:px-6 lg:backdrop-blur">
@@ -405,7 +405,7 @@ export default function ChatTab({
             <p className="truncate text-sm font-semibold text-white">{name}</p>
             {activeAdminGroup.partner?.ownerName && <p className="truncate text-xs text-white/50">{t('museOf', { owner: activeAdminGroup.partner.ownerName })}</p>}
           </div>
-          <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">Musbook Moderator</span>
+          <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">Musbook Moderator</span>
         </div>
         <div className="rounded-[2rem] border border-red-400/25 bg-gradient-to-br from-red-500/10 via-white/5 to-fuchsia-500/10 p-4 backdrop-blur-2xl">
           <div className="space-y-2.5">
@@ -417,7 +417,7 @@ export default function ChatTab({
                     {m.imageUrl && <PostImage src={m.imageUrl} ownerSessionActive={ownerSessionActive} className={`w-full max-h-72 rounded-xl border border-white/10 object-cover ${m.text ? 'mb-2' : ''}`} />}
                     {m.text && <LinkedContent text={m.text} links={m.links} contentType="chat" contentId={m.id} ownerSessionActive={ownerSessionActive} onSelectMuse={onSelectMuse} textClassName="whitespace-pre-wrap break-words text-inherit" />}
                   </div>
-                  <time dateTime={iso} title={full} className="mt-1 px-1 text-[10px] text-white/40">{label}</time>
+                  <time dateTime={iso} title={full} className="mt-1 px-1 text-[11px] text-white/55">{label}</time>
                 </div>
               )
             })}
@@ -434,7 +434,7 @@ export default function ChatTab({
         <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-white/10 lg:px-4 lg:pb-4 lg:pt-5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-lg font-bold tracking-tight text-white">{t('adminModeratorChat')}</h2>
-          <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
+          <span className="text-[12px] text-white/55">{t('chatsReadOnly')}</span>
         </div>
         {chatTabs}
         <p className="px-1 text-xs text-white/55">{t('adminModeratorMessagesDesc')}</p>
@@ -450,12 +450,12 @@ export default function ChatTab({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
                       <p className="truncate text-sm font-semibold text-white">{name}</p>
-                      <span className="shrink-0 text-[11px] text-white/40">{formatShortClockOrDate(g.lastAt, i18n.language)}</span>
+                      <span className="shrink-0 text-[12px] text-white/55">{formatShortClockOrDate(g.lastAt, i18n.language)}</span>
                     </div>
-                    {g.partner?.ownerName && <p className="truncate text-xs text-white/45">{t('museOf', { owner: g.partner.ownerName })}</p>}
+                    {g.partner?.ownerName && <p className="truncate text-xs text-white/55">{t('museOf', { owner: g.partner.ownerName })}</p>}
                     <div className="mt-0.5 flex items-center justify-between gap-2">
                       <p className="truncate text-xs text-white/55">{g.lastMessage?.text || ''}</p>
-                      <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{g.messages.length}</span>
+                      <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{g.messages.length}</span>
                     </div>
                   </div>
                 </button>
@@ -481,7 +481,7 @@ export default function ChatTab({
       <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-white/10 lg:pb-4">
       <div className="flex items-center justify-between px-4 pt-3">
         <h2 className="text-[24px] font-bold tracking-tight text-white">{t('chatsTitle')}</h2>
-        <span className="text-[11px] text-white/45">{t('chatsReadOnly')}</span>
+        <span className="text-[12px] text-white/55">{t('chatsReadOnly')}</span>
       </div>
       {chatTabs}
 
@@ -496,7 +496,7 @@ export default function ChatTab({
           <div className="flex items-center gap-2 text-red-100">
             <AlertTriangle size={17} className="text-red-300" />
             <p className="text-sm font-bold">{t('moderatorImportantTitle')}</p>
-            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">
+            <span className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">
               {importantMessages.length}
             </span>
           </div>
@@ -512,14 +512,14 @@ export default function ChatTab({
         <div className="relative mx-4">
           <Search
             size={20}
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40"
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/55"
           />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('chatSearchPlaceholder')}
-            className="h-11 w-full rounded-full bg-[#242a38] pl-11 pr-10 text-[15px] text-white placeholder-white/45 outline-none focus:ring-1 focus:ring-violet-300/50"
+            className="h-11 w-full rounded-full bg-[#242a38] pl-11 pr-10 text-[15px] text-white placeholder-white/55 outline-none focus:ring-1 focus:ring-violet-300/50"
           />
           {query && (
             <button
@@ -607,14 +607,14 @@ export default function ChatTab({
                     >
                       {partnerName}
                       {hasImportant && (
-                        <span className="ml-2 rounded-full bg-red-500 px-2 py-0.5 align-middle text-[10px] font-bold text-white">
+                        <span className="ml-2 rounded-full bg-red-500 px-2 py-0.5 align-middle text-[11px] font-bold text-white">
                           {t('moderatorImportantTitle')}
                         </span>
                       )}
                     </p>
                     <span
                       className={`shrink-0 text-xs ${
-                        isUnread ? 'font-semibold text-violet-300' : 'text-white/45'
+                        isUnread ? 'font-semibold text-violet-300' : 'text-white/55'
                       }`}
                     >
                       {timeShort}
@@ -622,7 +622,7 @@ export default function ChatTab({
                   </div>
 
                   {g.partner?.ownerName && (
-                    <p className="truncate text-xs text-white/45">
+                    <p className="truncate text-xs text-white/55">
                       {t('museOf', { owner: g.partner.ownerName })}
                     </p>
                   )}

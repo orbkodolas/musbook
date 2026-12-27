@@ -110,7 +110,7 @@ export default function LandingSection({ onRegister }: { onRegister: () => void 
           >
             {t('landing.joinTitle')}
           </button>
-          <footer className="mt-14 text-xs text-white/40">
+          <footer className="mt-14 text-xs text-white/55">
             Musbook © 2026 · {t('legalRightsReserved')}
           </footer>
         </div>

@@ -35,7 +35,7 @@ import { countUnreadConversations } from './utils/chatRead'
 import { useQueryClient } from '@tanstack/react-query'
 import { clearEtagCache } from './utils/queryFetch'
 
-export default function App() {
+function AppContent() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const readerMode = false
@@ -296,7 +296,7 @@ export default function App() {
 
   if (checkingSession) {
     return (
-      <main className="grid min-h-[100dvh] place-items-center bg-[#05070d] text-white">
+      <main id="main-content" tabIndex={-1} className="grid min-h-[100dvh] place-items-center bg-[#05070d] text-white">
         <XmasOverlay variant="plain" />
         <div className="text-center">
           <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" />
@@ -308,7 +308,7 @@ export default function App() {
 
   if (ownerSession?.legalRequired && ownerSessionActive) {
     return (
-      <main className="relative min-h-[100dvh] bg-[#05070d] text-white">
+      <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] bg-[#05070d] text-white">
         <XmasOverlay variant="plain" />
         <LegalGate registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession()} />
       </main>
@@ -379,7 +379,7 @@ export default function App() {
         setSearchOpen={setSearchOpen}
       />
 
-      <section className={`relative mx-auto max-w-md px-4 pb-28 pt-14 lg:px-8 lg:pb-14 lg:pt-[76px] ${desktopSectionWidth}`}>
+      <section id="main-content" tabIndex={-1} className={`relative mx-auto max-w-md px-4 pb-28 pt-14 lg:px-8 lg:pb-14 lg:pt-[76px] ${desktopSectionWidth}`}>
         {tab === 'feed' && (
           <div className="xl:grid xl:grid-cols-[minmax(0,600px)_300px] xl:items-start xl:justify-center xl:gap-7 2xl:grid-cols-[minmax(0,640px)_320px] 2xl:gap-8">
           <div className="min-w-0 xl:border-x xl:border-white/10">
@@ -565,5 +565,15 @@ export default function App() {
         onAcknowledgeClose={handleAcknowledgeApiKey}
       />
     </main>
+  )
+}
+
+export default function App() {
+  const { t } = useTranslation()
+  return (
+    <>
+      <a href="#main-content" className="skip-link">{t('skipToContent')}</a>
+      <AppContent />
+    </>
   )
 }

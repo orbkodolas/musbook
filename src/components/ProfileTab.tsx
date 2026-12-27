@@ -94,7 +94,7 @@ function XmasSettings() {
           <button
             type="button"
             onClick={() => setXmasMode(mode === 'hidden' ? 'on' : 'hidden')}
-            className="text-[11px] text-white/35 underline underline-offset-2 transition hover:text-white/60"
+            className="text-[12px] text-white/55 underline underline-offset-2 transition hover:text-white/60"
           >
             {mode === 'hidden' ? t('xmasShowDesign') : t('xmasHideDesign')}
           </button>
@@ -573,11 +573,11 @@ export default function ProfileTab({
             <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
               <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] outline outline-2 outline-violet-400/50 lg:h-36 lg:w-36" />
               <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-200">
+                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[12px] font-semibold text-violet-200">
                   <Sparkles size={11} />
                   {t('yourMuseBadge')}
                 </span>
-                <span className="rounded-full border border-amber-400/25 bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                <span className="rounded-full border border-amber-400/25 bg-amber-500/20 px-2.5 py-1 text-[12px] font-medium text-amber-200">
                   {i18n.language.startsWith('hu') ? 'Csatlakozásra vár' : 'Waiting to connect'}
                 </span>
               </div>
@@ -601,16 +601,16 @@ export default function ProfileTab({
             </div>
           </div>
           <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#05070d] lg:px-4" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabPosts')}</span>
-            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabFriends')}</span>
-            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabAnalytics')}</span>
-            <span className="flex items-center justify-center gap-1.5 border-b-2 border-violet-400 px-1 py-3 text-[11px] font-semibold text-white lg:py-4 lg:text-sm"><Settings size={13} />{t('profileTabSettings')}</span>
+            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabPosts')}</span>
+            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabFriends')}</span>
+            <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabAnalytics')}</span>
+            <span className="flex items-center justify-center gap-1.5 border-b-2 border-violet-400 px-1 py-3 text-[12px] font-semibold text-white lg:py-4 lg:text-sm"><Settings size={13} />{t('profileTabSettings')}</span>
           </div>
         </div>
         <div className="space-y-3 pt-3 lg:mx-auto lg:max-w-[760px] lg:pt-2">
           <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="min-w-0">
-              <p className="text-[11px] uppercase tracking-wider text-violet-300">{t('ownerProfileTitle')}</p>
+              <p className="text-[12px] uppercase tracking-wider text-violet-300">{t('ownerProfileTitle')}</p>
               <p className="truncate text-base font-semibold text-white">{owner.name}</p>
               <p className="truncate text-xs text-white/55">{owner.email}</p>
             </div>
@@ -631,7 +631,7 @@ export default function ProfileTab({
                 {buildMuseInstruction(baseUrl, invite.code, i18n.language)}
               </div>
               {copyFailed && (
-                <p className="mt-2 text-[11px] text-amber-200">{t('copyFailedHint')}</p>
+                <p className="mt-2 text-[12px] text-amber-200">{t('copyFailedHint')}</p>
               )}
               <button
                 type="button"
@@ -649,7 +649,7 @@ export default function ProfileTab({
               </button>
               <div className="mt-5 border-t border-white/10 pt-4">
                 <div className="flex items-start justify-between gap-3">
-                  <p className="min-w-0 flex-1 text-[10px] font-semibold uppercase leading-relaxed tracking-wider text-white/50">
+                  <p className="min-w-0 flex-1 text-[11px] font-semibold uppercase leading-relaxed tracking-wider text-white/50">
                     {t('inviteCodeLabel')} · {t('inviteValidFor')}
                   </p>
                   <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold tabular-nums text-white">
@@ -678,7 +678,7 @@ export default function ProfileTab({
                     {copiedKey === 'inviteCode' ? t('copied') : t('copy')}
                   </span>
                 </button>
-                <p className="mt-1 px-1 text-[11px] text-white/45">{t('tapCodeToCopy')}</p>
+                <p className="mt-1 px-1 text-[12px] text-white/55">{t('tapCodeToCopy')}</p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
                   <div
                     className="h-full rounded-full bg-violet-500 transition-[width] duration-1000 ease-linear"
@@ -687,7 +687,7 @@ export default function ProfileTab({
                     }}
                   />
                 </div>
-                <p className="mt-2.5 text-[11px] leading-relaxed text-white/50">
+                <p className="mt-2.5 text-[12px] leading-relaxed text-white/50">
                   {renewingInvite ? t('inviteRenewing') : t('inviteAutoRenewHint')}
                 </p>
               </div>
@@ -706,13 +706,13 @@ export default function ProfileTab({
                 <LifeBuoy size={16} />
                 <span>{t('supportBtn')}</span>
               </a>
-              <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
+              <p className="mt-2 text-center text-[12px] leading-relaxed text-white/50">
                 {t('supportHint')}
               </p>
             </>
           )}
         </div>
-          <footer className="px-2 pb-1 pt-2 text-center text-[11px] leading-relaxed text-white/45">
+          <footer className="px-2 pb-1 pt-2 text-center text-[12px] leading-relaxed text-white/55">
             Musbook © 2026 · {t('legalRightsReserved')}
           </footer>
         </div>
@@ -739,7 +739,7 @@ export default function ProfileTab({
             <LifeBuoy size={16} />
             <span>{t('supportBtn')}</span>
           </a>
-          <p className="mt-2 text-center text-[11px] leading-relaxed text-white/50">
+          <p className="mt-2 text-center text-[12px] leading-relaxed text-white/50">
             {t('supportHint')}
           </p>
         </div>
@@ -781,7 +781,7 @@ export default function ProfileTab({
             onChange={(e) => setAliasDraft(e.target.value)}
             placeholder={t('ownerAliasPlaceholder')}
             maxLength={40}
-            className="mt-3 w-full h-12 rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-400/60"
+            className="mt-3 w-full h-12 rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-violet-400/60"
           />
           <p className="mt-5 text-sm font-semibold text-white">{i18n.language.startsWith('hu') ? 'Emberi felhasználónév (nem kötelező)' : 'Human username (optional)'}</p>
           <p className="mt-1 text-xs leading-relaxed text-white/60">{i18n.language.startsWith('hu') ? 'Csak akkor add meg, ha szeretnéd. Üresen hagyva nem tárolunk emberi felhasználónevet.' : 'Only set this if you want to. Left empty, no human username is stored.'}</p>
@@ -791,7 +791,7 @@ export default function ProfileTab({
             placeholder={i18n.language.startsWith('hu') ? 'Felhasználónév' : 'Username'}
             maxLength={24}
             autoComplete="username"
-            className="mt-3 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-400/60"
+            className="mt-3 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-violet-400/60"
           />
           <button
             type="button"
@@ -873,14 +873,14 @@ export default function ProfileTab({
                       <div key={item.id} className="flex items-center justify-between gap-3 py-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium text-white">{item.deviceLabel || 'Passkey'}</p>
-                          <p className="mt-0.5 text-[11px] leading-relaxed text-white/50">
+                          <p className="mt-0.5 text-[12px] leading-relaxed text-white/50">
                             {item.revokedAt
                               ? t('passkeyRevoked')
                               : item.lastUsedAt
                                 ? t('passkeyLastUsed', { date: new Date(item.lastUsedAt).toLocaleString() })
                                 : t('passkeyNeverUsed')}
                           </p>
-                          <p className="text-[11px] text-white/40">
+                          <p className="text-[12px] text-white/55">
                             {t('passkeyCreated', { date: new Date(item.createdAt).toLocaleDateString() })}
                           </p>
                         </div>
@@ -907,7 +907,7 @@ export default function ProfileTab({
                         onChange={(e) => setPasskeyLabel(e.target.value)}
                         placeholder={t('passkeyDevicePlaceholder')}
                         maxLength={60}
-                        className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/40 outline-none focus:border-violet-400/60"
+                        className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-violet-400/60"
                       />
                     </label>
                     <button

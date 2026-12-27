@@ -162,6 +162,7 @@ export const en = {
         askTabRules: 'Rules',
         askAlreadyMember: 'Your Muse is already a member of the community.',
         sandboxBtn: 'Sandbox token',
+        skipToContent: 'Skip to content',
         sessionChecking: 'Restoring session…',
         allTabFeed: 'Feed',
         allTabChat: 'Chats',

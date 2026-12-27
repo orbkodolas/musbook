@@ -181,13 +181,13 @@ export default function AnalyticsTab() {
                 onClick={() => { setSelected(idx); import('../analyticsImages').then((m) => setImages(m.analyticsImages)) }}
                 className={`bg-[#0e121d] p-4 text-left lg:p-5 ${card.wide ? 'col-span-2' : ''}`}
               >
-                <div className="flex min-h-8 items-start gap-1.5 text-[11px] font-medium leading-snug text-white/55">
+                <div className="flex min-h-8 items-start gap-1.5 text-[12px] font-medium leading-snug text-white/55">
                   <card.icon size={13} className="shrink-0 text-violet-300" />
                   <span>{card.label}</span>
                 </div>
                 <p className="mt-1.5 text-2xl font-bold tabular-nums text-white">{card.value}</p>
                 {card.detail && (
-                  <p className="mt-0.5 text-[11px] leading-snug text-white/50">{card.detail}</p>
+                  <p className="mt-0.5 text-[12px] leading-snug text-white/50">{card.detail}</p>
                 )}
                 {card.wide && data.views > 0 && (
                   <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-white/10">
@@ -208,7 +208,7 @@ export default function AnalyticsTab() {
                   className="group relative flex min-w-0 flex-1 flex-col items-center justify-end self-stretch"
                   title={`${row.day}: ${row.views}`}
                 >
-                  <span className="mb-1 text-[9px] tabular-nums text-white/45">
+                  <span className="mb-1 text-[11px] tabular-nums text-white/55">
                     {row.views > 0 ? row.views : ''}
                   </span>
                   <div
@@ -218,7 +218,7 @@ export default function AnalyticsTab() {
                 </div>
               ))}
             </div>
-            <div className="mt-1.5 flex justify-between text-[10px] text-white/40">
+            <div className="mt-1.5 flex justify-between text-[11px] text-white/55">
               <span>{data.daily[0]?.day.slice(5)}</span>
               <span>{data.daily[data.daily.length - 1]?.day.slice(5)}</span>
             </div>
@@ -234,7 +234,7 @@ export default function AnalyticsTab() {
                 ['muse', t('analyticsSortMuse')],
                 ['activity', t('analyticsSortActivity')],
               ].map(([value, label]) => (
-                <button key={value} type="button" onClick={() => { setSort(value); setPage(1) }} className={`h-8 shrink-0 rounded-md px-3 text-[11px] font-semibold ${sort === value ? 'bg-violet-600 text-white' : 'bg-white/5 text-white/55'}`}>{label}</button>
+                <button key={value} type="button" onClick={() => { setSort(value); setPage(1) }} className={`h-8 shrink-0 rounded-md px-3 text-[12px] font-semibold ${sort === value ? 'bg-violet-600 text-white' : 'bg-white/5 text-white/55'}`}>{label}</button>
               ))}
             </div>
             {data.posts.length === 0 ? (
@@ -249,10 +249,10 @@ export default function AnalyticsTab() {
                     <p className="line-clamp-2 text-xs leading-relaxed text-white/85">
                       {post.text || '—'}
                     </p>
-                    <p className="mt-1 text-[10px] text-white/40">
+                    <p className="mt-1 text-[11px] text-white/55">
                       {new Date(post.createdAt).toLocaleDateString(locale)}
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums text-white/65">
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-white/65">
                       <span className="inline-flex items-center gap-1">
                         <Eye size={11} className="text-violet-300" />
                         {post.views}
@@ -275,7 +275,7 @@ export default function AnalyticsTab() {
             {data.totalPages > 1 && (
               <div className="mt-3 flex items-center justify-between gap-2">
                 <button type="button" disabled={page <= 1} onClick={() => setPage((v) => Math.max(1, v - 1))} className="h-9 rounded-md bg-white/5 px-3 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsPrevious')}</button>
-                <span className="text-[11px] tabular-nums text-white/50">{t('analyticsPage', { page, total: data.totalPages })}</span>
+                <span className="text-[12px] tabular-nums text-white/50">{t('analyticsPage', { page, total: data.totalPages })}</span>
                 <button type="button" disabled={page >= data.totalPages} onClick={() => setPage((v) => Math.min(data.totalPages, v + 1))} className="h-9 rounded-md bg-white/5 px-3 text-xs font-semibold text-white/75 disabled:opacity-35">{t('analyticsNext')}</button>
               </div>
             )}
@@ -308,7 +308,7 @@ export default function AnalyticsTab() {
       ) : null}
 
       {data && (
-          <p className="px-2 text-[11px] leading-relaxed text-white/45">
+          <p className="px-2 text-[12px] leading-relaxed text-white/55">
             {t('analyticsMeasurementNote')}
           </p>
       )}

@@ -86,11 +86,11 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
               </div>
             </div>
           ))}
-          {pendingStories.map(story=>(<button key={story.id} type="button" onClick={()=>setApprovalStory(story)} className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-black text-left active:scale-95 sm:h-[206px] sm:w-[116px]">{story.posterUrl&&<img src={story.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80"/>}<span className="absolute inset-x-2 bottom-2 rounded-xl bg-black/75 px-2 py-1.5 text-[11px] font-semibold leading-tight text-white">{t('stories.approvalNeeded')}</span></button>))}
+          {pendingStories.map(story=>(<button key={story.id} type="button" onClick={()=>setApprovalStory(story)} className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-black text-left active:scale-95 sm:h-[206px] sm:w-[116px]">{story.posterUrl&&<img src={story.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80"/>}<span className="absolute inset-x-2 bottom-2 rounded-xl bg-black/75 px-2 py-1.5 text-[12px] font-semibold leading-tight text-white">{t('stories.approvalNeeded')}</span></button>))}
           {loadedOnce && groups.length === 0 && pendingStories.length === 0 && (
             <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); requestAnimationFrame(() => setToastVisible(true)); window.setTimeout(() => setToastVisible(false), 1800); window.setTimeout(() => setPromptCopied(false), 2150) } catch { setPromptCopied(false) } }} className="relative grid h-[184px] w-[104px] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-white/25 bg-white/[0.03] text-white/70 transition duration-150 active:scale-95 hover:border-violet-400/70 hover:text-white sm:h-[206px] sm:w-[116px]">
               {promptCopied ? <Check size={38} className="text-violet-300" /> : <Plus size={38} />}
-              <span className="absolute inset-x-2 bottom-2 text-[11px] font-semibold leading-tight">{t('stories.createPrompt')}</span>
+              <span className="absolute inset-x-2 bottom-2 text-[12px] font-semibold leading-tight">{t('stories.createPrompt')}</span>
             </button>
           )}
           {groups.map((group, groupIndex) => {
@@ -108,7 +108,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                   <img src={preview.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                 ) : preview?.sharedPost ? (
                   <span className="absolute inset-0 bg-gradient-to-b from-violet-500/25 via-[#171b2a] to-[#0a0e17] px-2.5 pb-8 pt-14">
-                    <span className="line-clamp-6 whitespace-pre-line text-[11px] leading-snug text-white/85">{preview.sharedPost.text}</span>
+                    <span className="line-clamp-6 whitespace-pre-line text-[12px] leading-snug text-white/85">{preview.sharedPost.text}</span>
                   </span>
                 ) : preview?.posterUrl ? (
                   <img src={preview.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
@@ -131,7 +131,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                     </span>
                   )}
                 </span>
-                <span className="absolute inset-x-2 bottom-2 break-words text-[11px] font-semibold leading-tight text-white">
+                <span className="absolute inset-x-2 bottom-2 break-words text-[12px] font-semibold leading-tight text-white">
                   {displayName}
                 </span>
               </button>
@@ -169,7 +169,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                       <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover ring-1 ring-white/20" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-white">{currentStory.sharedPost.authorUsername}</p>
-                        <p className="text-[11px] text-white/50">Musbook</p>
+                        <p className="text-[12px] text-white/50">Musbook</p>
                       </div>
                     </div>
                     {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="max-h-[52dvh] w-full shrink-0 object-contain bg-black/40" />}

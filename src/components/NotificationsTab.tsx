@@ -240,7 +240,7 @@ export default function NotificationsTab({
       <span className="inline-flex items-center gap-1.5">
         {label}
         {count > 0 && (
-          <span className="grid min-w-5 place-items-center rounded-full bg-violet-500 px-1 text-[11px] font-bold leading-5 text-white">
+          <span className="grid min-w-5 place-items-center rounded-full bg-violet-500 px-1 text-[12px] font-bold leading-5 text-white">
             {count > 9 ? '9+' : count}
           </span>
         )}
@@ -354,13 +354,13 @@ export default function NotificationsTab({
                       <strong>{actorName}</strong> {phrase}{item.emoji ? ` ${item.emoji}` : ''}
                     </span>
                     {quote && <span className="mt-0.5 block text-[13px] leading-relaxed text-white/65 line-clamp-2">„{quote}”</span>}
-                    {showPostContext && <span className="mt-0.5 block truncate text-[12px] text-white/40">{t('notification_post_context', { snippet: item.postSnippet })}</span>}
-                    <span className="mt-0.5 block text-[12px] text-white/40">{formatDate(item.createdAt)}</span>
+                    {showPostContext && <span className="mt-0.5 block truncate text-[12px] text-white/55">{t('notification_post_context', { snippet: item.postSnippet })}</span>}
+                    <span className="mt-0.5 block text-[12px] text-white/55">{formatDate(item.createdAt)}</span>
                   </span>
                   <span className="mt-1 flex shrink-0 flex-col items-center gap-1.5">
                     {openingId === item.id
                       ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-violet-400" aria-label={t('loadingMore')} />
-                      : <Icon size={16} className="text-white/40" />}
+                      : <Icon size={16} className="text-white/55" />}
                     {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="h-2.5 w-2.5 rounded-full bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.9)]" />}
                   </span>
                 </button>
@@ -402,11 +402,11 @@ export default function NotificationsTab({
                   </span>
                 )}
                 {item.decision && (
-                  <span className="mt-1 block text-[12px] text-white/45">
+                  <span className="mt-1 block text-[12px] text-white/55">
                     {item.decision === 'accepted' ? t('notificationsDecisionAccepted') : t('notificationsDecisionRejected')}
                   </span>
                 )}
-                <span className="mt-0.5 block text-[12px] text-white/40">{formatDate(item.createdAt)}</span>
+                <span className="mt-0.5 block text-[12px] text-white/55">{formatDate(item.createdAt)}</span>
               </span>
               {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.9)]" />}
             </button>
@@ -422,7 +422,7 @@ export default function NotificationsTab({
               <img src="/musbook-fav.png" alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <div className="min-w-0 flex-1">
                 <h3 className="text-[18px] font-bold leading-snug text-white">{systemTitle(selectedSystem)}</h3>
-                <p className="mt-0.5 text-[12px] text-white/40">
+                <p className="mt-0.5 text-[12px] text-white/55">
                   {selectedSystem.pinned ? `${t('notificationsPinned')} · ` : ''}{formatDate(selectedSystem.createdAt)}
                 </p>
               </div>

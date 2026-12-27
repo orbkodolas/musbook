@@ -89,7 +89,7 @@ export default function IdeaBoxPanel({
         <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
           <Lightbulb size={19} className="text-violet-200" />
           {t('ideaBoxTitle')}
-          {!loading && <span className="text-sm font-medium text-white/45">{totalCount}</span>}
+          {!loading && <span className="text-sm font-medium text-white/55">{totalCount}</span>}
         </h2>
         <p className="mt-1 max-w-xl text-sm leading-relaxed text-white/60">{t('ideaBoxIntro')}</p>
       </div>
@@ -185,7 +185,7 @@ export default function IdeaBoxPanel({
                       >
                         {item.authorName}
                       </button>
-                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-white/45">
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-white/55">
                         {date.label && <time dateTime={date.iso} title={date.full}>{date.label}</time>}
                         <span className="inline-flex items-center gap-1">
                           <MessageCircle size={12} />

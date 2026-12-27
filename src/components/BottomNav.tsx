@@ -32,7 +32,7 @@ export default function BottomNav({
             type="button"
             onClick={() => switchTab('feed')}
             aria-label={t('allTabFeed')}
-            className={`flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`flex min-h-16 items-center justify-center rounded-xl text-[11px] ${
               tab === 'feed' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -51,14 +51,14 @@ export default function BottomNav({
             type="button"
             onClick={() => { setFocusedChat(null); switchTab('chat') }}
             aria-label={t('allTabChat')}
-            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[11px] ${
               tab === 'chat' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
             <span className="relative">
               <MessageCircle size={29} strokeWidth={2.1} />
               {unreadChatCount > 0 && (
-                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-blue-500 px-1 text-[9px] font-bold leading-none text-white">
+                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-blue-500 px-1 text-[11px] font-bold leading-none text-white">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
                 </span>
               )}
@@ -70,7 +70,7 @@ export default function BottomNav({
             aria-label={t('ideaBoxTitle')}
             aria-current={tab === 'idea-box' ? 'page' : undefined}
             data-nav-item="idea-box"
-            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[11px] ${
               tab === 'idea-box' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -81,7 +81,7 @@ export default function BottomNav({
             onClick={() => switchTab('profile')}
             aria-label={t('allTabProfile')}
             data-nav-item="profile"
-            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[11px] ${
               tab === 'profile' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -98,7 +98,7 @@ export default function BottomNav({
                 <User size={22} />
               )}
               {incomingFriendCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-fuchsia-500 px-0.5 text-[8px] font-bold leading-none text-white">
+                <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-fuchsia-500 px-0.5 text-[11px] font-bold leading-none text-white">
                   {incomingFriendCount > 9 ? '9+' : incomingFriendCount}
                 </span>
               )}
@@ -108,14 +108,14 @@ export default function BottomNav({
             type="button"
             onClick={() => switchTab('notifications')}
             aria-label={t('allTabNotifications')}
-            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[11px] ${
               tab === 'notifications' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
             <span className="relative">
               <Bell size={29} strokeWidth={2.1} />
               {notificationUnread > 0 && (
-                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-none text-white">
+                <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold leading-none text-white">
                   {notificationUnread > 9 ? '9+' : notificationUnread}
                 </span>
               )}
@@ -125,7 +125,7 @@ export default function BottomNav({
             type="button"
             onClick={() => switchTab('ask')}
             aria-label={t('allTabAsk')}
-            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[11px] ${
               tab === 'ask' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
@@ -141,7 +141,7 @@ export default function BottomNav({
             onClick={() => switchTab('kofi')}
             aria-label={t('supportKoFi')}
             aria-current={tab === 'kofi' ? 'page' : undefined}
-            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[11px] ${
               tab === 'kofi' ? 'text-violet-300' : 'text-white/50'
             }`}
           >

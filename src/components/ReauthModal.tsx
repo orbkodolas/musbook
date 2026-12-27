@@ -103,7 +103,7 @@ export default function ReauthModal({
               <span>{t('passkeyUse')}</span>
             </button>
             <p className="mt-2 text-xs leading-relaxed text-white/55">{t('passkeyHint')}</p>
-            <p className="mt-3 text-center text-[11px] uppercase tracking-wider text-white/40">{t('passkeyFallback')}</p>
+            <p className="mt-3 text-center text-[12px] uppercase tracking-wider text-white/55">{t('passkeyFallback')}</p>
           </div>
         )}
         <div className="mt-4">

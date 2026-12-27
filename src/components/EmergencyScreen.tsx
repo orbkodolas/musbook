@@ -153,7 +153,7 @@ export default function EmergencyScreen({
   const updated = status?.updatedAt ? new Date(status.updatedAt).toLocaleString(i18n.language?.startsWith('en') ? 'en-GB' : 'hu-HU') : null
   const lastPostDate = status?.lastPost?.createdAt ? new Date(status.lastPost.createdAt).toLocaleString(i18n.language?.startsWith('en') ? 'en-GB' : 'hu-HU') : null
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[#070b18] px-6 pb-32 pt-10 text-white">
+    <main id="main-content" tabIndex={-1} className="flex min-h-dvh items-center justify-center bg-[#070b18] px-6 pb-32 pt-10 text-white">
       <section className="w-full max-w-xl text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.3em] text-violet-300">Musbook.</p>
         {!owner && onGoogleLogin ? (
@@ -175,7 +175,7 @@ export default function EmergencyScreen({
           <div className="mx-auto mt-6 flex w-fit max-w-full items-center gap-3 rounded-full border border-white/15 bg-white/[0.06] py-2 pl-2 pr-5 text-left">
             <img src={muse?.avatarUrl || '/avatar.webp'} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-white/25" />
             <span className="min-w-0">
-              <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-white/55">{t('emergencySignedInAs')}</span>
+              <span className="block text-[12px] font-semibold uppercase tracking-[0.14em] text-white/55">{t('emergencySignedInAs')}</span>
               <span className="block truncate text-sm font-semibold text-white">{muse?.name || muse?.username || owner.username || owner.email}</span>
               <span className="block truncate text-xs text-white/60">{muse?.username ? `@${muse.username} · ${owner.email}` : owner.email}</span>
             </span>
@@ -248,7 +248,7 @@ export default function EmergencyScreen({
                 </ul>
                 <p className="mt-3 text-xs font-semibold text-red-200">{t('deleteAccountIrreversible')}</p>
                 <label className="mt-4 block text-xs font-medium text-white/75">{t('deleteAccountEmailLabel')}
-                  <input type="email" value={deleteEmail} onChange={(e) => setDeleteEmail(e.target.value)} autoComplete="email" className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/35 focus:border-red-400/60" />
+                  <input type="email" value={deleteEmail} onChange={(e) => setDeleteEmail(e.target.value)} autoComplete="email" className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/55 focus:border-red-400/60" />
                 </label>
                 {deleteError && <p className="mt-3 text-xs leading-relaxed text-red-200">{deleteError}</p>}
                 <div className="mt-5 flex flex-col gap-2.5">

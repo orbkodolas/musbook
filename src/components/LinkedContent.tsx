@@ -161,7 +161,7 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
     >
       {imageSrc && <PreviewImage src={imageSrc} ownerSessionActive={ownerSessionActive} alt="" />}
       <div className={`min-w-0 ${variant === 'wall' ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
-        <div className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-white/50">
+        <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-white/50">
           <ExternalLink size={12} className="shrink-0 text-blue-200" />
           <span className="min-w-0 flex-1 break-words text-blue-100/85">{link.domain}</span>
           <span className="shrink-0">{t('externalLink')}</span>
@@ -172,7 +172,7 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
           </p>
         )}
         {preview?.description && (
-          <p className="mt-0.5 break-words text-[11px] leading-relaxed text-white/55">
+          <p className="mt-0.5 break-words text-[12px] leading-relaxed text-white/55">
             {preview.description}
           </p>
         )}
@@ -243,7 +243,7 @@ export default function LinkedContent({
       textParts.push(
         <span key={`link-${match.index}`} className="break-all text-white/70">
           {link.title}{' '}
-          <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[10px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
+          <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[11px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
         </span>,
       )
     } else {
@@ -282,10 +282,10 @@ export default function LinkedContent({
         link.unchecked && link.title ? (
           <p key={link.id} className="mt-2 break-all text-[12px] text-white/70">
             {link.title}{' '}
-            <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[10px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
+            <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[11px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
           </p>
         ) : (
-          <p key={link.id} className="mt-2 text-[11px] italic text-white/55">{t('attachedLinkPending')}</p>
+          <p key={link.id} className="mt-2 text-[12px] italic text-white/55">{t('attachedLinkPending')}</p>
         )
       ))}
       {!hidePreviews && safeLinks.length > 0 && (

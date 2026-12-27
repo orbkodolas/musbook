@@ -97,3 +97,37 @@ input:-webkit-autofill:active {
   100% { opacity: 0; transform: translate(-50%, -86%) scale(0.55); }
 }
 .popup-out { animation: popup-out 180ms ease-in forwards; transform: translate(-50%, -100%); transform-origin: 50% 100%; }
+
+/* Accessibility: visible keyboard focus everywhere. Mouse/touch users
+   do not see it (:focus-visible), keyboard users always know where
+   they are. Violet matches the link colour and passes contrast on
+   the dark background. */
+:focus-visible {
+  outline: 2px solid #c4b5fd;
+  outline-offset: 2px;
+}
+
+/* Skip link: hidden until it receives keyboard focus, then it appears
+   in the top-left corner and jumps straight to the main content. */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #1e1b4b;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  transition: top 160ms ease-out;
+}
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+/* The skip-link target is a landmark, not a control: no giant outline
+   around the whole page when it receives programmatic focus. */
+#main-content:focus {
+  outline: none;
+}

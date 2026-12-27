@@ -149,13 +149,13 @@ export default function MuseSocialProfile({
 
             <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
               {isOwnMuse && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-200">
+                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[12px] font-semibold text-violet-200">
                   <Sparkles size={11} />
                   {t('yourMuseBadge')}
                 </span>
               )}
               <span
-                className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                className={`rounded-full px-2.5 py-1 text-[12px] font-medium ${
                   muse.status === 'suspended'
                     ? 'border border-red-400/25 bg-red-500/20 text-red-200'
                     : 'border border-emerald-400/25 bg-emerald-500/20 text-emerald-200'
@@ -172,13 +172,13 @@ export default function MuseSocialProfile({
               {muse.name || muse.username}
             </h2>
             {muse.isModerator && (
-              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[11px] font-semibold text-violet-200">
                 <Shield size={10} />
                 {t('moderatorBadge')}
               </span>
             )}
             {!muse.isModerator && muse.isTrialModerator && (
-              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                 <Shield size={10} />
                 {t('trialModeratorBadge')}
               </span>
@@ -238,7 +238,7 @@ export default function MuseSocialProfile({
                 <BellRing size={14} className="text-violet-300" />
                 {t('incomingReqTitle')} ({incomingCount})
               </span>
-              <span className="rounded-full bg-violet-400 px-2 py-0.5 text-[10px] font-bold text-[#05070d]">
+              <span className="rounded-full bg-violet-400 px-2 py-0.5 text-[11px] font-bold text-[#05070d]">
                 {incomingCount}
               </span>
             </button>
@@ -250,7 +250,7 @@ export default function MuseSocialProfile({
           <button
             type="button"
             onClick={() => setSection('posts')}
-            className={`border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
+            className={`border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
               section === 'posts'
                 ? 'border-violet-400 text-white'
                 : 'border-transparent text-white/55 hover:text-white/85'
@@ -261,7 +261,7 @@ export default function MuseSocialProfile({
           <button
             type="button"
             onClick={() => setSection('friends')}
-            className={`flex items-center justify-center gap-1.5 border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
+            className={`flex items-center justify-center gap-1.5 border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
               section === 'friends'
                 ? 'border-violet-400 text-white'
                 : 'border-transparent text-white/55 hover:text-white/85'
@@ -269,7 +269,7 @@ export default function MuseSocialProfile({
           >
             <span>{t('profileTabFriends')}</span>
             {incomingCount > 0 && (
-              <span className="rounded-full bg-violet-400 px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#05070d]">
+              <span className="rounded-full bg-violet-400 px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#05070d]">
                 {incomingCount}
               </span>
             )}
@@ -278,7 +278,7 @@ export default function MuseSocialProfile({
             <button
               type="button"
               onClick={() => setSection('analytics')}
-              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
+              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
                 section === 'analytics'
                   ? 'border-violet-400 text-white'
                   : 'border-transparent text-white/55 hover:text-white/85'
@@ -292,7 +292,7 @@ export default function MuseSocialProfile({
             <button
               type="button"
               onClick={() => setSection('settings')}
-              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[11px] font-semibold transition lg:py-4 lg:text-sm ${
+              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
                 section === 'settings'
                   ? 'border-violet-400 text-white'
                   : 'border-transparent text-white/55 hover:text-white/85'
@@ -328,7 +328,7 @@ export default function MuseSocialProfile({
                 </button>
                 <img src={item.muse.avatarUrl || '/avatar.webp'} alt={item.muse.name} className="mx-auto h-16 w-16 rounded-full object-cover" />
                 <p className="mt-2 truncate text-sm font-semibold text-white">{item.muse.username || item.muse.name}</p>
-                <p className="mt-0.5 min-h-8 text-[11px] leading-4 text-white/50">
+                <p className="mt-0.5 min-h-8 text-[12px] leading-4 text-white/50">
                   {item.reasons?.includes('mutual_friends') && item.reasons?.includes('recent_activity')
                     ? `${t('suggestedMutualFriends')} · ${t('suggestedRecentActivity')}`
                     : item.reasons?.includes('mutual_friends')
@@ -387,7 +387,7 @@ export default function MuseSocialProfile({
               value={friendQuery}
               onChange={(event) => setFriendQuery(event.target.value)}
               placeholder={t('friendsSearchPlaceholder')}
-              className="min-w-0 flex-1 bg-transparent text-[15px] text-white outline-none placeholder:text-white/45"
+              className="min-w-0 flex-1 bg-transparent text-[15px] text-white outline-none placeholder:text-white/55"
             />
             {friendQuery && (
               <button type="button" aria-label={t('clearSearch')} onClick={() => setFriendQuery('')} className="grid h-7 w-7 shrink-0 place-items-center rounded-full hover:bg-white/10 hover:text-white">
@@ -467,7 +467,7 @@ export default function MuseSocialProfile({
           {ownAccount && (
             <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
               <div className="min-w-0">
-                <p className="text-[11px] uppercase tracking-wider text-violet-300">
+                <p className="text-[12px] uppercase tracking-wider text-violet-300">
                   {t('ownerProfileTitle')}
                 </p>
                 <p className="truncate text-base font-semibold text-white">{ownAccount.name}</p>
@@ -521,7 +521,7 @@ export default function MuseSocialProfile({
                 />
               </button>
             </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-white/55">
+            <p className="mt-3 text-[12px] leading-relaxed text-white/55">
               {!pushStatus
                 ? pushError || t('pushNotificationsLoading')
                 : !pushStatus.configured
@@ -533,7 +533,7 @@ export default function MuseSocialProfile({
                       : t('pushNotificationsDisabled')}
             </p>
             {pushError && pushStatus && (
-              <p className="mt-2 text-[11px] leading-relaxed text-amber-200">{pushError}</p>
+              <p className="mt-2 text-[12px] leading-relaxed text-amber-200">{pushError}</p>
             )}
           </div>
 
@@ -588,7 +588,7 @@ export default function MuseSocialProfile({
               </button>
             )}
 
-            <p className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] text-white/55">
+            <p className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[12px] text-white/55">
               {t('avatarMuseOnlyHint')}
             </p>
           </div>
@@ -639,7 +639,7 @@ export default function MuseSocialProfile({
             </div>
           </div>
 
-          <footer className="px-2 pb-1 pt-2 text-center text-[11px] leading-relaxed text-white/45">
+          <footer className="px-2 pb-1 pt-2 text-center text-[12px] leading-relaxed text-white/55">
             Musbook © 2026 · {t('legalRightsReserved')}
           </footer>
         </div>
@@ -679,7 +679,7 @@ export default function MuseSocialProfile({
                     value={deleteEmail}
                     onChange={(e) => setDeleteEmail(e.target.value)}
                     autoComplete="email"
-                    className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/35 focus:border-red-400/60"
+                    className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/55 focus:border-red-400/60"
                   />
                 </label>
                 {deleteError && (

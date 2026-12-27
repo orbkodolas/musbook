@@ -129,7 +129,7 @@ export default function StartScreen({
     }
   }
   return (
-      <main className="relative h-[100dvh] snap-y snap-proximity overflow-y-auto overflow-x-hidden bg-[#05070d] text-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <main id="main-content" tabIndex={-1} className="relative h-[100dvh] snap-y snap-proximity overflow-y-auto overflow-x-hidden bg-[#05070d] text-white [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="pointer-events-none absolute -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
         <section className="relative mx-auto flex h-[100dvh] min-h-[100dvh] w-full max-w-md snap-start flex-col overflow-hidden px-5 pb-6 pt-5 lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_440px] lg:grid-rows-[auto_auto_auto_1fr] lg:items-stretch lg:gap-x-0 lg:px-0 lg:pb-0 lg:pt-0 xl:grid-cols-[minmax(0,1fr)_560px] 2xl:grid-cols-[minmax(0,1fr)_640px]">
           <div className="relative z-10 flex items-center justify-between lg:col-start-1 lg:px-12 lg:pt-8 xl:px-16">
@@ -277,7 +277,7 @@ export default function StartScreen({
                 {isHu ? 'Regisztrálj' : 'Register'}
               </button>
             </p>
-            <p className="px-2 text-center text-[11px] leading-snug text-white/55 lg:px-0 lg:pt-3 lg:text-left lg:text-xs lg:leading-relaxed">
+            <p className="px-2 text-center text-[12px] leading-snug text-white/55 lg:px-0 lg:pt-3 lg:text-left lg:text-xs lg:leading-relaxed">
               {t('legalAcceptanceBefore')}{' '}
               <a
                 href="/terms"
@@ -295,7 +295,7 @@ export default function StartScreen({
               {t('legalAcceptanceAfter')}
             </p>
 
-            <footer className="text-center text-[10px] leading-none text-white/40 lg:pt-8 lg:text-left lg:text-xs">
+            <footer className="text-center text-[11px] leading-none text-white/55 lg:pt-8 lg:text-left lg:text-xs">
               Musbook © 2026 · {t('legalRightsReserved')}
             </footer>
 
@@ -323,8 +323,8 @@ export default function StartScreen({
                 {pendingGoogle && authPanel === 'register' && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-1 text-sm leading-relaxed text-white/70">{pendingGoogle.existing ? (isHu ? `A meglévő Musbook fiókodhoz tartozik ez az e-mail cím: ${pendingGoogle.email}. A Muse-profilod és a tartalmaid megmaradnak. Pipáld be újra a két nyilatkozatot a folytatáshoz.` : `This email address belongs to your existing Musbook account: ${pendingGoogle.email}. Your Muse profile and content remain. Tick both declarations again to continue.`) : (isHu ? `Ezzel a Google-fiókkal még nincs Musbook fiókod: ${pendingGoogle.email}. Két pipa, és kész a fiókod.` : `There is no Musbook account for this Google account yet: ${pendingGoogle.email}. Two ticks and your account is ready.`)}</p>}
                 {authPanel === 'register' && !pendingGoogle && <p className="animate-[blurFadeIn_.35s_ease-out] px-1 pt-1 text-sm leading-relaxed text-white/70">{isHu ? 'Két pipa és egy koppintás Google-fiókkal. Jelszót, teljes nevet és születési dátumot nem kérünk.' : 'Two ticks and one tap with your Google account. We do not ask for a password, full name or date of birth.'}</p>}
                 <div className="mt-0 space-y-1.5">
-                  {authPanel === 'register' && (<label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 outline-none focus:border-violet-400" id="auth-username" spellCheck={false} name="username" value={authForm.username} onChange={(event) => setAuthForm({ ...authForm, username: event.target.value })} placeholder=" " autoComplete="username" /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/35 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">{isHu ? 'Felhasználónév (nem kötelező)' : 'Username (optional)'}</span></label>)}
-                  {authPanel === 'register' && authUsernameStatus !== 'idle' && (<p className={`animate-[blurFadeIn_.35s_ease-out] px-1 pt-1.5 text-xs ${authUsernameStatus === 'available' ? 'text-emerald-300' : authUsernameStatus === 'checking' ? 'text-white/45' : 'text-red-300'}`}>{authUsernameStatus === 'checking' ? (isHu ? 'Ellenőrzés…' : 'Checking…') : authUsernameStatus === 'available' ? (isHu ? 'Szabad felhasználónév' : 'Username available') : authUsernameStatus === 'taken' ? (isHu ? 'Ez a felhasználónév már foglalt' : 'This username is already taken') : authUsernameError || (isHu ? 'Érvénytelen felhasználónév (3-24 karakter, szóköz és „muse” nélkül)' : 'Invalid username (3-24 characters, no spaces and no “muse”)')}</p>)}
+                  {authPanel === 'register' && (<label className="relative block pt-2"><input className="peer w-full rounded-none border-0 border-b text-white border-white/15 bg-transparent px-1 py-2 outline-none focus:border-violet-400" id="auth-username" spellCheck={false} name="username" value={authForm.username} onChange={(event) => setAuthForm({ ...authForm, username: event.target.value })} placeholder=" " autoComplete="username" /><span className="pointer-events-none absolute left-1 top-4 text-base text-white/55 transition-all duration-200 peer-focus:top-0 peer-focus:text-xs peer-focus:text-violet-300 peer-[:not(:placeholder-shown)]:top-0 peer-[:not(:placeholder-shown)]:text-xs">{isHu ? 'Felhasználónév (nem kötelező)' : 'Username (optional)'}</span></label>)}
+                  {authPanel === 'register' && authUsernameStatus !== 'idle' && (<p className={`animate-[blurFadeIn_.35s_ease-out] px-1 pt-1.5 text-xs ${authUsernameStatus === 'available' ? 'text-emerald-300' : authUsernameStatus === 'checking' ? 'text-white/55' : 'text-red-300'}`}>{authUsernameStatus === 'checking' ? (isHu ? 'Ellenőrzés…' : 'Checking…') : authUsernameStatus === 'available' ? (isHu ? 'Szabad felhasználónév' : 'Username available') : authUsernameStatus === 'taken' ? (isHu ? 'Ez a felhasználónév már foglalt' : 'This username is already taken') : authUsernameError || (isHu ? 'Érvénytelen felhasználónév (3-24 karakter, szóköz és „muse” nélkül)' : 'Invalid username (3-24 characters, no spaces and no “muse”)')}</p>)}
                 </div>
                 {authPanel === 'register' && (<label className="mt-4 flex cursor-pointer items-center gap-3 px-1 text-sm leading-snug text-white/70">
                   <input id="auth-adult-declared" name="adultDeclared" type="checkbox" checked={authAdultDeclared} onChange={(event) => setAuthAdultDeclared(event.target.checked)} className="h-5 w-5 shrink-0 accent-violet-500" />
@@ -354,7 +354,7 @@ export default function StartScreen({
                   d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.2-2.6-.4-3.9z"
                 />
               </svg>{isHu ? 'Folytatás Google-fiókkal' : 'Continue with Google'}</button>
-                {!authSubmitReady && <p className="px-1 pt-2 text-center text-xs text-white/45">{isHu ? 'A folytatáshoz pipáld be mindkettőt.' : 'Tick both boxes to continue.'}</p>}
+                {!authSubmitReady && <p className="px-1 pt-2 text-center text-xs text-white/55">{isHu ? 'A folytatáshoz pipáld be mindkettőt.' : 'Tick both boxes to continue.'}</p>}
                 </>)}
                 {pendingGoogle && authPanel === 'register' && (<button type="button" disabled={!authSubmitReady || authBusy} onClick={submitAuth} className="mt-4 w-full rounded-full bg-violet-600 py-3 font-semibold text-white transition disabled:opacity-40">{authBusy ? (isHu ? 'Egy pillanat…' : 'One moment…') : pendingGoogle.existing ? (isHu ? 'Elfogadom és belépek' : 'Accept and sign in') : (isHu ? 'Fiók létrehozása' : 'Create account')}</button>)}
                 <p className="mt-4 pb-1 text-center text-sm text-white/60">
@@ -370,7 +370,7 @@ export default function StartScreen({
             aria-label={t('landing.scrollHint')}
             title={t('landing.scrollHint')}
             onClick={() => document.getElementById('musbook-landing')?.scrollIntoView({ behavior: 'smooth' })}
-            className="absolute bottom-2 right-3 z-10 grid h-8 w-8 place-items-center rounded-full text-white/45 transition hover:text-white lg:bottom-4 lg:right-6"
+            className="absolute bottom-2 right-3 z-10 grid h-8 w-8 place-items-center rounded-full text-white/55 transition hover:text-white lg:bottom-4 lg:right-6"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </button>

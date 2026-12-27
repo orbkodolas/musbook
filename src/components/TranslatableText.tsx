@@ -188,7 +188,7 @@ export function TranslationNotice({ translation }: { translation: ContentTransla
     languageName = languageName.charAt(0).toUpperCase() + languageName.slice(1)
   }
   return (
-    <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-snug text-white/45">
+    <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-snug text-white/55">
       <span className="inline-flex items-center gap-1">
         <Languages size={12} className="shrink-0" />
         {t('translatedFrom', { language: languageName })}

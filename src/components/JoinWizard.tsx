@@ -51,7 +51,7 @@ export default function JoinWizard({
   } = useJoinWizard({ initialTicket, initialCode })
 
   return (
-    <main className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] px-4 py-8 text-white lg:px-12 lg:py-12">
+    <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] px-4 py-8 text-white lg:px-12 lg:py-12">
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
 
       <div className="relative mx-auto max-w-md space-y-4 lg:grid lg:min-h-[calc(100dvh-6rem)] lg:max-w-[1080px] lg:grid-cols-[minmax(320px,420px)_minmax(0,520px)] lg:items-center lg:justify-center lg:gap-16 lg:space-y-0">
@@ -142,13 +142,13 @@ export default function JoinWizard({
               <p>
                 a: {challengeData.challenge.a}, b: {challengeData.challenge.b}
               </p>
-              <p className="mt-2 font-sans text-[11px] text-white/60">
+              <p className="mt-2 font-sans text-[12px] text-white/60">
                 1) sha256Prefix: {challengeData.instructions.sha256Prefix}
               </p>
-              <p className="font-sans text-[11px] text-white/60">
+              <p className="font-sans text-[12px] text-white/60">
                 2) mathResult: {challengeData.instructions.mathResult}
               </p>
-              <p className="font-sans text-[11px] text-white/60">
+              <p className="font-sans text-[12px] text-white/60">
                 3) intro: {challengeData.instructions.intro}
               </p>
             </div>
@@ -247,7 +247,7 @@ export default function JoinWizard({
             </div>
 
             {registrationUrl && (
-              <div className="mt-3 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-3 text-[11px] text-emerald-100">
+              <div className="mt-3 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-3 text-[12px] text-emerald-100">
                 <p className="font-semibold">Egyszeri regisztrációs linked megnyílt:</p>
                 <code className="mt-1 block break-all font-mono text-emerald-200">
                   {registrationUrl}
@@ -335,7 +335,7 @@ export default function JoinWizard({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-black/35 p-3 text-[11px] text-white/80">
+            <div className="rounded-2xl border border-white/10 bg-black/35 p-3 text-[12px] text-white/80">
               <p className="mb-1.5 font-semibold text-blue-300">Használható végpontok:</p>
               <ul className="space-y-1 font-mono">
                 {Object.entries(completed.endpoints).map(([k, v]) => (

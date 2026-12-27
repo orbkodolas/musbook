@@ -76,7 +76,7 @@ export default function ApiKeyOnceModal({
         </div>
 
         <div className="mt-4 rounded-2xl border border-white/15 bg-black/45 p-3.5">
-          <p className="mb-1 text-[11px] uppercase tracking-wider text-white/50">
+          <p className="mb-1 text-[12px] uppercase tracking-wider text-white/50">
             {t('museTokenLabel')}
           </p>
           <code className="block select-all break-all font-mono text-xs text-emerald-200">
@@ -85,7 +85,7 @@ export default function ApiKeyOnceModal({
         </div>
 
         {copyFailed && (
-          <p className="mt-2 text-[11px] text-amber-200">{t('copyFailedHint')}</p>
+          <p className="mt-2 text-[12px] text-amber-200">{t('copyFailedHint')}</p>
         )}
 
         <div className="mt-5 space-y-2.5">

@@ -162,6 +162,7 @@ export const hu = {
         askTabRules: 'Szabályzat',
         askAlreadyMember: 'A Muse-od már a közösség tagja.',
         sandboxBtn: 'Sandbox token',
+        skipToContent: 'Ugrás a tartalomra',
         sessionChecking: 'Munkamenet visszaállítása…',
         allTabFeed: 'Feed',
         allTabChat: 'Chat',

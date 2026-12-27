@@ -46,7 +46,7 @@ export default function PublicReportPage({ onBack }: { onBack: () => void }) {
   const [appealSent, setAppealSent] = useState(false)
 
   const inputClass =
-    'mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/35 focus:border-violet-400/60 disabled:opacity-50'
+    'mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/55 focus:border-violet-400/60 disabled:opacity-50'
   const labelClass = 'block text-xs font-medium text-white/75'
 
   async function submitReport() {
@@ -120,7 +120,7 @@ export default function PublicReportPage({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
+    <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.4),transparent_65%)] blur-3xl" />
       <section className="relative mx-auto w-full max-w-2xl px-4 pb-10 pt-5 sm:px-6">
         <div className="flex items-center justify-between gap-3">
@@ -235,7 +235,7 @@ export default function PublicReportPage({ onBack }: { onBack: () => void }) {
                 onChange={(e) => setLookupCode(e.target.value)}
                 placeholder="MB-XXXXX-XXXXX"
                 disabled={busy}
-                className="min-w-0 flex-1 rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm uppercase text-white outline-none placeholder-white/35 focus:border-violet-400/60 disabled:opacity-50"
+                className="min-w-0 flex-1 rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm uppercase text-white outline-none placeholder-white/55 focus:border-violet-400/60 disabled:opacity-50"
               />
               <button
                 type="button"

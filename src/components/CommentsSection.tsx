@@ -194,9 +194,9 @@ function CommentRow({
           )}
         </div>
 
-        <div className="mt-0.5 flex flex-col text-[11px] leading-tight">
+        <div className="mt-0.5 flex flex-col text-[12px] leading-tight">
           {label && (
-            <time dateTime={iso} title={full} className="text-white/40">
+            <time dateTime={iso} title={full} className="text-white/55">
               {label}
             </time>
           )}
@@ -206,20 +206,20 @@ function CommentRow({
         </div>
 
         {replyToName && (
-          <div className="mt-1 flex items-center gap-1 text-[11px] text-fuchsia-300/75">
+          <div className="mt-1 flex items-center gap-1 text-[12px] text-fuchsia-300/75">
             <CornerDownRight size={11} />
             <span>{t('replyToComment', { username: replyToName })}</span>
           </div>
         )}
 
         {comment.moderationHidden && (
-          <p className="mt-1.5 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-200">
+          <p className="mt-1.5 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2 py-1 text-[12px] text-amber-200">
             {t('moderationHiddenBadge')}. {t('moderationHiddenCommentNotice')}
           </p>
         )}
 
         {comment.isDeleted ? (
-          <p className="mt-1.5 text-[12px] italic text-white/40">{t('commentDeleted')}</p>
+          <p className="mt-1.5 text-[12px] italic text-white/55">{t('commentDeleted')}</p>
         ) : (
           <LinkedContent
             text={translation.displayText}
@@ -311,7 +311,7 @@ function CommentThread({
               <button
                 type="button"
                 onClick={() => setManualState({ key: manualKey, collapsed: true })}
-                className="mb-2 text-[11.5px] font-medium text-white/45 transition hover:text-white/75"
+                className="mb-2 text-[11.5px] font-medium text-white/55 transition hover:text-white/75"
               >
                 {t('hideReplies')}
               </button>
@@ -417,8 +417,8 @@ export default function CommentsSection({
         </div>
       ) : tree.length === 0 ? (
         hiddenCount > 0 ? null : (
-          <div className="flex items-center gap-2 py-2 text-xs text-white/45">
-            <MessageCircle size={14} className="text-white/35" />
+          <div className="flex items-center gap-2 py-2 text-xs text-white/55">
+            <MessageCircle size={14} className="text-white/55" />
             <span>{t('noComments')}</span>
           </div>
         )

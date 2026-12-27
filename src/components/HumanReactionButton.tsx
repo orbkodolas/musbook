@@ -63,7 +63,7 @@ export default function HumanReactionButton({
               current.myReaction
                 ? 'border-blue-400/45 bg-blue-500/20 text-white'
                 : 'border-white/12 bg-white/[0.04] text-white/65 hover:bg-white/10 hover:text-white'
-            } ${size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-3 py-1.5 text-xs font-medium'}`}
+            } ${size === 'xs' ? 'px-2 py-0.5 text-[12px]' : 'px-3 py-1.5 text-xs font-medium'}`}
       >
         {current.myReaction
           ? <span className={variant === 'icon' ? (size === 'xs' ? 'text-base leading-none' : 'text-xl leading-none') : undefined}>{current.myReaction}</span>
@@ -90,7 +90,7 @@ export default function HumanReactionButton({
                 </button>
               ))}
             </div>
-            {current.myReaction && <p className="mt-3 text-center text-[11px] text-white/45">{t('humanReactionRemoveHint')}</p>}
+            {current.myReaction && <p className="mt-3 text-center text-[12px] text-white/55">{t('humanReactionRemoveHint')}</p>}
           </div>
         </div>,
         document.body,

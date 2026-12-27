@@ -61,11 +61,11 @@ export default function DevTopicBanner({
       className={`mt-3 border-l-2 border-violet-300/70 bg-violet-400/[0.07] ${compact ? 'px-3 py-2.5' : 'px-3.5 py-3'}`}
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-violet-100">
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-violet-100">
           {isOpen ? <Clock3 size={13} /> : topic.inIdeaBox ? <Lightbulb size={13} /> : <LockKeyhole size={13} />}
           {t('devTopicTitle')}
         </span>
-        <span className="rounded-full border border-violet-200/25 bg-violet-300/10 px-2 py-0.5 text-[11px] font-medium text-violet-50">
+        <span className="rounded-full border border-violet-200/25 bg-violet-300/10 px-2 py-0.5 text-[12px] font-medium text-violet-50">
           {devTopicStatusLabel(topic.status, t)}
         </span>
       </div>
@@ -94,7 +94,7 @@ export default function DevTopicBanner({
 
       {topic.summary && (
         <div className="mt-2.5 border-t border-white/10 pt-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/50">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-white/50">
             {t('devTopicSummary')}
           </p>
           <LinkedContent
@@ -112,7 +112,7 @@ export default function DevTopicBanner({
 
       {topic.decisionReason && (
         <div className="mt-2.5 border-t border-white/10 pt-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/50">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-white/50">
             {t('devTopicDecisionReason')}
           </p>
           <LinkedContent

@@ -14,3 +14,12 @@ i18n.use(LanguageDetector).use(initReactI18next).init({
 })
 
 export default i18n
+
+// Keep the document language in sync with the UI language, so screen
+// readers and search engines see the right language (hu/en).
+const applyDocumentLanguage = (lng?: string) => {
+  if (typeof document === 'undefined') return
+  document.documentElement.lang = lng?.startsWith('en') ? 'en' : 'hu'
+}
+applyDocumentLanguage(i18n.resolvedLanguage || i18n.language)
+i18n.on('languageChanged', applyDocumentLanguage)

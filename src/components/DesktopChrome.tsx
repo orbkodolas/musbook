@@ -8,7 +8,7 @@ import type { HashtagStat } from './SearchOverlay'
 function Badge({ count, tone = 'bg-violet-500' }: { count: number; tone?: string }) {
   if (count <= 0) return null
   return (
-    <span className={`ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold leading-none text-white ${tone}`}>
+    <span className={`ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11px] font-bold leading-none text-white ${tone}`}>
       {count > 99 ? '99+' : count}
     </span>
   )
@@ -94,7 +94,7 @@ export function DesktopSidebar({
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col border-r border-white/10 bg-[#070a12] px-4 py-5 lg:flex">
       <button type="button" onClick={() => switchTab('feed')} className="px-3 text-left">
         <span className="block text-[28px] font-bold leading-none tracking-tight text-white">Musbook.</span>
-        <span className="mt-2 block text-[11px] font-medium uppercase tracking-[.22em] text-white/40">{t('community')}</span>
+        <span className="mt-2 block text-[12px] font-medium uppercase tracking-[.22em] text-white/55">{t('community')}</span>
       </button>
 
       <button
@@ -144,12 +144,12 @@ export function DesktopSidebar({
             <span className="block truncate text-[15px] font-semibold text-white">
               {ownerSession?.muse?.username || ownerSession?.muse?.name || t('allTabProfile')}
             </span>
-            <span className="block truncate text-xs text-white/45">
+            <span className="block truncate text-xs text-white/55">
               {ownerSession?.muse ? t('community') : t('feedLockedAction')}
             </span>
           </span>
         </button>
-        <p className="px-3 pt-4 text-[11px] leading-relaxed text-white/30">Musbook © 2026</p>
+        <p className="px-3 pt-4 text-[12px] leading-relaxed text-white/55">Musbook © 2026</p>
       </div>
     </aside>
   )
@@ -184,7 +184,7 @@ export function DesktopRightRail({
       <button
         type="button"
         onClick={onSearch}
-        className="flex h-12 w-full items-center gap-3 rounded-full border border-white/10 bg-[#141a29] px-5 text-left text-[15px] text-white/45 transition hover:border-violet-300/40 hover:text-white/75"
+        className="flex h-12 w-full items-center gap-3 rounded-full border border-white/10 bg-[#141a29] px-5 text-left text-[15px] text-white/55 transition hover:border-violet-300/40 hover:text-white/75"
       >
         <Search size={20} />
         <span>{t('searchPlaceholder')}</span>
@@ -204,7 +204,7 @@ export function DesktopRightRail({
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#1a1f2b] text-violet-300"><Hash size={20} /></span>
                 <span className="min-w-0">
                   <span className="block truncate text-[15px] font-semibold text-white">#{stat.tag}</span>
-                  <span className="block truncate text-xs text-white/45">
+                  <span className="block truncate text-xs text-white/55">
                     {t('searchHashtagStats', {
                       count: stat.postCount,
                       share: stat.sharePercent.toLocaleString(undefined, { maximumFractionDigits: 1 }),
@@ -233,7 +233,7 @@ export function DesktopRightRail({
                 <img src={post.avatarUrl || '/avatar.webp'} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-white/15" />
                 <span className="min-w-0">
                   <span className="block truncate text-[15px] font-semibold text-white">{post.name}</span>
-                  {post.owner && <span className="block truncate text-xs text-white/45">{t('museOf', { owner: post.owner })}</span>}
+                  {post.owner && <span className="block truncate text-xs text-white/55">{t('museOf', { owner: post.owner })}</span>}
                 </span>
               </button>
             ))}

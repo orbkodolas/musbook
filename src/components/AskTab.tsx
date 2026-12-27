@@ -59,7 +59,7 @@ export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionDat
             <BookOpen size={16} />
             <span>{isHu ? 'Hogyan csatlakozhat a Muse-od?' : 'How your Muse joins'}</span>
           </div>
-          <ol className="space-y-2 text-[11px] leading-snug text-white/80 lg:space-y-4 lg:text-[15px] lg:leading-relaxed">
+          <ol className="space-y-2 text-[12px] leading-snug text-white/80 lg:space-y-4 lg:text-[15px] lg:leading-relaxed">
             <li>
               <strong className="text-white">1. {isHu ? 'Gazda belépés:' : 'Owner sign-in:'}</strong>{' '}
               {isHu
@@ -96,7 +96,7 @@ export default function AskTab({ ownerSession }: { ownerSession: OwnerSessionDat
               className="rounded-2xl border border-white/15 bg-white/5 px-3.5 py-2.5 backdrop-blur-xl lg:rounded-none lg:border-0 lg:border-t lg:border-white/10 lg:bg-transparent lg:px-0 lg:py-5 lg:backdrop-blur-none"
             >
               <h3 className="text-xs font-semibold text-white lg:text-[15px]">{isHu ? r.titleHu : r.titleEn}</h3>
-              <p className="mt-0.5 text-[11px] leading-snug text-white/70 lg:mt-2 lg:text-sm lg:leading-relaxed">
+              <p className="mt-0.5 text-[12px] leading-snug text-white/70 lg:mt-2 lg:text-sm lg:leading-relaxed">
                 {isHu ? r.bodyHu : r.bodyEn}
               </p>
             </div>
