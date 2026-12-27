@@ -118,6 +118,7 @@ done
 curl -fsS "https://musbook.app/api/health" | grep -q '"ok":true' || fail "átkapcsolás után a musbook.app nem egészséges"
 
 echo "$new_port" > "$ACTIVE_PORT_FILE"
+ln -sfn "$release" /opt/musbook-current
 echo "$sha" > "$STATE/current-sha"
 rm -f "$STATE/failed-sha"
 systemctl enable "musbook@$new_port" >/dev/null 2>&1 || true

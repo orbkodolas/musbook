@@ -4,14 +4,14 @@
 # read from the environment, never passed on a command line.
 [Unit]
 Description=Musbook daily cleanup (abandoned registrations, stories)
-After=network-online.target musbook.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 User=musbook
 Group=musbook
-WorkingDirectory=/opt/musbook
+WorkingDirectory=/opt/musbook-current
 EnvironmentFile=/etc/musbook/musbook.env
 ExecStart=/usr/bin/node scripts/cron-cleanup.mjs
 NoNewPrivileges=true
