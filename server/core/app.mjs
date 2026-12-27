@@ -34,6 +34,7 @@ import { registerReactionPollRoutes } from './http/routes/reactions-poll.mjs'
 import { registerStoryRoutes } from './http/routes/stories.mjs'
 import { registerTestimonialRoutes } from './http/routes/testimonials.mjs'
 import { registerBirthDateCampaignRoutes } from './http/routes/birth-date-campaign.mjs'
+import { registerAdminKeyRotationRoutes } from './http/routes/admin-key-rotation.mjs'
 import { createPasskeyService } from './passkey.mjs'
 
 // Composition root: middleware, auth, services, then route groups in their
@@ -111,6 +112,7 @@ export function createMusbookApp(
   registerStoryRoutes(app, context)
   registerTestimonialRoutes(app, context)
   registerBirthDateCampaignRoutes(app, context)
+  registerAdminKeyRotationRoutes(app, context)
 
   // Generic error surface: log only the error code, never values, and
   // never leak stack traces or internal messages to the client. A

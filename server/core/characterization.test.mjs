@@ -205,7 +205,8 @@ const EXPECTED_ROUTES = [
   "POST /api/admin/login-fix-reminder/dispatch",
   "GET /api/emergency-status",
   "GET /api/emergency-check",
-  "POST /api/admin/emergency-mode"
+  "POST /api/admin/emergency-mode",
+  "POST /api/admin/field-key-rotation"
 ]
 
 const EXPECTED_MIDDLEWARE = [
@@ -476,6 +477,7 @@ const EXPECTED_MEMORY_METHODS = [
   "getLatestPublicPost",
   "setEmergencyMode",
   "claimEmergencyCheck",
+  "rotateFieldEncryptionKey",
   "toPublicMuse"
 ]
 
@@ -696,6 +698,7 @@ const EXPECTED_POSTGRES_METHODS = [
   "recordPostViews",
   "getMuseAnalytics",
   "exportOwnerData",
+  "rotateFieldEncryptionKey",
   "getMaintenanceMode",
   "setMaintenanceMode",
   "getEmergencyMode",

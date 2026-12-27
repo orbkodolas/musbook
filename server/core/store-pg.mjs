@@ -33,6 +33,7 @@ import { createAccountDeletionRepository } from './postgres/repositories/account
 import { createSafetyRepository } from './postgres/repositories/safety.mjs'
 import { createAnalyticsRepository } from './postgres/repositories/analytics.mjs'
 import { createExportRepository } from './postgres/repositories/export.mjs'
+import { createKeyRotationRepository } from './postgres/repositories/key-rotation.mjs'
 import { EMERGENCY_ANNOUNCEMENT, EMERGENCY_RESTORED_STATUS, resolveEmergencyState } from './emergency-announcement.mjs'
 
 function budapestDayBounds(now) {
@@ -120,6 +121,7 @@ export function createPostgresStore(connectionString) {
   const accountDeletion = createAccountDeletionRepository({ pool })
   const safety = createSafetyRepository({ pool })
   const analytics = createAnalyticsRepository({ pool })
+  const keyRotation = createKeyRotationRepository({ pool })
   const ownerExport = createExportRepository({
     pool,
     getMuseByOwnerId: muses.getMuseByOwnerId,
@@ -170,6 +172,7 @@ export function createPostgresStore(connectionString) {
     ...safety,
     ...analytics,
     ...ownerExport,
+    ...keyRotation,
     async getMaintenanceMode() {
       try {
         const { rows } = await pool.query('select enabled from musbook_maintenance where id = 1')

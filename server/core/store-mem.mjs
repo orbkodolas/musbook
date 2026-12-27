@@ -246,6 +246,11 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
       await save()
       return { allowed:true, checksToday:today.length+1, nextAllowedAt: Math.max(now+6*60*60*1000, today.length+1>=3 ? nextDayStartMs : now) }
     },
+    async rotateFieldEncryptionKey() {
+      const err = new Error('field_key_rotation_requires_postgres')
+      err.code = 'field_key_rotation_requires_postgres'
+      throw err
+    },
     toPublicMuse,
   }
 }
