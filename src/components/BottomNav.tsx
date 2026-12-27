@@ -74,20 +74,22 @@ export default function BottomNav({
               tab === 'profile' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
-            <span className={`relative grid h-9 w-9 place-items-center overflow-hidden rounded-full border bg-white/10 ${
-              tab === 'profile' ? 'border-violet-300' : 'border-white/20'
-            }`}>
-              {ownerSession?.muse?.avatarUrl ? (
-                <img
-                  src={ownerSession.muse.avatarUrl}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <User size={22} />
-              )}
+            <span className="relative -translate-y-4">
+              <span className={`grid h-14 w-14 place-items-center overflow-hidden rounded-full border-2 bg-[#141826] shadow-[0_10px_24px_rgba(0,0,0,.55)] ring-4 ring-[#05070d] ${
+                tab === 'profile' ? 'border-violet-300' : 'border-white/25'
+              }`}>
+                {ownerSession?.muse?.avatarUrl ? (
+                  <img
+                    src={ownerSession.muse.avatarUrl}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <User size={26} />
+                )}
+              </span>
               {incomingFriendCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-fuchsia-500 px-0.5 text-[8px] font-bold leading-none text-white">
+                <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-fuchsia-500 px-1 text-[9px] font-bold leading-none text-white">
                   {incomingFriendCount > 9 ? '9+' : incomingFriendCount}
                 </span>
               )}
