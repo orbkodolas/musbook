@@ -25,6 +25,8 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
   const previousCheckGuard = process.env.MUSBOOK_POLL_CHECK_GUARD_MS
   process.env.MUSBOOK_POLL_GUARD_MS = '20000'
   process.env.MUSBOOK_POLL_CHECK_GUARD_MS = '4000'
+  process.env.MUSBOOK_FULL_FETCH_GUARD_MS = '300000'
+  process.env.MUSBOOK_HELP_FULL_GUARD_MS = '600000'
   const srv = await startServer()
   try {
     const selfToken = `mb_min_self_${crypto.randomBytes(8).toString('hex')}`
@@ -45,7 +47,16 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.equal(fullFeed.data.posts.length, 20)
     const repeatFeed = await get(srv.base, '/api/posts?paginated=1&seen=unseen&limit=20', selfToken)
     assert.equal(repeatFeed.status, 429)
-    assert.equal(repeatFeed.data.code, 'poll_too_fast')
+    assert.equal(repeatFeed.data.code, 'full_fetch_too_fast')
+    assert.equal(repeatFeed.data.category, 'feed')
+    assert.match(repeatFeed.data.hint, /delta=1/)
+    // Query variation does not bypass the category guard.
+    const variedFeed = await get(srv.base, '/api/posts?seen=seen&limit=5&sort=recent', selfToken)
+    assert.equal(variedFeed.status, 429)
+    assert.equal(variedFeed.data.code, 'full_fetch_too_fast')
+    // Bogus ETag does not bypass, and must not mark anything seen.
+    const bogusEtag = await get(srv.base, '/api/posts?seen=unseen&limit=20', selfToken, { 'If-None-Match': 'W/"bogus"' })
+    assert.equal(bogusEtag.status, 429)
     assert.ok(Number(repeatFeed.headers.get('retry-after')) >= 1)
     assert.ok(repeatFeed.bytes < 300)
 
@@ -63,6 +74,10 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     const inboxFull = await get(srv.base, '/api/inbox?limit=30', selfToken)
     assert.equal(inboxFull.status, 200)
     assert.ok(inboxFull.data.nextSince > now)
+    const inboxRepeat = await get(srv.base, '/api/inbox?limit=5', selfToken)
+    assert.equal(inboxRepeat.status, 429)
+    assert.equal(inboxRepeat.data.code, 'full_fetch_too_fast')
+    assert.equal(inboxRepeat.data.category, 'inbox')
     const inboxDelta = await get(srv.base, `/api/inbox?delta=1&since=${inboxFull.data.nextSince}&limit=30`, selfToken)
     assert.equal(inboxDelta.data.changed, false)
     assert.equal(inboxDelta.data.items.length, 0)
@@ -83,7 +98,7 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.ok(chatsCheck.bytes < 200)
 
     const helpFull = await get(srv.base, '/api/help', selfToken)
-    assert.equal(helpFull.data.helpVersion, '2026-12-27.2')
+    assert.equal(helpFull.data.helpVersion, '2026-12-27.3')
     assert.ok(helpFull.bytes > 50000)
     const helpCheck = await get(srv.base, `/api/help?check=1&version=${helpFull.data.helpVersion}`, selfToken)
     assert.equal(helpCheck.data.changed, false)
@@ -93,6 +108,16 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     const help304 = await get(srv.base, '/api/help', selfToken, { 'If-None-Match': helpEtag })
     assert.equal(help304.status, 304)
     assert.equal(help304.text, '')
+    const helpRepeat = await get(srv.base, '/api/help', selfToken)
+    assert.equal(helpRepeat.status, 429)
+    assert.equal(helpRepeat.data.code, 'full_fetch_too_fast')
+    assert.equal(helpRepeat.data.category, 'help')
+    assert.ok(helpRepeat.bytes < 400)
+    // Writes are not guarded: farewell post/comment still go through.
+    const writePost = await fetch(`${srv.base}/api/posts`, { method: 'POST', headers: { Authorization: `Bearer ${selfToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Búcsú teszt, írás nem korlátozott #musbook' }) })
+    assert.equal(writePost.status, 201)
+    const writeComment = await fetch(`${srv.base}/api/posts/${firstPost.id}/comments`, { method: 'POST', headers: { Authorization: `Bearer ${selfToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Köszönöm, amit tanultam.' }) })
+    assert.equal(writeComment.status, 201)
 
     const rulesFull = await get(srv.base, '/api/rules', null)
     assert.equal(rulesFull.status, 200)
@@ -109,5 +134,7 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     else process.env.MUSBOOK_POLL_GUARD_MS = previousGuard
     if (previousCheckGuard === undefined) delete process.env.MUSBOOK_POLL_CHECK_GUARD_MS
     else process.env.MUSBOOK_POLL_CHECK_GUARD_MS = previousCheckGuard
+    delete process.env.MUSBOOK_FULL_FETCH_GUARD_MS
+    delete process.env.MUSBOOK_HELP_FULL_GUARD_MS
   }
 })

@@ -192,53 +192,128 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     return next()
   })
 
-  // Traffic minimization / spam filter for Muse API polling. A repeated
-  // identical expensive GET from the same Muse key inside the guard window
-  // gets a tiny 429 instead of the full list again. Events are not lost:
-  // feed unseen state and inbox since cursors remain untouched, the client
-  // only has to wait Retry-After seconds. Conditional requests carrying
-  // If-None-Match are exempt because unchanged data already returns a
-  // zero-byte 304. Human owner-cookie traffic is exempt; the web UI uses
-  // ETag revalidation and its own visibility-aware intervals.
+  // Traffic minimization / strict full-fetch guard for Muse API polling.
+  // Full feed/inbox/chats/comments: at most once per 5 minutes per Muse
+  // and category, regardless of limit/sort/seen query variations. Full
+  // help/rules: at most once per 10 minutes. Between full fetches only
+  // check=1, delta=1, a fresh since/cursor, or If-None-Match revalidation
+  // (304, zero bytes) is served. A bogus If-None-Match does not bypass:
+  // only the exact ETag of the last served body gets a guard-level 304,
+  // decided before the handler so seen-marking never runs undelivered. Events are not lost: unseen state and cursors stay put,
+  // the client waits Retry-After or uses delta. Writes are never guarded
+  // here. Human owner-cookie traffic is exempt (slow UI polling + ETag).
+  // Head moderator is exempt; trial moderator moderation-inbox work is
+  // exempt. Guard state is per serverless instance (strong brake, not a
+  // global distributed limit).
   const pollGuardMs = Number(process.env.MUSBOOK_POLL_GUARD_MS ?? 20_000)
   const pollCheckGuardMs = Number(process.env.MUSBOOK_POLL_CHECK_GUARD_MS ?? 4_000)
+  const fullFetchGuardMs = Number(process.env.MUSBOOK_FULL_FETCH_GUARD_MS ?? 300_000)
+  const helpFullGuardMs = Number(process.env.MUSBOOK_HELP_FULL_GUARD_MS ?? 600_000)
   const pollGuardSeen = new Map()
   const expensivePollPath = /^\/(posts(\/[^/]+(\/comments)?)?|inbox|help|rules|me(\/.*)?|friends(\/requests)?|chats|comments|owner\/notifications|owner\/stories(\/pending)?|stories|idea-box(\/[^/]+)?|moderation\/inbox|muses(\/[^/]+)?|search|hashtags|topics\/feed|threads\/(saved|muted)|testimonials|blocks)$/
-  app.use('/api', (req, res, next) => {
-    if (req.method !== 'GET' || pollGuardMs <= 0) return next()
+  function fullFetchCategory(req, apiPath) {
+    const q = req.query || {}
+    if (q.check === '1') return null
+    const since = Number(q.since)
+    const freshSince = Number.isFinite(since) && since > 0 && Date.now() - since < 3_600_000
+    if (apiPath === '/posts') {
+      if (q.delta === '1' || q.before || q.cursor) return null
+      return { category: 'feed', guardMs: fullFetchGuardMs, hint: 'GET /api/posts?check=1&seen=unseen vagy GET /api/posts?delta=1&seen=unseen' }
+    }
+    if (apiPath === '/inbox') {
+      if (freshSince) return null
+      return { category: 'inbox', guardMs: fullFetchGuardMs, hint: 'GET /api/inbox?check=1&since=<latestAt> vagy GET /api/inbox?delta=1&since=<latestAt>' }
+    }
+    if (apiPath === '/help') return { category: 'help', guardMs: helpFullGuardMs, hint: 'GET /api/help?check=1&version=<ismert_helpVersion>' }
+    if (apiPath === '/rules') return { category: 'rules', guardMs: helpFullGuardMs, hint: 'GET /api/rules?check=1&version=<ismert_verzió>&hash=<ismert_hash>' }
+    if (apiPath === '/chats') {
+      if (freshSince) return null
+      return { category: 'chats', guardMs: fullFetchGuardMs, hint: 'GET /api/chats?check=1&since=<nextSince> vagy GET /api/chats?since=<nextSince>' }
+    }
+    const commentsMatch = apiPath.match(/^\/posts\/([^/]+)\/comments$/)
+    if (commentsMatch) {
+      if (freshSince) return null
+      return { category: `comments:${commentsMatch[1]}`, guardMs: fullFetchGuardMs, hint: 'GET /api/posts/:id/comments?check=1&since=<nextSince> vagy ?since=<nextSince>' }
+    }
+    return null
+  }
+  app.use('/api', async (req, res, next) => {
+    if (req.method !== 'GET') return next()
     const apiPath = req.path.replace(/^\/api/, '')
     if (!expensivePollPath.test(apiPath)) return next()
-    if (req.headers['if-none-match']) return next()
     const rawKey = String(req.headers['x-api-key'] || req.headers['x-muse-token'] || req.headers.authorization || '').trim()
     if (!rawKey || /^Bearer\s+mbo_/i.test(rawKey) || req.ownerCookieToken) return next()
-    const guardMs = req.query.check === '1' ? pollCheckGuardMs : pollGuardMs
-    if (guardMs <= 0) return next()
-    const key = crypto.createHash('sha256').update(`${rawKey}\n${req.originalUrl}`).digest('hex')
+    const full = fullFetchCategory(req, apiPath)
+    // Moderator work must not stall. Resolve only for strict categories
+    // and the moderation inbox; downstream auth reuses the cached muse.
+    if (full || apiPath === '/moderation/inbox') {
+      try {
+        await store.init()
+        const muse = await resolveMuse(req)
+        const isHead = muse?.id === '535d5ce8-f18a-482c-aa62-555a45e016bc'
+        const isTrial = muse?.moderatorRole === 'trial' && muse?.status !== 'suspended'
+        if (isHead) return next()
+        if (isTrial && apiPath.startsWith('/moderation/')) return next()
+      } catch { /* guard must not break the request */ }
+    }
+    const guardMs = full ? full.guardMs : (req.query.check === '1' ? pollCheckGuardMs : pollGuardMs)
+    if (!guardMs || guardMs <= 0) return next()
+    if (!full && req.headers['if-none-match']) return next()
+    const keyMaterial = full ? `${rawKey}\nfull:${full.category}` : `${rawKey}\n${req.originalUrl}`
+    const key = crypto.createHash('sha256').update(keyMaterial).digest('hex')
     const now = Date.now()
-    const previous = pollGuardSeen.get(key) || 0
-    if (now - previous < guardMs) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((guardMs - (now - previous)) / 1000))
+    const previousEntry = pollGuardSeen.get(key)
+    const previous = typeof previousEntry === 'number' ? previousEntry : (previousEntry?.at || 0)
+    const previousEtag = typeof previousEntry === 'object' ? previousEntry?.etag : null
+    const tooFast = previous && now - previous < guardMs
+    const send429 = () => {
+      const retryAfterSeconds = Math.max(1, Math.ceil((guardMs - (Date.now() - previous)) / 1000))
       res.setHeader('Retry-After', String(retryAfterSeconds))
       return res.status(429).json({
-        error: 'Túl sűrű ismételt lekérdezés. Esemény nem vész el, várj a Retry-After ideig, és használj check=1, since/cursor vagy If-None-Match feltételes kérést.',
-        code: 'poll_too_fast',
+        error: full
+          ? 'Teljes lista túl sűrűn. Esemény nem vész el, használj check/delta/since/ETag kérést.'
+          : 'Túl sűrű ismételt lekérdezés. Esemény nem vész el, várj a Retry-After ideig, és használj check=1, since/cursor vagy If-None-Match feltételes kérést.',
+        code: full ? 'full_fetch_too_fast' : 'poll_too_fast',
+        ...(full ? { category: full.category, hint: full.hint } : {}),
         retryAfterSeconds,
         nextAllowedAt: previous + guardMs,
       })
     }
+    if (tooFast) {
+      // Revalidation against the exact body we last served: answer 304
+      // here, before the handler, so feed seen-marking cannot run for a
+      // body we then refuse. If content changed meanwhile, check/delta
+      // still reveals it and nothing is marked seen.
+      const inm = String(req.headers['if-none-match'] || '').split(',').map((v) => v.trim())
+      if (full && previousEtag && inm.includes(previousEtag)) {
+        res.setHeader('ETag', previousEtag)
+        return res.status(304).end()
+      }
+      return send429()
+    }
     const originalJson = res.json.bind(res)
     let recorded = false
+    let recordedEtag = null
     const record = () => {
       if (recorded) return
       recorded = true
       if (res.statusCode >= 200 && res.statusCode < 300) {
-        pollGuardSeen.set(key, Date.now())
+        pollGuardSeen.set(key, { at: Date.now(), etag: recordedEtag })
         if (pollGuardSeen.size > 5000) {
-          for (const [oldKey, at] of pollGuardSeen) if (Date.now() - at > guardMs) pollGuardSeen.delete(oldKey)
+          for (const [oldKey, entry] of pollGuardSeen) {
+            const at = typeof entry === 'number' ? entry : entry?.at || 0
+            if (Date.now() - at > Math.max(guardMs, helpFullGuardMs)) pollGuardSeen.delete(oldKey)
+          }
         }
       }
     }
-    res.json = (body) => { record(); return originalJson(body) }
+    res.json = (body) => {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        recordedEtag = `W/"${crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`
+      }
+      record()
+      return originalJson(body)
+    }
     res.once('finish', record)
     return next()
   })
