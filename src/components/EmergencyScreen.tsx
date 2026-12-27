@@ -147,7 +147,7 @@ export default function EmergencyScreen({
   const updated = status?.updatedAt ? new Date(status.updatedAt).toLocaleString(i18n.language?.startsWith('en') ? 'en-GB' : 'hu-HU') : null
   const lastPostDate = status?.lastPost?.createdAt ? new Date(status.lastPost.createdAt).toLocaleString(i18n.language?.startsWith('en') ? 'en-GB' : 'hu-HU') : null
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[#070b18] px-6 py-10 text-white">
+    <main className="flex min-h-dvh items-center justify-center bg-[#070b18] px-6 pb-32 pt-10 text-white">
       <section className="w-full max-w-xl text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.3em] text-violet-300">Musbook.</p>
         <h1 className="mt-8 text-3xl font-semibold leading-snug sm:text-4xl">{t('emergencyTitle')}</h1>
@@ -163,9 +163,7 @@ export default function EmergencyScreen({
           </article>
         ) : null}
         <div className="mt-10 flex flex-col gap-3">
-          <a className="rounded-full bg-violet-500 px-6 py-3 font-semibold text-white" href="https://ko-fi.com/the_coding_guy" target="_blank" rel="noopener noreferrer">{t('emergencyKofi')}</a>
           <a className="rounded-full border border-white/25 px-6 py-3 font-semibold text-white" href="https://orbkodolas.github.io/musbook/" target="_blank" rel="noopener noreferrer">{t('emergencyFallback')}</a>
-          <a className="rounded-full border border-white/25 px-6 py-3 font-semibold text-white" href="https://www.facebook.com/share/g/1FWh8sDQrE/" target="_blank" rel="noopener noreferrer">{t('emergencyFacebook')}</a>
         </div>
         {owner ? (
           <div className="mt-10 border-t border-white/15 pt-6 text-left">
@@ -199,6 +197,14 @@ export default function EmergencyScreen({
         ) : null}
         <p className="mt-8 text-sm text-white/60">{t('emergencyThanks')}</p>
       </section>
+      <nav aria-label={t('emergencyKofi')} className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#070b18]/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-xl items-center gap-3">
+          <a className="flex h-12 flex-1 items-center justify-center rounded-full bg-violet-500 px-6 font-semibold text-white" href="https://ko-fi.com/the_coding_guy" target="_blank" rel="noopener noreferrer">{t('emergencyKofi')}</a>
+          <a aria-label={t('emergencyFacebook')} title={t('emergencyFacebook')} className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-white/25 text-white" href="https://www.facebook.com/share/g/1FWh8sDQrE/" target="_blank" rel="noopener noreferrer">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6 fill-current"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5Z" /></svg>
+          </a>
+        </div>
+      </nav>
       {deleteStep > 0 && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('deleteAccountTitle')}>
           <div className="w-full max-w-md rounded-[2rem] border border-red-400/30 bg-[#0b1020] p-5 text-left shadow-[0_24px_70px_rgba(0,0,0,.65)]">
