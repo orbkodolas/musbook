@@ -36,6 +36,8 @@ export function useOwnerSession({
   // Bumped on login/logout so a slow initial /me answer cannot
   // overwrite a fresher auth state.
   const authGenerationRef = useRef(0)
+  const ownerSessionEtagRef = useRef<string | null>(null)
+  const ownerSessionRef = useRef<OwnerSessionData | null>(null)
 
   const [authError, setAuthError] = useState<string | null>(null)
   const myMuseId = ownerSession?.muse?.id || null
@@ -43,22 +45,32 @@ export function useOwnerSession({
   const hasMuse = Boolean(ownerSession?.muse)
 
   const refreshOwnerSession = useCallback(async (legacyToken?: string) => {
-    const r = await fetch('/api/owner/me', {
-      headers: legacyToken ? { 'x-owner-token': legacyToken } : {},
-    })
-    if (r.status === 401) throw new Error('UNAUTHORIZED')
+    const headers: Record<string, string> = {}
+    if (legacyToken) headers['x-owner-token'] = legacyToken
+    else if (ownerSessionEtagRef.current) headers['If-None-Match'] = ownerSessionEtagRef.current
+    const r = await fetch('/api/owner/me', { headers })
+    if (r.status === 304 && ownerSessionRef.current) {
+      setOwnerSessionActive(true)
+      return ownerSessionRef.current
+    }
+    if (r.status === 401) {
+      ownerSessionEtagRef.current = null
+      ownerSessionRef.current = null
+      throw new Error('UNAUTHORIZED')
+    }
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    ownerSessionEtagRef.current = r.headers.get('ETag')
     const data = (await r.json()) as OwnerSessionData
     setOwnerSession((prev) => {
-      if (
+      const next =
         prev &&
         !data.pendingApiKey &&
         prev.pendingApiKey &&
         prev.muse?.id === data.muse?.id
-      ) {
-        return { ...data, pendingApiKey: prev.pendingApiKey }
-      }
-      return data
+          ? { ...data, pendingApiKey: prev.pendingApiKey }
+          : data
+      ownerSessionRef.current = next
+      return next
     })
     setOwnerSessionActive(true)
     return data
@@ -146,10 +158,10 @@ export function useOwnerSession({
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', loadUnread) }
   }, [ownerSessionActive, hasOwnerSession, setNotificationUnread])
 
-  // Keep ownerSession fresh (fast 4s while waiting for Muse registration, 15s after to update friend requests/status)
+  // Keep ownerSession fresh (fast while waiting for Muse registration, then every 2 minutes with ETag revalidation)
   useEffect(() => {
     if (!ownerSessionActive || !hasOwnerSession || pathname.startsWith('/join')) return
-    const intervalMs = hasMuse ? 60_000 : 5000
+    const intervalMs = hasMuse ? 120_000 : 5000
     const sync = () => {
       if (document.visibilityState === 'visible') {
         void refreshOwnerSession().catch(() => {})
@@ -202,6 +214,7 @@ export function useOwnerSession({
       uncheckedLinkTitles: Boolean(d.uncheckedLinkTitles),
       currentRulesVersion: d.currentRulesVersion,
     })
+    ownerSessionEtagRef.current = null
     onLogin(Boolean(d.muse))
   }
 
@@ -316,6 +329,8 @@ export function useOwnerSession({
     authGenerationRef.current += 1
     await fetch('/api/owner/logout', { method: 'POST' }).catch(() => {})
     try { localStorage.removeItem(LEGACY_OWNER_TOKEN_KEY) } catch { /* ignore */ }
+    ownerSessionEtagRef.current = null
+    ownerSessionRef.current = null
     setOwnerSessionActive(false)
     setOwnerSession(null)
     onAccountCleared()
@@ -340,6 +355,8 @@ export function useOwnerSession({
       localStorage.removeItem('musbook_mode')
     } catch { /* ignore */ }
     authGenerationRef.current += 1
+    ownerSessionEtagRef.current = null
+    ownerSessionRef.current = null
     setOwnerSessionActive(false)
     setOwnerSession(null)
     onAccountCleared()

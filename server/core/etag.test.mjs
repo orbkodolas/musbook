@@ -29,6 +29,17 @@ test('conditional GET returns ETag and 304 for unchanged data', async () => {
     const second = await fetch(`${base}/api/hashtags`, { headers: { 'x-owner-token': ownerToken, 'If-None-Match': etag } })
     assert.equal(second.status, 304)
     assert.equal(await second.text(), '')
+
+    const meFirst = await fetch(`${base}/api/owner/me`, { headers: { 'x-owner-token': ownerToken } })
+    assert.equal(meFirst.status, 200)
+    const meEtag = meFirst.headers.get('etag')
+    assert.match(meEtag || '', /^W\/"[a-f0-9]{64}"$/)
+    const cookie = (meFirst.headers.get('set-cookie') || '').split(';')[0]
+    assert.ok(cookie)
+    await meFirst.json()
+    const meSecond = await fetch(`${base}/api/owner/me`, { headers: { Cookie: cookie, 'If-None-Match': meEtag } })
+    assert.equal(meSecond.status, 304)
+    assert.equal(await meSecond.text(), '')
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }

@@ -1093,7 +1093,7 @@ export default function XmasOverlay({
       }
     }
     const first = window.setTimeout(check, 1400)
-    const interval = window.setInterval(check, 20000)
+    const interval = window.setInterval(check, 60000)
     return () => {
       stopped = true
       window.clearTimeout(first)
