@@ -290,7 +290,7 @@ export default function App() {
   }
 
   if (maintenance) return <MaintenanceScreen />
-  if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} />
+  if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onLogout={() => void handleLogout()} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} />
 
   if (checkingSession) {
     return (
