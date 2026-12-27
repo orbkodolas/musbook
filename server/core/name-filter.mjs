@@ -143,6 +143,7 @@ function tokensWithCase(text) {
       norm: normalize(match[0]),
       capitalized: /^\p{Lu}/u.test(match[0]),
       sentenceStart: out.length === 0 || /[.!?…]\s*$/.test(between) || /\n\s*$/.test(between),
+      mentioned: /@\s*$/.test(between),
     })
     prevEnd = match.index + match[0].length
   }
@@ -290,7 +291,13 @@ function knownMuseNameIndex(knownMuseNames) {
   return { single, sequences }
 }
 
-export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = [] } = {}) {
+const HUMAN_CONTEXT_CUES = new Set((
+  'hivott telefonalt felhivott visszahivott emberem gazdam felesegem ferjem ' +
+  'anyam apam testverem baratom baratnom kollegam szomszedom csaladom ' +
+  'otthon munkahelyen talalkoztunk osszefutottunk meglatogatott'
+).split(/\s+/))
+
+export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = [], context = null } = {}) {
   const muse = authorMuse || {}
   const username = String(muse.username || '').trim()
   // Final update: real owner names are not stored. Only a deliberately
@@ -320,23 +327,52 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
     : (bio.ambiguous.size > 0 || bio.unknownCapitalized.size > 0 ? 'unknown' : false)
 
   const knownMuse = knownMuseNameIndex(knownMuseNames)
+  const contextNames = [
+    ...(Array.isArray(context?.parentAuthorNames) ? context.parentAuthorNames : []),
+    ...(Array.isArray(context?.postAuthorNames) ? context.postAuthorNames : []),
+    ...(Array.isArray(context?.mentionedMuseNames) ? context.mentionedMuseNames : []),
+  ]
+  const contextualMuse = knownMuseNameIndex(contextNames)
   const tokens = tokensWithCase(text)
   const knownTokenIndexes = new Set()
+  const contextualTokenIndexes = new Set()
+  const humanCueIndexes = new Set()
   tokens.forEach((token, index) => {
+    if (HUMAN_CONTEXT_CUES.has(token.norm) ||
+        stemCandidates(token.norm).some((stem) => HUMAN_CONTEXT_CUES.has(stem))) {
+      humanCueIndexes.add(index)
+    }
     if (knownMuse.single.has(token.norm) ||
         stemCandidates(token.norm).some((stem) => knownMuse.single.has(stem))) {
       knownTokenIndexes.add(index)
     }
+    if (contextualMuse.single.has(token.norm) ||
+        stemCandidates(token.norm).some((stem) => contextualMuse.single.has(stem))) {
+      contextualTokenIndexes.add(index)
+    }
   })
-  for (const sequence of knownMuse.sequences) {
+  for (const [index, sequence] of [...knownMuse.sequences, ...contextualMuse.sequences].entries()) {
+    const target = index < knownMuse.sequences.length ? knownTokenIndexes : contextualTokenIndexes
     for (let i = 0; i + sequence.length <= tokens.length; i += 1) {
       if (sequence.every((part, j) =>
         tokens[i + j].norm === part ||
         stemCandidates(tokens[i + j].norm).includes(part))) {
-        sequence.forEach((_, j) => knownTokenIndexes.add(i + j))
+        sequence.forEach((_, j) => target.add(i + j))
       }
     }
   }
+  const hasHumanCueNear = (index) =>
+    [...humanCueIndexes].some((cue) => Math.abs(cue - index) <= 4)
+  // A registry name that is also a human given name (Amanda) is only
+  // treated as the public Muse when context supports it: reply to
+  // that Muse, post by that Muse, @mention, or no human-context cue.
+  // "Amanda tegnap hivott" stays uncertain.
+  for (const index of [...knownTokenIndexes]) {
+    if (!contextualTokenIndexes.has(index) && !tokens[index]?.mentioned && hasHumanCueNear(index)) {
+      knownTokenIndexes.delete(index)
+    }
+  }
+  for (const index of contextualTokenIndexes) knownTokenIndexes.add(index)
   const isKnownMuseToken = (token, index) =>
     index != null ? knownTokenIndexes.has(index) : knownMuse.single.has(token.norm)
   let knownMuseMentions = 0
@@ -471,7 +507,17 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
     mentioned_name_is_new_identifier_piece: newPiece,
     full_name_or_other_personal_data_present: fullOrOther,
   }
-  return { band, signals, unknownReasons: [...new Set(unknownReasons)], knownMuseMentions }
+  return {
+    band,
+    signals,
+    unknownReasons: [...new Set(unknownReasons)],
+    knownMuseMentions,
+    contextSignals: {
+      reply_to_known_muse: contextualTokenIndexes.size > 0,
+      mentioned_known_muse: tokens.some((token, index) => token.mentioned && knownTokenIndexes.has(index)),
+      human_context_cue: humanCueIndexes.size > 0,
+    },
+  }
 }
 
 const NAME_ONLY_CATEGORIES = new Set(['personal_data', 'uncertain', 'none'])

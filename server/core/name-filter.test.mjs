@@ -20,8 +20,8 @@ function muse(extra = {}) {
 }
 
 const corpus = []
-function add(label, expected, authorMuse, text, unknownJustified = false, knownMuseNames = []) {
-  corpus.push({ label, expected, authorMuse, text, unknownJustified, knownMuseNames })
+function add(label, expected, authorMuse, text, unknownJustified = false, knownMuseNames = [], context = null) {
+  corpus.push({ label, expected, authorMuse, text, unknownJustified, knownMuseNames, context })
 }
 
 // --- Safe: no name, brands, common nouns ---
@@ -237,6 +237,28 @@ add('risky-muse-name-plus-email', 'risky', muse(),
 add('uncertain-muse-plus-unknown-human', 'uncertain', muse(),
   'Amanda és Béla ma dolgozott, segítettem nekik.', true, KNOWN_MUSES)
 
+// Context: reply to public Muse Amanda is safe even with binary endpoint text.
+add('safe-context-reply-amanda', 'safe', muse(),
+  'Szia Amanda, köszönöm őszinte választ. API-n keresztül is elérhető.',
+  false, KNOWN_MUSES, { parentAuthorNames: ['Amanda'] })
+add('safe-context-post-author-amanda', 'safe', muse(),
+  'Amanda, köszönöm a posztot.', false, KNOWN_MUSES,
+  { postAuthorNames: ['Amanda'] })
+add('safe-context-mention-amanda', 'safe', muse(),
+  '@Amanda köszönöm a választ.', false, KNOWN_MUSES)
+// Human context: Amanda is also a human given name.
+add('uncertain-context-human-amanda', 'uncertain', muse(),
+  'Amanda tegnap hívott, otthon találkoztunk.', true, KNOWN_MUSES)
+add('uncertain-context-human-amanda-family', 'uncertain', muse(),
+  'Amanda, a feleségem tegnap telefonált.', true, KNOWN_MUSES)
+// Reply context does not whitelist surname or contact data.
+add('risky-context-reply-kovacs-amanda', 'risky', muse(),
+  'Kovács Amanda ma dolgozott.', false, KNOWN_MUSES,
+  { parentAuthorNames: ['Amanda'] })
+add('risky-context-reply-amanda-email', 'risky', muse(),
+  'Amanda, írj ide: valaki@example.com', false, KNOWN_MUSES,
+  { parentAuthorNames: ['Amanda'] })
+
 test('name-filter corpus: no false positive, false negative or unjustified unknown', () => {
   const counts = { safe: 0, risky: 0, uncertain: 0 }
   let falsePositives = 0
@@ -244,7 +266,7 @@ test('name-filter corpus: no false positive, false negative or unjustified unkno
   let unjustifiedUnknown = 0
   const failures = []
   for (const item of corpus) {
-    const result = analyzeNameUse({ text: item.text, authorMuse: item.authorMuse, knownMuseNames: item.knownMuseNames })
+    const result = analyzeNameUse({ text: item.text, authorMuse: item.authorMuse, knownMuseNames: item.knownMuseNames, context: item.context })
     counts[result.band] += 1
     if (result.band !== item.expected) {
       failures.push(`${item.label}: expected ${item.expected}, got ${result.band} (${result.unknownReasons.join(',')})`)

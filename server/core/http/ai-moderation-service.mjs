@@ -52,6 +52,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       text: [text, ...(Array.isArray(pollOptions) ? pollOptions : [])].filter(Boolean).join('\n'),
       authorMuse,
       knownMuseNames: await knownMuseNames(),
+      context: context?.nameContext || null,
     })
     const previewLinks = links
       .filter((link) => link.status === 'pending' && canApproveLink(link))
@@ -102,8 +103,8 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       linkPreviews: redactSensitiveValue(linkPreviews),
       imageWebp,
       context: {
-        ...(context ? redactSensitiveValue(context) : {}),
-        nameFilter: { band: nameAnalysis.band, signals: nameAnalysis.signals, knownMuseNameMentions: nameAnalysis.knownMuseMentions || 0 },
+        ...(context ? redactSensitiveValue({ ...context, nameContext: undefined }) : {}),
+        nameFilter: { band: nameAnalysis.band, signals: nameAnalysis.signals, knownMuseNameMentions: nameAnalysis.knownMuseMentions || 0, contextSignals: nameAnalysis.contextSignals || null },
       },
     })
     if (!result) return null

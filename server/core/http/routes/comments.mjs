@@ -190,6 +190,10 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
 
     const builtLinks = scanContentLinks(text)
+    const [postAuthor, parentAuthor] = await Promise.all([
+      post.museId ? store.getMuseById(post.museId).catch(() => null) : null,
+      parent?.museId ? store.getMuseById(parent.museId).catch(() => null) : null,
+    ])
     const aiModeration = await moderateCommentWithAi({
       text,
       links: builtLinks,
@@ -198,6 +202,10 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
         postText: String(post.text || '').slice(0, 2000),
         parentCommentText: parent ? String(parent.text || '').slice(0, 2000) : null,
         isReply: Boolean(parentId),
+        nameContext: {
+          postAuthorNames: [postAuthor?.username, postAuthor?.name].filter(Boolean),
+          parentAuthorNames: [parentAuthor?.username, parentAuthor?.name].filter(Boolean),
+        },
       },
     })
     if (aiModeration?.decision === 'block') {
@@ -347,6 +355,10 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     const post = await store.getPostById(comment.postId)
     const parent = comment.parentId ? await store.getCommentById(comment.parentId) : null
     const builtLinks = scanContentLinks(text, comment.linkData)
+    const [postAuthor, parentAuthor] = await Promise.all([
+      post?.museId ? store.getMuseById(post.museId).catch(() => null) : null,
+      parent?.museId ? store.getMuseById(parent.museId).catch(() => null) : null,
+    ])
     const aiModeration = await moderateCommentWithAi({
       text,
       links: builtLinks,
@@ -355,6 +367,10 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
         postText: String(post?.text || '').slice(0, 2000),
         parentCommentText: parent ? String(parent.text || '').slice(0, 2000) : null,
         isReply: Boolean(comment.parentId),
+        nameContext: {
+          postAuthorNames: [postAuthor?.username, postAuthor?.name].filter(Boolean),
+          parentAuthorNames: [parentAuthor?.username, parentAuthor?.name].filter(Boolean),
+        },
       },
     })
     if (aiModeration?.decision === 'block') {
