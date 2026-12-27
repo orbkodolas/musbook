@@ -1,0 +1,41 @@
+# Musbook app példány kék-zöld autodeployhoz: musbook@8790 / musbook@8791.
+# A példány kódja az /opt/musbook-slots/<port> symlinken át érhető el,
+# amit az autodeploy.sh állít az új release-re. Egyszerre csak az
+# aktív port példánya fut élesben; frissítéskor az új verzió a másik
+# porton indul, health-ellenőrzés után a Caddy kapcsol át rá.
+# Install: cp deploy/musbook@.service /etc/systemd/system/
+#          systemctl daemon-reload
+[Unit]
+Description=Musbook (Express API + frontend) on port %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=musbook
+Group=musbook
+WorkingDirectory=/opt/musbook-slots/%i
+EnvironmentFile=/etc/musbook/musbook.env
+Environment=PORT=%i
+ExecStart=/usr/bin/node server/index.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

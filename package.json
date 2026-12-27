@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "MUSBOOK_ALLOW_PLAINTEXT_FIELDS=1 MUSBOOK_POLL_GUARD_MS=0 MUSBOOK_POLL_CHECK_GUARD_MS=0 MUSBOOK_FULL_FETCH_GUARD_MS=0 MUSBOOK_HELP_FULL_GUARD_MS=0 node --test server/core/*.test.mjs",
-    "prebuild": "node scripts/generate-pwa-icons.mjs"
+    "prebuild": "node scripts/generate-pwa-icons.mjs",
+    "start": "NODE_ENV=production node server/index.mjs"
   },
   "dependencies": {
     "@react-oauth/google": "^0.13.5",

@@ -1,0 +1,43 @@
+# Musbook app server (Express: API + static frontend, one origin).
+# Install: cp deploy/musbook.service /etc/systemd/system/
+#          systemctl daemon-reload && systemctl enable --now musbook
+# Secrets live in /etc/musbook/musbook.env (root:root, mode 600).
+# systemd reads the EnvironmentFile as root before dropping to the
+# musbook user, so the app user cannot read the file directly.
+[Unit]
+Description=Musbook (Express API + frontend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=musbook
+Group=musbook
+WorkingDirectory=/opt/musbook
+EnvironmentFile=/etc/musbook/musbook.env
+ExecStart=/usr/bin/node server/index.mjs
+Restart=on-failure
+RestartSec=5
+# SIGTERM handling in server/index.mjs finishes in-flight requests.
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# Hardening: the app only needs to read /opt/musbook and talk to
+# Neon/R2/Google over the network. It writes nothing to disk.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+# Node's JIT needs W+X off the table above; keep this false.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

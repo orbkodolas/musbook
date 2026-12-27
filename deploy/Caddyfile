@@ -1,0 +1,50 @@
+# Musbook on the VPS: Caddy terminates HTTPS (automatic Let's
+# Encrypt certificates) and proxies everything to the Express app
+# on loopback. One origin for frontend and /api, so cookies, CSP
+# connect-src 'self' and relative /api calls work unchanged.
+#
+# Install: cp deploy/Caddyfile /etc/caddy/Caddyfile
+#          caddy validate --config /etc/caddy/Caddyfile
+#          systemctl reload caddy
+# Prerequisite: DNS A records for musbook.app and www.musbook.app
+# pointing at the VPS, ports 80/443 open. Certificates are issued
+# automatically on first start; the contact email below gets the
+# expiry/failure notices from Let's Encrypt.
+{
+	email musbook.hungary@gmail.com
+}
+
+# www redirects to the bare domain so there is exactly one origin
+# for sessions, passkeys and Google sign-in.
+www.musbook.app {
+	redir https://musbook.app{uri} permanent
+}
+
+musbook.app {
+	encode zstd gzip
+
+	# HSTS: browsers remember HTTPS-only for a year. Only sent over
+	# HTTPS by Caddy. (Express sends the rest of the security
+	# headers, ported from vercel.json.)
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	# Do not advertise the proxy.
+	header -Server
+
+	# Image uploads go up to ~9 MB JSON; keep headroom, reject abuse.
+	request_body {
+		max_size 16MB
+	}
+
+	# Az upstream portot az autodeploy írja (kék-zöld átkapcsolás
+	# 8790 <-> 8791 leállás nélkül). Express has trust proxy=1 and
+	# reads X-Forwarded-For/Host; Caddy sets those by default.
+	import /etc/caddy/musbook-upstream.caddy
+
+	log {
+		output file /var/log/caddy/musbook-access.log {
+			roll_size 50mb
+			roll_keep 5
+		}
+		format json
+	}
+}

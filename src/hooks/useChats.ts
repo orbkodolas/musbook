@@ -43,7 +43,7 @@ export function useChats({
     const sync = () => {
       if (document.visibilityState === 'visible') void fetchChats(true)
     }
-    const timer = window.setInterval(sync, tab === 'chat' ? 30_000 : 60_000)
+    const timer = window.setInterval(sync, tab === 'chat' ? 15_000 : 30_000)
     document.addEventListener('visibilitychange', sync)
     return () => {
       active = false

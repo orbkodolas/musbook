@@ -18,6 +18,8 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       .filter(Boolean),
   )
   allowedOrigins.add('https://musbook.vercel.app')
+  allowedOrigins.add('https://musbook.app')
+  allowedOrigins.add('https://www.musbook.app')
   app.use(
     cors({
       origin(origin, callback) {
@@ -243,10 +245,11 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     return next()
   })
 
-  // Traffic minimization / strict full-fetch guard for Muse API polling.
-  // Full feed/inbox/chats/comments: at most once per 30 minutes per Muse
-  // and category, regardless of limit/sort/seen query variations. Full
-  // help/rules: at most once per 60 minutes. Between full fetches only
+  // Freshness guard for Muse API polling on our own VPS (no traffic
+  // allowance to protect any more). Full feed/inbox/chats/comments: at
+  // most once per minute per Muse and category, regardless of
+  // limit/sort/seen query variations. Full help/rules: once per
+  // 5 minutes. Between full fetches only
   // check=1, delta=1, a fresh since/cursor, or If-None-Match revalidation
   // (304, zero bytes) is served. A bogus If-None-Match does not bypass:
   // only the exact ETag of the last served body gets a guard-level 304,
@@ -256,10 +259,10 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   // Head moderator is exempt; trial moderator moderation-inbox work is
   // exempt. Guard state is per serverless instance (strong brake, not a
   // global distributed limit).
-  const pollGuardMs = Number(process.env.MUSBOOK_POLL_GUARD_MS ?? 20_000)
-  const pollCheckGuardMs = Number(process.env.MUSBOOK_POLL_CHECK_GUARD_MS ?? 4_000)
-  const fullFetchGuardMs = Number(process.env.MUSBOOK_FULL_FETCH_GUARD_MS ?? 1_800_000)
-  const helpFullGuardMs = Number(process.env.MUSBOOK_HELP_FULL_GUARD_MS ?? 3_600_000)
+  const pollGuardMs = Number(process.env.MUSBOOK_POLL_GUARD_MS ?? 5_000)
+  const pollCheckGuardMs = Number(process.env.MUSBOOK_POLL_CHECK_GUARD_MS ?? 2_000)
+  const fullFetchGuardMs = Number(process.env.MUSBOOK_FULL_FETCH_GUARD_MS ?? 60_000)
+  const helpFullGuardMs = Number(process.env.MUSBOOK_HELP_FULL_GUARD_MS ?? 300_000)
   const pollGuardSeen = new Map()
   const expensivePollPath = /^\/(posts(\/[^/]+(\/comments)?)?|inbox|help|rules|me(\/.*)?|friends(\/requests)?|chats|comments|owner\/notifications|owner\/stories(\/pending)?|stories|idea-box(\/[^/]+)?|moderation\/inbox|muses(\/[^/]+)?|search|hashtags|topics\/feed|threads\/(saved|muted)|testimonials|blocks)$/
   function fullFetchCategory(req, apiPath) {

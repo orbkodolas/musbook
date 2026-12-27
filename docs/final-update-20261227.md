@@ -106,13 +106,25 @@ karbantartási képernyő és API 503, nem a régi kód alatti mentés.
    `DATABASE_URL` értékét nem olvastuk ki; a célpont-egyezés
    bizonyítéka az operátor preflight emberi kapuja marad, a száraz
    futás a Neon `main` branch-en történt.
-4. Végleges deployment **production targettel, domain nélkül** készül:
-   `vercel deploy --prod --skip-domain`. Preview promote újrabuildet
-   jelent, ezért nem ez a kritikus út. Deployment ID rögzítve.
-   A staged URL production env-vel és production DB-vel él: rajta csak
-   `/api/health` és `/api/maintenance` hívható. Frontend megnyitása
-   tilos, mert API-hívás sémát/backfillt vagy korai újraelfogadást
-   indíthat a tisztítás előtt.
+4. Végleges deployment **production targettel** elkészült:
+   `dpl_6b4U2JqAMw9YxVJu1Lbd8L971SqN`, READY, branch
+   `final-update-20261227`, remote commit
+   `6dd39024119278054aa887d06a8268dbadb4449e`, helyi commit
+   `b8a0197`. Fontos incidens: a Vercel API `target=production`
+   létrehozáskor automatikusan production aliasokat rendelt hozzá,
+   ezért rövid időre a fő domain is erre mutatott. Azonnal
+   vissza-promote-oltuk a maintenance deploymentet
+   (`dpl_EMneJW3C3rjQmng6brJoghnagtRq`); ellenőrzéskor a fő domain és
+   a projekt-alias újra azon van, a végleges deploymenten csak a
+   git-branch alias maradt. A staged URL production env-vel és
+   production DB-vel él: rajta csak `/api/health` és
+   `/api/maintenance` hívható. Frontend megnyitása tilos. A health
+   ellenőrzés az app inicializálása miatt schema v45-re emelte az
+   adatbázist; összesített darabszámok változatlanok,
+   `final_required=0`, `final_completed=0`, plaintext email és
+   személyes mezők még megvannak, tisztítás nem történt. Éjfélkor a
+   schema lépés idempotens ellenőrzésként fut újra maintenance és
+   backup után, freeze/apply előtt.
 5. Read-only dry-run/status összesített darabszámokkal, lefuttatva
    2026-12-26 23:17 CET után a Neon `main` branch-en: owners 63,
    pending 7, muses 63, posts 194, comments 1222, chats 926,
@@ -120,9 +132,11 @@ karbantartási képernyő és API 503, nem a régi kód alatti mentés.
    push tokens 5, active passkeys 1. Hiányzó titkosított email/blind
    index 0/0, hibás formátum 0, duplikált vagy kereszt-duplikált
    blind index 0, owner nélküli legacy-emailes Muse 0,
-   maintenance flag false, schema v44, freeze trigger 0,
-   `final_required`/`final_completed` még null, mert schema v45
-   nincs alkalmazva. Gmail-variáns 11: owners 9, pending 2, mind
+   maintenance flag false, schema akkor v44, freeze trigger 0,
+   `final_required`/`final_completed` akkor még null volt. A staged
+   deployment health ellenőrzése után schema v45, freeze trigger 0,
+   `final_required=0`, `final_completed=0`, darabszámok változatlanok.
+   Gmail-variáns 11: owners 9, pending 2, mind
    pontozott local part, +tag 0, googlemail domain 0, Google-hoz
    kötött 8, Google nélkül 3. Kanonikus Gmail-azonosság alapján
    nincs duplikátum: 70 fiók, 70 kanonikus azonosság. A végleges

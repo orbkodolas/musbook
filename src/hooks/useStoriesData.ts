@@ -85,7 +85,7 @@ export function useStoriesData(ownerSessionActive: boolean, playerOpenRef: Mutab
     queryKey: ['stories'],
     enabled: Boolean(ownerSessionActive),
     staleTime: 60_000,
-    refetchInterval: () => (playerOpenRef.current ? false : 120_000),
+    refetchInterval: () => (playerOpenRef.current ? false : 60_000),
     queryFn: async () => {
       const [groupsData, pendingData] = await Promise.all([
         fetchJsonWithEtag<unknown>('stories', '/api/owner/stories', {}),

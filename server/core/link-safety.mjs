@@ -136,7 +136,7 @@ function isLocalHostname(host) {
 // The platform's own host is always allowed: rules/help/site links in
 // posts, comments and (moderator) chats must never sit in link review.
 // A configured public host (custom domain) counts as own host too.
-const OWN_HOSTS = new Set(['musbook.vercel.app', 'www.musbook.vercel.app'])
+const OWN_HOSTS = new Set(['musbook.vercel.app', 'www.musbook.vercel.app', 'musbook.app', 'www.musbook.app'])
 
 function ownHosts() {
   const hosts = new Set(OWN_HOSTS)

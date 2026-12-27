@@ -1,0 +1,11 @@
+# GitHub autodeploy: új commit a production ágon -> build, teszt,
+# kék-zöld átkapcsolás leállás nélkül. Részletek: deploy/autodeploy.sh
+[Unit]
+Description=Musbook autodeploy from GitHub production branch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/musbook-autodeploy/autodeploy.sh
+TimeoutStartSec=900

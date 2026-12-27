@@ -177,7 +177,7 @@ export function useFeedData({
     const syncFeed = () => {
       if (document.visibilityState === 'visible') void loadPosts(true)
     }
-    const timer = window.setInterval(syncFeed, 60_000)
+    const timer = window.setInterval(syncFeed, 20_000)
     document.addEventListener('visibilitychange', syncFeed)
     return () => {
       window.clearInterval(timer)

@@ -1,0 +1,22 @@
+# Replaces the Vercel cron (vercel.json: /api/cron/cleanup-registrations,
+# daily 03:00). The timer fires this oneshot; the script calls the
+# local app with CRON_SECRET from the same env file. The secret is
+# read from the environment, never passed on a command line.
+[Unit]
+Description=Musbook daily cleanup (abandoned registrations, stories)
+After=network-online.target musbook.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=musbook
+Group=musbook
+WorkingDirectory=/opt/musbook
+EnvironmentFile=/etc/musbook/musbook.env
+ExecStart=/usr/bin/node scripts/cron-cleanup.mjs
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+AmbientCapabilities=

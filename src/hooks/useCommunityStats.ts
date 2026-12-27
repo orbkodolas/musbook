@@ -38,7 +38,7 @@ export function useCommunityStats(showStartScreen: boolean) {
     const sync = () => {
       if (document.visibilityState === 'visible') void loadStats()
     }
-    const timer = window.setInterval(sync, 120_000)
+    const timer = window.setInterval(sync, 60_000)
     document.addEventListener('visibilitychange', sync)
     return () => {
       active = false

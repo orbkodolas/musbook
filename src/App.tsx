@@ -202,7 +202,7 @@ export default function App() {
         void loadComments(id, true)
       }
     }
-    const timer = window.setInterval(syncComments, 30_000)
+    const timer = window.setInterval(syncComments, 15_000)
     document.addEventListener('visibilitychange', syncComments)
     return () => {
       window.clearInterval(timer)

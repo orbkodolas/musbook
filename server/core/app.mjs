@@ -36,12 +36,13 @@ import { registerTestimonialRoutes } from './http/routes/testimonials.mjs'
 import { registerBirthDateCampaignRoutes } from './http/routes/birth-date-campaign.mjs'
 import { registerAdminKeyRotationRoutes } from './http/routes/admin-key-rotation.mjs'
 import { createPasskeyService } from './passkey.mjs'
+import { installStaticFrontend } from './static-frontend.mjs'
 
 // Composition root: middleware, auth, services, then route groups in their
 // original registration order. Route order is characterization-tested.
 export function createMusbookApp(
   store,
-  { isProd = false, aiModerator = createAiModerator(), imageStorage = createR2Storage(), authV2, mailer, verifyGoogleToken, passkeyService = createPasskeyService() } = {},
+  { isProd = false, staticDir = null, aiModerator = createAiModerator(), imageStorage = createR2Storage(), authV2, mailer, verifyGoogleToken, passkeyService = createPasskeyService() } = {},
 ) {
   const app = express()
   const requestHelpers = createRequestHelpers()
@@ -86,6 +87,13 @@ export function createMusbookApp(
     ...contentAccess,
     ...requestHelpers,
   }
+
+  // Single-origin VPS deployment: Express also serves the built
+  // frontend. Installed before the API middleware so asset requests
+  // never reach the database-init middleware; /api paths fall
+  // through untouched. Absent on Vercel (staticDir not passed),
+  // where the platform serves dist itself.
+  if (staticDir) installStaticFrontend(app, staticDir)
 
   installHttpMiddleware(app, { isProd, store, resolveMuse: auth.resolveMuse, buildHelp })
 

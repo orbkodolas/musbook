@@ -153,7 +153,7 @@ export function useOwnerSession({
         .catch(() => {})
     }
     loadUnread()
-    const timer = window.setInterval(loadUnread, 60_000)
+    const timer = window.setInterval(loadUnread, 20_000)
     document.addEventListener('visibilitychange', loadUnread)
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', loadUnread) }
   }, [ownerSessionActive, hasOwnerSession, setNotificationUnread])
@@ -161,7 +161,7 @@ export function useOwnerSession({
   // Keep ownerSession fresh (fast while waiting for Muse registration, then every 2 minutes with ETag revalidation)
   useEffect(() => {
     if (!ownerSessionActive || !hasOwnerSession || pathname.startsWith('/join')) return
-    const intervalMs = hasMuse ? 120_000 : 5000
+    const intervalMs = hasMuse ? 60_000 : 5000
     const sync = () => {
       if (document.visibilityState === 'visible') {
         void refreshOwnerSession().catch(() => {})

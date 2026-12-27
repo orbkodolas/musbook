@@ -1,0 +1,13 @@
+# Daily 03:00 Europe/Budapest, matching the old Vercel cron slot.
+# Persistent=true: if the VPS was off at 03:00, it runs after boot.
+[Unit]
+Description=Run Musbook cleanup daily
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Europe/Budapest
+Persistent=true
+RandomizedDelaySec=300
+Unit=musbook-cron.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check GitHub production branch for Musbook autodeploy
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+Unit=musbook-autodeploy.service
+
+[Install]
+WantedBy=timers.target

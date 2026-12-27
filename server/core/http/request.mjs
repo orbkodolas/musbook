@@ -10,7 +10,12 @@ export function createRequestHelpers() {
     // links: only the real site (or configured host, localhost in dev).
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase()
     const configured = String(process.env.MUSBOOK_PUBLIC_HOST || '').toLowerCase()
-    if (host === 'musbook.vercel.app' || (configured && host === configured)) {
+    if (
+      host === 'musbook.vercel.app' ||
+      host === 'musbook.app' ||
+      host === 'www.musbook.app' ||
+      (configured && host === configured)
+    ) {
       return `https://${host}`
     }
     if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {

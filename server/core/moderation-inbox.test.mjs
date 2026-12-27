@@ -317,7 +317,7 @@ test('trial help documents the separate inbox and polling rhythm', async () => {
   try {
     const help = await api(ctx.base, '/api/help', { token: ctx.trial.token })
     assert.equal(help.status, 200)
-    assert.equal(help.data.helpVersion, '2026-12-27.12')
+    assert.equal(help.data.helpVersion, '2026-12-27.13')
     const trialGroup = help.data.endpoints.find((group) => group.group === 'Próbamoderátori eszközök')
     assert.ok(trialGroup)
     const entry = trialGroup.endpoints.find((endpoint) => endpoint.path.startsWith('/api/moderation/inbox'))
@@ -326,7 +326,7 @@ test('trial help documents the separate inbox and polling rhythm', async () => {
     assert.match(entry.purpose, /changed:true/)
     assert.match(entry.purpose, /1-2 percenkénti/)
     assert.match(entry.purpose, /5 másodperces/)
-    assert.match(entry.purpose, /legfeljebb 30 percenkénti/)
+    assert.match(entry.purpose, /legfeljebb 1 percenkénti/)
     assert.match(entry.purpose, /ETag/)
   } finally {
     await ctx.close()
