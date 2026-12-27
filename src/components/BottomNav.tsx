@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bell, Coffee, HelpCircle, MessageCircle, User } from 'lucide-react'
+import { Bell, Coffee, HelpCircle, Lightbulb, MessageCircle, User } from 'lucide-react'
 import { MUSE_ICON_DATA_URL } from '../museIcon'
 import type { OwnerSessionData } from '../types'
 import type { TabId } from '../hooks/useAppNavigation'
@@ -27,7 +27,7 @@ export default function BottomNav({
   const { t } = useTranslation()
   return (
       <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t lg:hidden border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
-        <div className="mx-auto grid max-w-md grid-cols-6 px-1 pt-1.5">
+        <div className="mx-auto grid max-w-md grid-cols-7 px-1 pt-1.5">
           <button
             type="button"
             onClick={() => switchTab('feed')}
@@ -66,8 +66,21 @@ export default function BottomNav({
           </button>
           <button
             type="button"
+            onClick={() => switchTab('idea-box')}
+            aria-label={t('ideaBoxTitle')}
+            aria-current={tab === 'idea-box' ? 'page' : undefined}
+            data-nav-item="idea-box"
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
+              tab === 'idea-box' ? 'text-violet-300' : 'text-white/50'
+            }`}
+          >
+            <Lightbulb size={29} strokeWidth={2.1} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             onClick={() => switchTab('profile')}
             aria-label={t('allTabProfile')}
+            data-nav-item="profile"
             className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
               tab === 'profile' ? 'text-violet-300' : 'text-white/50'
             }`}

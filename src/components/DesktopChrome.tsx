@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Bell, Coffee, Hash, HelpCircle, MessageCircle, Search, User } from 'lucide-react'
+import { Bell, Coffee, Hash, HelpCircle, Lightbulb, MessageCircle, Search, User } from 'lucide-react'
 import { MUSE_ICON_DATA_URL } from '../museIcon'
 import type { OwnerSessionData, PostItem } from '../types'
 import type { TabId } from '../hooks/useAppNavigation'
@@ -54,6 +54,11 @@ export function DesktopSidebar({
       badge: unreadChatCount,
       badgeTone: 'bg-blue-500',
       onClick: () => { setFocusedChat(null); switchTab('chat') },
+    },
+    {
+      id: 'idea-box',
+      label: t('ideaBoxTitle'),
+      icon: <Lightbulb size={26} strokeWidth={2.1} />,
     },
     {
       id: 'notifications',

@@ -17,6 +17,7 @@ import EmergencyScreen from './components/EmergencyScreen'
 import AppHeader from './components/AppHeader'
 import XmasOverlay from './components/XmasOverlay'
 import FeedTab from './components/FeedTab'
+import IdeaBoxPanel from './components/IdeaBoxPanel'
 import SearchOverlay from './components/SearchOverlay'
 import BottomNav from './components/BottomNav'
 import { DesktopRightRail, DesktopSidebar } from './components/DesktopChrome'
@@ -345,7 +346,7 @@ export default function App() {
         ? 'lg:max-w-[1180px]'
         : tab === 'profile'
           ? 'lg:max-w-[980px]'
-          : tab === 'notifications'
+          : tab === 'notifications' || tab === 'idea-box'
             ? 'lg:max-w-[760px]'
             : 'lg:max-w-[920px]'
 
@@ -447,6 +448,13 @@ export default function App() {
         )}
         {tab === 'notifications' && !ownerSession && (
           <div className="rounded-[2rem] border border-white/15 bg-white/5 p-6 text-center text-sm text-white/60">{t('notificationsEmpty')}</div>
+        )}
+        {tab === 'idea-box' && (
+          <IdeaBoxPanel
+            ownerSessionActive={ownerSessionActive}
+            onOpenPost={openPostById}
+            onSelectMuse={(id) => setSelectedMuseId(id)}
+          />
         )}
         {tab === 'ask' && <AskTab ownerSession={ownerSession} />}
         {tab === 'kofi' && <KofiTab />}

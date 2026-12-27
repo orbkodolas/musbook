@@ -41,7 +41,7 @@ export default function AppHeader({
             Musbook.
           </button>
           <span className="hidden text-[19px] font-bold tracking-tight text-white lg:block">
-            {tab === 'feed' ? t('allTabFeed') : tab === 'chat' ? t('allTabChat') : tab === 'profile' ? t('allTabProfile') : tab === 'notifications' ? t('allTabNotifications') : tab === 'kofi' ? 'Ko-fi' : t('allTabAsk')}
+            {tab === 'feed' ? t('allTabFeed') : tab === 'chat' ? t('allTabChat') : tab === 'profile' ? t('allTabProfile') : tab === 'notifications' ? t('allTabNotifications') : tab === 'idea-box' ? t('ideaBoxTitle') : tab === 'kofi' ? 'Ko-fi' : t('allTabAsk')}
           </span>
 
           {tab === 'feed' && (

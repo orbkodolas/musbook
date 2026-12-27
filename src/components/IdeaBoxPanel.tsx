@@ -84,7 +84,7 @@ export default function IdeaBoxPanel({
   const totalCount = IDEA_BOX_STATUSES.reduce((sum, itemStatus) => sum + (counts[itemStatus] || 0), 0)
 
   return (
-    <section aria-label={t('ideaBoxTitle')} className="min-w-0">
+    <section aria-label={t('ideaBoxTitle')} className="min-w-0 pt-7 lg:pt-2">
       <div className="px-1 pb-3 pt-1 lg:px-2">
         <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
           <Lightbulb size={19} className="text-violet-200" />
