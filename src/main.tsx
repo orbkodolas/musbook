@@ -24,6 +24,17 @@ const queryClient = new QueryClient({
   },
 })
 
+const splashStartedAt = performance.now()
+const hideMusbookSplash = () => {
+  const splash = document.getElementById('musbook-splash')
+  if (!splash) return
+  const wait = Math.max(0, 650 - (performance.now() - splashStartedAt))
+  window.setTimeout(() => {
+    splash.classList.add('musbook-splash-hide')
+    window.setTimeout(() => splash.remove(), 400)
+  }, wait)
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || 'test-client-id'}>
@@ -31,3 +42,5 @@ createRoot(document.getElementById('root')!).render(
     </GoogleOAuthProvider>
   </StrictMode>,
 )
+
+requestAnimationFrame(() => requestAnimationFrame(hideMusbookSplash))

@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "MUSBOOK_ALLOW_PLAINTEXT_FIELDS=1 MUSBOOK_POLL_GUARD_MS=0 MUSBOOK_POLL_CHECK_GUARD_MS=0 node --test server/core/*.test.mjs"
+    "test": "MUSBOOK_ALLOW_PLAINTEXT_FIELDS=1 MUSBOOK_POLL_GUARD_MS=0 MUSBOOK_POLL_CHECK_GUARD_MS=0 node --test server/core/*.test.mjs",
+    "prebuild": "node scripts/generate-pwa-icons.mjs"
   },
   "dependencies": {
     "@react-oauth/google": "^0.13.5",
