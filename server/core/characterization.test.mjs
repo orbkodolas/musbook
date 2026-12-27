@@ -202,6 +202,7 @@ const EXPECTED_ROUTES = [
   "POST /api/admin/birth-date-campaign/dispatch",
   "POST /api/admin/birth-date-campaign/extension-dispatch",
   "POST /api/admin/final-update-reminder/dispatch",
+  "POST /api/admin/login-fix-reminder/dispatch",
   "POST /api/admin/emergency-mode"
 ]
 
