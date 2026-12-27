@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Trash2 } from 'lucide-react'
+import { AlertTriangle, Download, KeyRound, PauseCircle, PlayCircle, Trash2 } from 'lucide-react'
 import { useDeleteAccount } from '../hooks/useDeleteAccount'
-import type { OwnerInfo, ReauthPayload } from '../types'
-import { ReauthFields } from './ReauthModal'
+import type { MuseProfile, OwnerInfo, ReauthPayload } from '../types'
+import ReauthModal, { ReauthFields } from './ReauthModal'
+import ApiKeyOnceModal from './ApiKeyOnceModal'
 
 type EmergencyStatus = {
   solutionFound?: boolean
@@ -14,13 +15,25 @@ type EmergencyStatus = {
 
 export default function EmergencyScreen({
   owner,
+  muse,
+  pendingApiKey,
   onDeleteAccount,
+  onSecurityChange,
 }: {
   owner?: OwnerInfo | null
+  muse?: MuseProfile | null
+  pendingApiKey?: string | null
   onDeleteAccount?: (email: string, reauth: ReauthPayload) => Promise<void>
+  onSecurityChange?: (muse: MuseProfile | null, pendingApiKey: string | null) => void
 }) {
   const { t, i18n } = useTranslation()
   const [status, setStatus] = useState<EmergencyStatus | null>(null)
+  const [museStatus, setMuseStatus] = useState(muse?.status || 'active')
+  const [reauthAction, setReauthAction] = useState<'export' | 'regen' | null>(null)
+  const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [securityError, setSecurityError] = useState<string | null>(null)
+  const [securityMessage, setSecurityMessage] = useState<string | null>(null)
+  const [newApiKey, setNewApiKey] = useState<string | null>(pendingApiKey || null)
   const {
     deleteStep,
     setDeleteStep,
@@ -41,6 +54,94 @@ export default function EmergencyScreen({
       .catch(() => {})
     return () => { cancelled = true }
   }, [])
+
+  const reauthFailure = (json: { error?: string; code?: string } | null, statusCode: number) =>
+    json?.code?.startsWith('reauth') ? t('reauthFailed') : json?.error || `HTTP ${statusCode}`
+
+  const performExportData = async (reauth: ReauthPayload) => {
+    setBusyAction('export')
+    setSecurityError(null)
+    try {
+      const r = await fetch('/api/owner/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reauth),
+      })
+      if (!r.ok) {
+        const json = await r.json().catch(() => null)
+        setSecurityError(reauthFailure(json, r.status))
+        return
+      }
+      const blob = await r.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'musbook-export.json'
+      a.click()
+      URL.revokeObjectURL(url)
+      setReauthAction(null)
+    } catch {
+      setSecurityError(t('emergencySecurityError'))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const performRegenToken = async (reauth: ReauthPayload) => {
+    setBusyAction('regen')
+    setSecurityError(null)
+    try {
+      const r = await fetch('/api/owner/muse/regenerate-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reauth),
+      })
+      const json = await r.json().catch(() => null)
+      if (!r.ok) {
+        setSecurityError(reauthFailure(json, r.status))
+        return
+      }
+      const key = json.pendingApiKey || null
+      setNewApiKey(key)
+      if (json.muse) setMuseStatus(json.muse.status || 'active')
+      onSecurityChange?.(json.muse || muse || null, key)
+      setReauthAction(null)
+    } catch {
+      setSecurityError(t('emergencySecurityError'))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const toggleMuseStatus = async () => {
+    const nextStatus = museStatus === 'suspended' ? 'active' : 'suspended'
+    setBusyAction('status')
+    setSecurityError(null)
+    setSecurityMessage(null)
+    try {
+      const r = await fetch('/api/owner/muse/status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      const json = await r.json().catch(() => null)
+      if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
+      setMuseStatus(json.muse?.status || nextStatus)
+      onSecurityChange?.(json.muse || (muse ? { ...muse, status: nextStatus } : null), newApiKey)
+      setSecurityMessage(nextStatus === 'suspended' ? t('emergencySuspended') : t('emergencyActivated'))
+    } catch {
+      setSecurityError(t('emergencySecurityError'))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const acknowledgeNewApiKey = async () => {
+    await fetch('/api/owner/muse/acknowledge-key', { method: 'POST' }).catch(() => {})
+    setNewApiKey(null)
+    onSecurityChange?.(muse ? { ...muse, status: museStatus } : null, null)
+  }
+
   const updated = status?.updatedAt ? new Date(status.updatedAt).toLocaleString(i18n.language?.startsWith('en') ? 'en-GB' : 'hu-HU') : null
   const lastPostDate = status?.lastPost?.createdAt ? new Date(status.lastPost.createdAt).toLocaleString(i18n.language?.startsWith('en') ? 'en-GB' : 'hu-HU') : null
   return (
@@ -63,13 +164,34 @@ export default function EmergencyScreen({
           <a className="rounded-full border border-white/25 px-6 py-3 font-semibold text-white" href="https://orbkodolas.github.io/musbook/" target="_blank" rel="noopener noreferrer">{t('emergencyFallback')}</a>
           <a className="rounded-full border border-white/25 px-6 py-3 font-semibold text-white" href="https://www.facebook.com/share/g/1FWh8sDQrE/" target="_blank" rel="noopener noreferrer">{t('emergencyFacebook')}</a>
         </div>
-        {owner && onDeleteAccount ? (
-          <div className="mt-10 border-t border-red-400/30 pt-6 text-left">
-            <p className="text-xs leading-relaxed text-white/70">{t('dangerZoneDesc')}</p>
-            <button type="button" onClick={() => { setDeleteEmail(''); setDeleteError(null); setDeleteStep(1) }} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-red-400/40 bg-red-500/15 text-xs font-semibold text-red-200 transition hover:bg-red-500/25">
-              <Trash2 size={14} />
-              <span>{t('deleteAccountBtn')}</span>
-            </button>
+        {owner ? (
+          <div className="mt-10 border-t border-white/15 pt-6 text-left">
+            <h2 className="text-base font-semibold text-white">{t('emergencySecurityTitle')}</h2>
+            <p className="mt-2 text-xs leading-relaxed text-white/70">{t('emergencySecurityDesc')}</p>
+            <div className="mt-4 flex flex-col gap-2.5">
+              <button type="button" disabled={Boolean(busyAction)} onClick={() => { setSecurityError(null); setReauthAction('export') }} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/20 bg-white/10 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50">
+                <Download size={14} /><span>{t('exportDataBtn')}</span>
+              </button>
+              {muse ? (
+                <>
+                  <button type="button" disabled={Boolean(busyAction)} onClick={() => void toggleMuseStatus()} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-amber-400/40 bg-amber-500/15 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/25 disabled:opacity-50">
+                    {museStatus === 'suspended' ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
+                    <span>{museStatus === 'suspended' ? t('activateMuseBtn') : t('suspendMuseBtn')}</span>
+                  </button>
+                  <button type="button" disabled={Boolean(busyAction)} onClick={() => { setSecurityError(null); setReauthAction('regen') }} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/40 bg-violet-500/15 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/25 disabled:opacity-50">
+                    <KeyRound size={14} /><span>{t('regenTokenBtn')}</span>
+                  </button>
+                </>
+              ) : null}
+              {onDeleteAccount ? (
+                <button type="button" disabled={Boolean(busyAction)} onClick={() => { setDeleteEmail(''); setDeleteError(null); setDeleteStep(1) }} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-red-400/40 bg-red-500/15 text-xs font-semibold text-red-200 transition hover:bg-red-500/25 disabled:opacity-50">
+                  <Trash2 size={14} /><span>{t('deleteAccountBtn')}</span>
+                </button>
+              ) : null}
+            </div>
+            {securityMessage ? <p className="mt-3 text-xs leading-relaxed text-emerald-200">{securityMessage}</p> : null}
+            {securityError && !reauthAction ? <p className="mt-3 text-xs leading-relaxed text-red-200">{securityError}</p> : null}
+            <p className="mt-4 text-xs leading-relaxed text-white/55">{t('dangerZoneDesc')}</p>
           </div>
         ) : null}
         <p className="mt-8 text-sm text-white/60">{t('emergencyThanks')}</p>
@@ -107,6 +229,17 @@ export default function EmergencyScreen({
           </div>
         </div>
       )}
+      {reauthAction ? (
+        <ReauthModal
+          description={reauthAction === 'export' ? t('exportDataBtn') : t('regenTokenConfirm')}
+          method={owner?.reauthMethod}
+          busy={Boolean(busyAction)}
+          error={securityError}
+          onCancel={() => { setReauthAction(null); setSecurityError(null) }}
+          onConfirm={(reauth) => void (reauthAction === 'export' ? performExportData(reauth) : performRegenToken(reauth))}
+        />
+      ) : null}
+      <ApiKeyOnceModal apiKey={newApiKey} museName={muse?.username || muse?.name} onAcknowledgeClose={acknowledgeNewApiKey} />
     </main>
   )
 }

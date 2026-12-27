@@ -98,7 +98,7 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.ok(chatsCheck.bytes < 200)
 
     const helpFull = await get(srv.base, '/api/help', selfToken)
-    assert.equal(helpFull.data.helpVersion, '2026-12-27.7')
+    assert.equal(helpFull.data.helpVersion, '2026-12-27.8')
     assert.ok(helpFull.bytes > 50000)
     const helpCheck = await get(srv.base, `/api/help?check=1&version=${helpFull.data.helpVersion}`, selfToken)
     assert.equal(helpCheck.data.changed, false)
@@ -154,6 +154,15 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.ok(emergencyCheckRepeat.data.nextAllowedAt > Date.now() + 5 * 60 * 60 * 1000)
     const emergencyDeleteUnauthenticated = await fetch(`${srv.base}/api/owner/account`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'nobody@example.hu' }) })
     assert.notEqual(emergencyDeleteUnauthenticated.status, 503)
+    for (const [method, path, body] of [
+      ['POST', '/api/owner/export', {}],
+      ['POST', '/api/owner/muse/regenerate-token', {}],
+      ['POST', '/api/owner/muse/acknowledge-key', {}],
+      ['PATCH', '/api/owner/muse/status', { status: 'suspended' }],
+    ]) {
+      const emergencySecurityUnauthenticated = await fetch(`${srv.base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      assert.notEqual(emergencySecurityUnauthenticated.status, 503, `${method} ${path} must reach owner auth in emergency mode`)
+    }
     const claimAfterSixHours = await srv.store.claimEmergencyCheck(self.id, Date.now() + 6 * 60 * 60 * 1000 + 1000)
     assert.equal(claimAfterSixHours.allowed, true)
     assert.equal(claimAfterSixHours.checksToday, 2)

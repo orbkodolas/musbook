@@ -94,7 +94,8 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     const allowed =
       (req.method === 'DELETE' && ['/owner/moderation-step-up', '/owner/account'].includes(req.path)) ||
       (req.method === 'GET' && ['/health', '/maintenance', '/rules', '/stats', '/owner/me', '/emergency-status', '/emergency-check', '/owner/moderation-step-up', '/owner/passkeys'].includes(req.path)) ||
-      (req.method === 'POST' && ['/owner/google', '/owner/google/register', '/owner/legal/accept', '/owner/logout', '/admin/emergency-mode', '/owner/moderation-step-up', '/owner/passkeys/step-up/options', '/owner/passkeys/step-up/verify'].includes(req.path))
+      (req.method === 'PATCH' && ['/owner/muse/status'].includes(req.path)) ||
+      (req.method === 'POST' && ['/owner/google', '/owner/google/register', '/owner/legal/accept', '/owner/logout', '/admin/emergency-mode', '/owner/moderation-step-up', '/owner/passkeys/step-up/options', '/owner/passkeys/step-up/verify', '/owner/export', '/owner/muse/regenerate-token', '/owner/muse/acknowledge-key'].includes(req.path))
     if (allowed) return next()
     res.setHeader('Retry-After', '21600')
     return res.status(503).json({
