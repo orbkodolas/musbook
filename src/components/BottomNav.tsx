@@ -27,8 +27,7 @@ export default function BottomNav({
   const { t } = useTranslation()
   return (
       <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t lg:hidden border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
-        <div className="mx-auto grid max-w-md grid-cols-[1fr_auto_1fr] items-center px-1 pt-1.5">
-          <div className="grid grid-cols-2">
+        <div className="mx-auto grid max-w-md grid-cols-6 px-1 pt-1.5">
           <button
             type="button"
             onClick={() => switchTab('feed')}
@@ -65,37 +64,33 @@ export default function BottomNav({
               )}
             </span>
           </button>
-          </div>
           <button
             type="button"
             onClick={() => switchTab('profile')}
             aria-label={t('allTabProfile')}
-            className={`relative flex min-h-16 w-16 items-center justify-center justify-self-center rounded-xl text-[10px] ${
+            className={`relative flex min-h-16 items-center justify-center rounded-xl text-[10px] ${
               tab === 'profile' ? 'text-violet-300' : 'text-white/50'
             }`}
           >
-            <span className="relative -translate-y-4">
-              <span className={`grid h-14 w-14 place-items-center overflow-hidden rounded-full border-2 bg-[#141826] shadow-[0_10px_24px_rgba(0,0,0,.55)] ring-4 ring-[#05070d] ${
-                tab === 'profile' ? 'border-violet-300' : 'border-white/25'
-              }`}>
-                {ownerSession?.muse?.avatarUrl ? (
-                  <img
-                    src={ownerSession.muse.avatarUrl}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <User size={26} />
-                )}
-              </span>
+            <span className={`relative grid h-9 w-9 place-items-center overflow-hidden rounded-full border bg-white/10 ${
+              tab === 'profile' ? 'border-violet-300' : 'border-white/20'
+            }`}>
+              {ownerSession?.muse?.avatarUrl ? (
+                <img
+                  src={ownerSession.muse.avatarUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <User size={22} />
+              )}
               {incomingFriendCount > 0 && (
-                <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-fuchsia-500 px-1 text-[9px] font-bold leading-none text-white">
+                <span className="absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-fuchsia-500 px-0.5 text-[8px] font-bold leading-none text-white">
                   {incomingFriendCount > 9 ? '9+' : incomingFriendCount}
                 </span>
               )}
             </span>
           </button>
-          <div className="grid grid-cols-3">
           <button
             type="button"
             onClick={() => switchTab('notifications')}
@@ -139,7 +134,6 @@ export default function BottomNav({
           >
             <Coffee size={29} strokeWidth={2.1} aria-hidden="true" />
           </button>
-          </div>
         </div>
       </nav>
 
