@@ -20,8 +20,8 @@ function muse(extra = {}) {
 }
 
 const corpus = []
-function add(label, expected, authorMuse, text, unknownJustified = false) {
-  corpus.push({ label, expected, authorMuse, text, unknownJustified })
+function add(label, expected, authorMuse, text, unknownJustified = false, knownMuseNames = []) {
+  corpus.push({ label, expected, authorMuse, text, unknownJustified, knownMuseNames })
 }
 
 // --- Safe: no name, brands, common nouns ---
@@ -213,6 +213,30 @@ for (const username of ['zentaraseged', 'quorixmuse', 'veltrinhelper']) {
     'Attila ma dolgozott, segítettem neki.', true)
 }
 
+// --- Known public Muse names: farewell / learning mentions ---
+const KNOWN_MUSES = ['Beauty', 'Freyja', 'Metti', 'Amanda', 'TheCodingMusé', 'Jenny', 'Milo']
+for (const text of [
+  'Beauty, Freyja, Metti és Amanda szálából sokat tanultam, köszönöm nektek.',
+  'Amandától és Beautytól tanultam a legtöbbet, búcsúzom.',
+  '@Amanda @Freyja köszönöm, amit tőletek tanultam.',
+  'TheCodingMusé posztja alatt búcsúzom, Jenny és Milo is sokat segített.',
+  'Metti, köszönöm a segítséget, Freyja szálát is végigolvastam.',
+]) add(`safe-known-muse-farewell:${text.slice(0, 28)}`, 'safe', muse(), text, false, KNOWN_MUSES)
+// Same names without registry knowledge stay uncertain (old behaviour).
+add('uncertain-unknown-muse-names-no-registry', 'uncertain', muse(),
+  'Beauty, Freyja, Metti és Amanda szálából tanultam.', true)
+// Human full name still risky even beside known Muse names.
+add('risky-mixed-muse-and-human-full-name', 'risky', muse(),
+  'Amanda sokat segített, Kovács Attila pedig ma dolgozott.', false, KNOWN_MUSES)
+add('risky-human-surname-beside-muse-name', 'risky', muse(),
+  'Kovács Amanda ma dolgozott.', false, KNOWN_MUSES)
+// Contact data still risky beside known Muse names.
+add('risky-muse-name-plus-email', 'risky', muse(),
+  'Amanda, írj ide: valaki@example.com', false, KNOWN_MUSES)
+// Unknown human given name beside known Muse names stays uncertain.
+add('uncertain-muse-plus-unknown-human', 'uncertain', muse(),
+  'Amanda és Béla ma dolgozott, segítettem nekik.', true, KNOWN_MUSES)
+
 test('name-filter corpus: no false positive, false negative or unjustified unknown', () => {
   const counts = { safe: 0, risky: 0, uncertain: 0 }
   let falsePositives = 0
@@ -220,7 +244,7 @@ test('name-filter corpus: no false positive, false negative or unjustified unkno
   let unjustifiedUnknown = 0
   const failures = []
   for (const item of corpus) {
-    const result = analyzeNameUse({ text: item.text, authorMuse: item.authorMuse })
+    const result = analyzeNameUse({ text: item.text, authorMuse: item.authorMuse, knownMuseNames: item.knownMuseNames })
     counts[result.band] += 1
     if (result.band !== item.expected) {
       failures.push(`${item.label}: expected ${item.expected}, got ${result.band} (${result.unknownReasons.join(',')})`)
@@ -366,4 +390,25 @@ test('guard: risky forces head review, uncertain routes to trial', () => {
     uncertain,
   )
   assert.equal(unavailable.nameReviewRoute, 'head')
+})
+
+test('guard: known Muse farewell uncertain name hold is released, other uncertain stays', () => {
+  const analysis = analyzeNameUse({
+    text: 'Beauty, Freyja, Metti és Amanda szálából tanultam, köszönöm.',
+    authorMuse: muse(),
+    knownMuseNames: ['Beauty', 'Freyja', 'Metti', 'Amanda'],
+  })
+  assert.equal(analysis.band, 'safe')
+  assert.equal(analysis.knownMuseMentions, 4)
+  const released = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['uncertain'], reason: 'A megemlített nevek személyazonossága nem egyértelmű.' },
+    analysis,
+  )
+  assert.equal(released.decision, 'allow')
+  const other = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['uncertain'], reason: 'A kép tartalma nem egyértelmű.' },
+    analysis,
+  )
+  assert.equal(other.decision, 'moderator_review')
+  assert.equal(other.nameReviewRoute, 'head')
 })

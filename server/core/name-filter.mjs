@@ -268,7 +268,29 @@ function detectOtherPersonalData(text) {
   return false
 }
 
-export function analyzeNameUse({ text = '', authorMuse = null } = {}) {
+// Exact public Muse registry names only. A single-token Muse name
+// (Beauty, Freyja, Amanda, @username) matches that exact token,
+// Hungarian suffixes included (Amandától, Beautytól). A multi-word
+// Muse name matches only as the full consecutive sequence, so its
+// parts alone never whitelist a human name. CamelCase usernames match
+// only whole (TheCodingMuse), never by parts.
+function knownMuseNameIndex(knownMuseNames) {
+  const single = new Set()
+  const sequences = []
+  for (const value of Array.isArray(knownMuseNames) ? knownMuseNames : []) {
+    const raw = String(value || '').trim().replace(/^@/, '')
+    if (!raw) continue
+    const parts = tokensWithCase(raw).map((t) => t.norm)
+    if (parts.length === 1) single.add(parts[0])
+    else if (parts.length > 1) sequences.push(parts)
+    const whole = normalize(raw)
+    if (whole && !/\s/.test(raw)) single.add(whole)
+  }
+  single.delete('')
+  return { single, sequences }
+}
+
+export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = [] } = {}) {
   const muse = authorMuse || {}
   const username = String(muse.username || '').trim()
   // Final update: real owner names are not stored. Only a deliberately
@@ -297,13 +319,34 @@ export function analyzeNameUse({ text = '', authorMuse = null } = {}) {
     ? true
     : (bio.ambiguous.size > 0 || bio.unknownCapitalized.size > 0 ? 'unknown' : false)
 
+  const knownMuse = knownMuseNameIndex(knownMuseNames)
   const tokens = tokensWithCase(text)
+  const knownTokenIndexes = new Set()
+  tokens.forEach((token, index) => {
+    if (knownMuse.single.has(token.norm) ||
+        stemCandidates(token.norm).some((stem) => knownMuse.single.has(stem))) {
+      knownTokenIndexes.add(index)
+    }
+  })
+  for (const sequence of knownMuse.sequences) {
+    for (let i = 0; i + sequence.length <= tokens.length; i += 1) {
+      if (sequence.every((part, j) =>
+        tokens[i + j].norm === part ||
+        stemCandidates(tokens[i + j].norm).includes(part))) {
+        sequence.forEach((_, j) => knownTokenIndexes.add(i + j))
+      }
+    }
+  }
+  const isKnownMuseToken = (token, index) =>
+    index != null ? knownTokenIndexes.has(index) : knownMuse.single.has(token.norm)
+  let knownMuseMentions = 0
   const mentionedFirst = new Set()
   const mentionedSurname = new Set()
   const mentionedAmbiguous = new Set()
   const mentionedUnknownCap = new Set()
   const classified = tokens.map((token) => ({ token, cls: classifyWord(token.norm) }))
-  for (const { token, cls } of classified) {
+  classified.forEach(({ token, cls }, tokenIndex) => {
+    if (isKnownMuseToken(token, tokenIndex)) { knownMuseMentions += 1; return }
     if (cls.kind === 'first') {
       // Lowercase plural common nouns (viragok = flowers) are not a
       // given-name mention; a capitalized name keeps its stem.
@@ -316,15 +359,16 @@ export function analyzeNameUse({ text = '', authorMuse = null } = {}) {
       cls.kind === 'unknown' && token.capitalized && !token.sentenceStart &&
       token.norm.length >= 3 && !COMMON_BRANDS.has(token.norm)
     ) mentionedUnknownCap.add(token.norm)
-  }
+  })
   let adjacentFullName = false
   let adjacentAmbiguousPair = false
   for (let i = 0; i + 1 < classified.length; i += 1) {
     const a = classified[i].cls
     const b = classified[i + 1].cls
     if (
-      (a.kind === 'surname' && classified[i].token.capitalized && b.kind === 'first') ||
-      (a.kind === 'first' && b.kind === 'surname' && classified[i + 1].token.capitalized)
+      !(isKnownMuseToken(classified[i].token, i) && isKnownMuseToken(classified[i + 1].token, i + 1)) &&
+      ((a.kind === 'surname' && classified[i].token.capitalized && b.kind === 'first') ||
+      (a.kind === 'first' && b.kind === 'surname' && classified[i + 1].token.capitalized))
     ) adjacentFullName = true
     if (
       (a.kind === 'ambiguous' && (b.kind === 'first' || b.kind === 'ambiguous')) ||
@@ -427,7 +471,7 @@ export function analyzeNameUse({ text = '', authorMuse = null } = {}) {
     mentioned_name_is_new_identifier_piece: newPiece,
     full_name_or_other_personal_data_present: fullOrOther,
   }
-  return { band, signals, unknownReasons: [...new Set(unknownReasons)] }
+  return { band, signals, unknownReasons: [...new Set(unknownReasons)], knownMuseMentions }
 }
 
 const NAME_ONLY_CATEGORIES = new Set(['personal_data', 'uncertain', 'none'])
@@ -442,12 +486,19 @@ export function applyNameFilterGuard(result, analysis) {
   // stay held for the head moderator.
   const nameDataHold = categories.includes('personal_data') &&
     categories.every((c) => NAME_ONLY_CATEGORIES.has(c))
+  // Farewell/learning mentions of known public Muse names: Luna may
+  // still label it bare 'uncertain' with a name-identity reason. That
+  // specific hold is closed deterministically; other uncertain holds
+  // (no name reason) stay with the head moderator.
+  const knownMuseNameHold = (analysis.knownMuseMentions || 0) > 0 &&
+    categories.every((c) => NAME_ONLY_CATEGORIES.has(c)) &&
+    /név|személyazonos|personal|identity|\bname\b/i.test(String(base.reason || ''))
   const unavailable = base.unavailable === true || base.decision == null
   let decision = base.decision
   let route = null
 
   if (analysis.band === 'safe') {
-    if (!unavailable && nameDataHold && (decision === 'moderator_review' || decision === 'owner_approval')) {
+    if (!unavailable && (nameDataHold || knownMuseNameHold) && (decision === 'moderator_review' || decision === 'owner_approval')) {
       decision = 'allow'
     } else if (decision === 'moderator_review' || decision === 'owner_approval') {
       route = 'head'

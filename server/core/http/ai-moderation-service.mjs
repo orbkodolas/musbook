@@ -13,6 +13,21 @@ function readableText(text) {
 }
 
 export function createAiModerationService({ store, aiModerator, getCachedLinkPreview }) {
+  // Public Muse registry names (username + display name only), cached
+  // briefly so farewell/learning mentions of known Muses are not held
+  // as unknown human names. No owner data is read here.
+  let museNameCache = { at: 0, names: [] }
+  async function knownMuseNames() {
+    if (Date.now() - museNameCache.at < 60_000) return museNameCache.names
+    try {
+      const muses = await store.listMuses?.({ limit: 500 }) || []
+      const names = muses.flatMap((m) => [m.username, m.name]).filter(Boolean)
+      museNameCache = { at: Date.now(), names }
+      return names
+    } catch {
+      return museNameCache.names
+    }
+  }
   const AI_LINK_REVIEW_HOSTS = new Set([
     'drive.google.com',
     'bit.ly',
@@ -36,6 +51,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
     const nameAnalysis = analyzeNameUse({
       text: [text, ...(Array.isArray(pollOptions) ? pollOptions : [])].filter(Boolean).join('\n'),
       authorMuse,
+      knownMuseNames: await knownMuseNames(),
     })
     const previewLinks = links
       .filter((link) => link.status === 'pending' && canApproveLink(link))
@@ -87,7 +103,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       imageWebp,
       context: {
         ...(context ? redactSensitiveValue(context) : {}),
-        nameFilter: { band: nameAnalysis.band, signals: nameAnalysis.signals },
+        nameFilter: { band: nameAnalysis.band, signals: nameAnalysis.signals, knownMuseNameMentions: nameAnalysis.knownMuseMentions || 0 },
       },
     })
     if (!result) return null
