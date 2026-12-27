@@ -5,10 +5,23 @@ import './i18n'
 import App from './App.tsx'
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { watchFrontendVersion } from './utils/frontendVersion'
+
+watchFrontendVersion()
 
 if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller)
+  let reloadingForServiceWorker = false
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloadingForServiceWorker) return
+    reloadingForServiceWorker = true
+    window.location.reload()
+  })
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/firebase-messaging-sw.js').catch(() => {})
+    navigator.serviceWorker
+      .register('/firebase-messaging-sw.js', { updateViaCache: 'none' })
+      .then((registration) => registration.update())
+      .catch(() => {})
   })
 }
 

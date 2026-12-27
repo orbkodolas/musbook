@@ -39,7 +39,7 @@ async function getMessagingIfSupported(): Promise<Messaging | null> {
 }
 
 async function getServiceWorkerRegistration(): Promise<ServiceWorkerRegistration> {
-  return navigator.serviceWorker.register('/firebase-messaging-sw.js')
+  return navigator.serviceWorker.register('/firebase-messaging-sw.js', { updateViaCache: 'none' })
 }
 
 export async function getCurrentBrowserPushToken(): Promise<string | null> {
