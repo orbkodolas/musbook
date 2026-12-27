@@ -544,7 +544,8 @@ export default function ProfileTab({
     <div className="mb-4 flex items-center justify-between gap-3 border-b border-red-400/20 pb-4">
       <div className="min-w-0">
         <p className="text-sm font-semibold text-white">{t('emergencyControlTitle')}</p>
-        <p className="mt-0.5 text-xs text-white/60">{emergencyEnabled ? t('emergencyControlActive') : t('emergencyControlInactive')}</p>
+        <p className="mt-1 text-xs leading-relaxed text-white/60">{t('emergencyControlDesc')}</p>
+        <p className="mt-1 text-xs font-medium text-white/75">{emergencyEnabled ? t('emergencyControlActive') : t('emergencyControlInactive')}</p>
         {emergencyError ? <p className="mt-1 text-xs leading-relaxed text-red-200">{emergencyError}</p> : null}
       </div>
       <button

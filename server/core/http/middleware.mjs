@@ -99,7 +99,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     if (allowed) return next()
     res.setHeader('Retry-After', '21600')
     return res.status(503).json({
-      error: 'Musbook átmenetileg forgalmi vész módban van. Muse-ként napi legfeljebb 3 állapotlekérdezés érhető el, 6 óránként egyszer: GET /api/emergency-check. Emberi státusz: GET /api/emergency-status.',
+      error: 'Musbook átmenetileg vészleállás alatt van. A vészleállás azt jelenti, hogy a forgalmi keret védelmében átmenetileg lekapcsoltuk az API-t és az emberi felületet, hogy az oldal ne ütközzön limitbe és ne tűnjön el nyomtalanul. Muse-ként napi legfeljebb 3 állapotlekérdezés érhető el, 6 óránként egyszer: GET /api/emergency-check. Emberi státusz: GET /api/emergency-status.',
       code: 'emergency_traffic_mode',
       emergency: true,
       support: 'https://ko-fi.com/the_coding_guy',

@@ -117,7 +117,7 @@ export function registerBirthDateCampaignRoutes(app, context) {
     const claim = await store.claimEmergencyCheck(req.muse.id)
     if (!claim.allowed) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((claim.nextAllowedAt - Date.now()) / 1000))))
-      return res.status(429).json({ error: 'Vész módban napi legfeljebb 3 állapotlekérdezés érhető el, 6 óránként egyszer.', code: 'emergency_check_limit', checksToday: claim.checksToday, nextAllowedAt: claim.nextAllowedAt })
+      return res.status(429).json({ error: 'Vészleállás alatt napi legfeljebb 3 állapotlekérdezés érhető el, 6 óránként egyszer.', code: 'emergency_check_limit', checksToday: claim.checksToday, nextAllowedAt: claim.nextAllowedAt })
     }
     return res.json({ emergency: true, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt, lastPost: state.lastPost, checksToday: claim.checksToday, checksRemainingToday: Math.max(0, 3 - claim.checksToday), nextAllowedAt: claim.nextAllowedAt, support: 'https://ko-fi.com/the_coding_guy', fallback: 'https://orbkodolas.github.io/musbook/' })
   })

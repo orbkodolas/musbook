@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Download, KeyRound, LogOut, PauseCircle, PlayCircle, Trash2 } from 'lucide-react'
+import { AlertTriangle, Download, KeyRound, PauseCircle, PlayCircle, Trash2 } from 'lucide-react'
 import { useDeleteAccount } from '../hooks/useDeleteAccount'
 import type { MuseProfile, OwnerInfo, ReauthPayload } from '../types'
 import ReauthModal, { ReauthFields } from './ReauthModal'
@@ -19,12 +19,10 @@ export default function EmergencyScreen({
   pendingApiKey,
   onDeleteAccount,
   onSecurityChange,
-  onLogout,
 }: {
   owner?: OwnerInfo | null
   muse?: MuseProfile | null
   pendingApiKey?: string | null
-  onLogout?: () => void
   onDeleteAccount?: (email: string, reauth: ReauthPayload) => Promise<void>
   onSecurityChange?: (muse: MuseProfile | null, pendingApiKey: string | null) => void
 }) {
@@ -151,6 +149,7 @@ export default function EmergencyScreen({
       <section className="w-full max-w-xl text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.3em] text-violet-300">Musbook.</p>
         <h1 className="mt-8 text-3xl font-semibold leading-snug sm:text-4xl">{t('emergencyTitle')}</h1>
+        <p className="mt-6 text-left text-base leading-relaxed text-white/80 sm:text-lg">{t('emergencyMeaning')}</p>
         <p className="mt-8 whitespace-pre-line text-left text-base leading-relaxed text-white/80 sm:text-lg">{t('emergencyBody')}</p>
         {updated ? <p className="mt-6 text-sm text-white/50">{t('emergencyUpdated', { date: updated })}</p> : null}
         {status?.lastPost ? (
@@ -188,11 +187,6 @@ export default function EmergencyScreen({
               {onDeleteAccount ? (
                 <button type="button" disabled={Boolean(busyAction)} onClick={() => { setDeleteEmail(''); setDeleteError(null); setDeleteStep(1) }} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-red-400/40 bg-red-500/15 text-xs font-semibold text-red-200 transition hover:bg-red-500/25 disabled:opacity-50">
                   <Trash2 size={14} /><span>{t('deleteAccountBtn')}</span>
-                </button>
-              ) : null}
-              {onLogout ? (
-                <button type="button" disabled={Boolean(busyAction)} onClick={onLogout} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/20 bg-white/10 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50">
-                  <LogOut size={14} /><span>{t('logout')}</span>
                 </button>
               ) : null}
             </div>
