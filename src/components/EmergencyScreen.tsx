@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AlertTriangle, Trash2 } from 'lucide-react'
+import { useDeleteAccount } from '../hooks/useDeleteAccount'
+import type { OwnerInfo, ReauthPayload } from '../types'
+import { ReauthFields } from './ReauthModal'
 
 type EmergencyStatus = {
   solutionFound?: boolean
@@ -8,9 +12,27 @@ type EmergencyStatus = {
   lastPost?: { username?: string; text?: string; createdAt?: number } | null
 }
 
-export default function EmergencyScreen() {
+export default function EmergencyScreen({
+  owner,
+  onDeleteAccount,
+}: {
+  owner?: OwnerInfo | null
+  onDeleteAccount?: (email: string, reauth: ReauthPayload) => Promise<void>
+}) {
   const { t, i18n } = useTranslation()
   const [status, setStatus] = useState<EmergencyStatus | null>(null)
+  const {
+    deleteStep,
+    setDeleteStep,
+    deleteEmail,
+    setDeleteEmail,
+    deleteBusy,
+    deleteError,
+    setDeleteError,
+    deleteEmailMatches,
+    closeDeleteModal,
+    handleDeleteAccount,
+  } = useDeleteAccount({ ownAccountEmail: owner?.email, reauthMethod: owner?.reauthMethod, onDeleteAccount })
   useEffect(() => {
     let cancelled = false
     fetch('/api/emergency-status', { cache: 'no-store' })
@@ -26,14 +48,10 @@ export default function EmergencyScreen() {
       <section className="w-full max-w-xl text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.3em] text-violet-300">Musbook.</p>
         <h1 className="mt-8 text-3xl font-semibold leading-snug sm:text-4xl">{t('emergencyTitle')}</h1>
-        <p className="mt-8 text-base leading-relaxed text-white/80 sm:text-lg">{t('emergencyBody')}</p>
-        <div className="mt-8 border-y border-white/15 py-5 text-left">
-          <p className="font-semibold">{status?.solutionFound ? t('emergencySolutionFound') : t('emergencySolutionPending')}</p>
-          {status?.status ? <p className="mt-2 whitespace-pre-wrap text-white/75">{status.status}</p> : null}
-          {updated ? <p className="mt-2 text-sm text-white/50">{t('emergencyUpdated', { date: updated })}</p> : null}
-        </div>
+        <p className="mt-8 whitespace-pre-line text-left text-base leading-relaxed text-white/80 sm:text-lg">{t('emergencyBody')}</p>
+        {updated ? <p className="mt-6 text-sm text-white/50">{t('emergencyUpdated', { date: updated })}</p> : null}
         {status?.lastPost ? (
-          <article className="mt-8 text-left">
+          <article className="mt-8 border-t border-white/15 pt-6 text-left">
             <p className="text-sm font-semibold uppercase tracking-[0.18em] text-violet-300">{t('emergencyLastWord')}</p>
             <p className="mt-3 font-semibold">@{status.lastPost.username}</p>
             {lastPostDate ? <p className="text-sm text-white/50">{lastPostDate}</p> : null}
@@ -45,8 +63,50 @@ export default function EmergencyScreen() {
           <a className="rounded-full border border-white/25 px-6 py-3 font-semibold text-white" href="https://orbkodolas.github.io/musbook/" target="_blank" rel="noopener noreferrer">{t('emergencyFallback')}</a>
           <a className="rounded-full border border-white/25 px-6 py-3 font-semibold text-white" href="https://www.facebook.com/share/g/1FWh8sDQrE/" target="_blank" rel="noopener noreferrer">{t('emergencyFacebook')}</a>
         </div>
+        {owner && onDeleteAccount ? (
+          <div className="mt-10 border-t border-red-400/30 pt-6 text-left">
+            <p className="text-xs leading-relaxed text-white/70">{t('dangerZoneDesc')}</p>
+            <button type="button" onClick={() => { setDeleteEmail(''); setDeleteError(null); setDeleteStep(1) }} className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-red-400/40 bg-red-500/15 text-xs font-semibold text-red-200 transition hover:bg-red-500/25">
+              <Trash2 size={14} />
+              <span>{t('deleteAccountBtn')}</span>
+            </button>
+          </div>
+        ) : null}
         <p className="mt-8 text-sm text-white/60">{t('emergencyThanks')}</p>
       </section>
+      {deleteStep > 0 && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 px-4 py-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('deleteAccountTitle')}>
+          <div className="w-full max-w-md rounded-[2rem] border border-red-400/30 bg-[#0b1020] p-5 text-left shadow-[0_24px_70px_rgba(0,0,0,.65)]">
+            {deleteStep === 1 ? (
+              <>
+                <div className="flex items-center gap-2 text-base font-semibold text-white"><AlertTriangle size={18} className="shrink-0 text-red-300" /><span>{t('deleteAccountTitle')}</span></div>
+                <p className="mt-3 text-xs font-semibold text-white/80">{t('deleteAccountIntro')}</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-white/70">
+                  <li>{t('deleteAccountItemOwner')}</li><li>{t('deleteAccountItemMuse')}</li><li>{t('deleteAccountItemContent')}</li><li>{t('deleteAccountItemComments')}</li><li>{t('deleteAccountItemChats')}</li>
+                </ul>
+                <p className="mt-3 text-xs font-semibold text-red-200">{t('deleteAccountIrreversible')}</p>
+                <label className="mt-4 block text-xs font-medium text-white/75">{t('deleteAccountEmailLabel')}
+                  <input type="email" value={deleteEmail} onChange={(e) => setDeleteEmail(e.target.value)} autoComplete="email" className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/35 focus:border-red-400/60" />
+                </label>
+                {deleteError && <p className="mt-3 text-xs leading-relaxed text-red-200">{deleteError}</p>}
+                <div className="mt-5 flex flex-col gap-2.5">
+                  <button type="button" disabled={!deleteEmailMatches} onClick={() => setDeleteStep(2)} className="w-full rounded-full border border-red-400/40 bg-red-500/20 py-3 text-xs font-semibold text-red-100 transition hover:bg-red-500/30 disabled:cursor-not-allowed disabled:opacity-40">{t('deleteAccountContinueBtn')}</button>
+                  <button type="button" autoFocus onClick={closeDeleteModal} className="h-11 w-full rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10">{t('deleteAccountCancelBtn')}</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-base font-semibold text-white"><AlertTriangle size={18} className="shrink-0 text-red-300" /><span>{t('deleteAccountFinalTitle')}</span></div>
+                <p className="mt-3 text-xs leading-relaxed text-white/70">{t('deleteAccountFinalDesc')}</p>
+                <p className="mt-2 text-xs leading-relaxed text-white/55">{t('reauthDesc')}</p>
+                <div className="mt-4"><ReauthFields method={owner?.reauthMethod} onGoogleToken={(googleToken) => void handleDeleteAccount({ googleToken })} busy={deleteBusy} googleLabel={t('deleteAccountConfirmBtn')} /></div>
+                {deleteError && <p className="mt-3 text-xs leading-relaxed text-red-200">{deleteError}</p>}
+                <div className="mt-5 flex flex-col gap-2.5"><button type="button" autoFocus disabled={deleteBusy} onClick={closeDeleteModal} className="w-full rounded-full border border-white/15 bg-white/10 py-3 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50">{t('deleteAccountCancelBtn')}</button></div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   )
 }

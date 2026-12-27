@@ -124,7 +124,7 @@ export function registerBirthDateCampaignRoutes(app, context) {
   app.post('/api/admin/emergency-mode', authAdminDangerous, async (req, res) => {
     const current = await store.getEmergencyState()
     const enabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : current.enabled
-    await store.setEmergencyMode(enabled, { solutionFound: req.body?.solutionFound, status: req.body?.status })
+    await store.setEmergencyMode(enabled)
     const state = await store.getEmergencyState()
     res.json({ ok: true, emergency: state.enabled, solutionFound: state.solutionFound, status: state.status, updatedAt: state.updatedAt, lastPost: state.lastPost })
   })

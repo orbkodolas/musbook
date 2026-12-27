@@ -134,8 +134,6 @@ export default function ProfileTab({
   const [stepUpExpiresAt, setStepUpExpiresAt] = useState<number | null>(null)
   const [reauthError, setReauthError] = useState<string | null>(null)
   const [emergencyEnabled, setEmergencyEnabled] = useState(false)
-  const [emergencySolutionFound, setEmergencySolutionFound] = useState(false)
-  const [emergencyStatus, setEmergencyStatus] = useState('')
   const [emergencyError, setEmergencyError] = useState<string | null>(null)
   const renewingCodeRef = useRef<string | null>(null)
 
@@ -167,8 +165,6 @@ export default function ProfileTab({
       .then((json) => {
         if (!cancelled && json) {
           setEmergencyEnabled(Boolean(json.emergency))
-          setEmergencySolutionFound(Boolean(json.solutionFound))
-          setEmergencyStatus(String(json.status || ''))
         }
       })
       .catch(() => {})
@@ -333,20 +329,27 @@ export default function ProfileTab({
     }
   }
 
-  const saveEmergencyMode = async (enabled: boolean) => {
+  const toggleEmergencyMode = async () => {
+    if (!(stepUpExpiresAt && stepUpExpiresAt > Date.now())) {
+      if (passkeySupported && activePasskeys.length > 0) {
+        if (!(await performPasskeyStepUp())) return
+      } else {
+        setReauthError(null)
+        setReauthAction('stepup')
+        return
+      }
+    }
     setBusyAction('emergency-mode')
     setEmergencyError(null)
     try {
       const r = await fetch('/api/admin/emergency-mode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled, solutionFound: emergencySolutionFound, status: emergencyStatus || null }),
+        body: JSON.stringify({ enabled: !emergencyEnabled }),
       })
       const json = await r.json().catch(() => null)
       if (!r.ok) throw new Error(json?.error || t('emergencyControlError'))
       setEmergencyEnabled(Boolean(json.emergency))
-      setEmergencySolutionFound(Boolean(json.solutionFound))
-      setEmergencyStatus(String(json.status || ''))
     } catch {
       setEmergencyError(t('emergencyControlError'))
     } finally {
@@ -387,10 +390,12 @@ export default function ProfileTab({
       setStepUpExpiresAt(Number(verifyJson.expiresAt) || null)
       setReauthAction(null)
       setPasskeys((items) => items.map((item) => item.revokedAt ? item : { ...item, lastUsedAt: Date.now() }))
+      return true
     } catch (err) {
       const message = passkeyFailureText(err)
       setReauthError(message)
       setActionError(message)
+      return false
     } finally {
       setBusyAction(null)
     }
@@ -535,32 +540,24 @@ export default function ProfileTab({
     }
   }
 
-  const emergencyPanel = muse?.isModerator ? (
-    <div className="mt-10 border-y border-violet-400/35 bg-[#0e121d] px-4 py-5 lg:mx-auto lg:mt-0 lg:max-w-[760px] lg:border-x lg:px-5">
-      <p className="text-sm font-semibold text-white">{t('emergencyControlTitle')}</p>
-      <p className="mt-1 text-xs leading-relaxed text-white/60">{t('emergencyControlHint')}</p>
-      <p className="mt-3 text-xs font-medium text-white/75">{emergencyEnabled ? t('emergencyControlActive') : t('emergencyControlInactive')}</p>
-      {stepUpExpiresAt && stepUpExpiresAt > Date.now() ? (
-        <p className="mt-2 text-xs font-medium text-emerald-200">{t('stepUpActive', { time: new Date(stepUpExpiresAt).toLocaleTimeString() })}</p>
-      ) : (
-        <button type="button" disabled={busyAction === 'stepup' || busyAction === 'passkey-stepup'} onClick={() => { if (passkeySupported && activePasskeys.length > 0) { void performPasskeyStepUp() } else { setReauthError(null); setReauthAction('stepup') } }} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 disabled:opacity-50">
-          <Fingerprint size={17} />
-          <span>{t('stepUpGrant')}</span>
-        </button>
-      )}
-      <label className="mt-3 block text-xs font-medium text-white/70">
-        {t('emergencyStatusLabel')}
-        <textarea value={emergencyStatus} onChange={(event) => setEmergencyStatus(event.target.value)} maxLength={500} rows={3} className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-violet-400" />
-      </label>
-      <label className="mt-3 flex items-center gap-2 text-sm text-white/80">
-        <input type="checkbox" checked={emergencySolutionFound} onChange={(event) => setEmergencySolutionFound(event.target.checked)} className="h-4 w-4 accent-violet-500" />
-        {t('emergencySolutionLabel')}
-      </label>
-      {emergencyError ? <p className="mt-3 text-xs leading-relaxed text-red-200">{emergencyError}</p> : null}
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        <button type="button" disabled={busyAction === 'emergency-mode'} onClick={() => void saveEmergencyMode(emergencyEnabled)} className="h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50">{t('emergencySaveStatus')}</button>
-        <button type="button" disabled={busyAction === 'emergency-mode'} onClick={() => void saveEmergencyMode(!emergencyEnabled)} className="h-11 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{emergencyEnabled ? t('emergencyControlOff') : t('emergencyControlOn')}</button>
+  const emergencySwitch = muse?.isModerator ? (
+    <div className="mb-4 flex items-center justify-between gap-3 border-b border-red-400/20 pb-4">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-white">{t('emergencyControlTitle')}</p>
+        <p className="mt-0.5 text-xs text-white/60">{emergencyEnabled ? t('emergencyControlActive') : t('emergencyControlInactive')}</p>
+        {emergencyError ? <p className="mt-1 text-xs leading-relaxed text-red-200">{emergencyError}</p> : null}
       </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={emergencyEnabled}
+        aria-label={t('emergencyControlTitle')}
+        disabled={busyAction === 'emergency-mode' || busyAction === 'passkey-stepup'}
+        onClick={() => void toggleEmergencyMode()}
+        className={`relative h-8 w-14 shrink-0 rounded-full transition disabled:opacity-50 ${emergencyEnabled ? 'bg-red-500' : 'bg-white/20'}`}
+      >
+        <span className={`absolute top-1 h-6 w-6 rounded-full bg-white transition-all ${emergencyEnabled ? 'left-7' : 'left-1'}`} />
+      </button>
     </div>
   ) : null
 
@@ -752,7 +749,6 @@ export default function ProfileTab({
           <p className="text-xs leading-relaxed text-red-100">{t('rulesOutdatedWarning')}</p>
         </div>
       )}
-      {emergencyPanel}
       <MuseSocialProfile
       muse={muse}
       ownerSessionActive={ownerSessionActive}
@@ -768,6 +764,7 @@ export default function ProfileTab({
       actionError={actionError}
       onLogout={onLogout}
       onDeleteAccount={onDeleteAccount}
+      dangerZoneExtra={emergencySwitch}
       onRegenToken={handleRegenToken}
       onToggleStatus={handleToggleStatus}
       onExportData={handleExportData}

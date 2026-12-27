@@ -210,7 +210,8 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async getEmergencyMode() { return Boolean(state.emergencyState?.enabled ?? state.emergencyMode) },
     async getEmergencyState() {
       const e = state.emergencyState || {}
-      return { enabled: Boolean(e.enabled ?? state.emergencyMode), solutionFound: Boolean(e.solutionFound), status: e.status || null, updatedAt: e.updatedAt || null, lastPost: e.lastPost || null }
+      const enabled = Boolean(e.enabled ?? state.emergencyMode)
+      return { enabled, solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: e.updatedAt || null, lastPost: e.lastPost || null }
     },
     async setEmergencyMode(enabled, options = {}) {
       const now = Date.now()
@@ -220,7 +221,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         const latest = [...(state.posts || [])].filter((post) => post.visibility !== 'friends' && !post.moderationHidden).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0))[0]
         lastPost = latest ? { id: latest.id, username: latest.name, text: String(latest.text || '').slice(0, 1500), createdAt: Number(latest.createdAt || now) } : null
       }
-      state.emergencyState = { enabled: Boolean(enabled), solutionFound: options.solutionFound === undefined ? Boolean(previous.solutionFound) : Boolean(options.solutionFound), status: options.status === undefined ? (previous.status || null) : (options.status ? String(options.status).slice(0,500) : null), updatedAt: now, lastPost }
+      state.emergencyState = { enabled: Boolean(enabled), solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: now, lastPost }
       state.emergencyMode = Boolean(enabled)
       await save()
       return state.emergencyMode

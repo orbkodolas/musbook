@@ -203,8 +203,9 @@ export function createPostgresStore(connectionString) {
         await pool.query(`alter table musbook_emergency add column if not exists last_post jsonb`)
         const { rows } = await pool.query('select enabled, solution_found, status_text, updated_at, last_post from musbook_emergency where id = 1')
         const r = rows[0] || {}
-        return { enabled: Boolean(r.enabled), solutionFound: Boolean(r.solution_found), status: r.status_text || null, updatedAt: r.updated_at ? Number(r.updated_at) : null, lastPost: r.last_post || null }
-      } catch { return { enabled:false, solutionFound:false, status:null, updatedAt:null, lastPost:null } }
+        const enabled = Boolean(r.enabled)
+        return { enabled, solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: r.updated_at ? Number(r.updated_at) : null, lastPost: r.last_post || null }
+      } catch { return { enabled:false, solutionFound:true, status:'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt:null, lastPost:null } }
     },
     async setEmergencyMode(enabled, options = {}) {
       await pool.query(`create table if not exists musbook_emergency (id int primary key, enabled boolean not null default false, updated_at bigint not null default 0)`)
@@ -224,7 +225,7 @@ export function createPostgresStore(connectionString) {
         await client.query(
           `insert into musbook_emergency (id, enabled, updated_at, solution_found, status_text, last_post) values (1,$1,$2,$3,$4,$5::jsonb)
            on conflict (id) do update set enabled=excluded.enabled, updated_at=excluded.updated_at, solution_found=excluded.solution_found, status_text=excluded.status_text, last_post=excluded.last_post`,
-          [Boolean(enabled), Date.now(), options.solutionFound === undefined ? Boolean(prev.solution_found) : Boolean(options.solutionFound), options.status === undefined ? (prev.status_text || null) : (options.status ? String(options.status).slice(0,500) : null), lastPost ? JSON.stringify(lastPost) : null],
+          [Boolean(enabled), Date.now(), !enabled, enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', lastPost ? JSON.stringify(lastPost) : null],
         )
         await client.query('commit')
       } catch (err) { await client.query('rollback'); throw err } finally { client.release() }

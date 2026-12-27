@@ -55,6 +55,7 @@ interface MuseSocialProfileProps {
   onToggleStatus?: () => Promise<void>
   onExportData?: () => Promise<void>
   settingsExtra?: ReactNode
+  dangerZoneExtra?: ReactNode
   autoStorySettings?: ReactNode
   onSelectMuse: (identifier: string) => void
 }
@@ -81,6 +82,7 @@ export default function MuseSocialProfile({
   onToggleStatus,
   onExportData,
   settingsExtra,
+  dangerZoneExtra,
   autoStorySettings,
   onSelectMuse,
 }: MuseSocialProfileProps) {
@@ -593,12 +595,14 @@ export default function MuseSocialProfile({
 
           {autoStorySettings}
 
-          {onDeleteAccount && ownAccount && (
+          {((onDeleteAccount && ownAccount) || dangerZoneExtra) && (
             <div className="border-y border-red-400/30 bg-red-500/10 px-4 py-5 lg:bg-transparent lg:px-0">
               <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-200">
                 <AlertTriangle size={16} className="text-red-300" />
                 <span>{t('dangerZoneTitle')}</span>
               </div>
+              {dangerZoneExtra}
+              {onDeleteAccount && ownAccount && (<>
               <p className="text-xs leading-relaxed text-white/70">{t('dangerZoneDesc')}</p>
               <button
                 type="button"
@@ -612,6 +616,7 @@ export default function MuseSocialProfile({
                 <Trash2 size={14} />
                 <span>{t('deleteAccountBtn')}</span>
               </button>
+              </>)}
             </div>
           )}
 

@@ -92,7 +92,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api', async (req, res, next) => {
     if (!(await emergencyEnabled())) return next()
     const allowed =
-      (req.method === 'DELETE' && req.path === '/owner/moderation-step-up') ||
+      (req.method === 'DELETE' && ['/owner/moderation-step-up', '/owner/account'].includes(req.path)) ||
       (req.method === 'GET' && ['/health', '/maintenance', '/rules', '/stats', '/owner/me', '/emergency-status', '/emergency-check', '/owner/moderation-step-up', '/owner/passkeys'].includes(req.path)) ||
       (req.method === 'POST' && ['/owner/google', '/owner/google/register', '/owner/legal/accept', '/owner/logout', '/admin/emergency-mode', '/owner/moderation-step-up', '/owner/passkeys/step-up/options', '/owner/passkeys/step-up/verify'].includes(req.path))
     if (allowed) return next()

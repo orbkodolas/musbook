@@ -290,7 +290,7 @@ export default function App() {
   }
 
   if (maintenance) return <MaintenanceScreen />
-  if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen />
+  if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen owner={ownerSessionActive ? ownerSession?.owner : null} onDeleteAccount={handleDeleteAccount} />
 
   if (checkingSession) {
     return (
