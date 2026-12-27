@@ -29,6 +29,7 @@ import { createMemoryAccountDeletionRepository } from './memory/repositories/acc
 import { createMemorySafetyRepository } from './memory/repositories/safety.mjs'
 import { createMemoryAnalyticsRepository } from './memory/repositories/analytics.mjs'
 import { createMemoryExportRepository } from './memory/repositories/export.mjs'
+import { EMERGENCY_ANNOUNCEMENT, EMERGENCY_RESTORED_STATUS, resolveEmergencyState } from './emergency-announcement.mjs'
 
 function budapestDayBounds(now) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Budapest', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).formatToParts(now).map((p)=>[p.type,p.value]))
@@ -211,7 +212,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     async getEmergencyState() {
       const e = state.emergencyState || {}
       const enabled = Boolean(e.enabled ?? state.emergencyMode)
-      return { enabled, solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: e.updatedAt || null, lastPost: e.lastPost || null }
+      return resolveEmergencyState({ enabled, solutionFound: e.solutionFound, status: e.status, updatedAt: e.updatedAt || null, lastPost: e.lastPost || null })
     },
     async getLatestPublicPost() {
       const latest = [...(state.posts || [])].filter((post) => post.visibility !== 'friends' && !post.moderationHidden).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0))[0]
@@ -225,7 +226,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
         const latest = [...(state.posts || [])].filter((post) => post.visibility !== 'friends' && !post.moderationHidden).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0))[0]
         lastPost = latest ? { id: latest.id, username: latest.name, text: String(latest.text || '').slice(0, 1500), createdAt: Number(latest.createdAt || now) } : null
       }
-      state.emergencyState = { enabled: Boolean(enabled), solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: now, lastPost }
+      state.emergencyState = { enabled: Boolean(enabled), solutionFound: true, status: enabled ? EMERGENCY_ANNOUNCEMENT : EMERGENCY_RESTORED_STATUS, updatedAt: now, lastPost }
       state.emergencyMode = Boolean(enabled)
       await save()
       return state.emergencyMode

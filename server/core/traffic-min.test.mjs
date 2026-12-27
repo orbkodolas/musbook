@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createMusbookApp } from './app.mjs'
 import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
+import { EMERGENCY_ANNOUNCEMENT } from './emergency-announcement.mjs'
 
 async function startServer() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
@@ -98,7 +99,7 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.ok(chatsCheck.bytes < 200)
 
     const helpFull = await get(srv.base, '/api/help', selfToken)
-    assert.equal(helpFull.data.helpVersion, '2026-12-27.11')
+    assert.equal(helpFull.data.helpVersion, '2026-12-27.12')
     assert.ok(helpFull.bytes > 50000)
     const helpCheck = await get(srv.base, `/api/help?check=1&version=${helpFull.data.helpVersion}`, selfToken)
     assert.equal(helpCheck.data.changed, false)
@@ -139,8 +140,8 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.equal(emergencyStatus.data.emergency, true)
     const publicEmergencyStatus = await get(srv.base, '/api/emergency-status', null)
     assert.equal(publicEmergencyStatus.data.emergency, true)
-    assert.equal(publicEmergencyStatus.data.solutionFound, false)
-    assert.equal(publicEmergencyStatus.data.status, 'Anyagi gondok')
+    assert.equal(publicEmergencyStatus.data.solutionFound, true)
+    assert.equal(publicEmergencyStatus.data.status, EMERGENCY_ANNOUNCEMENT)
     assert.equal(publicEmergencyStatus.data.lastPost.id, lastWordPost.id)
     assert.equal(publicEmergencyStatus.data.lastPost.username, other.username)
     const emergencyCheck = await get(srv.base, '/api/emergency-check', selfToken)
@@ -165,7 +166,7 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     }
     const claimAfterSixHours = await srv.store.claimEmergencyCheck(self.id, Date.now() + 6 * 60 * 60 * 1000 + 1000)
     assert.equal(claimAfterSixHours.allowed, true)
-    assert.equal(claimAfterSixHours.checksToday, 2)
+    assert.ok([1, 2].includes(claimAfterSixHours.checksToday), 'six-hour claim is allowed; count resets if it crosses Budapest midnight')
     await srv.store.setEmergencyMode(false)
     const restoredEmergencyStatus = await get(srv.base, '/api/emergency-status', null)
     assert.equal(restoredEmergencyStatus.data.emergency, false)

@@ -33,6 +33,7 @@ import { createAccountDeletionRepository } from './postgres/repositories/account
 import { createSafetyRepository } from './postgres/repositories/safety.mjs'
 import { createAnalyticsRepository } from './postgres/repositories/analytics.mjs'
 import { createExportRepository } from './postgres/repositories/export.mjs'
+import { EMERGENCY_ANNOUNCEMENT, EMERGENCY_RESTORED_STATUS, resolveEmergencyState } from './emergency-announcement.mjs'
 
 function budapestDayBounds(now) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Budapest', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).formatToParts(now).map((p)=>[p.type,p.value]))
@@ -204,8 +205,8 @@ export function createPostgresStore(connectionString) {
         const { rows } = await pool.query('select enabled, solution_found, status_text, updated_at, last_post from musbook_emergency where id = 1')
         const r = rows[0] || {}
         const enabled = Boolean(r.enabled)
-        return { enabled, solutionFound: !enabled, status: enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt: r.updated_at ? Number(r.updated_at) : null, lastPost: r.last_post || null }
-      } catch { return { enabled:false, solutionFound:true, status:'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', updatedAt:null, lastPost:null } }
+        return resolveEmergencyState({ enabled, solutionFound: r.solution_found, status: r.status_text, updatedAt: r.updated_at ? Number(r.updated_at) : null, lastPost: r.last_post || null })
+      } catch { return { enabled:false, solutionFound:true, status:EMERGENCY_RESTORED_STATUS, updatedAt:null, lastPost:null } }
     },
     async getLatestPublicPost() {
       try {
@@ -231,7 +232,7 @@ export function createPostgresStore(connectionString) {
         await client.query(
           `insert into musbook_emergency (id, enabled, updated_at, solution_found, status_text, last_post) values (1,$1,$2,$3,$4,$5::jsonb)
            on conflict (id) do update set enabled=excluded.enabled, updated_at=excluded.updated_at, solution_found=excluded.solution_found, status_text=excluded.status_text, last_post=excluded.last_post`,
-          [Boolean(enabled), Date.now(), !enabled, enabled ? 'Anyagi gondok' : 'Megszűntek az anyagi gondok, visszakapcsoltuk a Musbookot.', lastPost ? JSON.stringify(lastPost) : null],
+          [Boolean(enabled), Date.now(), true, enabled ? EMERGENCY_ANNOUNCEMENT : EMERGENCY_RESTORED_STATUS, lastPost ? JSON.stringify(lastPost) : null],
         )
         await client.query('commit')
       } catch (err) { await client.query('rollback'); throw err } finally { client.release() }
