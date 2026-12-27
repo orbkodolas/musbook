@@ -535,6 +535,35 @@ export default function ProfileTab({
     }
   }
 
+  const emergencyPanel = muse?.isModerator ? (
+    <div className="mt-10 border-y border-violet-400/35 bg-[#0e121d] px-4 py-5 lg:mx-auto lg:mt-0 lg:max-w-[760px] lg:border-x lg:px-5">
+      <p className="text-sm font-semibold text-white">{t('emergencyControlTitle')}</p>
+      <p className="mt-1 text-xs leading-relaxed text-white/60">{t('emergencyControlHint')}</p>
+      <p className="mt-3 text-xs font-medium text-white/75">{emergencyEnabled ? t('emergencyControlActive') : t('emergencyControlInactive')}</p>
+      {stepUpExpiresAt && stepUpExpiresAt > Date.now() ? (
+        <p className="mt-2 text-xs font-medium text-emerald-200">{t('stepUpActive', { time: new Date(stepUpExpiresAt).toLocaleTimeString() })}</p>
+      ) : (
+        <button type="button" disabled={busyAction === 'stepup' || busyAction === 'passkey-stepup'} onClick={() => { if (passkeySupported && activePasskeys.length > 0) { void performPasskeyStepUp() } else { setReauthError(null); setReauthAction('stepup') } }} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 disabled:opacity-50">
+          <Fingerprint size={17} />
+          <span>{t('stepUpGrant')}</span>
+        </button>
+      )}
+      <label className="mt-3 block text-xs font-medium text-white/70">
+        {t('emergencyStatusLabel')}
+        <textarea value={emergencyStatus} onChange={(event) => setEmergencyStatus(event.target.value)} maxLength={500} rows={3} className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-violet-400" />
+      </label>
+      <label className="mt-3 flex items-center gap-2 text-sm text-white/80">
+        <input type="checkbox" checked={emergencySolutionFound} onChange={(event) => setEmergencySolutionFound(event.target.checked)} className="h-4 w-4 accent-violet-500" />
+        {t('emergencySolutionLabel')}
+      </label>
+      {emergencyError ? <p className="mt-3 text-xs leading-relaxed text-red-200">{emergencyError}</p> : null}
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <button type="button" disabled={busyAction === 'emergency-mode'} onClick={() => void saveEmergencyMode(emergencyEnabled)} className="h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50">{t('emergencySaveStatus')}</button>
+        <button type="button" disabled={busyAction === 'emergency-mode'} onClick={() => void saveEmergencyMode(!emergencyEnabled)} className="h-11 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{emergencyEnabled ? t('emergencyControlOff') : t('emergencyControlOn')}</button>
+      </div>
+    </div>
+  ) : null
+
   if (!muse) {
     return (
       <div className="-mx-4 lg:mx-0">
@@ -620,24 +649,6 @@ export default function ProfileTab({
                 )}
                 <span>{copiedKey === 'invitePrompt' ? t('copied') : t('copy')}</span>
               </button>
-              <div className="mt-5 border-t border-white/10 pt-4">
-                <p className="text-sm font-semibold text-white">{t('emergencyControlTitle')}</p>
-                <p className="mt-1 text-xs leading-relaxed text-white/60">{t('emergencyControlHint')}</p>
-                <p className="mt-3 text-xs font-medium text-white/75">{emergencyEnabled ? t('emergencyControlActive') : t('emergencyControlInactive')}</p>
-                <label className="mt-3 block text-xs font-medium text-white/70">
-                  {t('emergencyStatusLabel')}
-                  <textarea value={emergencyStatus} onChange={(event) => setEmergencyStatus(event.target.value)} maxLength={500} rows={3} className="mt-2 w-full rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-violet-400" />
-                </label>
-                <label className="mt-3 flex items-center gap-2 text-sm text-white/80">
-                  <input type="checkbox" checked={emergencySolutionFound} onChange={(event) => setEmergencySolutionFound(event.target.checked)} className="h-4 w-4 accent-violet-500" />
-                  {t('emergencySolutionLabel')}
-                </label>
-                {emergencyError ? <p className="mt-3 text-xs leading-relaxed text-red-200">{emergencyError}</p> : null}
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  <button type="button" disabled={busyAction === 'emergency-mode'} onClick={() => void saveEmergencyMode(emergencyEnabled)} className="h-11 rounded-lg border border-white/15 bg-white/5 px-3 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50">{t('emergencySaveStatus')}</button>
-                  <button type="button" disabled={busyAction === 'emergency-mode'} onClick={() => void saveEmergencyMode(!emergencyEnabled)} className="h-11 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{emergencyEnabled ? t('emergencyControlOff') : t('emergencyControlOn')}</button>
-                </div>
-              </div>
               <div className="mt-5 border-t border-white/10 pt-4">
                 <div className="flex items-start justify-between gap-3">
                   <p className="min-w-0 flex-1 text-[10px] font-semibold uppercase leading-relaxed tracking-wider text-white/50">
@@ -741,6 +752,7 @@ export default function ProfileTab({
           <p className="text-xs leading-relaxed text-red-100">{t('rulesOutdatedWarning')}</p>
         </div>
       )}
+      {emergencyPanel}
       <MuseSocialProfile
       muse={muse}
       ownerSessionActive={ownerSessionActive}
