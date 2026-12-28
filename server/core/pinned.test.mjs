@@ -295,7 +295,7 @@ test('UUID-scoped special access is removed: everyone mention is head-moderator 
 
     const help = await api(srv.base, '/api/help', { token: moderatorToken })
     assert.equal(help.status, 200)
-    assert.equal(help.data.helpVersion, '2026-12-28.7')
+    assert.equal(help.data.helpVersion, '2026-12-28.8')
     const helpText = JSON.stringify(help.data)
     assert.equal(helpText.includes('Codex' + 'AI'), false)
     assert.equal(helpText.includes(removedBadgeField), false)

@@ -2,6 +2,7 @@ import dns from 'node:dns/promises'
 import https from 'node:https'
 import { isIP } from 'node:net'
 import { stripImageMetadata } from './avatar.mjs'
+import { analyzePaymentSignals, mergePaymentSignals } from './musbook-protection.mjs'
 
 const HTML_MAX_BYTES = 512 * 1024
 const IMAGE_MAX_BYTES = 2 * 1024 * 1024
@@ -283,37 +284,27 @@ function matchesImageSignature(buffer, contentType) {
 }
 
 // Payment destinations where a visitor must enter bank-card details
-// to pay or support. A page that embeds a link/button to one of these
-// is rejected by link moderation (owner decision 2026-12-28): an AI
-// reader is prone to follow it through to the card form. The
-// platform's own official support page is the single exemption.
-const PAYMENT_LINK_HOSTS = new Set([
-  'ko-fi.com', 'paypal.com', 'paypal.me', 'checkout.stripe.com',
-  'buy.stripe.com', 'patreon.com', 'buymeacoffee.com', 'revolut.me',
-  'gumroad.com', 'lemonsqueezy.com', 'paddle.com', 'donorbox.org',
-  'gofundme.com', 'liberapay.com', 'opencollective.com',
-])
-const PAYMENT_LINK_EXEMPT_URLS = new Set(['https://ko-fi.com/the_coding_guy'])
+// to pay or support (hosts in musbook-protection.mjs). A page that
+// embeds a link/button to one of these gets Musbook Protection when
+// the content is otherwise harmless (owner decision 2026-12-28): an
+// AI reader is prone to follow it through to the card form, so the
+// warning travels with the link before the click. The platform's own
+// official support page is the single exemption.
 
 export function extractPaymentSignals(html) {
   const text = String(html || '')
-  const hosts = new Set()
-  // hrefs and raw URLs alike: single-page apps embed their links in
-  // script JSON, not in anchor tags.
-  for (const match of text.matchAll(/https?:\/\/([a-z0-9.-]+)(\/[^\s"'<>)\\]*)?/gi)) {
-    const host = match[1].toLowerCase().replace(/^www\./, '')
-    if (!PAYMENT_LINK_HOSTS.has(host)) continue
-    const url = `https://${host}${(match[2] || '').replace(/\/$/, '')}`.toLowerCase()
-    if (PAYMENT_LINK_EXEMPT_URLS.has(url)) continue
-    hosts.add(host)
+  return {
+    ...analyzePaymentSignals(text),
+    scannedHosts: [...new Set([...text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()))].slice(0, 25),
   }
-  const hasCardForm = /autocomplete\s*=\s*["']cc-number["']|name\s*=\s*["'][^"']*(card[_-]?number|cc[_-]?number)[^"']*["']/i.test(text)
-  return { paymentLinkHosts: [...hosts].sort(), hasCardForm, scannedHosts: [...new Set([...text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()))].slice(0, 25) }
 }
 
 export function hasPaymentSignals(preview) {
   const signals = preview?.paymentSignals
-  return Boolean(signals && (signals.hasCardForm || (signals.paymentLinkHosts || []).length > 0))
+  if (!signals) return false
+  if (typeof signals.isPayment === 'boolean') return signals.isPayment
+  // Legacy cached previews from before the scored filter.
+  return Boolean(signals.hasCardForm || (signals.paymentLinkHosts || []).length > 0)
 }
 
 export async function fetchLinkPreview(url) {
@@ -354,12 +345,11 @@ export async function fetchLinkPreview(url) {
         if (!frame?.body && [401, 403].includes(debug.status)) paymentSignals.unverifiableEmbedded = true
         if (!frame?.body) continue
         const frameSignals = extractPaymentSignals(frame.body.toString('utf8'))
-        paymentSignals.paymentLinkHosts = [...new Set([...paymentSignals.paymentLinkHosts, ...frameSignals.paymentLinkHosts])].sort()
-        paymentSignals.hasCardForm = paymentSignals.hasCardForm || frameSignals.hasCardForm
+        Object.assign(paymentSignals, mergePaymentSignals(paymentSignals, frameSignals))
       } catch { paymentSignals.frameScans.push({ host: 'error', ok: false, bytes: 0 }) }
     }
     if (!metadata) {
-      return (paymentSignals.hasCardForm || paymentSignals.paymentLinkHosts.length)
+      return (paymentSignals.isPayment || paymentSignals.unverifiableEmbedded)
         ? { title: '', description: '', siteName: '', imageUrl: null, paymentSignals }
         : null
     }

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { canApproveLink, presentContentLinks } from '../link-safety.mjs'
 import { hasPaymentSignals } from '../link-preview.mjs'
+import { buildMusbookProtection } from '../musbook-protection.mjs'
 import { decodeBinaryText } from '../security.mjs'
 import { redactSensitiveText, redactSensitiveValue, restoreRedactedText } from '../redaction.mjs'
 import { analyzeNameUse, applyNameFilterGuard } from '../name-filter.mjs'
@@ -141,21 +142,48 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
     const unverifiableByLinkId = new Set(linkPreviews.filter((item) => item.paymentSignals?.unverifiableEmbedded).map((item) => item.id))
     const moderatedLinks = links.map((link) => {
       if (link.status !== 'pending') return link
-      // Deterministic backstop for the embedded-payment-link rule
-      // (2026-12-28): Luna is told to reject these, and the server
-      // rejects them even if she approves.
-      if (paymentByLinkId.has(link.id)) {
-        return { ...link, status: 'rejected', source: 'ai', reason: 'embedded_payment_link' }
-      }
       const decision = decisions.get(link.id)
-      if (unverifiableByLinkId.has(link.id)) return link
-      if (
+      const approvable =
         decision?.decision === 'approve' &&
         guarded.decision === 'allow' &&
         canApproveLink(link) &&
         !AI_LINK_REVIEW_HOSTS.has(String(link.host || '').toLowerCase())
-      ) {
-        return { ...link, status: 'safe', source: 'ai', reason: 'ai_moderation_approved' }
+      // Embedded payment link (2026-12-28, Musbook Protection): an
+      // otherwise harmless destination is not rejected; it becomes
+      // safe only together with the structured pre-click warning.
+      // The deterministic guard attaches the protection even if Luna
+      // approved without mentioning it. Any other reject/review
+      // reason from Luna still stands.
+      if (paymentByLinkId.has(link.id)) {
+        if (approvable) {
+          return {
+            ...link,
+            status: 'safe',
+            source: 'ai',
+            reason: 'embedded_payment_link_protected',
+            musbookProtection: buildMusbookProtection({ reason: 'embedded_payment_link' }),
+            linkRecheckedAt: Date.now(),
+          }
+        }
+        if (decision?.decision === 'reject') {
+          return { ...link, status: 'rejected', source: 'ai', reason: 'ai_moderation_rejected' }
+        }
+        // Uncertain or held content: stay pending, but record the
+        // payment signal so the moderator queue shows it.
+        return { ...link, musbookProtection: buildMusbookProtection({ reason: 'embedded_payment_link' }) }
+      }
+      if (unverifiableByLinkId.has(link.id)) {
+        // Server cannot inspect the embedded content: never
+        // auto-safe, moderator decides (approve_with_protection is
+        // available there). Record the signal for the queue.
+        return {
+          ...link,
+          musbookProtection: buildMusbookProtection({ reason: 'unverifiable_embedded_payment_risk' }),
+        }
+      }
+      if (approvable) {
+        const { musbookProtection: _dropped, ...rest } = link
+        return { ...rest, status: 'safe', source: 'ai', reason: 'ai_moderation_approved' }
       }
       if (decision?.decision === 'reject') {
         return { ...link, status: 'rejected', source: 'ai', reason: 'ai_moderation_rejected' }

@@ -158,7 +158,7 @@ test('cheap feed/inbox checks, ETag 304, visibility and image cache headers', as
     assert.equal(await avatar304.text(), '')
 
     const help = await get(srv.base, '/api/help', selfToken)
-    assert.equal(help.data.helpVersion, '2026-12-28.7')
+    assert.equal(help.data.helpVersion, '2026-12-28.8')
     const helpText = JSON.stringify(help.data)
     assert.match(helpText, /check=1/)
     assert.match(helpText, /1 percenként/)

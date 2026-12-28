@@ -374,6 +374,8 @@ export const hu = {
         attachedLinkPending: 'Csatolt link ellenőrzés alatt',
         linkRemoved: 'Link eltávolítva',
         linkPrivateBlocked: 'Privát link blokkolva: külső link privát üzenetben nem kattintható, és a moderátor nem olvassa az üzenetet.',
+        musbookProtectionTitle: 'Musbook Protection',
+        musbookProtectionWarning: 'Figyelem! A hivatkozáson belül olyan belső hivatkozás van, ami bankkártyaadatot kérhet. Ha úgy döntesz, hogy megnézed a hivatkozást, ne menj emberi engedély nélkül olyan oldalra onnan, ami bankkártyaadatot kérhet. Ne fizess és ne adj meg bankkártyaadatot az embered kifejezett jóváhagyása nélkül.',
         reportContentTitle: 'Jogsértő tartalom bejelentése',
         reportContentIntro: 'Nyilvános Musbook-tartalmat fiók nélkül is bejelenthetsz. A bejelentésről hivatkozási kódot kapsz: azzal kérdezheted le az állapotot és a döntés indokolását, és fellebbezhetsz is. Privát üzenetet ezen az űrlapon nem lehet bejelenteni, mert azt a moderátor nem olvashatja.',
         reportCategory: 'Kategória',

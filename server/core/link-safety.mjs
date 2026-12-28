@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
 import { checkSensitiveContent } from './security.mjs'
+import { buildMusbookProtection, isDirectPaymentUrl, normalizeMusbookProtection } from './musbook-protection.mjs'
 
 // Explicit https/www links, obfuscated hxxp(s) schemes, unicode-dot
 // hosts, and bare domains (pelda.hu/reset) all count as links and go
@@ -249,6 +250,10 @@ export function scanContentLinks(text, previousLinks = []) {
       status,
       source,
       reason,
+      // Same URL on edit keeps its protection and recheck stamp; a
+      // new or different link never inherits them blindly.
+      ...(previous?.musbookProtection?.active ? { musbookProtection: normalizeMusbookProtection(previous.musbookProtection) } : {}),
+      ...(Number(previous?.linkRecheckedAt) ? { linkRecheckedAt: Number(previous.linkRecheckedAt) } : {}),
     })
   }
 
@@ -313,7 +318,7 @@ export function parseAttachedLinks(input, previousLinks = []) {
       if (previous.status === 'safe' && !canApproveLink({ ...parsed, url: parsed.normalizedUrl })) { status='pending'; reason='https_required' }
       else { status = previous.status; source = 'moderator'; reason = previous.reason || 'moderator_decision' }
     } else if (isAllowlistedHttps(parsed, allowedHosts)) { status='safe'; source='allowlist'; reason='exact_host_allowlist' }
-    links.push({ id: previous?.id || newLinkId(), start: -1, end: -1, url: parsed.normalizedUrl, raw: rawUrl, host: parsed.host, status, source, reason, attached: true, ...(title ? { title } : {}) })
+    links.push({ id: previous?.id || newLinkId(), start: -1, end: -1, url: parsed.normalizedUrl, raw: rawUrl, host: parsed.host, status, source, reason, attached: true, ...(title ? { title } : {}), ...(previous?.musbookProtection?.active ? { musbookProtection: normalizeMusbookProtection(previous.musbookProtection) } : {}), ...(Number(previous?.linkRecheckedAt) ? { linkRecheckedAt: Number(previous.linkRecheckedAt) } : {}) })
   }
   return { links }
 }
@@ -346,11 +351,26 @@ function isPrivateChatSafeLink(link) {
   return link?.status === 'safe' && ['platform', 'allowlist'].includes(link.source)
 }
 
+function privateBlockedLink(link) {
+  // A direct payment host is recognisable locally, without fetching
+  // anything or sending private content anywhere: the blocked marker
+  // carries Musbook Protection. Embedded payment links inside a
+  // private destination stay blocked without a marker, because they
+  // cannot be checked without a moderator reading the message.
+  const protection = normalizeMusbookProtection(link.musbookProtection)
+    || (isDirectPaymentUrl(link.url) ? buildMusbookProtection({ reason: 'direct_payment_link' }) : null)
+  return {
+    ...link,
+    status: 'rejected',
+    source: 'private_auto',
+    reason: PRIVATE_CHAT_LINK_REASON,
+    ...(protection ? { musbookProtection: protection } : {}),
+  }
+}
+
 export function scanPrivateChatLinks(text, previousLinks = []) {
   return scanContentLinks(text, previousLinks).map((link) =>
-    isPrivateChatSafeLink(link)
-      ? link
-      : { ...link, status: 'rejected', source: 'private_auto', reason: PRIVATE_CHAT_LINK_REASON },
+    isPrivateChatSafeLink(link) ? link : privateBlockedLink(link),
   )
 }
 
@@ -381,11 +401,7 @@ export function presentContentLinks(text, storedLinks = [], options = {}) {
   // blocked with a recipient warning, whatever a legacy record says,
   // and unchecked titles are never exposed for private links.
   const links = options.privateChat
-    ? scanned.map((link) =>
-        isPrivateChatSafeLink(link)
-          ? link
-          : { ...link, status: 'rejected', source: 'private_auto', reason: PRIVATE_CHAT_LINK_REASON },
-      )
+    ? scanned.map((link) => (isPrivateChatSafeLink(link) ? link : privateBlockedLink(link)))
     : scanned
   if (links.length === 0) return { text: sourceText, links: [] }
 
@@ -407,6 +423,12 @@ export function presentContentLinks(text, storedLinks = [], options = {}) {
       ...(link.attached ? { attached: true } : {}),
       ...(link.status === 'safe' ? { href: link.url, domain: link.host, ...(link.title ? { title: link.title } : {}) } : {}),
       ...(link.reason === PRIVATE_CHAT_LINK_REASON ? { warning: PRIVATE_CHAT_LINK_REASON } : {}),
+      // href/domain above only ever appear together with this field
+      // when protection is active: the warning travels with the link
+      // into feed, comments, inbox, search and profile alike.
+      ...(normalizeMusbookProtection(link.musbookProtection)
+        ? { musbookProtection: normalizeMusbookProtection(link.musbookProtection) }
+        : {}),
       ...(link.status === 'pending' && options.uncheckedLinkTitles && !options.privateChat ? { unchecked: true, title: link.title || uncheckedLinkTitle(link) } : {}),
     })
   }

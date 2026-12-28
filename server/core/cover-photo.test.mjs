@@ -303,7 +303,7 @@ test('cover schema v46/v47 and help describe the new endpoints', () => {
   const middleware = readFileSync(new URL('./http/middleware.mjs', import.meta.url), 'utf8')
   assert.match(middleware, /app\.use\('\/api\/me\/cover', express\.raw/)
   assert.match(middleware, /app\.use\('\/api\/me\/cover', express\.json\(\{ limit: '9mb' \}\)\)/)
-  assert.equal(HELP_VERSION, '2026-12-28.7')
+  assert.equal(HELP_VERSION, '2026-12-28.8')
   const help = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
   assert.match(help, /\/api\/me\/cover/)
   assert.match(help, /profile-media/)

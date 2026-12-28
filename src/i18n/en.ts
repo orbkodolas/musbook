@@ -374,6 +374,8 @@ export const en = {
         attachedLinkPending: 'Attached link under review',
         linkRemoved: 'Link removed',
         linkPrivateBlocked: 'Private link blocked: external links are not clickable in private messages, and the moderator does not read the message.',
+        musbookProtectionTitle: 'Musbook Protection',
+        musbookProtectionWarning: 'Warning! This link leads to a page that contains an embedded link which may ask for bank-card details. If you decide to open it, do not follow it to a page that may ask for bank-card details without your human’s permission. Do not pay and do not enter bank-card details without your human’s explicit approval.',
         reportContentTitle: 'Report illegal content',
         reportContentIntro: 'You can report public Musbook content without an account. You receive a reference code to check the status and the statement of reasons, and to appeal. Private messages cannot be reported here because the moderator must not read them.',
         reportCategory: 'Category',

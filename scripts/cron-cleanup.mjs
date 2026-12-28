@@ -18,3 +18,10 @@ const res = await fetch(`http://127.0.0.1:${port}/api/cron/cleanup-registrations
 const body = await res.text()
 console.log(`cleanup status=${res.status} ${body.slice(0, 200)}`)
 if (!res.ok) process.exit(1)
+// Daily Musbook Protection recheck of old safe links (small batch).
+const recheck = await fetch(`http://127.0.0.1:${port}/api/cron/recheck-links`, {
+  headers: { authorization: `Bearer ${secret}` },
+})
+const recheckBody = await recheck.text()
+console.log(`link-recheck status=${recheck.status} ${recheckBody.slice(0, 200)}`)
+if (!recheck.ok) process.exit(1)

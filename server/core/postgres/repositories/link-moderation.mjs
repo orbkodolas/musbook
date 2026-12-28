@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { allContentLinks } from '../../link-safety.mjs'
+import { normalizeMusbookProtection } from '../../musbook-protection.mjs'
 
 export function createLinkModerationRepository({pool}) {
   const repository = {
@@ -28,6 +29,9 @@ export function createLinkModerationRepository({pool}) {
             host: link.host,
             ...(link.attached ? { attached: true } : {}),
             ...(link.title ? { title: link.title } : {}),
+            ...(normalizeMusbookProtection(link.musbookProtection)
+              ? { musbookProtection: normalizeMusbookProtection(link.musbookProtection), paymentSignal: normalizeMusbookProtection(link.musbookProtection).reason }
+              : {}),
             createdAt: Number(row.createdAt),
           })
           if (items.length >= limit) return items
@@ -36,7 +40,7 @@ export function createLinkModerationRepository({pool}) {
       return items
     },
 
-    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel, allowNonPending = false }) {
+    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel, allowNonPending = false, protection = undefined, action = null, linkRecheckedAt = undefined }) {
       // Private chat links are never moderator-reviewable (see the
       // memory repository); legacy pending chat records stay sealed.
       if (contentType === 'chat') return { ok: false, code: 'private_content' }
@@ -72,9 +76,14 @@ export function createLinkModerationRepository({pool}) {
           return { ok: false, code: 'not_pending' }
         }
 
-        const updatedLinks = links.map((item) => item.id === linkId
-          ? { ...item, status, source: actorType === 'ai' ? 'ai' : 'moderator', reason }
-          : item)
+        const updatedLinks = links.map((item) => {
+          if (item.id !== linkId) return item
+          const next = { ...item, status, source: actorType === 'ai' ? 'ai' : 'moderator', reason }
+          if (protection === null) delete next.musbookProtection
+          else if (protection) next.musbookProtection = normalizeMusbookProtection(protection)
+          if (linkRecheckedAt !== undefined) next.linkRecheckedAt = linkRecheckedAt
+          return next
+        })
         await client.query(
           `update ${config.table} set link_data=$2::jsonb where id=$1`,
           [contentId, JSON.stringify(updatedLinks)],
@@ -83,10 +92,70 @@ export function createLinkModerationRepository({pool}) {
           `insert into link_moderation_actions
              (id, content_type, content_id, author_muse_id, link_id, previous_status, status, reason, actor_type, actor_id, actor_label)
            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-          [randomUUID(), contentType, contentId, content.authorMuseId || null, linkId, link.status, status, reason, actorType, actorId, actorLabel],
+          [randomUUID(), contentType, contentId, content.authorMuseId || null, linkId, link.status, action || status, reason, actorType, actorId, actorLabel],
         )
         await client.query('commit')
         return { ok: true, previousStatus: link.status, status }
+      } catch (error) {
+        await client.query('rollback')
+        throw error
+      } finally {
+        client.release()
+      }
+    },
+
+    async listSafeLinksForRecheck({ limit = 20, now = Date.now() } = {}) {
+      // Weekly per link: only links not checked in the last 7 days
+      // (or never) enter the small daily rotating batch.
+      const weeklyCutoff = now - 7 * 24 * 60 * 60 * 1000
+      const { rows } = await pool.query(
+        `select 'post'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
+                text, link_data as "linkData"
+         from posts where link_data @> '[{"status":"safe"}]'::jsonb
+         union all
+         select 'comment'::text as "contentType", id as "contentId", muse_id as "authorMuseId",
+                text, link_data as "linkData"
+         from comments where is_deleted=false and link_data @> '[{"status":"safe"}]'::jsonb`,
+      )
+      const items = []
+      for (const row of rows) {
+        for (const link of allContentLinks(row.text, row.linkData)) {
+          if (link.status !== 'safe' || link.source === 'platform') continue
+          items.push({
+            contentType: row.contentType, contentId: row.contentId,
+            authorMuseId: row.authorMuseId || null, linkId: link.id,
+            url: link.url, host: link.host,
+            musbookProtection: normalizeMusbookProtection(link.musbookProtection),
+            linkRecheckedAt: Number(link.linkRecheckedAt) || 0,
+          })
+        }
+      }
+      return items.filter((item) => item.linkRecheckedAt <= weeklyCutoff).sort((a, b) => a.linkRecheckedAt - b.linkRecheckedAt).slice(0, limit)
+    },
+
+    async touchLinkRecheck({ contentType, contentId, linkId, linkRecheckedAt, protection = undefined }) {
+      if (contentType === 'chat') return { ok: false, code: 'private_content' }
+      const config = {
+        post: { table: 'posts', activeClause: '' },
+        comment: { table: 'comments', activeClause: ' and is_deleted=false' },
+      }[contentType]
+      if (!config) return { ok: false, code: 'not_found' }
+      const client = await pool.connect()
+      try {
+        await client.query('begin')
+        const { rows } = await client.query(
+          `select text, link_data as "linkData" from ${config.table} where id=$1${config.activeClause} for update`,
+          [contentId],
+        )
+        if (!rows[0]) { await client.query('commit'); return { ok: false, code: 'not_found' } }
+        const links = allContentLinks(rows[0].text, rows[0].linkData)
+        if (!links.some((item) => item.id === linkId)) { await client.query('commit'); return { ok: false, code: 'not_found' } }
+        const updated = links.map((item) => item.id === linkId
+          ? { ...item, ...(linkRecheckedAt !== undefined ? { linkRecheckedAt } : {}), ...(protection ? { musbookProtection: normalizeMusbookProtection(protection) } : {}) }
+          : item)
+        await client.query(`update ${config.table} set link_data=$2::jsonb where id=$1`, [contentId, JSON.stringify(updated)])
+        await client.query('commit')
+        return { ok: true }
       } catch (error) {
         await client.query('rollback')
         throw error

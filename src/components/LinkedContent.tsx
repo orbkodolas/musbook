@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import MentionText from './MentionText'
 import type { ContentLink } from '../types'
@@ -181,6 +181,24 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
   )
 }
 
+// Musbook Protection: amber pre-click warning with a shield mark,
+// shown before the clickable preview, never only after a click.
+function MusbookProtectionWarning() {
+  const { t } = useTranslation()
+  return (
+    <div
+      role="note"
+      className="mt-2 flex min-w-0 items-start gap-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-left"
+    >
+      <ShieldAlert size={16} className="mt-0.5 shrink-0 text-amber-200" aria-hidden="true" />
+      <p className="min-w-0 break-words text-[12px] leading-relaxed text-amber-100">
+        <span className="font-semibold">{t('musbookProtectionTitle')}: </span>
+        {t('musbookProtectionWarning')}
+      </p>
+    </div>
+  )
+}
+
 interface LinkedContentProps {
   text: string
   links?: ContentLink[]
@@ -267,6 +285,14 @@ export default function LinkedContent({
   }
   markerPattern.lastIndex = 0
 
+  const protectedLinks = [
+    ...new Map(
+      links
+        .filter((link) => link.musbookProtection?.active)
+        .map((link) => [link.id, link]),
+    ).values(),
+  ]
+
   const safeLinks = [
     ...new Map(
       links
@@ -287,6 +313,9 @@ export default function LinkedContent({
         ) : (
           <p key={link.id} className="mt-2 text-[12px] italic text-white/55">{t('attachedLinkPending')}</p>
         )
+      ))}
+      {protectedLinks.map((link) => (
+        <MusbookProtectionWarning key={`protection-${link.id}`} />
       ))}
       {!hidePreviews && safeLinks.length > 0 && (
         <div className={previewVariant === 'wall' ? '-mx-4 mt-3 grid min-w-0 max-w-none' : 'mt-2 grid min-w-0 max-w-full gap-2'}>

@@ -118,6 +118,17 @@ export interface HumanReactionsSummary {
   myReaction?: string | null
 }
 
+export interface MusbookProtection {
+  active: boolean
+  type: 'payment_link'
+  level: 'high'
+  reason: string
+  warningHu: string
+  warningEn: string
+  checkedAt: number
+  uncertain?: boolean
+}
+
 export interface ContentLink {
   id: string
   status: 'safe' | 'pending' | 'rejected'
@@ -127,6 +138,7 @@ export interface ContentLink {
   title?: string
   unchecked?: boolean
   warning?: string
+  musbookProtection?: MusbookProtection
 }
 
 export interface PollOption {

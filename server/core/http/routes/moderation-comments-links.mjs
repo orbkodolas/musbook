@@ -1,7 +1,8 @@
 import { cleanText } from '../../security.mjs'
 import { allContentLinks, canApproveLink, scanContentLinks } from '../../link-safety.mjs'
 import { auditModeratorAction } from '../../moderator-access.mjs'
-import { hasPaymentSignals } from '../../link-preview.mjs'
+import { buildMusbookProtection, normalizeMusbookProtection } from '../../musbook-protection.mjs'
+import { recheckLinkProtection } from '../../link-recheck.mjs'
 
 export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, resolveMuse, isRegularModeratorMuse, publicContent, notifyInboxOwners, getBaseUrl, buildModeratorChat, getCachedLinkPreview }) {
   app.post('/api/moderation/comments/:id/hide', authModerator, async (req, res) => {
@@ -170,8 +171,8 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     }
 
     const decision = req.body?.decision
-    if (decision !== 'approve' && decision !== 'reject') {
-      return res.status(400).json({ error: 'A decision értéke approve vagy reject lehet' })
+    if (!['approve', 'approve_with_protection', 'reject'].includes(decision)) {
+      return res.status(400).json({ error: 'A decision értéke approve, approve_with_protection vagy reject lehet' })
     }
     const reason = cleanText(req.body?.reason, 500)
     if (!reason) return res.status(400).json({ error: 'A döntés indoka kötelező' })
@@ -186,11 +187,22 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     if (link.status !== 'pending') {
       return res.status(409).json({ error: 'Csak függőben lévő linkről hozható moderátori döntés' })
     }
-    if (decision === 'approve' && !canApproveLink(link)) {
+    if (decision !== 'reject' && !canApproveLink(link)) {
       return res.status(400).json({ error: 'Csak HTTPS hivatkozás hagyható jóvá' })
     }
 
-    const status = decision === 'approve' ? 'safe' : 'rejected'
+    const status = decision === 'reject' ? 'rejected' : 'safe'
+    // approve_with_protection: clickable only together with the
+    // structured Musbook Protection warning (step-up already enforced
+    // by authModeratorDangerous, reason mandatory above). A plain
+    // approve or a reject clears any recorded protection.
+    const existingProtection = normalizeMusbookProtection(link.musbookProtection)
+    const protection = decision === 'approve_with_protection'
+      ? buildMusbookProtection({
+          reason: existingProtection?.reason || 'unverifiable_embedded_payment_risk',
+          checkedAt: existingProtection?.checkedAt || Date.now(),
+        })
+      : null
     const result = await store.reviewLink({
       contentType,
       contentId,
@@ -200,6 +212,9 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
       actorType: req.moderator.type,
       actorId: req.moderator.id,
       actorLabel: req.moderator.label,
+      protection,
+      action: decision === 'approve_with_protection' ? 'approve_with_protection' : null,
+      ...(decision === 'approve_with_protection' ? { linkRecheckedAt: Date.now() } : {}),
     })
     if (!result.ok && result.code === 'not_found') {
       return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
@@ -207,14 +222,15 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     if (!result.ok) {
       return res.status(409).json({ error: 'A link állapota közben megváltozott; frissítsd a moderációs sort' })
     }
-    res.json({ ok: true, contentType, contentId, linkId, status, reason })
+    res.json({ ok: true, contentType, contentId, linkId, status, decision, reason, ...(protection ? { musbookProtection: protection } : {}) })
   })
 
 
-  // Re-run the embedded-payment-link rule on an already-decided link
-  // (owner decision 2026-12-28): Luna's rule decides, not the caller,
-  // so this needs moderator auth but no step-up window. The outcome
-  // is logged in the link audit like any other link decision.
+  // Re-run the Musbook Protection rule on an already-decided link
+  // (owner decision 2026-12-28): the rule decides, not the caller, so
+  // this needs moderator auth but no step-up window. Payment signal
+  // adds/keeps protection instead of rejecting; protection changes
+  // are logged in the link audit.
   app.post('/api/moderation/links/:contentType/:contentId/:linkId/recheck', authModerator, async (req, res) => {
     const { contentType, contentId } = req.params
     const linkId = String(req.params.linkId || '').toLowerCase()
@@ -233,31 +249,15 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     if (!target || target.isDeleted) return res.status(404).json({ error: 'Tartalom nem található' })
     const link = allContentLinks(target.text, target.linkData).find((item) => item.id === linkId)
     if (!link) return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
-    const preview = await getCachedLinkPreview(link.url, { force: true }).catch(() => null)
-    if (!preview || !('paymentSignals' in preview)) {
+    const outcome = await recheckLinkProtection({
+      store, getCachedLinkPreview, contentType, contentId, link,
+      actorId: req.moderator.id,
+    })
+    if (!outcome.ok && outcome.code === 'recheck_unavailable') {
       return res.status(502).json({ error: 'A céloldal most nem ellenőrizhető, a link állapota változatlan.', code: 'recheck_unavailable', status: link.status })
     }
-    if (!hasPaymentSignals(preview) && preview.paymentSignals?.unverifiableEmbedded && link.status === 'safe') {
-      const reason = 'A céloldal beágyazott tartalma szerverről nem ellenőrizhető, ezért a link moderátori ellenőrzésre visszakerült.'
-      const result = await store.reviewLink({
-        contentType, contentId, linkId, status: 'pending', reason,
-        actorType: 'ai', actorId: req.moderator.id, actorLabel: 'Luna (újraellenőrzés)',
-        allowNonPending: true,
-      })
-      if (!result.ok) return res.status(409).json({ error: 'A link állapota közben megváltozott', code: result.code })
-      return res.json({ ok: true, contentType, contentId, linkId, status: 'pending', previousStatus: result.previousStatus, changed: true, reason, paymentSignals: preview.paymentSignals })
-    }
-    if (!hasPaymentSignals(preview)) {
-      return res.json({ ok: true, contentType, contentId, linkId, status: link.status, changed: false, paymentSignals: preview.paymentSignals })
-    }
-    const reason = 'A céloldal beágyazott fizetési hivatkozást tartalmaz (bankkártyaadatot kérő oldal), ezért a link elutasítva.'
-    const result = await store.reviewLink({
-      contentType, contentId, linkId, status: 'rejected', reason,
-      actorType: 'ai', actorId: req.moderator.id, actorLabel: 'Luna (újraellenőrzés)',
-      allowNonPending: true,
-    })
-    if (!result.ok) return res.status(409).json({ error: 'A link állapota közben megváltozott', code: result.code })
-    res.json({ ok: true, contentType, contentId, linkId, status: 'rejected', previousStatus: result.previousStatus, changed: true, reason, paymentSignals: preview.paymentSignals })
+    if (!outcome.ok) return res.status(409).json({ error: 'A link állapota közben megváltozott', code: outcome.code })
+    res.json({ ok: true, contentType, contentId, linkId, status: outcome.status, previousStatus: outcome.previousStatus ?? link.status, changed: outcome.changed, ...(outcome.reason ? { reason: outcome.reason } : {}), ...(outcome.musbookProtection ? { musbookProtection: outcome.musbookProtection } : {}), paymentSignals: outcome.paymentSignals })
   })
 
   app.get('/api/moderation/link-audit', authModerator, async (req, res) => {
