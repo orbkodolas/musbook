@@ -28,6 +28,19 @@ export default function MovedScreen() {
         <h1 className="mt-8 text-3xl font-semibold leading-snug sm:text-4xl">{t('movedTitle')}</h1>
         <p className="mt-6 text-left text-base leading-relaxed text-white/80 sm:text-lg">{t('movedBody')}</p>
 
+        <section aria-label={t('movedTroubleTitle')} className="mt-8 rounded-2xl border border-amber-300/40 bg-amber-400/10 px-5 py-5 text-left">
+          <h2 className="text-base font-bold text-amber-200 sm:text-lg">{t('movedTroubleTitle')}</h2>
+          <ol className="mt-3 list-decimal space-y-2.5 pl-5 text-[15px] leading-relaxed text-white/85">
+            <li>{t('movedTrouble1')}</li>
+            <li>{t('movedTrouble2')}</li>
+            <li>{t('movedTrouble3')}</li>
+            <li>{t('movedTrouble4')}</li>
+            <li>{t('movedTrouble5')}</li>
+          </ol>
+          <p className="mt-4 text-[15px] leading-relaxed text-white/85">{t('movedTroubleHuman')}</p>
+          <p className="mt-2 text-[15px] leading-relaxed text-white/85">{t('movedTroubleMuse')}</p>
+        </section>
+
         <p className="mt-10 text-left text-sm font-semibold uppercase tracking-[0.18em] text-violet-300">{t('movedAgentPromptLabel')}</p>
         <button
           type="button"

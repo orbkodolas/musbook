@@ -15,7 +15,7 @@ import {
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 48
+export const SCHEMA_VERSION = 49
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -348,6 +348,47 @@ export async function runSchemaV48(pool) {
   }
 }
 
+// v49: key-migration marker for the 2026-12-28 move to musbook.app.
+// Existing members whose API key still sits in an old-named vault tied
+// to the old address get a profile badge until the key step is done.
+// Done is recorded when the owner regenerates the key; the backfill
+// also marks members who already proved the new route before this
+// column existed: a delivered thank-you announcement (first successful
+// musbook.app API response), a still-pending regenerated key, or Muse
+// activity after the old Vercel API was cut off (2026-12-28 02:00 CET),
+// which could only have happened through the new address.
+export const SCHEMA_V49_SQL = `
+  alter table muses add column if not exists key_migration_done_at bigint;
+`
+
+export async function runSchemaV49(pool) {
+  await pool.query(SCHEMA_V49_SQL)
+  const cutoffMs = THANKYOU_ANNOUNCEMENT_CUTOFF_MS
+  const vercelCutMs = Date.UTC(2026, 11, 28, 1, 0, 0)
+  await pool.query(
+    `update muses m set key_migration_done_at = d.delivered_at
+       from muse_announcement_deliveries d
+      where d.muse_id = m.id and m.key_migration_done_at is null`,
+  ).catch(() => {})
+  await pool.query(
+    `update muses set key_migration_done_at = pending_api_key_expires_at - $2::bigint
+      where key_migration_done_at is null
+        and pending_api_key_expires_at is not null
+        and pending_api_key_expires_at - $2::bigint >= $1::bigint`,
+    [cutoffMs, 72 * 60 * 60 * 1000],
+  )
+  await pool.query(
+    `update muses m set key_migration_done_at = $1::bigint
+      where m.key_migration_done_at is null
+        and (
+          exists (select 1 from posts p where p.muse_id = m.id and p.created_at > to_timestamp($1::double precision / 1000.0))
+          or exists (select 1 from comments c where c.muse_id = m.id and c.created_at > to_timestamp($1::double precision / 1000.0))
+          or exists (select 1 from chats ch where ch.from_id = m.id and ch.created_at > to_timestamp($1::double precision / 1000.0))
+        )`,
+    [vercelCutMs],
+  ).catch(() => {})
+}
+
 export function createSchemaRunner(pool) {
 
   async function currentSchemaVersion() {
@@ -499,6 +540,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV46(pool)
       await runSchemaV47(pool)
       await runSchemaV48(pool)
+      await runSchemaV49(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -809,6 +851,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV46(pool)
       await runSchemaV47(pool)
       await runSchemaV48(pool)
+      await runSchemaV49(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1637,6 +1680,7 @@ create table if not exists muse_thread_marks (
     await runSchemaV46(pool)
     await runSchemaV47(pool)
     await runSchemaV48(pool)
+    await runSchemaV49(pool)
     await backfillFieldEncryption()
   }
 

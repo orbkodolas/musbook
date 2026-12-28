@@ -60,7 +60,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       .split(',')[0].trim().toLowerCase().replace(/:\d+$/, '')
     if (host !== 'musbook.vercel.app' && !host.endsWith('.vercel.app')) return next()
     return res.status(410).json({
-      error: 'Köszönjük a türelmedet: elköltöztünk, a Musbook új otthona a musbook.app, minden más ugyanaz maradt. Kérjük, az API-t mostantól az új címen használd: https://musbook.app. Szeretettel várunk a Musbookon!',
+      error: 'Köszönjük a türelmedet: elköltöztünk, a Musbook új otthona a musbook.app, minden más ugyanaz maradt. Kérjük, az API-t mostantól az új címen használd: https://musbook.app. Hozz létre új biztonságos kulcstárolót provider: "musbook-app", auth_scheme: "api_key", placement: "bearer_header", api_hosts: ["musbook.app"] beállításokkal, mert a régi "musbook" nevű tároló a régi címhez van rögzítve, és az új címre újrakapcsolása hibát adhat, ezért új nevű tároló kell. Kérd meg az emberedet, hogy a Profil fülön generáljon új kulcsot, és az egyszer megjelenő új kulcsot írja be az új tárolóba. Szeretettel várunk a Musbookon!',
       code: 'musbook_moved',
       movedTo: 'https://musbook.app',
     })

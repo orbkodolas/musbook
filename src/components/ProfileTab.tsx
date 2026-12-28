@@ -256,6 +256,7 @@ export default function ProfileTab({
         ...ownerSession,
         muse: json.muse,
         pendingApiKey: json.pendingApiKey || null,
+        keyMigrationNeeded: false,
       })
       setReauthAction(null)
     } catch (err) {
@@ -768,6 +769,7 @@ export default function ProfileTab({
       onDeleteAccount={onDeleteAccount}
       dangerZoneExtra={emergencySwitch}
       onRegenToken={handleRegenToken}
+      keyMigrationNeeded={Boolean(ownerSession.keyMigrationNeeded)}
       onToggleStatus={handleToggleStatus}
       onExportData={handleExportData}
         settingsExtra={(

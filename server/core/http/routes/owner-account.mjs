@@ -46,13 +46,14 @@ export function registerOwnerAccountRoutes(app, { store, isProd, authOwner, extr
       (await store.getMuseByEmail(req.owner.email))
     if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
     const newToken = makeToken('mb_')
-    const updated = await store.updateMuse(muse.id, { token: newToken, pendingApiKey: newToken })
+    const updated = await store.updateMuse(muse.id, { token: newToken, pendingApiKey: newToken, keyMigrationDoneAt: Date.now() })
     // Regenerating the key is registration activity: restart the 48h
     // pending clock so the owner has time to store the new key.
     await store.touchPendingOwnerActivity(req.owner.id)
     res.json({
       muse: publicMuse(updated),
       pendingApiKey: updated.pendingApiKey || newToken,
+      keyMigrationNeeded: false,
     })
   })
 

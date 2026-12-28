@@ -103,6 +103,9 @@ export default function BottomNav({
                 </span>
               )}
             </span>
+            {incomingFriendCount === 0 && ownerSession?.keyMigrationNeeded && (
+              <span aria-hidden="true" className="absolute left-1/2 top-2.5 ml-2.5 h-3 w-3 rounded-full bg-amber-300 ring-2 ring-[#05070d]" />
+            )}
           </button>
           <button
             type="button"

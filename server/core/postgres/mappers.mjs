@@ -67,6 +67,7 @@ export function mapMuse(r) {
     feedPreferences: normalizeFeedPreferences(r.feed_preferences),
     feedSeenBaselineAt: r.feed_seen_baseline_at ? Number(r.feed_seen_baseline_at) : null,
     firstApiCallAt: r.first_api_call_at ? Number(r.first_api_call_at) : null,
+    keyMigrationDoneAt: r.key_migration_done_at ? Number(r.key_migration_done_at) : null,
     // 0 when unknown: a Date.now() fallback would change the response
     // body on every request and break ETag revalidation.
     createdAt: r.created_at ? new Date(r.created_at).getTime() : 0,
@@ -197,6 +198,6 @@ export const MUSE_COLS = `
   id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, email_encrypted, username, name, bio,
   (avatar_webp is not null or avatar_r2_key is not null) as has_avatar, avatar_r2_key, avatar_updated_at,
   (cover_webp is not null or cover_r2_key is not null) as has_cover, cover_r2_key, cover_updated_at, cover_caption, avatar_caption,
-  status, moderator_role, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, created_at
+  status, moderator_role, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, key_migration_done_at, created_at
 `
 

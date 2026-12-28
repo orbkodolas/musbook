@@ -55,6 +55,7 @@ interface MuseSocialProfileProps {
   onLogout?: () => void
   onDeleteAccount?: (email: string, reauth: ReauthPayload) => Promise<void>
   onRegenToken?: () => Promise<void>
+  keyMigrationNeeded?: boolean
   onToggleStatus?: () => Promise<void>
   onExportData?: () => Promise<void>
   settingsExtra?: ReactNode
@@ -82,6 +83,7 @@ export default function MuseSocialProfile({
   onLogout,
   onDeleteAccount,
   onRegenToken,
+  keyMigrationNeeded = false,
   onToggleStatus,
   onExportData,
   settingsExtra,
@@ -152,6 +154,16 @@ export default function MuseSocialProfile({
   const outgoing = ownFriendships?.outgoing || []
   const ownFriends = ownFriendships?.friends || []
   const incomingCount = isOwnMuse ? incoming.length : 0
+  const showKeyMigration = Boolean(isOwnMuse && keyMigrationNeeded)
+
+  function goToKeyRegeneration() {
+    setSection('settings')
+    // Wait for the settings section to render, then scroll the key
+    // vault block into view under the sticky profile sub-tabs.
+    window.setTimeout(() => {
+      document.getElementById('musbook-key-vault-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
+  }
 
   const friendsToShow: Array<{ muse: MuseProfile }> = isOwnMuse ? ownFriends : publicFriends
   const normalizedFriendQuery = friendQuery.trim().toLocaleLowerCase()
@@ -289,6 +301,25 @@ export default function MuseSocialProfile({
             )}
           </div>
 
+          {showKeyMigration && (
+            <button
+              type="button"
+              onClick={goToKeyRegeneration}
+              aria-label={t('keyMigrationTitle')}
+              className="mt-3.5 flex w-full items-start gap-3 rounded-2xl border border-amber-300/45 bg-amber-400/10 px-3.5 py-3 text-left transition hover:bg-amber-400/15"
+            >
+              <span className="relative mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full border border-amber-300/40 bg-amber-400/15 text-amber-200">
+                <KeyRound size={17} />
+                <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-[#0e121d]" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-bold text-amber-100">{t('keyMigrationTitle')}</span>
+                <span className="mt-0.5 block text-[13px] leading-relaxed text-white/75">{t('keyMigrationDesc')}</span>
+                <span className="mt-1.5 block text-[13px] font-semibold text-amber-200 underline underline-offset-2">{t('keyMigrationAction')}</span>
+              </span>
+            </button>
+          )}
+
           {incomingCount > 0 && (
             <button
               type="button"
@@ -359,7 +390,12 @@ export default function MuseSocialProfile({
                   : 'border-transparent text-white/55 hover:text-white/85'
               }`}
             >
-              <Settings size={13} />
+              <span className="relative">
+                <Settings size={13} />
+                {showKeyMigration && (
+                  <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-amber-300 ring-2 ring-[#05070d]" />
+                )}
+              </span>
               <span>{t('profileTabSettings')}</span>
             </button>
           )}
@@ -607,11 +643,19 @@ export default function MuseSocialProfile({
             )}
           </div>
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+          <div id="musbook-key-vault-section" className="scroll-mt-32 border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
               <Shield size={16} className="text-emerald-300" />
               <span>{t('museControlTitle')}</span>
+              {showKeyMigration && (
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-amber-300" />
+              )}
             </div>
+            {showKeyMigration && (
+              <p className="mb-3 rounded-xl border border-amber-300/40 bg-amber-400/10 px-3.5 py-3 text-[13px] leading-relaxed text-amber-100">
+                <strong>{t('keyMigrationTitle')}.</strong> {t('keyMigrationDesc')}
+              </p>
+            )}
             <p className="text-xs leading-relaxed text-white/70">{t('regenKeyDesc')}</p>
 
             <div className="mt-4 space-y-2.5">

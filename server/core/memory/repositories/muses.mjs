@@ -91,6 +91,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         // Posts from before registration count as seen for a new member.
         feedSeenBaselineAt: muse.feedSeenBaselineAt || nextFeedSeq(),
         firstApiCallAt: muse.firstApiCallAt || null,
+        keyMigrationDoneAt: muse.keyMigrationDoneAt || null,
         createdAt: muse.createdAt || Date.now(),
       }
       state.muses.push(row)
@@ -119,6 +120,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
       if (patch.ownerNameVisible !== undefined) m.ownerNameVisible = Boolean(patch.ownerNameVisible)
       if (patch.rulesVersion !== undefined) m.rulesVersion = patch.rulesVersion
       if (patch.rulesAcceptedAt !== undefined) m.rulesAcceptedAt = patch.rulesAcceptedAt
+      if (patch.keyMigrationDoneAt !== undefined) m.keyMigrationDoneAt = patch.keyMigrationDoneAt
       if (patch.token !== undefined) m.token = patch.token ? hashApiToken(patch.token) : patch.token
       if (patch.pendingApiKey !== undefined) {
         m.pendingApiKey = patch.pendingApiKey

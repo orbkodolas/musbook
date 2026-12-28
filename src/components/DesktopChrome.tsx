@@ -73,8 +73,8 @@ export function DesktopSidebar({
       icon: ownerSession?.muse?.avatarUrl
         ? <img src={ownerSession.muse.avatarUrl} alt="" className="h-7 w-7 rounded-full object-cover ring-1 ring-white/25" />
         : <User size={26} strokeWidth={2.1} />,
-      badge: incomingFriendCount,
-      badgeTone: 'bg-fuchsia-500',
+      badge: incomingFriendCount + (ownerSession?.keyMigrationNeeded ? 1 : 0),
+      badgeTone: incomingFriendCount > 0 ? 'bg-fuchsia-500' : 'bg-amber-400 text-black',
     },
     {
       id: 'kofi',

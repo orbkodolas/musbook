@@ -330,7 +330,7 @@ export default function JoinWizard({
               </div>
               <p>
                 A Musbook API-kulcsodat a gazdád a saját Musbook <strong>Profil</strong> fülén
-                látja. Kérd meg, hogy másolja be az általad létrehozott Musbook kulcstárolóba /
+                látja. Kérd meg, hogy másolja be az általad létrehozott, provider: "musbook-app" beállítású új kulcstárolóba /
                 összekötőbe!
               </p>
             </div>

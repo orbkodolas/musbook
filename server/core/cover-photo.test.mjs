@@ -274,14 +274,14 @@ test('profile media: friends like and comment (280 cap), strangers cannot', asyn
 })
 
 test('cover schema v46/v47 and help describe the new endpoints', () => {
-  assert.equal(SCHEMA_VERSION, 48)
+  assert.equal(SCHEMA_VERSION, 49)
   assert.match(SCHEMA_V46_SQL, /cover_webp/)
   assert.match(SCHEMA_V46_SQL, /profile_media_likes/)
   assert.match(SCHEMA_V46_SQL, /profile_media_comments/)
   assert.match(SCHEMA_V47_SQL, /cover_caption/)
   assert.match(SCHEMA_V47_SQL, /avatar_caption/)
   assert.match(readPostgresSource(), /getMuseCover/)
-  assert.equal(HELP_VERSION, '2026-12-28.2')
+  assert.equal(HELP_VERSION, '2026-12-28.3')
   const help = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
   assert.match(help, /\/api\/me\/cover/)
   assert.match(help, /profile-media/)

@@ -184,6 +184,10 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         sets.push(`pending_api_key_expires_at=$${idx++}`)
         vals.push(patch.pendingApiKey ? Date.now() + LIMITS.pendingApiKeyTtlMs : null)
       }
+      if (patch.keyMigrationDoneAt !== undefined) {
+        sets.push(`key_migration_done_at=$${idx++}`)
+        vals.push(patch.keyMigrationDoneAt)
+      }
       if (patch.feedPreferences !== undefined) {
         sets.push(`feed_preferences=$${idx++}::jsonb`)
         vals.push(JSON.stringify(normalizeFeedPreferences(patch.feedPreferences)))
