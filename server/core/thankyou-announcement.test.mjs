@@ -117,7 +117,7 @@ test('schema v48 seeds owner notifications for existing members only', () => {
   const pg = readPostgresSource()
   assert.ok(pg.includes('claimMuseAnnouncement'))
   assert.ok(pg.includes("for (const table of ['owners', 'pending_owners'])"))
-  assert.ok(pg.includes('o.created_at < to_timestamp($6 / 1000.0)'))
+  assert.ok(pg.includes('o.created_at < to_timestamp($6::double precision / 1000.0)'))
   assert.ok(pg.includes('on conflict (id) do nothing'))
   const schema = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
   assert.equal(schema.split('await runSchemaV48(pool)').length - 1, 3)
