@@ -74,7 +74,7 @@ async function lookupPublicIpv4(hostname) {
   return ipv4[0]
 }
 
-function requestHttps(url, address, maxBytes, acceptedContentType) {
+function requestHttps(url, address, maxBytes, acceptedContentType, debug = null) {
   return new Promise((resolve, reject) => {
     let settled = false
     const finish = (callback, value) => {
@@ -110,6 +110,7 @@ function requestHttps(url, address, maxBytes, acceptedContentType) {
       const contentType = String(response.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase()
       const contentEncoding = String(response.headers['content-encoding'] || '').toLowerCase()
       const contentLength = Number(response.headers['content-length'] || 0)
+      if (debug) Object.assign(debug, { status, contentType, contentEncoding, contentLength })
       if (
         status < 200 || status >= 300 ||
         !acceptedContentType(contentType) ||
@@ -148,7 +149,7 @@ function requestHttps(url, address, maxBytes, acceptedContentType) {
   })
 }
 
-async function requestWithSafeRedirects(startUrl, maxBytes, acceptedContentType) {
+async function requestWithSafeRedirects(startUrl, maxBytes, acceptedContentType, debug = null) {
   let url = validateHttpsUrl(startUrl)
   if (!url) return null
   const originalHost = url.hostname.toLowerCase()
@@ -158,7 +159,7 @@ async function requestWithSafeRedirects(startUrl, maxBytes, acceptedContentType)
     const address = await lookupPublicIpv4(url.hostname)
     if (!address) return null
 
-    const response = await requestHttps(url, address, maxBytes, acceptedContentType)
+    const response = await requestHttps(url, address, maxBytes, acceptedContentType, debug)
     if (!response?.redirect) return response ? { ...response, url: url.toString() } : null
     if (redirectCount === MAX_REDIRECTS) return null
 
@@ -342,10 +343,11 @@ export async function fetchLinkPreview(url) {
     paymentSignals.frameScans = []
     for (const frameUrl of frameUrls) {
       try {
+        const debug = {}
         const frame = await requestWithSafeRedirects(frameUrl, HTML_MAX_BYTES,
           (contentType) => contentType === 'text/html' || contentType === 'application/xhtml+xml'
-            || contentType.includes('javascript'))
-        paymentSignals.frameScans.push({ host: (() => { try { return new URL(frameUrl).hostname } catch { return 'invalid' } })(), ok: Boolean(frame?.body), bytes: frame?.body?.length || 0 })
+            || contentType.includes('javascript'), debug)
+        paymentSignals.frameScans.push({ host: (() => { try { return new URL(frameUrl).hostname } catch { return 'invalid' } })(), ok: Boolean(frame?.body), bytes: frame?.body?.length || 0, debug })
         if (!frame?.body) continue
         const frameSignals = extractPaymentSignals(frame.body.toString('utf8'))
         paymentSignals.paymentLinkHosts = [...new Set([...paymentSignals.paymentLinkHosts, ...frameSignals.paymentLinkHosts])].sort()
