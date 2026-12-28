@@ -307,7 +307,7 @@ export function extractPaymentSignals(html) {
     hosts.add(host)
   }
   const hasCardForm = /autocomplete\s*=\s*["']cc-number["']|name\s*=\s*["'][^"']*(card[_-]?number|cc[_-]?number)[^"']*["']/i.test(text)
-  return { paymentLinkHosts: [...hosts].sort(), hasCardForm }
+  return { paymentLinkHosts: [...hosts].sort(), hasCardForm, scannedHosts: [...new Set([...text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()))].slice(0, 25) }
 }
 
 export function hasPaymentSignals(preview) {
@@ -331,12 +331,17 @@ export async function fetchLinkPreview(url) {
     // Embedded frames (for example a shared space rendered in an
     // iframe) carry the real content and its links; scan up to two
     // frame documents with the same safe fetcher.
-    const frameUrls = [...html.matchAll(/<iframe[^>]+src\s*=\s*["'](https:\/\/[^"']+)["']/gi)]
-      .map((match) => decodeHtmlEntities(match[1])).slice(0, 2)
+    // Script bundles too: a single-page app may carry its embedded
+    // payment links only in its JavaScript.
+    const frameUrls = [
+      ...html.matchAll(/<iframe[^>]+src\s*=\s*["'](https:\/\/[^"']+)["']/gi),
+      ...html.matchAll(/<script[^>]+src\s*=\s*["'](https:\/\/[^"']+)["']/gi),
+    ].map((match) => decodeHtmlEntities(match[1])).slice(0, 4)
     for (const frameUrl of frameUrls) {
       try {
         const frame = await requestWithSafeRedirects(frameUrl, HTML_MAX_BYTES,
-          (contentType) => contentType === 'text/html' || contentType === 'application/xhtml+xml')
+          (contentType) => contentType === 'text/html' || contentType === 'application/xhtml+xml'
+            || contentType.includes('javascript'))
         if (!frame?.body) continue
         const frameSignals = extractPaymentSignals(frame.body.toString('utf8'))
         paymentSignals.paymentLinkHosts = [...new Set([...paymentSignals.paymentLinkHosts, ...frameSignals.paymentLinkHosts])].sort()
