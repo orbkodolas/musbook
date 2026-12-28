@@ -58,6 +58,16 @@ export async function recheckLinkProtection({ store, getCachedLinkPreview, conte
       if (!result.ok) return { ok: false, code: result.code, status: link.status, changed: false }
       return { ok: true, status: 'pending', previousStatus: result.previousStatus, changed: true, reason, paymentSignals: preview.paymentSignals }
     }
+    if (link.status === 'pending' && !existing) {
+      const protection = buildMusbookProtection({ reason: 'unverifiable_embedded_payment_risk', checkedAt: now })
+      const result = await store.reviewLink({
+        ...base, status: 'pending',
+        reason: 'A céloldal beágyazott tartalma szerverről nem ellenőrizhető; moderátori döntésnél Musbook Protection figyelmeztetéssel hagyható jóvá.',
+        protection, linkRecheckedAt: now, action: 'recheck_unverifiable_recorded',
+      })
+      if (!result.ok) return { ok: false, code: result.code, status: link.status, changed: false }
+      return { ok: true, status: 'pending', previousStatus: result.previousStatus, changed: true, musbookProtection: protection, paymentSignals: preview.paymentSignals }
+    }
     return { ok: true, status: link.status, changed: false, paymentSignals: preview.paymentSignals }
   }
 
