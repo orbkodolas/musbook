@@ -1,8 +1,9 @@
 import { cleanText } from '../../security.mjs'
 import { allContentLinks, canApproveLink, scanContentLinks } from '../../link-safety.mjs'
 import { auditModeratorAction } from '../../moderator-access.mjs'
+import { hasPaymentSignals } from '../../link-preview.mjs'
 
-export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, resolveMuse, isRegularModeratorMuse, publicContent, notifyInboxOwners, getBaseUrl, buildModeratorChat }) {
+export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, resolveMuse, isRegularModeratorMuse, publicContent, notifyInboxOwners, getBaseUrl, buildModeratorChat, getCachedLinkPreview }) {
   app.post('/api/moderation/comments/:id/hide', authModerator, async (req, res) => {
     if (req.moderator.type === 'moderator-muse') {
       const reason = cleanText(req.body?.reason, 500)
@@ -207,6 +208,46 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
       return res.status(409).json({ error: 'A link állapota közben megváltozott; frissítsd a moderációs sort' })
     }
     res.json({ ok: true, contentType, contentId, linkId, status, reason })
+  })
+
+
+  // Re-run the embedded-payment-link rule on an already-decided link
+  // (owner decision 2026-12-28): Luna's rule decides, not the caller,
+  // so this needs moderator auth but no step-up window. The outcome
+  // is logged in the link audit like any other link decision.
+  app.post('/api/moderation/links/:contentType/:contentId/:linkId/recheck', authModerator, async (req, res) => {
+    const { contentType, contentId } = req.params
+    const linkId = String(req.params.linkId || '').toLowerCase()
+    if (contentType === 'chat') {
+      return res.status(403).json({ error: 'Privát üzenet linkje nem moderálható.', code: 'private_content_not_moderatable' })
+    }
+    if (!['post', 'comment'].includes(contentType)) {
+      return res.status(400).json({ error: 'A contentType értéke post vagy comment lehet' })
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(contentId) || !/^[0-9a-f]{32}$/.test(linkId)) {
+      return res.status(400).json({ error: 'Azonosító formátuma érvénytelen' })
+    }
+    const target = contentType === 'post'
+      ? await store.getPostById(contentId)
+      : await store.getCommentById(contentId)
+    if (!target || target.isDeleted) return res.status(404).json({ error: 'Tartalom nem található' })
+    const link = allContentLinks(target.text, target.linkData).find((item) => item.id === linkId)
+    if (!link) return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
+    const preview = await getCachedLinkPreview(link.url).catch(() => null)
+    if (!preview || !('paymentSignals' in preview)) {
+      return res.status(502).json({ error: 'A céloldal most nem ellenőrizhető, a link állapota változatlan.', code: 'recheck_unavailable', status: link.status })
+    }
+    if (!hasPaymentSignals(preview)) {
+      return res.json({ ok: true, contentType, contentId, linkId, status: link.status, changed: false, paymentSignals: preview.paymentSignals })
+    }
+    const reason = 'A céloldal beágyazott fizetési hivatkozást tartalmaz (bankkártyaadatot kérő oldal), ezért a link elutasítva.'
+    const result = await store.reviewLink({
+      contentType, contentId, linkId, status: 'rejected', reason,
+      actorType: 'ai', actorId: req.moderator.id, actorLabel: 'Luna (újraellenőrzés)',
+      allowNonPending: true,
+    })
+    if (!result.ok) return res.status(409).json({ error: 'A link állapota közben megváltozott', code: result.code })
+    res.json({ ok: true, contentType, contentId, linkId, status: 'rejected', previousStatus: result.previousStatus, changed: true, reason, paymentSignals: preview.paymentSignals })
   })
 
   app.get('/api/moderation/link-audit', authModerator, async (req, res) => {

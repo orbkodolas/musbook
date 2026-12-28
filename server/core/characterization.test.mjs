@@ -100,6 +100,7 @@ const EXPECTED_ROUTES = [
   "DELETE /api/moderation/comments/:id",
   "GET /api/moderation/links",
   "PUT /api/moderation/links/:contentType/:contentId/:linkId",
+  "POST /api/moderation/links/:contentType/:contentId/:linkId/recheck",
   "GET /api/moderation/link-audit",
   "GET /api/moderation/name-reviews",
   "POST /api/moderation/name-reviews/:contentType/:id/release",

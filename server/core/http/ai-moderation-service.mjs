@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { canApproveLink, presentContentLinks } from '../link-safety.mjs'
+import { hasPaymentSignals } from '../link-preview.mjs'
 import { decodeBinaryText } from '../security.mjs'
 import { redactSensitiveText, redactSensitiveValue, restoreRedactedText } from '../redaction.mjs'
 import { analyzeNameUse, applyNameFilterGuard } from '../name-filter.mjs'
@@ -68,6 +69,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
             title: preview?.title || null,
             description: preview?.description || null,
             hasImage: Boolean(preview?.imageUrl),
+            paymentSignals: preview?.paymentSignals || null,
           }
         } catch {
           return { id: link.id, url: link.url, previewUnavailable: true }
@@ -135,8 +137,15 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       }
     }
     const decisions = new Map((guarded.linkDecisions || []).map((item) => [item.id, item]))
+    const paymentByLinkId = new Map(linkPreviews.filter((item) => hasPaymentSignals(item)).map((item) => [item.id, item.paymentSignals]))
     const moderatedLinks = links.map((link) => {
       if (link.status !== 'pending') return link
+      // Deterministic backstop for the embedded-payment-link rule
+      // (2026-12-28): Luna is told to reject these, and the server
+      // rejects them even if she approves.
+      if (paymentByLinkId.has(link.id)) {
+        return { ...link, status: 'rejected', source: 'ai', reason: 'embedded_payment_link' }
+      }
       const decision = decisions.get(link.id)
       if (
         decision?.decision === 'approve' &&

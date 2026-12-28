@@ -36,7 +36,7 @@ export function createLinkModerationRepository({pool}) {
       return items
     },
 
-    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel }) {
+    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel, allowNonPending = false }) {
       // Private chat links are never moderator-reviewable (see the
       // memory repository); legacy pending chat records stay sealed.
       if (contentType === 'chat') return { ok: false, code: 'private_content' }
@@ -67,13 +67,13 @@ export function createLinkModerationRepository({pool}) {
           await client.query('commit')
           return { ok: false, code: 'not_found' }
         }
-        if (link.status !== 'pending') {
+        if (link.status !== 'pending' && !allowNonPending) {
           await client.query('commit')
           return { ok: false, code: 'not_pending' }
         }
 
         const updatedLinks = links.map((item) => item.id === linkId
-          ? { ...item, status, source: 'moderator', reason }
+          ? { ...item, status, source: actorType === 'ai' ? 'ai' : 'moderator', reason }
           : item)
         await client.query(
           `update ${config.table} set link_data=$2::jsonb where id=$1`,

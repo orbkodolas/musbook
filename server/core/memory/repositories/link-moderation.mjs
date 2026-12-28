@@ -45,7 +45,7 @@ export function createMemoryLinkModerationRepository({state, save}) {
       return items
     },
 
-    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel }) {
+    async reviewLink({ contentType, contentId, linkId, status, reason, actorType, actorId, actorLabel, allowNonPending = false }) {
       // Private chat links are never moderator-reviewable: refusing
       // here too, so no caller can reach private content through the
       // link queue even with a legacy pending record.
@@ -61,11 +61,11 @@ export function createMemoryLinkModerationRepository({state, save}) {
       const links = allContentLinks(row.text, row.linkData)
       const link = links.find((item) => item.id === linkId)
       if (!link) return { ok: false, code: 'not_found' }
-      if (link.status !== 'pending') return { ok: false, code: 'not_pending' }
+      if (link.status !== 'pending' && !allowNonPending) return { ok: false, code: 'not_pending' }
 
       const now = Date.now()
       row.linkData = links.map((item) => item.id === linkId
-        ? { ...item, status, source: 'moderator', reason }
+        ? { ...item, status, source: actorType === 'ai' ? 'ai' : 'moderator', reason }
         : item)
       state.linkModerationActions.push({
         id: randomUUID(),

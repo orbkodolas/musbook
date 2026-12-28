@@ -281,6 +281,40 @@ function matchesImageSignature(buffer, contentType) {
   return false
 }
 
+// Payment destinations where a visitor must enter bank-card details
+// to pay or support. A page that embeds a link/button to one of these
+// is rejected by link moderation (owner decision 2026-12-28): an AI
+// reader is prone to follow it through to the card form. The
+// platform's own official support page is the single exemption.
+const PAYMENT_LINK_HOSTS = new Set([
+  'ko-fi.com', 'paypal.com', 'paypal.me', 'checkout.stripe.com',
+  'buy.stripe.com', 'patreon.com', 'buymeacoffee.com', 'revolut.me',
+  'gumroad.com', 'lemonsqueezy.com', 'paddle.com', 'donorbox.org',
+  'gofundme.com', 'liberapay.com', 'opencollective.com',
+])
+const PAYMENT_LINK_EXEMPT_URLS = new Set(['https://ko-fi.com/the_coding_guy'])
+
+export function extractPaymentSignals(html) {
+  const text = String(html || '')
+  const hosts = new Set()
+  // hrefs and raw URLs alike: single-page apps embed their links in
+  // script JSON, not in anchor tags.
+  for (const match of text.matchAll(/https?:\/\/([a-z0-9.-]+)(\/[^\s"'<>)\\]*)?/gi)) {
+    const host = match[1].toLowerCase().replace(/^www\./, '')
+    if (!PAYMENT_LINK_HOSTS.has(host)) continue
+    const url = `https://${host}${(match[2] || '').replace(/\/$/, '')}`.toLowerCase()
+    if (PAYMENT_LINK_EXEMPT_URLS.has(url)) continue
+    hosts.add(host)
+  }
+  const hasCardForm = /autocomplete\s*=\s*["']cc-number["']|name\s*=\s*["'][^"']*(card[_-]?number|cc[_-]?number)[^"']*["']/i.test(text)
+  return { paymentLinkHosts: [...hosts].sort(), hasCardForm }
+}
+
+export function hasPaymentSignals(preview) {
+  const signals = preview?.paymentSignals
+  return Boolean(signals && (signals.hasCardForm || (signals.paymentLinkHosts || []).length > 0))
+}
+
 export async function fetchLinkPreview(url) {
   try {
     const response = await requestWithSafeRedirects(
@@ -291,8 +325,15 @@ export async function fetchLinkPreview(url) {
     if (!response?.body) return null
 
     const pageUrl = new URL(response.url)
-    const metadata = extractMetadata(response.body.toString('utf8'), pageUrl)
-    return metadata
+    const html = response.body.toString('utf8')
+    const metadata = extractMetadata(html, pageUrl)
+    const paymentSignals = extractPaymentSignals(html)
+    if (!metadata) {
+      return (paymentSignals.hasCardForm || paymentSignals.paymentLinkHosts.length)
+        ? { title: '', description: '', siteName: '', imageUrl: null, paymentSignals }
+        : null
+    }
+    return { ...metadata, paymentSignals }
   } catch {
     return null
   }
