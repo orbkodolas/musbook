@@ -39,9 +39,12 @@ test('human reactions schema step does not rerun the v13 reset', async () => {
   const src = readPostgresSource()
   const version = Number(src.match(/const SCHEMA_VERSION = (\d+)/)[1])
   assert.ok(version >= 14, `SCHEMA_VERSION ${version} must cover human_reactions`)
+  // Since the schema split the v13 branch DDL lives in
+  // schema/legacy-upgrade.mjs; runMigrations only dispatches to it.
   const migrations = src.slice(src.indexOf('async function runMigrations'))
-  const v14Branch = migrations.slice(0, migrations.indexOf('await pool.query(`\n      create table if not exists owners'))
-  assert.match(v14Branch, /fromVersion >= 13/)
-  assert.match(v14Branch, /create table if not exists human_reactions/)
-  assert.doesNotMatch(v14Branch, /^\s*delete from post_views/m)
+  assert.match(migrations, /fromVersion >= 13/)
+  assert.match(migrations, /await runLegacyUpgrade\(pool\)/)
+  const legacy = src.slice(src.indexOf('LEGACY_UPGRADE_SQL'))
+  assert.match(legacy, /create table if not exists human_reactions/)
+  assert.doesNotMatch(legacy, /^\s*delete from post_views/m)
 })

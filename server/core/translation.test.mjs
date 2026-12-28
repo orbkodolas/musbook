@@ -91,7 +91,8 @@ test('translateText nulls the source language side and never throws on failure',
 })
 
 test('schema v31 adds translation columns on both migration paths', () => {
-  const src = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
+  const src = ['schema.mjs', 'schema/legacy-upgrade.mjs', 'schema/base-core.mjs']
+    .map((f) => readFileSync(new URL(`./postgres/${f}`, import.meta.url), 'utf8')).join('\n')
   assert.match(src, /const SCHEMA_VERSION = 52/)
   for (const table of ['posts', 'comments']) {
     for (const column of ['source_lang', 'text_hu', 'text_en']) {
