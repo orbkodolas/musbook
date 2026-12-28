@@ -254,9 +254,9 @@ test('password, birth-date and given-name surfaces stay closed; username is opti
 })
 
 test('schema v45 is additive and the data migration is explicit, transactional and verified', async () => {
-  assert.equal(SCHEMA_VERSION, 51)
+  assert.equal(SCHEMA_VERSION, 52)
   assert.equal(RULES_VERSION, '2026-12-27.1')
-  assert.equal(HELP_VERSION, '2026-12-28.5')
+  assert.equal(HELP_VERSION, '2026-12-28.6')
   assert.match(FINAL_UPDATE_SCHEMA_SQL, /final_update_required_at/)
   assert.match(FINAL_UPDATE_SCHEMA_SQL, /alter table owners alter column email drop not null/)
   assert.match(FINAL_UPDATE_SCHEMA_SQL, /owners_email_blind_index_unique_idx/)

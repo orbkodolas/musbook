@@ -157,15 +157,17 @@ export function createSafetyRepository({pool}) {
                 session_token_hash as "sessionTokenHash", session_expires_at as "sessionExpiresAt",
                 session_last_activity_at as "sessionLastActivityAt", accepted_at as "acceptedAt",
                 accepted_terms_version as "acceptedTermsVersion", requested_at as "requestedAt",
+                challenge_id as "challengeId", challenge_secret_hash as "challengeSecretHash",
+                challenge_expires_at as "challengeExpiresAt",
                 updated_at as "updatedAt" from moderator_access where muse_id=$1`, [museId])
       const r = rows[0]
       if (!r) return null
-      for (const k of ['lockedUntil','sessionExpiresAt','sessionLastActivityAt','acceptedAt','requestedAt','updatedAt']) r[k] = r[k] == null ? null : Number(r[k])
+      for (const k of ['lockedUntil','sessionExpiresAt','sessionLastActivityAt','acceptedAt','requestedAt','updatedAt','challengeExpiresAt']) r[k] = r[k] == null ? null : Number(r[k])
       r.failedPinAttempts = Number(r.failedPinAttempts || 0)
       return r
     },
     async upsertModeratorAccess(museId, patch) {
-      const cols = { pendingRole:'pending_role', pinHash:'pin_hash', badgeTemplate:'badge_template', failedPinAttempts:'failed_pin_attempts', lockedUntil:'locked_until', sessionId:'session_id', sessionTokenHash:'session_token_hash', sessionExpiresAt:'session_expires_at', sessionLastActivityAt:'session_last_activity_at', acceptedAt:'accepted_at', acceptedTermsVersion:'accepted_terms_version', requestedAt:'requested_at' }
+      const cols = { pendingRole:'pending_role', pinHash:'pin_hash', badgeTemplate:'badge_template', failedPinAttempts:'failed_pin_attempts', lockedUntil:'locked_until', sessionId:'session_id', sessionTokenHash:'session_token_hash', sessionExpiresAt:'session_expires_at', sessionLastActivityAt:'session_last_activity_at', acceptedAt:'accepted_at', acceptedTermsVersion:'accepted_terms_version', requestedAt:'requested_at', challengeId:'challenge_id', challengeSecretHash:'challenge_secret_hash', challengeExpiresAt:'challenge_expires_at' }
       const keys = Object.keys(patch).filter((k) => cols[k])
       const names = ['muse_id', ...keys.map((k) => cols[k]), 'updated_at']
       const vals = [museId, ...keys.map((k) => patch[k]), Date.now()]

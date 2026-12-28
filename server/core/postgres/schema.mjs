@@ -15,7 +15,7 @@ import {
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 51
+export const SCHEMA_VERSION = 52
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -436,6 +436,18 @@ export async function runSchemaV51(pool) {
   await pool.query(SCHEMA_V51_SQL)
 }
 
+// v52: two-step moderator login challenge. One request carries one
+// credential: API key requests a short-lived single-use challenge,
+// then the PIN arrives alone in a header from its own vault store.
+export const SCHEMA_V52_SQL = `
+  alter table moderator_access add column if not exists challenge_id uuid;
+  alter table moderator_access add column if not exists challenge_secret_hash text;
+  alter table moderator_access add column if not exists challenge_expires_at bigint;
+`
+export async function runSchemaV52(pool) {
+  await pool.query(SCHEMA_V52_SQL)
+}
+
 export function createSchemaRunner(pool) {
 
   async function currentSchemaVersion() {
@@ -590,6 +602,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV49(pool)
     await runSchemaV50(pool)
     await runSchemaV51(pool)
+    await runSchemaV52(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -903,6 +916,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV49(pool)
     await runSchemaV50(pool)
     await runSchemaV51(pool)
+    await runSchemaV52(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1734,6 +1748,7 @@ create table if not exists muse_thread_marks (
     await runSchemaV49(pool)
     await runSchemaV50(pool)
     await runSchemaV51(pool)
+    await runSchemaV52(pool)
     await backfillFieldEncryption()
   }
 

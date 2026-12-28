@@ -16,7 +16,7 @@ test('birth-date campaign is closed and panel is removed', () => {
 
 test('schema v45 and help document closed campaign compatibility status', () => {
   const schema = readFileSync(new URL('./postgres/schema.mjs', import.meta.url), 'utf8')
-  assert.match(schema, /const SCHEMA_VERSION = 51/)
+  assert.match(schema, /const SCHEMA_VERSION = 52/)
   const help = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
   assert.match(help, /\/api\/me\/birth-date-status/)
   assert.match(help, /birthDateProvided:false, deadlineAt:null, campaignAffected:false, campaignClosed:true, writeRestricted:false/)

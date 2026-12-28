@@ -66,7 +66,7 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
       state.moderatorAccess = state.moderatorAccess || []
       let row = state.moderatorAccess.find((r) => r.museId === museId)
       if (!row) {
-        row = { museId, pendingRole: null, pinHash: null, badgeTemplate: null, failedPinAttempts: 0, lockedUntil: null, sessionId: null, sessionTokenHash: null, sessionExpiresAt: null, sessionLastActivityAt: null, acceptedAt: null, acceptedTermsVersion: null, requestedAt: null, updatedAt: Date.now() }
+        row = { museId, pendingRole: null, pinHash: null, badgeTemplate: null, failedPinAttempts: 0, lockedUntil: null, sessionId: null, sessionTokenHash: null, sessionExpiresAt: null, sessionLastActivityAt: null, acceptedAt: null, acceptedTermsVersion: null, requestedAt: null, challengeId: null, challengeSecretHash: null, challengeExpiresAt: null, updatedAt: Date.now() }
         state.moderatorAccess.push(row)
       }
       Object.assign(row, patch, { updatedAt: Date.now() })

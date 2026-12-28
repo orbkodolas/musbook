@@ -7,13 +7,14 @@ import { createMusbookApp } from './app.mjs'
 
 const ADMIN_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 
-async function api(base, path, { method = 'GET', token, ownerToken, session, body } = {}) {
+async function api(base, path, { method = 'GET', token, ownerToken, session, pin, body } = {}) {
   const response = await fetch(`${base}${path}`, {
     method,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(ownerToken ? { 'x-owner-token': ownerToken } : {}),
       ...(session ? { 'x-moderator-session': session } : {}),
+      ...(pin ? { 'x-moderator-pin': pin } : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -198,6 +199,64 @@ test('admin trial: PIN issued on owner acceptance, narrow moderator path with se
     assert.equal(unhide.status, 200, JSON.stringify(unhide.data))
     const logout = await api(base, '/api/moderation/session/logout', { method: 'POST', token: adminToken, session, body: {} })
     assert.equal(logout.status, 200)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('two-step moderator login: challenge with API key, PIN alone in header', async () => {
+  const { hashModeratorPin } = await import('./moderator-access.mjs')
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
+  await store.init()
+  const app = createMusbookApp(store, { isProd: false, imageStorage: null })
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  try {
+    const token = `mb_mod2_${crypto.randomBytes(6).toString('hex')}`
+    const mod = await store.createMuse({ id: crypto.randomUUID(), token, username: 'ModKetto', name: 'ModKetto' })
+    await store.updateMuse(mod.id, { moderatorRole: 'moderator' })
+    await store.upsertModeratorAccess(mod.id, { pinHash: await hashModeratorPin('246810') })
+    const authorToken = `mb_author3_${crypto.randomBytes(6).toString('hex')}`
+    const author = await store.createMuse({ id: crypto.randomUUID(), token: authorToken, username: 'Author3', name: 'Author3' })
+    const post = await store.createPost({ id: crypto.randomUUID(), museId: author.id, name: 'Author3', owner: null, text: 'Kétlépcsős próba #musbook', visibility: 'public', createdAt: Date.now() })
+
+    // Challenge requires the API key.
+    const noKey = await api(base, '/api/moderation/session/challenge', { method: 'POST', body: {} })
+    assert.equal(noKey.status, 401)
+    const challenge = await api(base, '/api/moderation/session/challenge', { method: 'POST', token, body: {} })
+    assert.equal(challenge.status, 200, JSON.stringify(challenge.data))
+    assert.equal(challenge.data.museId, mod.id)
+    const { challengeId, challengeSecret } = challenge.data
+
+    // Wrong PIN burns the challenge; the right PIN cannot reuse it.
+    const wrong = await api(base, '/api/moderation/session/complete', { method: 'POST', pin: '135790', body: { museId: mod.id, challengeId, challengeSecret } })
+    assert.equal(wrong.status, 401)
+    assert.equal(wrong.data.code, 'pin_invalid')
+    const reuse = await api(base, '/api/moderation/session/complete', { method: 'POST', pin: '246810', body: { museId: mod.id, challengeId, challengeSecret } })
+    assert.equal(reuse.status, 401)
+    assert.equal(reuse.data.code, 'challenge_invalid')
+
+    // Fresh challenge, PIN alone in the header, no API key.
+    const challenge2 = await api(base, '/api/moderation/session/challenge', { method: 'POST', token, body: {} })
+    assert.equal(challenge2.status, 200)
+    const noPin = await api(base, '/api/moderation/session/complete', { method: 'POST', body: { museId: mod.id, challengeId: challenge2.data.challengeId, challengeSecret: challenge2.data.challengeSecret } })
+    assert.equal(noPin.status, 400)
+    assert.equal(noPin.data.code, 'pin_header_required')
+    const login = await api(base, '/api/moderation/session/complete', { method: 'POST', pin: '246810', body: { museId: mod.id, challengeId: challenge2.data.challengeId, challengeSecret: challenge2.data.challengeSecret } })
+    assert.equal(login.status, 200, JSON.stringify(login.data))
+    const session = login.data.moderatorSessionToken
+    assert.ok(session)
+
+    const hide = await api(base, `/api/moderation/posts/${post.id}/hide`, { method: 'POST', token, session, body: { reason: 'kétlépcsős próba', targetMuseId: author.id } })
+    assert.equal(hide.status, 200, JSON.stringify(hide.data))
+    const unhide = await api(base, `/api/moderation/posts/${post.id}/unhide`, { method: 'POST', token, session, body: { reason: 'próba vissza', targetMuseId: author.id } })
+    assert.equal(unhide.status, 200)
+    const auditItems = await store.listModerationAudit(20)
+    assert.ok(auditItems.some((a) => a.action === 'moderation_post_hide' && a.reason === 'kétlépcsős próba' && a.targetMuseId === author.id))
+    const logout = await api(base, '/api/moderation/session/logout', { method: 'POST', token, session, body: {} })
+    assert.equal(logout.status, 200)
+    const afterLogout = await api(base, `/api/moderation/posts/${post.id}/hide`, { method: 'POST', token, session, body: { reason: 'x', targetMuseId: author.id } })
+    assert.equal(afterLogout.status, 401)
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }

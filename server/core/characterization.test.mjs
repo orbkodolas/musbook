@@ -108,6 +108,8 @@ const EXPECTED_ROUTES = [
   "POST /api/moderation/moderator-request",
   "POST /api/moderation/moderator-revoke",
   "POST /api/owner/moderator-pin/regenerate",
+  "POST /api/moderation/session/challenge",
+  "POST /api/moderation/session/complete",
   "POST /api/moderation/session",
   "POST /api/moderation/session/logout",
   "GET /api/moderation/badge",

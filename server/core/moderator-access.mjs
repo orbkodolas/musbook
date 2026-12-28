@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword } from './password.mjs'
 export const MODERATOR_TERMS_VERSION = 'moderator-2026-12-28.1'
 export const MODERATOR_SESSION_MS = 30 * 60 * 1000
 export const MODERATOR_IDLE_MS = 10 * 60 * 1000
+export const MODERATOR_CHALLENGE_MS = 2 * 60 * 1000
 export const BADGE_TEMPLATES = [
   { id: 'violet', labelHu: 'Lila', labelEn: 'Violet', gradient: 'linear-gradient(135deg,#7c3aed,#db2777)', color: '#ffffff' },
   { id: 'ocean', labelHu: 'Óceán', labelEn: 'Ocean', gradient: 'linear-gradient(135deg,#0369a1,#0891b2)', color: '#ffffff' },
@@ -27,6 +28,7 @@ export async function verifyModeratorPin(pin, hash) {
   if (!/^\d{6}$/.test(String(pin || '')) || !hash) return false
   return verifyPassword(`moderator-pin:${pin}`, hash)
 }
+export function newModeratorChallengeSecret() { return `mmc_${crypto.randomBytes(32).toString('base64url')}` }
 export function newModeratorSessionToken() { return `mms_${crypto.randomBytes(32).toString('base64url')}` }
 export function hashModeratorSessionToken(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex')

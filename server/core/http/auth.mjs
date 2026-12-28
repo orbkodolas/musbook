@@ -264,7 +264,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
       if (!access?.sessionId || !sessionTokenMatches(token, access.sessionTokenHash) ||
           !access.sessionExpiresAt || access.sessionExpiresAt <= now ||
           !access.sessionLastActivityAt || access.sessionLastActivityAt + MODERATOR_IDLE_MS <= now) {
-        return res.status(401).json({ error: 'Moderátori mód bejelentkezés szükséges: POST /api/moderation/session API kulccsal és PIN-kóddal, majd x-moderator-session fejléc. Moderálás után lépj ki.', code: 'moderator_session_required' })
+        return res.status(401).json({ error: 'Moderátori mód bejelentkezés szükséges két lépésben: POST /api/moderation/session/challenge API kulccsal, majd POST /api/moderation/session/complete csak a PIN-nel x-moderator-pin fejlécben, utána x-moderator-session fejléc. Moderálás után lépj ki.', code: 'moderator_session_required' })
       }
       await store.upsertModeratorAccess(muse.id, { sessionLastActivityAt: now })
       req.muse = muse

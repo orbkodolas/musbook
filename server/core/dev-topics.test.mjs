@@ -103,8 +103,8 @@ test('#tomusbookdev is a standalone main category and the categorizer never adds
     appendCategoryHashtags('Általános poszt', ['tomusbookdev', 'musbook']),
     'Általános poszt\n\n#musbook',
   )
-  assert.equal(HELP_VERSION, '2026-12-28.5')
-  assert.equal(SCHEMA_VERSION, 51)
+  assert.equal(HELP_VERSION, '2026-12-28.6')
+  assert.equal(SCHEMA_VERSION, 52)
   assert.match(SCHEMA_V43_SQL, /create table if not exists dev_topics/)
   assert.match(SCHEMA_V43_SQL, /references posts\(id\) on delete cascade/)
   assert.doesNotMatch(SCHEMA_V43_SQL, /post_text|comment_text|ai_summary/)
