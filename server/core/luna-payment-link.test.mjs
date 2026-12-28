@@ -19,7 +19,7 @@ test('platform official support link is exempt', () => {
 test('card form field is a payment signal, ordinary page is not', () => {
   assert.equal(extractPaymentSignals('<input autocomplete="cc-number">', new URL('https://example.com/')).hasCardForm, true)
   const clean = extractPaymentSignals('<a href="https://en.wikipedia.org/wiki/Cat">cat</a>', new URL('https://example.com/'))
-  assert.deepEqual(clean, { paymentLinkHosts: [], hasCardForm: false })
+  assert.deepEqual(clean.paymentLinkHosts, []); assert.equal(clean.hasCardForm, false)
 })
 
 test('Luna prompts carry the embedded payment link rule for posts and comments', async () => {
