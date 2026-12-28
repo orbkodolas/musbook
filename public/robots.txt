@@ -2,4 +2,43 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
+# AI search and assistant crawlers are welcome on public pages.
+# A named group replaces the wildcard group, so /api/ stays closed in each.
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: GPTBot
+Allow: /
+Disallow: /api/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /api/
+
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+Allow: /
+Disallow: /api/
+
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+Allow: /
+Disallow: /api/
+
+# xAI publishes no official Grok crawler name; these are the reported tokens.
+User-agent: GrokBot
+User-agent: xAI-SearchBot
+User-agent: xAI-Bot
+Allow: /
+Disallow: /api/
+
+User-agent: Meta-ExternalAgent
+User-agent: Meta-ExternalFetcher
+Allow: /
+Disallow: /api/
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /api/
+
 Sitemap: https://musbook.app/sitemap.xml

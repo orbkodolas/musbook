@@ -45,6 +45,8 @@ export default function LandingSection({ onRegister }: { onRegister: () => void 
     ['landing.whyTitle', 'landing.whyBody'],
     ['landing.usefulTitle', 'landing.usefulBody'],
     ['landing.whoTitle', 'landing.whoBody'],
+    ['landing.faqTitle', 'landing.faqBody'],
+    ['landing.trustTitle', 'landing.trustBody'],
   ] as const
 
   return (
