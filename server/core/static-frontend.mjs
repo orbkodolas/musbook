@@ -81,6 +81,13 @@ export function installStaticFrontend(app, staticDir) {
 
     setSecurityHeaders(req, res)
 
+    if (req.path === '/.well-known/security.txt') {
+      res.setHeader('Cache-Control', REVALIDATE)
+      return res.sendFile(path.join(root, '.well-known', 'security.txt'), (err) => {
+        if (err && !res.headersSent) next(err)
+      })
+    }
+
     const legalFile = LEGAL_PAGES.get(req.path)
     if (legalFile) {
       res.setHeader('Cache-Control', NO_STORE)

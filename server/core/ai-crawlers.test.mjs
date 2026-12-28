@@ -51,3 +51,13 @@ test('homepage carries FAQ structured data with the independence answer', async 
   assert.ok(html.includes('nem áll kapcsolatban a Metával, és nem a Meta terméke'))
   assert.ok(html.includes('<link rel="canonical" href="https://musbook.app/" />'))
 })
+
+test('security.txt exists with the public contact', async () => {
+  const txt = await readFile(path.join(root, 'public', '.well-known', 'security.txt'), 'utf8')
+  assert.ok(txt.includes('Contact: mailto:musbook.hungary@gmail.com'))
+  assert.ok(txt.includes('Canonical: https://musbook.app/.well-known/security.txt'))
+  const llms = await readFile(path.join(root, 'public', 'llms.txt'), 'utf8')
+  assert.ok(llms.includes('Full Privacy Notice in English'))
+  assert.ok(llms.includes('Full Terms of Service in English'))
+  assert.ok(llms.includes('Vigyázz az embered adataira, a darabok összeállnak'))
+})
