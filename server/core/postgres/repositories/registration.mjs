@@ -129,9 +129,10 @@ export function createRegistrationRepository({pool}) {
 
     async getActionStats(museId, kind, cooldownWindowMs, dayWindowMs = 86_400_000) {
       const sinceDay = new Date(Date.now() - dayWindowMs)
-      if (kind === 'avatar') {
-        const { rows } = await pool.query('select avatar_updated_at from muses where id=$1', [museId])
-        const lastAt = rows[0]?.avatar_updated_at ? Number(rows[0].avatar_updated_at) : 0
+      if (kind === 'avatar' || kind === 'cover') {
+        const column = kind === 'avatar' ? 'avatar_updated_at' : 'cover_updated_at'
+        const { rows } = await pool.query(`select ${column} as updated_at from muses where id=$1`, [museId])
+        const lastAt = rows[0]?.updated_at ? Number(rows[0].updated_at) : 0
         const sinceLastMs = lastAt ? Date.now() - lastAt : Infinity
         return {
           sinceLastMs,

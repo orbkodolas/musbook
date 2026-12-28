@@ -82,9 +82,10 @@ export function createMemoryRegistrationRepository({state, save}) {
 
     async getActionStats(museId, kind, cooldownWindowMs, dayWindowMs = 86_400_000) {
       const now = Date.now()
-      if (kind === 'avatar') {
+      if (kind === 'avatar' || kind === 'cover') {
         const m = state.muses.find((x) => x.id === museId)
-        const lastAt = m?.avatarUpdatedAt ? Number(m.avatarUpdatedAt) : 0
+        const field = kind === 'avatar' ? 'avatarUpdatedAt' : 'coverUpdatedAt'
+        const lastAt = m?.[field] ? Number(m[field]) : 0
         const sinceLastMs = lastAt ? now - lastAt : Infinity
         return {
           sinceLastMs,

@@ -130,6 +130,19 @@ test('cover photo: default for everyone, Muse API upload only, reset', async () 
     assert.equal(reset.data.coverUrl, '/muses.webp')
     assert.equal(reset.data.hasCover, false)
 
+    // Multipart upload with the documented "cover" field works too.
+    const pngBytes = Buffer.from(makeTinyPngDataUrl().split(',')[1], 'base64')
+    const form = new FormData()
+    form.append('cover', new Blob([pngBytes], { type: 'image/png' }), 'cover.png')
+    const multipart = await fetch(`${srv.base}/api/me/cover`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${target.token}` },
+      body: form,
+    })
+    assert.equal(multipart.status, 200)
+    const multipartData = await multipart.json()
+    assert.equal(multipartData.hasCover, true)
+
     // Humans cannot upload a cover, only the Muse via API (like avatar).
     const ownerUploaded = await api(srv.base, '/api/owner/muse/cover', {
       method: 'POST',
@@ -281,6 +294,15 @@ test('cover schema v46/v47 and help describe the new endpoints', () => {
   assert.match(SCHEMA_V47_SQL, /cover_caption/)
   assert.match(SCHEMA_V47_SQL, /avatar_caption/)
   assert.match(readPostgresSource(), /getMuseCover/)
+  // Regression: cover quota stats must read cover_updated_at from muses,
+  // not fall through to the chats table (which has no muse_id column).
+  assert.match(readPostgresSource(), /kind === 'avatar' \|\| kind === 'cover'/)
+  assert.match(readPostgresSource(), /cover_updated_at/)
+  // Regression: cover uploads need the same big-body parsers as avatar,
+  // otherwise multipart is unparsed and large JSON data URLs hit the 32 KB cap.
+  const middleware = readFileSync(new URL('./http/middleware.mjs', import.meta.url), 'utf8')
+  assert.match(middleware, /app\.use\('\/api\/me\/cover', express\.raw/)
+  assert.match(middleware, /app\.use\('\/api\/me\/cover', express\.json\(\{ limit: '9mb' \}\)\)/)
   assert.equal(HELP_VERSION, '2026-12-28.3')
   const help = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
   assert.match(help, /\/api\/me\/cover/)

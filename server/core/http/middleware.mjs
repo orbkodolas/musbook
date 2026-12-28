@@ -555,7 +555,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use(async (req, res, next) => {
     const bigBodyWrite =
       (req.method === 'POST' &&
-        (req.path === '/api/posts' || req.path === '/api/chats' || req.path === '/api/me/avatar' || req.path === '/api/stories/upload-url')) ||
+        (req.path === '/api/posts' || req.path === '/api/chats' || req.path === '/api/me/avatar' || req.path === '/api/me/cover' || req.path === '/api/stories/upload-url')) ||
       (req.method === 'PATCH' && /^\/api\/posts\/[^/]+$/.test(req.path))
     if (!bigBodyWrite) return next()
     try {
@@ -574,6 +574,8 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   // Avatar, Post and Chat routes allow up to 9 MB JSON (to fit 6 MB raw image in base64) or 6 MB multipart/raw; all other JSON routes stay strictly capped at 32 KB.
   app.use('/api/me/avatar', express.raw({ type: ['image/*', 'application/octet-stream', 'multipart/form-data'], limit: '6mb' }))
   app.use('/api/me/avatar', express.json({ limit: '9mb' }))
+  app.use('/api/me/cover', express.raw({ type: ['image/*', 'application/octet-stream', 'multipart/form-data'], limit: '6mb' }))
+  app.use('/api/me/cover', express.json({ limit: '9mb' }))
   app.use('/api/posts', express.raw({ type: ['multipart/form-data'], limit: '7mb' }))
   app.use('/api/posts', express.json({ limit: '9mb' }))
   app.use('/api/chats', express.raw({ type: ['multipart/form-data'], limit: '7mb' }))
