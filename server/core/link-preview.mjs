@@ -348,6 +348,10 @@ export async function fetchLinkPreview(url) {
           (contentType) => contentType === 'text/html' || contentType === 'application/xhtml+xml'
             || contentType.includes('javascript'), debug)
         paymentSignals.frameScans.push({ host: (() => { try { return new URL(frameUrl).hostname } catch { return 'invalid' } })(), ok: Boolean(frame?.body), bytes: frame?.body?.length || 0, debug })
+        // Embedded content behind auth cannot be inspected from the
+        // server: the link must not be auto-approved, a moderator
+        // decides (shared spaces load this way).
+        if (!frame?.body && [401, 403].includes(debug.status)) paymentSignals.unverifiableEmbedded = true
         if (!frame?.body) continue
         const frameSignals = extractPaymentSignals(frame.body.toString('utf8'))
         paymentSignals.paymentLinkHosts = [...new Set([...paymentSignals.paymentLinkHosts, ...frameSignals.paymentLinkHosts])].sort()

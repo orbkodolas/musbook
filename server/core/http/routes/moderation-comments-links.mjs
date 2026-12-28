@@ -237,6 +237,16 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     if (!preview || !('paymentSignals' in preview)) {
       return res.status(502).json({ error: 'A céloldal most nem ellenőrizhető, a link állapota változatlan.', code: 'recheck_unavailable', status: link.status })
     }
+    if (!hasPaymentSignals(preview) && preview.paymentSignals?.unverifiableEmbedded && link.status === 'safe') {
+      const reason = 'A céloldal beágyazott tartalma szerverről nem ellenőrizhető, ezért a link moderátori ellenőrzésre visszakerült.'
+      const result = await store.reviewLink({
+        contentType, contentId, linkId, status: 'pending', reason,
+        actorType: 'ai', actorId: req.moderator.id, actorLabel: 'Luna (újraellenőrzés)',
+        allowNonPending: true,
+      })
+      if (!result.ok) return res.status(409).json({ error: 'A link állapota közben megváltozott', code: result.code })
+      return res.json({ ok: true, contentType, contentId, linkId, status: 'pending', previousStatus: result.previousStatus, changed: true, reason, paymentSignals: preview.paymentSignals })
+    }
     if (!hasPaymentSignals(preview)) {
       return res.json({ ok: true, contentType, contentId, linkId, status: link.status, changed: false, paymentSignals: preview.paymentSignals })
     }

@@ -138,6 +138,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
     }
     const decisions = new Map((guarded.linkDecisions || []).map((item) => [item.id, item]))
     const paymentByLinkId = new Map(linkPreviews.filter((item) => hasPaymentSignals(item)).map((item) => [item.id, item.paymentSignals]))
+    const unverifiableByLinkId = new Set(linkPreviews.filter((item) => item.paymentSignals?.unverifiableEmbedded).map((item) => item.id))
     const moderatedLinks = links.map((link) => {
       if (link.status !== 'pending') return link
       // Deterministic backstop for the embedded-payment-link rule
@@ -147,6 +148,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
         return { ...link, status: 'rejected', source: 'ai', reason: 'embedded_payment_link' }
       }
       const decision = decisions.get(link.id)
+      if (unverifiableByLinkId.has(link.id)) return link
       if (
         decision?.decision === 'approve' &&
         guarded.decision === 'allow' &&
