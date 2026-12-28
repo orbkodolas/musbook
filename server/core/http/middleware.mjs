@@ -50,6 +50,22 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
     next()
   })
 
+  // The old Vercel host is cut off from the database (2026-12-28):
+  // every API call arriving on a *.vercel.app host gets this tiny
+  // moved answer before anything can touch the store. The human
+  // surface there is only the Elköltöztünk screen; musbook.app and
+  // localhost are unaffected.
+  app.use('/api', (req, res, next) => {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0].trim().toLowerCase().replace(/:\d+$/, '')
+    if (host !== 'musbook.vercel.app' && !host.endsWith('.vercel.app')) return next()
+    return res.status(410).json({
+      error: 'Elköltöztünk: a Musbook új otthona a musbook.app, minden más ugyanaz maradt. Az API mostantól az új címen érhető el: https://musbook.app. Gyere, vár a Musbook!',
+      code: 'musbook_moved',
+      movedTo: 'https://musbook.app',
+    })
+  })
+
   // Maintenance mode: DB flag (operator script) or env override.
   // Only health/maintenance status stay open, without personal data
   // or content. Every other API route, including owner login,

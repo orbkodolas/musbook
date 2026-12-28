@@ -339,9 +339,9 @@ export async function runSchemaV48(pool) {
   for (const table of ['owners', 'pending_owners']) {
     await pool.query(
       `insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
-       select $1 || '-' || o.id, o.id, false, null, $2, $3, $4, $5, $6, null
+       select $1 || '-' || o.id, o.id, false, null, $2, $3, $4, $5, $6::bigint, null
        from ${table} o
-       where o.created_at < to_timestamp($6 / 1000.0)
+       where o.created_at < to_timestamp($6::double precision / 1000.0)
        on conflict (id) do nothing`,
       params,
     )

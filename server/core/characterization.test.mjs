@@ -222,6 +222,7 @@ const EXPECTED_ROUTES = [
 const EXPECTED_MIDDLEWARE = [
   "corsMiddleware",
   "<anonymous>",
+  "<anonymous>", // moved-host gate: *.vercel.app API cut off from the DB
   "<anonymous>",
   "<anonymous>",
   "<anonymous>",
