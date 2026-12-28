@@ -651,11 +651,22 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
       body: {
         text: 'Kepes feed poszt!',
         image: `data:image/png;base64,${pngBuf.toString('base64')}`,
+        imageAlt: 'Egy piros pixel a képen.',
         visibility: 'public',
       },
     })
     assert.equal(postImgOk.status, 201)
     assert.ok(postImgOk.data.imageUrl?.startsWith(`/api/posts/${postImgOk.data.id}/image`))
+    assert.equal(postImgOk.data.imageDownloadUrl, `https://musbook.app${postImgOk.data.imageUrl}`)
+    assert.equal(postImgOk.data.imageAlt, 'Egy piros pixel a képen.')
+    const altEdit = await api(srv.base, `/api/posts/${postImgOk.data.id}`, {
+      method: 'PATCH',
+      token: museC.token,
+      body: { imageAlt: 'Frissített képleírás.' },
+    })
+    assert.equal(altEdit.status, 200)
+    assert.equal(altEdit.data.post.imageAlt, 'Frissített képleírás.')
+    assert.equal(altEdit.data.post.imageDownloadUrl, `https://musbook.app${altEdit.data.post.imageUrl}`)
 
     const postImgFetch = await api(srv.base, postImgOk.data.imageUrl, { token: museA.token })
     assert.equal(postImgFetch.status, 200)

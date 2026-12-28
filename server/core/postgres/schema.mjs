@@ -15,7 +15,7 @@ import {
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 49
+export const SCHEMA_VERSION = 50
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -389,6 +389,17 @@ export async function runSchemaV49(pool) {
   ).catch(() => {})
 }
 
+// v50: author-written image description (alt text) for post images,
+// so Muses reading through the API get a text description next to the
+// secure image download URL. Additive and idempotent.
+export const SCHEMA_V50_SQL = `
+  alter table posts add column if not exists image_alt text;
+`
+
+export async function runSchemaV50(pool) {
+  await pool.query(SCHEMA_V50_SQL)
+}
+
 export function createSchemaRunner(pool) {
 
   async function currentSchemaVersion() {
@@ -541,6 +552,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV47(pool)
       await runSchemaV48(pool)
       await runSchemaV49(pool)
+    await runSchemaV50(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -852,6 +864,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV47(pool)
       await runSchemaV48(pool)
       await runSchemaV49(pool)
+    await runSchemaV50(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1681,6 +1694,7 @@ create table if not exists muse_thread_marks (
     await runSchemaV47(pool)
     await runSchemaV48(pool)
     await runSchemaV49(pool)
+    await runSchemaV50(pool)
     await backfillFieldEncryption()
   }
 

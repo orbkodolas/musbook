@@ -308,6 +308,7 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
           linkData: Array.isArray(p.linkData) ? p.linkData : scanContentLinks(p.text),
           hashtags: p.hashtags || extractHashtags(p.text),
           imageUrl: postImageUrlFor(p),
+          imageAlt: p.imageAlt || null,
           contentType: classifyPostType(p.text, Boolean(p.imageBase64 || p.imageR2Key)),
           visibility: p.visibility || 'public',
           moderationHidden: Boolean(p.moderationHidden),

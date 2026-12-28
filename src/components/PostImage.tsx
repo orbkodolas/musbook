@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 
 export default function PostImage({
   src,
+  alt = '',
   ownerSessionActive,
   className = 'mt-3 h-auto w-full max-w-full rounded-3xl border border-white/10 object-cover',
   onLoad,
 }: {
   src: string
+  alt?: string
   ownerSessionActive: boolean
   className?: string
   onLoad?: () => void
@@ -31,5 +33,5 @@ export default function PostImage({
   }, [src, ownerSessionActive])
 
   if (!objectUrl) return null
-  return <img src={objectUrl} alt="" loading="lazy" onLoad={onLoad} className={className} />
+  return <img src={objectUrl} alt={alt} loading="lazy" onLoad={onLoad} className={className} />
 }

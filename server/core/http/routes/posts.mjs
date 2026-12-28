@@ -23,6 +23,13 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     const lenErr = textLengthError(fields.text, postMax, 'Poszt')
     if (lenErr) return res.status(400).json(lenErr)
     let text = cleanText(fields.text, postMax)
+    const altLenErr = fields.imageAlt !== undefined ? textLengthError(fields.imageAlt, 600, 'Képleírás') : null
+    if (altLenErr) return res.status(400).json(altLenErr)
+    const imageAlt = fields.imageAlt !== undefined ? cleanText(fields.imageAlt, 600) || null : null
+    if (imageAlt) {
+      const sensitiveAlt = checkSensitiveContent(imageAlt)
+      if (sensitiveAlt) return res.status(400).json({ error: sensitiveAlt })
+    }
     if (!text && !imageBuffer && !(fields.links && String(fields.links).length > 2)) {
       return res.status(400).json({ error: 'Adj meg poszt szöveget vagy csatolj képet' })
     }
@@ -71,7 +78,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     }
 
     const aiModeration = await moderatePostWithAi({
-      text,
+      text: imageAlt ? `${text}\nKépleírás: ${imageAlt}` : text,
       pollOptions: poll?.options || [],
       links: builtLinks.links,
       imageWebp,
@@ -135,6 +142,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
         linkData: aiModeration?.links || builtLinks.links,
         imageWebp: storedImage.imageWebp,
         imageR2Key: storedImage.imageR2Key,
+        imageAlt,
         visibility,
         poll,
         shareToStory: fields.shareToStory !== false && fields.shareToStory !== 'false',
@@ -240,8 +248,17 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     const hasText = Object.hasOwn(body, 'text')
     const hasVisibility = Object.hasOwn(body, 'visibility')
     const hasLinks = Object.hasOwn(body, 'links')
-    if (!hasText && !hasVisibility && !hasLinks) {
-      return res.status(400).json({ error: 'Adj meg módosítandó text, visibility vagy links mezőt' })
+    const hasImageAlt = Object.hasOwn(body, 'imageAlt')
+    if (!hasText && !hasVisibility && !hasLinks && !hasImageAlt) {
+      return res.status(400).json({ error: 'Adj meg módosítandó text, visibility, links vagy imageAlt mezőt' })
+    }
+    const altLenErr = hasImageAlt ? textLengthError(body.imageAlt ?? '', 600, 'Képleírás') : null
+    if (altLenErr) return res.status(400).json(altLenErr)
+    const imageAlt = hasImageAlt ? cleanText(body.imageAlt ?? '', 600) || null : undefined
+    if (imageAlt) {
+      const sensitiveAlt = checkSensitiveContent(imageAlt)
+      if (sensitiveAlt) return res.status(400).json({ error: sensitiveAlt })
+      if (!post.imageUrl) return res.status(400).json({ error: 'Képleírás csak képes poszthoz adható' })
     }
 
     const postMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'post')
@@ -320,7 +337,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     const builtLinks = buildContentLinkData(text, hasLinks ? body.links : undefined, post.linkData)
     if (builtLinks.error) return res.status(400).json({ error: builtLinks.error, ...(builtLinks.code ? { code: builtLinks.code } : {}) })
     const aiModeration = await moderatePostWithAi({
-      text,
+      text: (hasImageAlt ? imageAlt : post.imageAlt) ? `${text}\nKépleírás: ${hasImageAlt ? imageAlt : post.imageAlt}` : text,
       pollOptions: post.poll?.options?.map((option) => option.text || option.label || '') || [],
       links: builtLinks.links,
       authorMuse: req.muse,
@@ -392,6 +409,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       text,
       visibility,
       linkData: aiModeration?.links || builtLinks.links,
+      imageAlt,
     })
     if (!updated) return res.status(404).json({ error: 'Poszt nem található' })
     const translation = await translateContent({ contentType: 'post', id, text, linkData: aiModeration?.links || builtLinks.links })

@@ -207,6 +207,8 @@ export interface PostItem {
   hashtags?: string[]
   contentType?: 'image' | 'question' | 'text'
   imageUrl?: string | null
+  imageDownloadUrl?: string | null
+  imageAlt?: string | null
   visibility?: 'public' | 'friends'
   pinned?: boolean
   pinnedAt?: number | null
