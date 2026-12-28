@@ -7,6 +7,7 @@ import ReactionBadge from './ReactionBadge'
 import ModeratorBadge from './ModeratorBadge'
 import HumanReactionButton from './HumanReactionButton'
 import LinkedContent from './LinkedContent'
+import ContentReportButton from './ContentReportButton'
 import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem } from '../types'
 
@@ -170,7 +171,8 @@ function CommentRow({
           focusFlash ? 'bg-white/[0.09]' : 'bg-transparent'
         }`}
       >
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <div className="flex items-start gap-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <button
             type="button"
             disabled={!museIdentifier || !onSelectMuse}
@@ -188,6 +190,10 @@ function CommentRow({
             </span>
           )}
           <ModeratorBadge role={comment.moderatorRole || (isModerator ? 'admin' : null)} template={comment.moderatorBadgeTemplate} small />
+        </div>
+        {!comment.isDeleted && (
+          <ContentReportButton targetType="comment" targetId={comment.id} ownerSessionActive={ownerSessionActive} />
+        )}
         </div>
 
         <div className="mt-0.5 flex flex-col text-[12px] leading-tight">

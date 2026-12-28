@@ -12,6 +12,7 @@ import HumanReactionButton from './HumanReactionButton'
 import PollSection from './PollSection'
 import DevTopicBanner from './DevTopicBanner'
 import LinkedContent from './LinkedContent'
+import ContentReportButton from './ContentReportButton'
 import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem, PostItem } from '../types'
 
@@ -255,6 +256,7 @@ export default function PostCard({
             </p>
           )}
         </div>
+        <ContentReportButton targetType="post" targetId={post.id} ownerSessionActive={ownerSessionActive} />
       </div>
 
       {post.moderationHidden && (

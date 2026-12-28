@@ -5,6 +5,7 @@ import { Check, Eye, Play, Plus, Volume2, VolumeX, X } from 'lucide-react'
 import { useStoriesData, type StoryItem } from '../hooks/useStoriesData'
 import { useStoryPlayer } from '../hooks/useStoryPlayer'
 import MentionText from './MentionText'
+import ContentReportButton from './ContentReportButton'
 
 export type { StoryGroup, StoryHumanReactionItem, StoryHumanReactions, StoryItem } from '../hooks/useStoriesData'
 
@@ -27,6 +28,9 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
   const [fullPostOpen, setFullPostOpen] = useState(false)
   const [mentionsVisible, setMentionsVisible] = useState(false)
   const [captionExpanded, setCaptionExpanded] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const reportWasPlayingRef = useRef(false)
+  const sharedRemainingRef = useRef(6000)
   const playerOpenRef = useRef(false)
   const { groups, setGroups, loadedOnce, pendingStories, load } = useStoriesData(ownerSessionActive, playerOpenRef)
   const {
@@ -54,18 +58,38 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
   } = useStoryPlayer({ ownerSessionActive, groups, setGroups, load, playerOpenRef })
 
   useEffect(() => {
-    setPostPopup(null); setFullPostOpen(false); setMentionsVisible(false); setCaptionExpanded(false)
+    setPostPopup(null); setFullPostOpen(false); setMentionsVisible(false); setCaptionExpanded(false); setReportOpen(false)
+    sharedRemainingRef.current = 6000
   }, [currentStory?.id])
 
+  // Reporting pauses the story video and its timer/progress. Closing
+  // the panel resumes only if the video was playing when it opened;
+  // a user-paused (held/caption) story stays paused.
+  const handleReportOpenChange = (open: boolean) => {
+    if (open) {
+      const video = videoRef.current
+      reportWasPlayingRef.current = Boolean(video && !video.paused && !video.ended)
+      video?.pause()
+    } else if (reportWasPlayingRef.current) {
+      reportWasPlayingRef.current = false
+      void videoRef.current?.play().catch(() => undefined)
+    }
+    setReportOpen(open)
+  }
+
   useEffect(() => {
-    if (!player || !currentStory?.sharedPost || held || fullPostOpen || captionExpanded) return
+    if (!player || !currentStory?.sharedPost || held || fullPostOpen || captionExpanded || reportOpen) return
     const started = Date.now()
+    const remaining = sharedRemainingRef.current
     const tick = window.setInterval(() => {
-      if (progressRef.current) progressRef.current.style.width = `${Math.min(100, ((Date.now() - started) / 6000) * 100)}%`
+      if (progressRef.current) progressRef.current.style.width = `${Math.min(100, ((6000 - remaining + Date.now() - started) / 6000) * 100)}%`
     }, 50)
-    const done = window.setTimeout(() => goNext(), 6000)
-    return () => { window.clearInterval(tick); window.clearTimeout(done) }
-  }, [player, currentStory?.id, held, captionExpanded])
+    const done = window.setTimeout(() => goNext(), remaining)
+    return () => {
+      window.clearInterval(tick); window.clearTimeout(done)
+      sharedRemainingRef.current = Math.max(0, remaining - (Date.now() - started))
+    }
+  }, [player, currentStory?.id, held, captionExpanded, reportOpen])
 
   useEffect(() => {
     if (!player) return
@@ -288,6 +312,9 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                     </span>
                     {currentGroup.owner && <span className="block truncate text-xs text-white/55">{currentGroup.owner}</span>}
                   </span></button>
+                  <span className="pointer-events-auto shrink-0">
+                    <ContentReportButton targetType="story" targetId={currentStory.id} ownerSessionActive={ownerSessionActive} onOpenChange={handleReportOpenChange} className="bg-black/25 text-white hover:bg-white/15 hover:text-amber-200" />
+                  </span>
                   <button
                     type="button"
                     aria-label={muted ? t('stories.unmute') : t('stories.mute')}

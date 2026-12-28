@@ -143,7 +143,7 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
       const row = {
         id: report.id, referenceCode: report.referenceCode, category: report.category,
         url: report.url, targetType: report.targetType || null, targetId: report.targetId || null,
-        description: report.description || '', contactEmailEncrypted: report.contactEmailEncrypted || null, reporterNameEncrypted: report.reporterNameEncrypted || null, goodFaith: Boolean(report.goodFaith),
+        description: report.description || '', contactEmailEncrypted: report.contactEmailEncrypted || null, reporterNameEncrypted: report.reporterNameEncrypted || null, goodFaith: Boolean(report.goodFaith), reporterOwnerId: report.reporterOwnerId || null, source: report.source || 'public',
         reporterIpHash: report.reporterIpHash || null, status: 'pending',
         decisionReason: null, decidedBy: null, decidedAt: null,
         appealStatus: null, appealReason: null, appealAt: null,
@@ -156,7 +156,7 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
     },
     async listPublicReports(limit = 50) {
       return [...(state.publicContentReports || [])].sort((a,b)=>b.createdAt-a.createdAt).slice(0,limit)
-        .map(({ contactEmailEncrypted, reporterNameEncrypted, reporterIpHash, ...row }) => ({ ...row, hasContact: Boolean(contactEmailEncrypted) }))
+        .map(({ contactEmailEncrypted, reporterNameEncrypted, reporterIpHash, reporterOwnerId, ...row }) => ({ ...row, source: row.source || 'public', hasContact: Boolean(contactEmailEncrypted) }))
     },
     async decidePublicReport(id, { status, decisionReason, decidedBy }) {
       const r = (state.publicContentReports || []).find(x=>x.id===id); if(!r) return null
@@ -171,6 +171,15 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
       if (r.appealStatus === 'pending') return { ok: false, code: 'appeal_pending' }
       r.appealStatus='pending'; r.appealReason=appealReason; r.appealAt=Date.now()
       r.status='pending'; save(); return { ok: true, report: r }
+    },
+    async findPendingHumanReport(reporterOwnerId, targetType, targetId) {
+      const row = (state.publicContentReports || []).find(r=>r.reporterOwnerId===reporterOwnerId&&r.targetType===targetType&&r.targetId===targetId&&r.status==='pending')
+      if (!row) return null
+      const { contactEmailEncrypted, reporterNameEncrypted, reporterIpHash, reporterOwnerId: _owner, ...rest } = row
+      return { ...rest, source: rest.source || 'human', hasContact: Boolean(contactEmailEncrypted) }
+    },
+    async countHumanReportsSince(reporterOwnerId, sinceMs) {
+      return (state.publicContentReports || []).filter(r=>r.reporterOwnerId===reporterOwnerId && r.createdAt>=sinceMs).length
     },
     async countPublicReportsSince(reporterIpHash, sinceMs) {
       if (!reporterIpHash) return 0

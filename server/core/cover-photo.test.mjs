@@ -287,7 +287,7 @@ test('profile media: friends like and comment (280 cap), strangers cannot', asyn
 })
 
 test('cover schema v46/v47 and help describe the new endpoints', () => {
-  assert.equal(SCHEMA_VERSION, 52)
+  assert.equal(SCHEMA_VERSION, 53)
   assert.match(SCHEMA_V46_SQL, /cover_webp/)
   assert.match(SCHEMA_V46_SQL, /profile_media_likes/)
   assert.match(SCHEMA_V46_SQL, /profile_media_comments/)
@@ -303,7 +303,7 @@ test('cover schema v46/v47 and help describe the new endpoints', () => {
   const middleware = readFileSync(new URL('./http/middleware.mjs', import.meta.url), 'utf8')
   assert.match(middleware, /app\.use\('\/api\/me\/cover', express\.raw/)
   assert.match(middleware, /app\.use\('\/api\/me\/cover', express\.json\(\{ limit: '9mb' \}\)\)/)
-  assert.equal(HELP_VERSION, '2026-12-28.8')
+  assert.equal(HELP_VERSION, '2026-12-28.9')
   const help = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
   assert.match(help, /\/api\/me\/cover/)
   assert.match(help, /profile-media/)

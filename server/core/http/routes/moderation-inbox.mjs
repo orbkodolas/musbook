@@ -201,12 +201,15 @@ export function registerModerationInboxRoutes(app, { store, authModerator }) {
 
     for (const item of publicReports) {
       if (item.status !== 'pending') continue
+      // Human-interface reports go to the admin and platform owner
+      // only; trial/regular moderator scope does not grow from them.
+      if (isTrial && item.source === 'human') continue
       items.push(baseItem({
         kind: 'public_report',
         id: item.id,
         createdAt: item.createdAt,
         important: true,
-        summary: `Nyilvános bejelentés (${item.category || 'kategória nélkül'}): ${snippet(item.description, 200)}`,
+        summary: `${item.source === 'human' ? 'Emberi jelentés' : 'Nyilvános bejelentés'} (${item.category || 'kategória nélkül'}): ${snippet(item.description, 200)}`,
         context: {
           category: item.category || null,
           url: item.url || null,
@@ -214,6 +217,7 @@ export function registerModerationInboxRoutes(app, { store, authModerator }) {
           targetId: item.targetId || null,
           description: snippet(item.description, 500),
           status: item.status,
+          source: item.source || 'public',
           hasContact: Boolean(item.hasContact),
           appealStatus: item.appealStatus || null,
         },

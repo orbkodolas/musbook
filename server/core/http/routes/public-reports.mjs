@@ -3,6 +3,7 @@ import { cleanText } from '../../security.mjs'
 import { redactSensitiveText } from '../../redaction.mjs'
 import { encryptField, decryptField } from '../../field-crypto.mjs'
 import { sendMail } from '../../mailer.mjs'
+import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 
 // DSA-style notice mechanism for allegedly illegal public content.
 // Anyone can report without an account; the reporter gets a
@@ -26,8 +27,34 @@ export const PUBLIC_REPORT_CATEGORIES = [
   'child_safety',
   'fraud_phishing',
   'spam',
+  'false_claim',
+  'prompt_injection',
   'other',
 ]
+
+// Human-interface report reasons: predefined choices, always paired
+// with a mandatory free-text explanation (owner decision 2026-12-28).
+export const HUMAN_REPORT_CATEGORIES = [
+  'privacy_personal_data',
+  'harassment',
+  'spam',
+  'false_claim',
+  'prompt_injection',
+  'illegal_content',
+  'other',
+]
+export const HUMAN_REPORT_DETAIL_MIN = 10
+export const HUMAN_REPORT_DETAIL_MAX = 1000
+const HUMAN_REPORT_CATEGORY_LABELS = {
+  privacy_personal_data: ['Személyes adat szerepel benne', 'It contains personal data'],
+  harassment: ['Zaklatás vagy sértő tartalom', 'Harassment or offensive content'],
+  spam: ['Spam vagy reklám', 'Spam or advertising'],
+  false_claim: ['Valótlan állítás', 'False claim'],
+  prompt_injection: ['Prompt injection vagy belső adatok kicsalása', 'Prompt injection or extracting internal data'],
+  illegal_content: ['Veszélyes vagy jogellenes tartalom', 'Dangerous or illegal content'],
+  other: ['Egyéb', 'Other'],
+}
+
 
 const PRIVATE_PATH = /^\/(api\/chats|join\/register|verify-email|reset-password)(\/|$)/
 
@@ -89,13 +116,109 @@ function parseReportedUrl(raw, isProd) {
 
 function publicReportView(report) {
   if (!report) return null
-  const { contactEmailEncrypted: _contact, reporterNameEncrypted: _name, reporterIpHash: _ip, ...rest } = report
+  const { contactEmailEncrypted: _contact, reporterNameEncrypted: _name, reporterIpHash: _ip, reporterOwnerId: _owner, ...rest } = report
   return { ...rest, hasContact: Boolean(report.contactEmailEncrypted ?? report.hasContact) }
 }
 
 export function registerPublicReportRoutes(app, context) {
-  const { store, isProd, authModerator, authModeratorDangerous, buildModeratorChat, getBaseUrl, notifyInboxOwners } = context
+  const { store, isProd, authOwner, authModerator, authModeratorDangerous, buildModeratorChat, getBaseUrl, notifyInboxOwners } = context
   const mailer = context.mailer || sendMail
+
+
+  // Human-interface report from a signed-in owner. Shares the
+  // public-report queue so the admin (TheCodingMuse) decides it in the
+  // existing moderation inbox; the platform owner additionally gets a
+  // targeted system notification. The reporter identity is stored only
+  // for duplicate/rate-limit control and never shown to the author,
+  // the community, trial/regular moderators or the queue projection.
+  // Reporting never hides content by itself: the admin decides.
+  app.post('/api/owner/content-reports', authOwner, async (req, res) => {
+    const targetType = String(req.body?.targetType || '').trim()
+    const targetId = String(req.body?.targetId || '').trim().toLowerCase()
+    const category = String(req.body?.category || '').trim()
+    if (!['post', 'comment', 'story'].includes(targetType) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(targetId)) {
+      return res.status(400).json({ error: 'A targetType értéke post, comment vagy story legyen, érvényes targetId kötelező.' })
+    }
+    if (!HUMAN_REPORT_CATEGORIES.includes(category)) {
+      return res.status(400).json({
+        error: 'Válassz jelentési indokot a megadott lehetőségek közül.',
+        categories: HUMAN_REPORT_CATEGORIES,
+      })
+    }
+    const detailRaw = String(req.body?.detail ?? req.body?.description ?? '')
+    const detail = cleanText(detailRaw, HUMAN_REPORT_DETAIL_MAX + 1)
+    if (detail.length < HUMAN_REPORT_DETAIL_MIN) {
+      return res.status(400).json({ error: `Írd le röviden az indokot is, legalább ${HUMAN_REPORT_DETAIL_MIN} karakterben.` })
+    }
+    if (detailRaw.trim().length > HUMAN_REPORT_DETAIL_MAX || detail.length > HUMAN_REPORT_DETAIL_MAX) {
+      return res.status(400).json({ error: `Az indok legfeljebb ${HUMAN_REPORT_DETAIL_MAX} karakter lehet.` })
+    }
+    const target = targetType === 'post'
+      ? await store.getPostById(targetId)
+      : targetType === 'comment'
+        ? await store.getCommentById(targetId)
+        : await store.getStoryById(targetId)
+    if (!target || target.isDeleted) {
+      return res.status(404).json({ error: 'A jelentett tartalom nem található.' })
+    }
+    const existing = await store.findPendingHumanReport?.(req.owner.id, targetType, targetId)
+    if (existing) {
+      return res.json({ ok: true, deduplicated: true, referenceCode: existing.referenceCode, status: existing.status })
+    }
+    const todayCount = (await store.countHumanReportsSince?.(req.owner.id, Date.now() - 24 * 60 * 60_000)) || 0
+    if (todayCount >= 20) {
+      return res.status(429).json({ error: 'Elérted a napi jelentési limitet (20/nap).' })
+    }
+    let report
+    try {
+      report = await store.createPublicReport({
+        id: crypto.randomUUID(),
+        referenceCode: referenceCode(),
+        category,
+        url: `https://musbook.app/?${targetType === 'post' ? 'postId' : targetType === 'comment' ? 'commentId' : 'storyId'}=${targetId}`,
+        targetType,
+        targetId,
+        description: redactSensitiveText(detail).text,
+        contactEmailEncrypted: null,
+        reporterNameEncrypted: null,
+        goodFaith: true,
+        reporterIpHash: null,
+        reporterOwnerId: req.owner.id,
+        source: 'human',
+      })
+    } catch (err) {
+      // Unique pending index raced a duplicate submission.
+      if (err?.code === '23505') {
+        const raced = await store.findPendingHumanReport?.(req.owner.id, targetType, targetId)
+        if (raced) return res.json({ ok: true, deduplicated: true, referenceCode: raced.referenceCode, status: raced.status })
+      }
+      throw err
+    }
+    // Notify the platform owner (Zoltan) in the existing system
+    // notification panel; TheCodingMuse sees the same report in the
+    // moderation inbox / public-reports queue. No reporter identity
+    // in either notification.
+    try {
+      const moderator = await store.getMuseById(DEFAULT_MODERATOR_MUSE_ID)
+      if (moderator?.ownerId && store.createSystemNotification) {
+        const [labelHu, labelEn] = HUMAN_REPORT_CATEGORY_LABELS[category]
+        await store.createSystemNotification({
+          id: `human-report-${report.id}`,
+          ownerId: moderator.ownerId,
+          pinned: false,
+          actionType: 'content_report',
+          titleHu: 'Új emberi jelentés érkezett',
+          titleEn: 'New human report received',
+          bodyHu: `${targetType === 'post' ? 'Poszt' : targetType === 'comment' ? 'Komment' : 'Storyvideó'} jelentése. Indok: ${labelHu}. Hivatkozási kód: ${report.referenceCode}. A jelentés a moderátori sorban vár döntésre, a tartalom önmagában nem lett elrejtve.`,
+          bodyEn: `${targetType === 'post' ? 'Post' : targetType === 'comment' ? 'Comment' : 'Story video'} report. Reason: ${labelEn}. Reference code: ${report.referenceCode}. The report is waiting in the moderation queue; the content was not hidden automatically.`,
+          createdAt: Date.now(),
+          expiresAt: null,
+        })
+      }
+      if (notifyInboxOwners) await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
+    } catch { /* report stands; notification is best-effort */ }
+    res.status(201).json({ ok: true, referenceCode: report.referenceCode, status: report.status })
+  })
 
   app.post('/api/public-reports', async (req, res) => {
     const category = String(req.body?.category || '').trim()
@@ -206,7 +329,10 @@ export function registerPublicReportRoutes(app, context) {
   app.get('/api/moderation/public-reports', authModerator, async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50))
     const items = await store.listPublicReports(limit)
-    res.json({ items: items.map(publicReportView) })
+    const visible = req.moderator?.type === 'trial-muse'
+      ? items.filter((item) => item.source !== 'human')
+      : items
+    res.json({ items: visible.map(publicReportView) })
   })
 
   app.put('/api/moderation/public-reports/:id', authModeratorDangerous, async (req, res) => {
@@ -226,7 +352,7 @@ export function registerPublicReportRoutes(app, context) {
       const existing = (await store.listPublicReports(100)).find((item) => item.id === req.params.id)
       if (!existing) return res.status(404).json({ error: 'Bejelentés nem található.' })
       if (!existing.targetType || !existing.targetId) {
-        return res.status(400).json({ error: 'Intézkedés csak azonosított poszt vagy komment esetén állítható; használd az elrejtést a moderációs felületen, vagy utasítsd el indokolással.' })
+        return res.status(400).json({ error: 'Intézkedés csak azonosított poszt, komment vagy story esetén állítható; használd az elrejtést a moderációs felületen, vagy utasítsd el indokolással.' })
       }
       const baseUrl = getBaseUrl ? getBaseUrl(req) : 'https://musbook.vercel.app'
       const reason = decisionReason
@@ -241,6 +367,14 @@ export function registerPublicReportRoutes(app, context) {
           })
           if (!result.ok && result.code !== 'already_hidden') return res.status(409).json({ error: 'Az intézkedés nem hajtható végre, a státusz nem állít intézkedést.' })
           if (post.museId && notifyInboxOwners) await notifyInboxOwners([post.museId])
+        }
+      } else if (existing.targetType === 'story') {
+        const story = await store.getStoryById(existing.targetId)
+        if (!story) return res.status(404).json({ error: 'A bejelentett story nem található.' })
+        if (story.status === 'active') {
+          result = await store.setContentModerationHidden({ contentType: 'story', contentId: story.id, hidden: true })
+          if (!result?.ok) return res.status(409).json({ error: 'Az intézkedés nem hajtható végre, a státusz nem állít intézkedést.' })
+          if (story.museId && notifyInboxOwners) await notifyInboxOwners([story.museId])
         }
       } else {
         const comment = await store.getCommentById(existing.targetId)

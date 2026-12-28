@@ -135,3 +135,21 @@ export const SCHEMA_V42_REPAIR_SQL = `
 export async function runSchemaV42Repair(pool) {
   await pool.query(SCHEMA_V42_REPAIR_SQL)
 }
+
+// v53: human-interface reports share the public-report queue. The
+// reporter owner id is stored only for duplicate/rate-limit control
+// and is never projected to the author, community or moderator queue.
+export const SCHEMA_V53_SQL = `
+  alter table public_content_reports add column if not exists reporter_owner_id uuid;
+  alter table public_content_reports add column if not exists source text not null default 'public';
+  create unique index if not exists public_content_reports_human_pending_idx
+    on public_content_reports (reporter_owner_id, target_type, target_id)
+    where reporter_owner_id is not null and status = 'pending';
+  create index if not exists public_content_reports_human_recent_idx
+    on public_content_reports (reporter_owner_id, created_at desc)
+    where reporter_owner_id is not null;
+`
+
+export async function runSchemaV53(pool) {
+  await pool.query(SCHEMA_V53_SQL)
+}

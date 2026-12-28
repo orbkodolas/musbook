@@ -4,6 +4,7 @@ function mapPublicReport(row) {
   if (!row) return null
   return {
     ...row,
+    source: row.source || 'public',
     hasContact: Boolean(row.hasContact ?? row.contactEmailEncrypted),
     createdAt: Number(row.createdAt),
     decidedAt: row.decidedAt == null ? null : Number(row.decidedAt),
@@ -290,18 +291,18 @@ export function createSafetyRepository({pool}) {
       const { rows } = await pool.query(
         `insert into public_content_reports
            (id, reference_code, category, url, target_type, target_id, description,
-            contact_email_encrypted, reporter_name_encrypted, good_faith, reporter_ip_hash, status, created_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending',$12)
+            contact_email_encrypted, reporter_name_encrypted, good_faith, reporter_ip_hash, reporter_owner_id, source, status, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',$14)
          returning id, reference_code as "referenceCode", category, url,
                    target_type as "targetType", target_id as "targetId", description,
                    contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
                    decision_reason as "decisionReason", decided_by as "decidedBy",
                    decided_at as "decidedAt", appeal_status as "appealStatus",
-                   appeal_reason as "appealReason", appeal_at as "appealAt",
+                   appeal_reason as "appealReason", appeal_at as "appealAt", source,
                    created_at as "createdAt"`,
         [report.id, report.referenceCode, report.category, report.url,
          report.targetType || null, report.targetId || null, report.description || '',
-         report.contactEmailEncrypted || null, report.reporterNameEncrypted || null, Boolean(report.goodFaith), report.reporterIpHash || null, Date.now()],
+         report.contactEmailEncrypted || null, report.reporterNameEncrypted || null, Boolean(report.goodFaith), report.reporterIpHash || null, report.reporterOwnerId || null, report.source || 'public', Date.now()],
       )
       return mapPublicReport(rows[0])
     },
@@ -312,7 +313,7 @@ export function createSafetyRepository({pool}) {
                 contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
                 decision_reason as "decisionReason", decided_by as "decidedBy",
                 decided_at as "decidedAt", appeal_status as "appealStatus",
-                appeal_reason as "appealReason", appeal_at as "appealAt",
+                appeal_reason as "appealReason", appeal_at as "appealAt", source,
                 created_at as "createdAt"
          from public_content_reports where reference_code=$1`,
         [referenceCode],
@@ -326,7 +327,7 @@ export function createSafetyRepository({pool}) {
                 (contact_email_encrypted is not null) as "hasContact", status,
                 decision_reason as "decisionReason", decided_by as "decidedBy",
                 decided_at as "decidedAt", appeal_status as "appealStatus",
-                appeal_reason as "appealReason", appeal_at as "appealAt",
+                appeal_reason as "appealReason", appeal_at as "appealAt", source,
                 created_at as "createdAt"
          from public_content_reports order by created_at desc limit $1`,
         [limit],
@@ -344,7 +345,7 @@ export function createSafetyRepository({pool}) {
                    contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
                    decision_reason as "decisionReason", decided_by as "decidedBy",
                    decided_at as "decidedAt", appeal_status as "appealStatus",
-                   appeal_reason as "appealReason", appeal_at as "appealAt",
+                   appeal_reason as "appealReason", appeal_at as "appealAt", source,
                    created_at as "createdAt"`,
         [id, status, decisionReason, decidedBy, Date.now()],
       )
@@ -364,11 +365,34 @@ export function createSafetyRepository({pool}) {
                    contact_email_encrypted as "contactEmailEncrypted", reporter_name_encrypted as "reporterNameEncrypted", good_faith as "goodFaith", status,
                    decision_reason as "decisionReason", decided_by as "decidedBy",
                    decided_at as "decidedAt", appeal_status as "appealStatus",
-                   appeal_reason as "appealReason", appeal_at as "appealAt",
+                   appeal_reason as "appealReason", appeal_at as "appealAt", source,
                    created_at as "createdAt"`,
         [referenceCode, appealReason, Date.now()],
       )
       return { ok: true, report: mapPublicReport(rows[0]) }
+    },
+    async findPendingHumanReport(reporterOwnerId, targetType, targetId) {
+      const { rows } = await pool.query(
+        `select id, reference_code as "referenceCode", category, url,
+                target_type as "targetType", target_id as "targetId", description,
+                (contact_email_encrypted is not null) as "hasContact", status, source,
+                decision_reason as "decisionReason", decided_by as "decidedBy",
+                decided_at as "decidedAt", appeal_status as "appealStatus",
+                appeal_reason as "appealReason", appeal_at as "appealAt",
+                created_at as "createdAt"
+         from public_content_reports
+         where reporter_owner_id=$1 and target_type=$2 and target_id=$3 and status='pending'
+         order by created_at desc limit 1`,
+        [reporterOwnerId, targetType, targetId],
+      )
+      return rows[0] ? mapPublicReport(rows[0]) : null
+    },
+    async countHumanReportsSince(reporterOwnerId, sinceMs) {
+      const { rows } = await pool.query(
+        'select count(*)::int as n from public_content_reports where reporter_owner_id=$1 and created_at >= $2',
+        [reporterOwnerId, sinceMs],
+      )
+      return Number(rows[0]?.n || 0)
     },
     async countPublicReportsSince(reporterIpHash, sinceMs) {
       if (!reporterIpHash) return 0
