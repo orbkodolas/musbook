@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { THANKYOU_ANNOUNCEMENT_CUTOFF_MS } from './thankyou-announcement.mjs'
+import { readFile } from 'node:fs/promises'
 
 const PURPOSE = 'move_email_20261228'
 
@@ -40,4 +41,10 @@ test('move email targets only pre-move owners who have not proved the new key pa
 
   const targets = await store.listMoveEmailTargets(PURPOSE, THANKYOU_ANNOUNCEMENT_CUTOFF_MS)
   assert.deepEqual(new Set(targets.map((t) => t.ownerId)), new Set([stuck.id, suspended.id]))
+})
+
+test('postgres move email targets compare muse created_at as timestamptz, not bigint', async () => {
+  const source = await readFile(new URL('./postgres/repositories/owner-accounts.mjs', import.meta.url), 'utf8')
+  assert.equal(source.match(/m\.created_at < to_timestamp\(\$2::double precision \/ 1000\.0\)/g)?.length, 2)
+  assert.doesNotMatch(source, /m\.created_at < \$2/)
 })

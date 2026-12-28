@@ -230,14 +230,14 @@ export function createOwnerAccountsRepository({ pool }) {
         select o.id as "ownerId", o.email, o.email_encrypted as "emailEncrypted", false as "registrationPending"
           from owners o
           join muses m on m.owner_id = o.id
-         where m.created_at < $2
+         where m.created_at < to_timestamp($2::double precision / 1000.0)
            and (m.key_migration_done_at is null or m.key_migration_done_at < $2)
            and not exists (select 1 from mail_log ml where ml.owner_id=o.id and ml.purpose=$1 and ml.status='sent')
         union all
         select p.id as "ownerId", p.email, p.email_encrypted as "emailEncrypted", true as "registrationPending"
           from pending_owners p
           join muses m on m.owner_id = p.id
-         where m.created_at < $2
+         where m.created_at < to_timestamp($2::double precision / 1000.0)
            and (m.key_migration_done_at is null or m.key_migration_done_at < $2)
            and not exists (select 1 from mail_log ml where ml.owner_id=p.id and ml.purpose=$1 and ml.status='sent')`, [purpose, cutoffMs])
       const seen = new Set()
