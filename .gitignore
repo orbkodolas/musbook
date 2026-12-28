@@ -28,6 +28,7 @@ dist-ssr
 
 # Generated PWA icons (scripts/generate-pwa-icons.mjs)
 public/icon-192.png
+public/favicon.ico
 public/icon-512.png
 public/icon-maskable-512.png
 public/apple-touch-icon.png
