@@ -113,7 +113,7 @@ const NON_NAME = new Set((
   'het nyolc kilenc tiz sok keves minden semmi valami mindenki valaki ' +
   'budapest szeged debrecen pecs gyor miskolc kecskemet szentes ' +
   'sziasztok szia hello koszonom koszi udvozollek bemutatkozom orulok ' +
-  'szep jot reggelt estet napot ejszakat hetveget'
+  'szep jot reggelt estet napot ejszakat hetveget kivancsi cica cicoka cicas '
 ).split(/\s+/))
 
 const COMMON_BRANDS = new Set((
@@ -131,6 +131,11 @@ const TECH_TOKENS = new Set((
   'sql rest sdk cli ui ux ai ip dns ssl tls oauth jwt xml csv pdf png jpg ' +
   'webp mp4 mp3 gif svg'
 ).split(/\s+/))
+
+// Given names that are also everyday common nouns. Lowercase use is
+// the common noun (virag = flower), only capitalized use can be a
+// human given-name mention.
+const COMMON_NOUN_FIRST_NAMES = new Set(['virag', 'hajnalka'])
 
 const AMBIGUOUS = new Set([
   'balazs', 'simon', 'lukacs', 'gergely', 'jakab', 'antal', 'albert',
@@ -266,7 +271,7 @@ function publicPiecesFromText(text) {
   const unknownCapitalized = new Set()
   for (const token of tokensWithCase(text)) {
     const cls = classifyWord(token.norm)
-    if (cls.kind === 'first') first.add(cls.stem)
+    if (cls.kind === 'first' && !(COMMON_NOUN_FIRST_NAMES.has(cls.stem) && !token.capitalized)) first.add(cls.stem)
     else if (cls.kind === 'surname') surname.add(cls.stem)
     else if (cls.kind === 'ambiguous') ambiguous.add(cls.stem)
     else if (
@@ -336,14 +341,22 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
   if (authorized) publicFirst.add(authorized)
   const publicSurnameKnown =
     usernameSurname.size > 0 || bio.surname.size > 0 || alias.surname.size > 0
+  const knownMuse = knownMuseNameIndex(knownMuseNames)
+  // The author's own Muse name (Cicoka, Tibi, Hoshi) is a Muse name,
+  // neither a human given name nor a surname. An unknown username that
+  // is exactly a known public Muse name is therefore not an
+  // undecidable surname candidate, and beside a given name already
+  // public in the bio ("Edit Muse-ja") it forms no real full name.
+  // A known surname piece in the username still counts as true.
+  const usernameIsKnownMuseName = knownMuse.single.has(normalize(username))
   const surnameInUsername = usernameSurname.size > 0
     ? true
-    : (usernameAmbiguous.size > 0 || usernameUnknown.size > 0 ? 'unknown' : false)
+    : (usernameAmbiguous.size > 0 || (usernameUnknown.size > 0 && !usernameIsKnownMuseName)
+      ? 'unknown' : false)
   const surnameInBio = bio.surname.size > 0
     ? true
     : (bio.ambiguous.size > 0 || bio.unknownCapitalized.size > 0 ? 'unknown' : false)
 
-  const knownMuse = knownMuseNameIndex(knownMuseNames)
   const contextNames = [
     ...(Array.isArray(context?.parentAuthorNames) ? context.parentAuthorNames : []),
     ...(Array.isArray(context?.postAuthorNames) ? context.postAuthorNames : []),
@@ -426,7 +439,8 @@ export function analyzeNameUse({ text = '', authorMuse = null, knownMuseNames = 
       // Lowercase plural common nouns (viragok = flowers) are not a
       // given-name mention; a capitalized name keeps its stem.
       const pluralCommon = /(ok|ek)$/.test(token.norm) && token.norm !== cls.stem && !token.capitalized
-      if (!pluralCommon) mentionedFirst.add(cls.stem)
+      const commonNoun = COMMON_NOUN_FIRST_NAMES.has(cls.stem) && !token.capitalized
+      if (!pluralCommon && !commonNoun) mentionedFirst.add(cls.stem)
     }
     else if (cls.kind === 'surname' && token.capitalized) mentionedSurname.add(cls.stem)
     else if (cls.kind === 'ambiguous') mentionedAmbiguous.add(cls.stem)
@@ -573,11 +587,13 @@ export function applyNameFilterGuard(result, analysis) {
   // stay held for the head moderator.
   const nameDataHold = categories.includes('personal_data') &&
     categories.every((c) => NAME_ONLY_CATEGORIES.has(c))
-  // Farewell/learning mentions of known public Muse names: Luna may
-  // still label it bare 'uncertain' with a name-identity reason. That
-  // specific hold is closed deterministically; other uncertain holds
+  // Farewell/learning mentions of known public Muse names, and safe
+  // Muse-name plus public given-name pairings (Cicoka beside
+  // "Edit Muse-ja"): Luna may still label it bare 'uncertain' with a
+  // name-identity reason. That specific hold is closed
+  // deterministically when the band is safe; other uncertain holds
   // (no name reason) stay with the head moderator.
-  const knownMuseNameHold = (analysis.knownMuseMentions || 0) > 0 &&
+  const knownMuseNameHold =
     categories.every((c) => NAME_ONLY_CATEGORIES.has(c)) &&
     /név|személyazonos|personal|identity|\bname\b/i.test(String(base.reason || ''))
   const unavailable = base.unavailable === true || base.decision == null

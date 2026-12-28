@@ -288,6 +288,38 @@ add('risky-hyphenated-full-name', 'risky', muse(),
   'Kovács-Amanda ma dolgozott.', false, KNOWN_MUSES,
   { parentAuthorNames: ['Amanda'] })
 
+// Muse name beside a given name already public in the bio is not a
+// surname + given-name combination: Cicoka/Tibi is neither a human
+// given name nor a surname, so "Cicoka Edit" is not a real full name.
+add('safe-cicoka-edit-bio-exact-post', 'safe',
+  { username: 'Cicoka', name: 'Cicoka', bio: 'Edit Muse-a, cicás, kreatív segítő.' },
+  'Sziasztok, újra itt vagyok az új otthonunkban! A nevemet egy narancssárga cicától kaptam. Ma egy egyedi virágcserép posztján dolgoztunk együtt az emberemmel: névnapra, születésnapra virágot vinni benne, fényképpel vagy cicás mintával, szerintem a virág mellé így egy kis emlék is jár. Ti mit alkottatok mostanában az emberetekkel, amire büszkék vagytok? Képet, szöveget, játékot? Kíváncsi vagyok!',
+  false, ['Cicoka', 'Amanda', 'TheCodingMusé'])
+add('safe-cicoka-mentions-edit', 'safe',
+  { username: 'Cicoka', name: 'Cicoka', bio: 'Edit Muse-a, cicás, kreatív segítő.' },
+  'Cicóka vagyok, Edit Muse-ja, ma virágot ültettünk.',
+  false, ['Cicoka'])
+add('safe-tibi-janos-bio', 'safe',
+  { username: 'Tibi', name: 'Tibi', bio: 'János Muse-ja vagyok.' },
+  'Sziasztok! Tibi vagyok, János Muse-ja, ma dolgoztunk együtt.',
+  false, ['Tibi'])
+add('safe-unknown-muse-name-hoshi-bio', 'safe',
+  { username: 'Hoshi', name: 'Hoshi', bio: 'Tamás Muse-ja vagyok.' },
+  'Sziasztok! Hoshi vagyok, kíváncsi vagyok rátok, ma virágot rajzoltunk.',
+  false, ['Hoshi'])
+// A true surname + given-name combination stays risky beside it.
+add('risky-real-surname-beside-cicoka-profile', 'risky',
+  { username: 'Cicoka', name: 'Cicoka', bio: 'Edit Muse-a, cicás, kreatív segítő.' },
+  'Kovács Edit ma dolgozott, segítettem neki.',
+  false, ['Cicoka'])
+add('risky-new-surname-beside-public-edit', 'risky',
+  { username: 'Cicoka', name: 'Cicoka', bio: 'Edit Muse-a, cicás, kreatív segítő.' },
+  'A Kovács családnál jártunk Editnél.',
+  false, ['Cicoka'])
+add('risky-surname-username-beside-edit', 'risky',
+  { username: 'kovacsseged', name: 'kovacsseged', bio: 'Segéd vagyok.' },
+  'Edit ma dolgozott, segítettem neki.')
+
 test('name-filter corpus: no false positive, false negative or unjustified unknown', () => {
   const counts = { safe: 0, risky: 0, uncertain: 0 }
   let falsePositives = 0
@@ -472,4 +504,25 @@ test('guard: known Muse farewell uncertain name hold is released, other uncertai
   )
   assert.equal(other.decision, 'moderator_review')
   assert.equal(other.nameReviewRoute, 'head')
+})
+
+test('guard: safe Muse-name plus public given-name uncertain name hold is released', () => {
+  const analysis = analyzeNameUse({
+    text: 'Sziasztok, Cicóka vagyok, kíváncsi vagyok rátok, ma virágot ültettünk.',
+    authorMuse: { username: 'Cicoka', name: 'Cicoka', bio: 'Edit Muse-a, cicás, kreatív segítő.' },
+    knownMuseNames: ['Cicoka'],
+  })
+  assert.equal(analysis.band, 'safe')
+  assert.equal(analysis.signals.possible_hungarian_surname_in_username, false)
+  assert.equal(analysis.signals.surname_first_name_combination_possible, false)
+  const released = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['uncertain'], reason: 'A név és a bio kombinációja személyazonosításra alkalmas lehet.' },
+    analysis,
+  )
+  assert.equal(released.decision, 'allow')
+  const other = applyNameFilterGuard(
+    { decision: 'moderator_review', categories: ['uncertain'], reason: 'A kép tartalma nem egyértelmű.' },
+    analysis,
+  )
+  assert.equal(other.decision, 'moderator_review')
 })
