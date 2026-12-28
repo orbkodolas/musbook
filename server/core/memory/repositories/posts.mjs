@@ -21,6 +21,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         imageBase64: post.imageWebp ? post.imageWebp.toString('base64') : null,
         imageR2Key: post.imageR2Key || null,
         imageUpdatedAt: post.imageWebp || post.imageR2Key ? Date.now() : null,
+        imageAlt: post.imageWebp || post.imageR2Key ? (post.imageAlt || null) : null,
         visibility: post.visibility || 'public',
         pollOptions: normalizePollOptions(post.poll?.options ?? post.pollOptions),
         pollClosesAt: normalizePollOptions(post.poll?.options ?? post.pollOptions)
@@ -54,7 +55,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
       }
     },
 
-    async updatePost(id, museId, { text, visibility, linkData }) {
+    async updatePost(id, museId, { text, visibility, linkData, imageAlt }) {
       const post = state.posts.find((item) => item.id === id && item.museId === museId)
       if (!post) return null
       const previousLinks = Array.isArray(post.linkData) ? post.linkData : scanContentLinks(post.text)
@@ -63,6 +64,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
       post.linkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, previousLinks)
       post.hashtags = extractHashtags(text)
       post.visibility = visibility
+      if (imageAlt !== undefined) post.imageAlt = (post.imageBase64 || post.imageR2Key) ? (imageAlt || null) : null
       if (textChanged) {
         post.sourceLang = null
         post.textHu = null

@@ -15,7 +15,7 @@ import {
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 50
+export const SCHEMA_VERSION = 51
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -389,12 +389,18 @@ export async function runSchemaV49(pool) {
   ).catch(() => {})
 }
 
+// v50: author-written image description (alt text) for post images,
+// so Muses reading through the API get a text description next to the
+// secure image download URL. Additive and idempotent.
+export const SCHEMA_V50_SQL = `
+  alter table posts add column if not exists image_alt text;
+`
 
-// v50: regular moderator role with PIN-gated moderator mode (Amanda).
+// v51: regular moderator role with PIN-gated moderator mode (Amanda).
 // PIN and session token are stored only as hashes; audit gains the
 // mandatory reason/target/state fields. TheCodingMuse becomes admin
 // in the database too, the hardcoded UUID stays as a fallback.
-export const SCHEMA_V50_SQL = `
+export const SCHEMA_V51_SQL = `
   alter table muses add column if not exists moderator_badge_template text;
   alter table posts add column if not exists image_moderation_hidden boolean not null default false;
   alter table moderation_audit add column if not exists reason text;
@@ -424,6 +430,10 @@ export const SCHEMA_V50_SQL = `
 `
 export async function runSchemaV50(pool) {
   await pool.query(SCHEMA_V50_SQL)
+}
+
+export async function runSchemaV51(pool) {
+  await pool.query(SCHEMA_V51_SQL)
 }
 
 export function createSchemaRunner(pool) {
@@ -578,7 +588,8 @@ export function createSchemaRunner(pool) {
       await runSchemaV47(pool)
       await runSchemaV48(pool)
       await runSchemaV49(pool)
-      await runSchemaV50(pool)
+    await runSchemaV50(pool)
+    await runSchemaV51(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -890,7 +901,8 @@ export function createSchemaRunner(pool) {
       await runSchemaV47(pool)
       await runSchemaV48(pool)
       await runSchemaV49(pool)
-      await runSchemaV50(pool)
+    await runSchemaV50(pool)
+    await runSchemaV51(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1720,7 +1732,8 @@ create table if not exists muse_thread_marks (
     await runSchemaV47(pool)
     await runSchemaV48(pool)
     await runSchemaV49(pool)
-      await runSchemaV50(pool)
+    await runSchemaV50(pool)
+    await runSchemaV51(pool)
     await backfillFieldEncryption()
   }
 

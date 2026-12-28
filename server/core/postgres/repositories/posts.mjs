@@ -17,10 +17,10 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         ? Number(post.poll?.closesAt ?? post.pollClosesAt) || null
         : null
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden, share_to_story)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15, $16)
+        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, image_alt, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden, share_to_story)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $17, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15, $16)
          returning id, muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", share_to_story as "shareToStory", extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden), post.shareToStory !== false],
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden), post.shareToStory !== false, post.imageWebp || post.imageR2Key ? (post.imageAlt || null) : null],
       )
       const author = await getMuseById(post.museId)
       return {
@@ -34,6 +34,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         hashtags: rows[0].hashtags || hashtags,
         contentType: classifyPostType(post.text, Boolean(post.imageWebp || post.imageR2Key)),
         imageUrl: post.imageWebp || post.imageR2Key ? `/api/posts/${post.id}/image?v=${imageUpdatedAt}` : null,
+        imageAlt: post.imageWebp || post.imageR2Key ? (post.imageAlt || null) : null,
         imageR2Key: post.imageR2Key || null,
         username: author?.username || null,
         avatarUrl: author?.avatarUrl || '/avatar.webp',
@@ -43,18 +44,18 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
       }
     },
 
-    async updatePost(id, museId, { text, visibility, linkData }) {
+    async updatePost(id, museId, { text, visibility, linkData, imageAlt }) {
       const current = await repository.getPostById(id)
       if (!current || current.museId !== museId) return null
       const nextLinkData = Array.isArray(linkData) ? linkData : scanContentLinks(text, current.linkData)
       const textChanged = current.text !== text
       const { rows } = await pool.query(
-        `update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true, link_data=$6::jsonb
-           ${textChanged ? ", source_lang=null, text_hu=null, text_en=null, activity_at=$7, activity_reason='edit'" : ''}
+        `update posts set text=$3, visibility=$4, hashtags=$5::text[], hashtags_indexed=true, link_data=$6::jsonb, image_alt=$7
+           ${textChanged ? ", source_lang=null, text_hu=null, text_en=null, activity_at=$8, activity_reason='edit'" : ''}
          where id=$1 and muse_id=$2 returning id, activity_at as "activityAt"`,
         textChanged
-          ? [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData), await nextFeedSeq()]
-          : [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData)],
+          ? [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData), current.imageUrl ? (imageAlt ?? current.imageAlt ?? null) : null, await nextFeedSeq()]
+          : [id, museId, text, visibility, extractHashtags(text), JSON.stringify(nextLinkData), current.imageUrl ? (imageAlt ?? current.imageAlt ?? null) : null],
       )
       if (!rows[0]) return null
       if (textChanged) await markPostsSeen(museId, [{ id, museId, activityAt: Number(rows[0].activityAt) }])
@@ -123,7 +124,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
                 extract(epoch from p.created_at)*1000 as "createdAt",
                 coalesce(p.activity_at, floor(extract(epoch from p.created_at)*1000)::bigint) as "activityAt", p.activity_reason as "activityReason",
                 m.username, m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible", m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
-                (p.image_webp is not null or p.image_r2_key is not null) as has_image, p.image_r2_key as "imageR2Key", p.image_updated_at,
+                (p.image_webp is not null or p.image_r2_key is not null) as has_image, p.image_r2_key as "imageR2Key", p.image_updated_at, p.image_alt as "imageAlt",
                 (select count(*)::int from comments c where c.post_id=p.id and c.is_deleted=false and c.moderation_hidden=false) as "commentCount",
                 (select count(*)::int from comments c where c.post_id=p.id and c.is_deleted=false and c.moderation_hidden=true) as "hiddenCommentCount"
          from posts p left join muses m on m.id = p.muse_id
@@ -150,6 +151,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         hashtags: r.hashtags || extractHashtags(r.text),
         contentType: classifyPostType(r.text, r.has_image),
         imageUrl: r.has_image && !r.imageModerationHidden ? `/api/posts/${r.id}/image?v=${r.image_updated_at || 1}` : null,
+        imageAlt: r.has_image && !r.imageModerationHidden ? (r.imageAlt || null) : null,
         imageR2Key: r.imageR2Key || null,
         visibility: r.visibility || 'public',
         moderationHidden: Boolean(r.moderationHidden),

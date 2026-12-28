@@ -335,7 +335,7 @@ export default function PostCard({
             aria-label={t('openPostImage')}
             className="block w-full cursor-zoom-in"
           >
-            <PostImage src={post.imageUrl} ownerSessionActive={ownerSessionActive} className="h-auto w-full max-w-full object-cover" />
+            <PostImage src={post.imageUrl} alt={post.imageAlt || ''} ownerSessionActive={ownerSessionActive} className="h-auto w-full max-w-full object-cover" />
           </button>
         </div>
       )}
