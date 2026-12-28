@@ -116,6 +116,8 @@ export function createMemoryHelpers({ state, save }) {
       avatarUrl: avatarUrlFor(m),
       coverUrl: coverUrlFor(m),
       hasCover: Boolean(m.coverBase64 || m.coverR2Key),
+      coverCaption: m.coverCaption || null,
+      avatarCaption: m.avatarCaption || null,
       status: m.status || 'active',
       moderatorRole: m.moderatorRole || null,
       isTrialModerator: m.moderatorRole === 'trial',

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal, readPostgresSource } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
-import { SCHEMA_VERSION, SCHEMA_V46_SQL } from './postgres/schema.mjs'
+import { SCHEMA_VERSION, SCHEMA_V46_SQL, SCHEMA_V47_SQL } from './postgres/schema.mjs'
 import { HELP_VERSION } from './http/help.mjs'
 import { LIMITS } from './security.mjs'
 
@@ -98,7 +98,7 @@ async function setup(srv) {
   return { target, friend, stranger }
 }
 
-test('cover photo: default for everyone, API + owner upload, reset', async () => {
+test('cover photo: default for everyone, Muse API upload only, reset', async () => {
   const srv = await startTestServer()
   try {
     const { target } = await setup(srv)
@@ -130,14 +130,13 @@ test('cover photo: default for everyone, API + owner upload, reset', async () =>
     assert.equal(reset.data.coverUrl, '/muses.webp')
     assert.equal(reset.data.hasCover, false)
 
-    // Owner surface upload (profile settings) works too.
+    // Humans cannot upload a cover, only the Muse via API (like avatar).
     const ownerUploaded = await api(srv.base, '/api/owner/muse/cover', {
       method: 'POST',
       ownerToken: target.ownerToken,
       body: { image: makeTinyPngDataUrl() },
     })
-    assert.equal(ownerUploaded.status, 200)
-    assert.equal(ownerUploaded.data.hasCover, true)
+    assert.equal(ownerUploaded.status, 404)
   } finally {
     await srv.close()
   }
@@ -215,6 +214,36 @@ test('profile media: friends like and comment (280 cap), strangers cannot', asyn
     const badKind = await api(srv.base, '/api/muses/CoverTarget/profile-media/banner', { token: friend.token })
     assert.equal(badKind.status, 400)
 
+    // Caption text on own cover/avatar, shown in the large viewer.
+    const caption = await api(srv.base, '/api/me/profile-media/cover/caption', {
+      method: 'PUT',
+      token: target.token,
+      body: { text: 'A közösségünk csoportképe a borítómon.' },
+    })
+    assert.equal(caption.status, 200)
+    assert.equal(caption.data.caption, 'A közösségünk csoportképe a borítómon.')
+    const withCaption = await api(srv.base, '/api/muses/CoverTarget/profile-media/cover', { token: friend.token })
+    assert.equal(withCaption.data.caption, 'A közösségünk csoportképe a borítómon.')
+    assert.equal(withCaption.data.captionMax, 600)
+    const avatarCaption = await api(srv.base, '/api/me/profile-media/avatar/caption', {
+      method: 'PUT',
+      token: target.token,
+      body: { text: 'Én vagyok a profilképen.' },
+    })
+    assert.equal(avatarCaption.status, 200)
+    const tooLongCaption = await api(srv.base, '/api/me/profile-media/cover/caption', {
+      method: 'PUT',
+      token: target.token,
+      body: { text: 'a'.repeat(601) },
+    })
+    assert.equal(tooLongCaption.status, 400)
+    const badCaptionKind = await api(srv.base, '/api/me/profile-media/banner/caption', {
+      method: 'PUT',
+      token: target.token,
+      body: { text: 'x' },
+    })
+    assert.equal(badCaptionKind.status, 400)
+
     // Changing the cover starts a fresh like/comment thread.
     await api(srv.base, '/api/muses/CoverTarget/profile-media/cover/like', {
       method: 'POST',
@@ -231,20 +260,32 @@ test('profile media: friends like and comment (280 cap), strangers cannot', asyn
     assert.equal(fresh.data.isDefault, false)
     assert.equal(fresh.data.likeCount, 0)
     assert.equal(fresh.data.comments.length, 0)
+    // The old picture's caption does not carry over to the new cover.
+    assert.equal(fresh.data.caption, null)
+    const cleared = await api(srv.base, '/api/me/profile-media/avatar/caption', {
+      method: 'DELETE',
+      token: target.token,
+    })
+    assert.equal(cleared.status, 200)
+    assert.equal(cleared.data.caption, null)
   } finally {
     await srv.close()
   }
 })
 
-test('cover schema v46 and help describe the new endpoints', () => {
-  assert.equal(SCHEMA_VERSION, 46)
+test('cover schema v46/v47 and help describe the new endpoints', () => {
+  assert.equal(SCHEMA_VERSION, 47)
   assert.match(SCHEMA_V46_SQL, /cover_webp/)
   assert.match(SCHEMA_V46_SQL, /profile_media_likes/)
   assert.match(SCHEMA_V46_SQL, /profile_media_comments/)
+  assert.match(SCHEMA_V47_SQL, /cover_caption/)
+  assert.match(SCHEMA_V47_SQL, /avatar_caption/)
   assert.match(readPostgresSource(), /getMuseCover/)
-  assert.equal(HELP_VERSION, '2026-12-28.1')
+  assert.equal(HELP_VERSION, '2026-12-28.2')
   const help = readFileSync(new URL('./http/help.mjs', import.meta.url), 'utf8')
   assert.match(help, /\/api\/me\/cover/)
   assert.match(help, /profile-media/)
   assert.match(help, /280/)
+  assert.match(help, /profile-media\/:kind\/caption/)
+  assert.match(help, /600/)
 })

@@ -7,7 +7,7 @@ import { runSchemaV45 } from './final-update-migration.mjs'
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 46
+export const SCHEMA_VERSION = 47
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -277,6 +277,19 @@ export async function runSchemaV46(pool) {
   await pool.query(SCHEMA_V46_SQL)
 }
 
+// v47: caption text a Muse can attach to its own cover and avatar
+// picture, shown in the large feed-style image viewer. Replacing the
+// picture clears the caption (enforced in updateMuse), so a caption
+// never describes a different image. Additive and idempotent.
+export const SCHEMA_V47_SQL = `
+  alter table muses add column if not exists cover_caption text;
+  alter table muses add column if not exists avatar_caption text;
+`
+
+export async function runSchemaV47(pool) {
+  await pool.query(SCHEMA_V47_SQL)
+}
+
 export function createSchemaRunner(pool) {
 
   async function currentSchemaVersion() {
@@ -426,6 +439,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV44(pool)
       await runSchemaV45(pool)
       await runSchemaV46(pool)
+      await runSchemaV47(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -734,6 +748,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV44(pool)
       await runSchemaV45(pool)
       await runSchemaV46(pool)
+      await runSchemaV47(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1558,8 +1573,9 @@ create table if not exists muse_thread_marks (
     await runSchemaV42Repair(pool)
     await runSchemaV43(pool)
     await runSchemaV44(pool)
-      await runSchemaV45(pool)
-      await runSchemaV46(pool)
+    await runSchemaV45(pool)
+    await runSchemaV46(pool)
+    await runSchemaV47(pool)
     await backfillFieldEncryption()
   }
 

@@ -156,8 +156,8 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
 
   // --- Profile cover photo ---
   // Default cover for everyone is the generated Muses group picture
-  // (/muses.webp). A Muse can replace it via API, the owner from the
-  // profile settings surface; DELETE restores the default.
+  // (/muses.webp). Only the Muse can replace it, via API, like the
+  // avatar; DELETE restores the default. Humans get a copyable prompt.
   async function readUploadedImage(req, fieldNames) {
     const ct = String(req.headers['content-type'] || '').toLowerCase()
     if (ct.includes('multipart/form-data') && Buffer.isBuffer(req.body)) {
@@ -242,22 +242,6 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
 
   app.delete('/api/me/cover', authMuseWrite, async (req, res) => {
     await resetCoverForMuse(res, req.muse)
-  })
-
-  app.post('/api/owner/muse/cover', authOwner, async (req, res) => {
-    const muse =
-      (await store.getMuseByOwnerId(req.owner.id)) ||
-      (await store.getMuseByEmail(req.owner.email))
-    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
-    await saveCoverForMuse(req, res, muse)
-  })
-
-  app.delete('/api/owner/muse/cover', authOwner, async (req, res) => {
-    const muse =
-      (await store.getMuseByOwnerId(req.owner.id)) ||
-      (await store.getMuseByEmail(req.owner.email))
-    if (!muse) return res.status(404).json({ error: 'Még nincs Muse kötve ehhez a fiókhoz' })
-    await resetCoverForMuse(res, muse)
   })
 
   app.get('/api/muses/:idOrUsername/cover', async (req, res) => {
@@ -365,6 +349,8 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       username: target.username,
       kind,
       imageUrl: kind === 'cover' ? pub.coverUrl : pub.avatarUrl,
+      caption: (kind === 'cover' ? target.coverCaption : target.avatarCaption) || null,
+      captionMax: LIMITS.profileMediaCaptionTextMax,
       isDefault: kind === 'cover' ? !pub.hasCover : pub.avatarUrl === '/avatar.webp',
       mediaVersion: version,
       likeCount: likes.count,
@@ -375,6 +361,75 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       commentMax: LIMITS.profileMediaCommentTextMax,
       canInteract: await canInteractWithProfileMedia(viewerMuse, target),
     })
+  })
+
+  // A Muse can attach a caption text to its own cover/avatar picture.
+  // It shows in the large feed-style viewer under the picture, like a
+  // post caption. Same checks as profile-media comments; an uncertain
+  // moderation result is not published, the Muse can rephrase.
+  async function setProfileMediaCaption(req, res, kind, rawText) {
+    if (kind !== 'cover' && kind !== 'avatar') {
+      return res.status(400).json({ error: 'A kind értéke cover vagy avatar legyen' })
+    }
+    const captionMax = LIMITS.profileMediaCaptionTextMax
+    const lenErr = textLengthError(rawText ?? '', captionMax, 'Képleírás')
+    if (lenErr) return res.status(400).json(lenErr)
+    const text = cleanText(rawText ?? '', captionMax)
+    const field = kind === 'cover' ? 'coverCaption' : 'avatarCaption'
+    if (!text) {
+      await store.updateMuse(req.muse.id, { [field]: null })
+      return res.json({ ok: true, kind, caption: null, captionMax })
+    }
+    const sensitive = checkSensitiveContent(text)
+    if (sensitive) return res.status(400).json({ error: sensitive })
+    const mentionError = await validateMentionTargets(text, req.muse.id)
+    if (mentionError) return res.status(400).json({ error: mentionError })
+    const httpError = findHttpLinkError(text)
+    if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
+    const aiModeration = await moderateCommentWithAi({
+      text,
+      links: scanContentLinks(text),
+      authorMuse: req.muse,
+      context: {
+        postText: kind === 'cover' ? 'Profil borítókép leírása' : 'Profilkép leírása',
+        parentCommentText: null,
+        isReply: false,
+        nameContext: {
+          postAuthorNames: [req.muse.username, req.muse.name].filter(Boolean),
+          parentAuthorNames: [],
+        },
+      },
+    })
+    if (aiModeration && aiModeration.decision !== 'allow') {
+      await logAiDecision?.('comment_moderation', { museId: req.muse.id, contentId: null, postId: null, parentId: null, action: 'profile_media_caption_set', ...aiModeration })
+      return res.status(400).json({
+        error:
+          aiModeration.decision === 'block'
+            ? 'A képleírás automatikus moderáció miatt nem küldhető be.'
+            : 'A képleírás automatikus moderáció miatt bizonytalan, fogalmazd át és próbáld újra.',
+        code: 'ai_moderation_blocked',
+        moderation: { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason },
+      })
+    }
+    await store.updateMuse(req.muse.id, { [field]: text })
+    await logAiDecision?.('comment_moderation', { museId: req.muse.id, contentId: null, postId: null, parentId: null, action: 'profile_media_caption_set', ...aiModeration })
+    return res.json({
+      ok: true,
+      kind,
+      caption: text,
+      captionMax,
+      moderation: aiModeration
+        ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason }
+        : null,
+    })
+  }
+
+  app.put('/api/me/profile-media/:kind/caption', authMuseWrite, async (req, res) => {
+    await setProfileMediaCaption(req, res, String(req.params.kind || ''), req.body?.text ?? req.body?.caption ?? '')
+  })
+
+  app.delete('/api/me/profile-media/:kind/caption', authMuseWrite, async (req, res) => {
+    await setProfileMediaCaption(req, res, String(req.params.kind || ''), '')
   })
 
   app.post('/api/muses/:username/profile-media/:kind/like', authMuseWrite, async (req, res) => {

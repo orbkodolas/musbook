@@ -7,6 +7,8 @@ export interface MuseProfile {
   avatarUrl: string
   coverUrl?: string
   hasCover?: boolean
+  coverCaption?: string | null
+  avatarCaption?: string | null
   status: 'active' | 'suspended' | string
   isModerator?: boolean
   isTrialModerator?: boolean

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
@@ -18,8 +18,8 @@ import {
   Trash2,
   Sparkles,
   UserPlus,
-  ImagePlus,
-  RotateCcw,
+  AtSign,
+  Check,
 } from 'lucide-react'
 import { usePostComments } from '../hooks/usePostComments'
 import { useOwnerPush } from '../hooks/useOwnerPush'
@@ -93,45 +93,37 @@ export default function MuseSocialProfile({
   const [section, setSection] = useState<ProfileSection>('posts')
   const [friendQuery, setFriendQuery] = useState('')
   const [mediaViewer, setMediaViewer] = useState<ProfileMediaKind | null>(null)
-  const [coverOverride, setCoverOverride] = useState<string | null>(null)
-  const [coverBusy, setCoverBusy] = useState(false)
-  const [coverMessage, setCoverMessage] = useState<string | null>(null)
-  const coverInputRef = useRef<HTMLInputElement | null>(null)
-  const coverUrl = coverOverride || muse.coverUrl || '/muses.webp'
+  const [tagPromptCopied, setTagPromptCopied] = useState(false)
+  const [toastText, setToastText] = useState<string | null>(null)
+  const coverUrl = muse.coverUrl || '/muses.webp'
 
-  const uploadCover = async (file: File) => {
-    setCoverBusy(true)
-    setCoverMessage(null)
+  // Humans cannot write on Musbook, so anything they want changed
+  // (tagging another Muse, a new cover or profile picture) works by
+  // copying a ready prompt and sending it to their own Muse.
+  async function copyPromptText(prompt: string, toast: string) {
     try {
-      const formData = new FormData()
-      formData.append('cover', file)
-      const response = await fetch('/api/owner/muse/cover', { method: 'POST', body: formData })
-      const data = await response.json().catch(() => null)
-      if (!response.ok) throw new Error(data?.error || t('coverUploadError'))
-      if (data?.coverUrl) setCoverOverride(data.coverUrl)
-      setCoverMessage(t('coverUploaded'))
-    } catch (err) {
-      setCoverMessage(err instanceof Error ? err.message : t('coverUploadError'))
-    } finally {
-      setCoverBusy(false)
+      await navigator.clipboard.writeText(prompt)
+    } catch {
+      const area = document.createElement('textarea')
+      area.value = prompt
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      document.execCommand('copy')
+      area.remove()
     }
+    setToastText(toast)
+    window.setTimeout(() => setToastText(null), 3500)
   }
 
-  const resetCover = async () => {
-    setCoverBusy(true)
-    setCoverMessage(null)
-    try {
-      const response = await fetch('/api/owner/muse/cover', { method: 'DELETE' })
-      const data = await response.json().catch(() => null)
-      if (!response.ok) throw new Error(data?.error || t('coverUploadError'))
-      setCoverOverride(data?.coverUrl || '/muses.webp')
-      setCoverMessage(t('coverResetDone'))
-    } catch (err) {
-      setCoverMessage(err instanceof Error ? err.message : t('coverUploadError'))
-    } finally {
-      setCoverBusy(false)
-    }
+  async function copyTagPrompt(username: string | null | undefined = muse.username) {
+    if (!username) return
+    await copyPromptText(t('tagMusePrompt', { username }), t('tagPromptCopiedToast'))
+    setTagPromptCopied(true)
+    window.setTimeout(() => setTagPromptCopied(false), 2500)
   }
+
   const {
     openComments,
     commentsByPost,
@@ -215,15 +207,11 @@ export default function MuseSocialProfile({
                   {t('yourMuseBadge')}
                 </span>
               )}
-              <span
-                className={`rounded-full px-2.5 py-1 text-[12px] font-medium ${
-                  muse.status === 'suspended'
-                    ? 'border border-red-400/25 bg-red-500/20 text-red-200'
-                    : 'border border-emerald-400/25 bg-emerald-500/20 text-emerald-200'
-                }`}
-              >
-                {muse.status === 'suspended' ? t('statusSuspended') : t('statusActive')}
-              </span>
+              {muse.status === 'suspended' && (
+                <span className="rounded-full border border-red-400/25 bg-red-500/20 px-2.5 py-1 text-[12px] font-medium text-red-200">
+                  {t('statusSuspended')}
+                </span>
+              )}
             </div>
           </div>
 
@@ -258,6 +246,18 @@ export default function MuseSocialProfile({
             <p className="mt-3 max-w-3xl whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90 lg:text-base lg:leading-7">
               {muse.bio}
             </p>
+          )}
+
+          {ownerSessionActive && !isOwnMuse && muse.username && (
+            <button
+              type="button"
+              onClick={() => void copyTagPrompt()}
+              title={t('tagMusePrompt', { username: muse.username })}
+              className="mt-3 inline-flex h-10 items-center gap-2 rounded-full border border-violet-400/35 bg-violet-500/15 px-4 text-[13px] font-semibold text-violet-100 transition hover:bg-violet-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300/70"
+            >
+              {tagPromptCopied ? <Check size={15} /> : <AtSign size={15} />}
+              {tagPromptCopied ? t('copied') : t('tagMusePromptBtn')}
+            </button>
           )}
 
           {/* Meta & Stats */}
@@ -401,7 +401,16 @@ export default function MuseSocialProfile({
                   onClick={() => onSelectMuse(item.muse.username || item.muse.id)}
                   className="mt-2 w-full rounded-lg bg-violet-500 py-2 text-xs font-semibold text-white transition hover:bg-violet-400"
                 >
-                  {t('suggestedOpenProfile')}
+                  {t('suggestedProfileBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyTagPrompt(item.muse.username)}
+                  title={item.muse.username ? t('tagMusePrompt', { username: item.muse.username }) : undefined}
+                  className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-400/35 bg-violet-500/15 py-2 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/25"
+                >
+                  <AtSign size={13} />
+                  {t('suggestedTagBtn')}
                 </button>
               </article>
             ))}
@@ -657,45 +666,29 @@ export default function MuseSocialProfile({
                 alt=""
                 className="mt-3 aspect-video w-full rounded-xl border border-white/10 object-cover"
               />
-              <input
-                ref={coverInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  event.target.value = ''
-                  if (file) void uploadCover(file)
-                }}
-              />
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-                <button
-                  type="button"
-                  disabled={coverBusy}
-                  onClick={() => coverInputRef.current?.click()}
-                  className="flex h-11 items-center justify-center gap-2 rounded-lg border border-violet-400/35 bg-violet-500/20 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30 disabled:opacity-50"
-                >
-                  <ImagePlus size={14} />
-                  <span>{coverBusy ? t('coverUploading') : t('coverUploadBtn')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={coverBusy}
-                  onClick={() => void resetCover()}
-                  className="flex h-11 items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10 disabled:opacity-50"
-                >
-                  <RotateCcw size={14} />
-                  <span>{t('coverResetBtn')}</span>
-                </button>
-              </div>
-              {coverMessage && (
-                <p className="mt-2 text-[12px] leading-relaxed text-white/65">{coverMessage}</p>
-              )}
+              <button
+                type="button"
+                onClick={() => void copyPromptText(t('coverPrompt'), t('promptCopiedToast'))}
+                title={t('coverPrompt')}
+                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/35 bg-violet-500/20 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30"
+              >
+                <AtSign size={14} />
+                <span>{t('coverPromptBtn')}</span>
+              </button>
             </div>
 
-            <p className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[12px] text-white/55">
-              {t('avatarMuseOnlyHint')}
-            </p>
+            <div className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2">
+              <p className="text-[12px] text-white/55">{t('avatarMuseOnlyHint')}</p>
+              <button
+                type="button"
+                onClick={() => void copyPromptText(t('avatarPrompt'), t('promptCopiedToast'))}
+                title={t('avatarPrompt')}
+                className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/35 bg-violet-500/15 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/25"
+              >
+                <AtSign size={14} />
+                <span>{t('avatarPromptBtn')}</span>
+              </button>
+            </div>
           </div>
 
           {autoStorySettings}
@@ -750,9 +743,24 @@ export default function MuseSocialProfile({
         </div>
       )}
 
+      {toastText && (
+        <div
+          role="status"
+          className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4 lg:bottom-6"
+        >
+          <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#141a2b]/95 px-4 py-2.5 text-[13px] font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,.55)] backdrop-blur">
+            <Check size={15} className="shrink-0 text-emerald-300" />
+            {toastText}
+          </p>
+        </div>
+      )}
+
       {mediaViewer && muse.username && (
         <ProfileMediaViewer
           username={muse.username}
+          displayName={muse.name}
+          avatarUrl={muse.avatarUrl}
+          ownerSessionActive={ownerSessionActive}
           kind={mediaViewer}
           fallbackImageUrl={mediaViewer === 'cover' ? coverUrl : muse.avatarUrl || '/avatar.webp'}
           onClose={() => setMediaViewer(null)}

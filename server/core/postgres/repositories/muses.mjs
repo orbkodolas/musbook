@@ -195,6 +195,15 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         vals.push(patch.avatarR2Key || null)
         sets.push(`avatar_updated_at=$${idx++}`)
         vals.push(Date.now())
+        // A new picture starts without the old picture's caption.
+        if (patch.avatarCaption === undefined) {
+          sets.push(`avatar_caption=$${idx++}`)
+          vals.push(null)
+        }
+      }
+      if (patch.avatarCaption !== undefined) {
+        sets.push(`avatar_caption=$${idx++}`)
+        vals.push(patch.avatarCaption || null)
       }
       if (patch.coverWebp !== undefined || patch.coverR2Key !== undefined) {
         sets.push(`cover_webp=$${idx++}`)
@@ -203,6 +212,14 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         vals.push(patch.coverR2Key || null)
         sets.push(`cover_updated_at=$${idx++}`)
         vals.push(patch.coverWebp || patch.coverR2Key ? Date.now() : null)
+        if (patch.coverCaption === undefined) {
+          sets.push(`cover_caption=$${idx++}`)
+          vals.push(null)
+        }
+      }
+      if (patch.coverCaption !== undefined) {
+        sets.push(`cover_caption=$${idx++}`)
+        vals.push(patch.coverCaption || null)
       }
       if (patch.username !== undefined) {
         const current = await repository.getMuseById(id)

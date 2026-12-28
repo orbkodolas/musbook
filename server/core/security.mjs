@@ -25,6 +25,7 @@ export const LIMITS = {
   // Profile cover/avatar comments are deliberately shorter than post
   // comments (600): a quick reaction under a picture, not a discussion.
   profileMediaCommentTextMax: 280,
+  profileMediaCaptionTextMax: 600,
   reactionCooldownMs: 0,
   reactionDailyMax: 400,
   challengeTtlMs: 15_000,

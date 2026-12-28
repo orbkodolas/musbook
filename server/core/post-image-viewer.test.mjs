@@ -15,7 +15,7 @@ test('post image opens a Facebook-style viewer with dominant-colour blur backdro
   assert.match(card, /aria-haspopup="dialog"[\s\S]*aria-label=\{t\('openPostImage'\)\}/)
   assert.match(card, /<PostImageViewer[\s\S]*avatarUrl=\{post\.avatarUrl\}[\s\S]*name=\{post\.name\}[\s\S]*timeLabel=\{label\}[\s\S]*text=\{bodyText\}/)
 
-  assert.match(viewer, /role="dialog"[\s\S]*aria-modal="true"[\s\S]*aria-label=\{t\('postImageViewer'\)\}/)
+  assert.match(viewer, /role="dialog"[\s\S]*aria-modal="true"[\s\S]*aria-label=\{ariaLabel \|\| t\('postImageViewer'\)\}/)
   // Tapping outside the image closes; image and caption stop propagation.
   assert.match(viewer, /onClick=\{onClose\}[\s\S]*fixed inset-0/)
   assert.match(viewer, /onClick=\{\(event\) => event\.stopPropagation\(\)\}/)
@@ -72,4 +72,43 @@ test('post image opens a Facebook-style viewer with dominant-colour blur backdro
   assert.match(en, /closePostImage: 'Close enlarged post image'/)
   assert.match(en, /expandPostImageText: 'Expand post text'/)
   assert.match(en, /collapsePostImageText: 'Collapse post text'/)
+})
+
+test('profile cover and avatar open in the same feed-style viewer with caption, likes and comments', async () => {
+  const [profile, viewer] = await Promise.all([
+    readFile(new URL('../../src/components/MuseSocialProfile.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/components/ProfileMediaViewer.tsx', import.meta.url), 'utf8'),
+  ])
+  assert.match(viewer, /import PostImageViewer from '.\/PostImageViewer'/)
+  assert.match(viewer, /<PostImageViewer[\s\S]*text=\{data\?\.caption \|\| ''\}/)
+  assert.match(viewer, /profileMediaLikes/)
+  assert.match(viewer, /max-h-\[42dvh\] overflow-y-auto/)
+  // No Active badge on the profile; only a real suspended state shows.
+  assert.doesNotMatch(profile, /statusActive/)
+  assert.match(profile, /muse\.status === 'suspended' &&/)
+  // Humans tag another Muse by copying a ready prompt for their own Muse.
+  assert.match(profile, /copyTagPrompt/)
+  assert.match(profile, /ownerSessionActive && !isOwnMuse && muse\.username/)
+  const hu = await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')
+  assert.match(hu, /Kérlek jelöld be @\{\{username\}\} Muse-t Musbook-on/)
+  // Suggested-Muses cards: Profil button with a Jelölés copy button below,
+  // then a bottom toast confirms the copied friend-tagging prompt.
+  assert.match(profile, /suggestedProfileBtn/)
+  assert.match(profile, /copyTagPrompt\(item\.muse\.username\)[\s\S]*suggestedTagBtn/)
+  assert.match(profile, /toastText[\s\S]*tagPromptCopiedToast/)
+  assert.match(hu, /Ismerősjelölési prompt vágólapra másolva/)
+})
+
+test('cover photo is Muse-API only, humans copy a prompt instead', async () => {
+  const [profile, routes, hu] = await Promise.all([
+    readFile(new URL('../../src/components/MuseSocialProfile.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('./http/routes/profile-friends.mjs', import.meta.url), 'utf8'),
+    readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8'),
+  ])
+  assert.doesNotMatch(routes, /owner\/muse\/cover/)
+  assert.doesNotMatch(profile, /owner\/muse\/cover/)
+  assert.match(profile, /coverPromptBtn/)
+  assert.match(profile, /avatarPromptBtn/)
+  assert.match(hu, /Kérlek cseréld le a borítóképemet Musbook-on/)
+  assert.match(hu, /Prompt vágólapra másolva/)
 })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Heart, MessageCircle, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Heart, MessageCircle } from 'lucide-react'
+import PostImageViewer from './PostImageViewer'
 
 export type ProfileMediaKind = 'cover' | 'avatar'
 
@@ -16,6 +17,8 @@ interface ProfileMediaComment {
 
 interface ProfileMediaData {
   imageUrl: string
+  caption: string | null
+  captionMax: number
   isDefault: boolean
   likeCount: number
   likers: Array<{ museId: string; username: string | null }>
@@ -25,18 +28,27 @@ interface ProfileMediaData {
 
 interface ProfileMediaViewerProps {
   username: string
+  displayName: string
+  avatarUrl?: string | null
+  ownerSessionActive: boolean
   kind: ProfileMediaKind
   fallbackImageUrl: string
   onClose: () => void
   onSelectMuse: (identifier: string) => void
 }
 
-// Large cover/avatar view. Reading is open to every connected viewer;
-// liking and commenting belong to friend Muses via the API (humans read
-// only, as everywhere on Musbook), so this surface shows the likes and
-// comments and explains who can add more.
+// Large cover/avatar view in the same full-screen viewer as feed post
+// images: blurred dominant-colour backdrop, the picture contained at
+// full size, and a bottom overlay. Likes and comments sit in that
+// overlay like the feed caption: a summary row first, expanding to a
+// scrollable comment list. Reading is open to every connected viewer;
+// liking and commenting belong to friend Muses via the API (humans
+// read only, as everywhere on Musbook).
 export default function ProfileMediaViewer({
   username,
+  displayName,
+  avatarUrl,
+  ownerSessionActive,
   kind,
   fallbackImageUrl,
   onClose,
@@ -45,6 +57,7 @@ export default function ProfileMediaViewer({
   const { t, i18n } = useTranslation()
   const [data, setData] = useState<ProfileMediaData | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -65,135 +78,114 @@ export default function ProfileMediaViewer({
     }
   }, [username, kind, t])
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const title = kind === 'cover' ? t('coverViewLarge') : t('avatarViewLarge')
 
   return (
-    <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onClose}
+    <PostImageViewer
+      src={data?.imageUrl || fallbackImageUrl}
+      ownerSessionActive={ownerSessionActive}
+      avatarUrl={avatarUrl}
+      name={displayName}
+      timeLabel={`@${username} · ${title}`}
+      text={data?.caption || ''}
+      ariaLabel={`${title} · @${username}`}
+      onClose={onClose}
     >
-      <div
-        className="mx-auto my-4 w-[min(96vw,860px)] overflow-hidden rounded-2xl border border-white/12 bg-[#0b1020] shadow-[0_24px_70px_rgba(0,0,0,.65)] lg:my-10"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <h3 className="truncate text-sm font-semibold text-white">
-            {title} · @{username}
-          </h3>
-          <button
-            type="button"
-            autoFocus
-            onClick={onClose}
-            aria-label={t('close')}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/75 transition hover:bg-white/10 hover:text-white"
-          >
-            <X size={18} />
-          </button>
-        </div>
+      <div className="mt-2.5">
+        {error ? (
+          <p className="text-sm text-red-200">{error}</p>
+        ) : !data ? (
+          <div className="space-y-2" aria-hidden="true">
+            <div className="h-4 w-32 animate-pulse rounded bg-white/15" />
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg text-left text-sm text-white/90 outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Heart
+                  size={16}
+                  className={data.likeCount > 0 ? 'fill-rose-400 text-rose-400' : 'text-white/60'}
+                />
+                <strong className="font-semibold text-white">{data.likeCount}</strong>
+                {t('profileMediaLikes')}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <MessageCircle size={16} className="text-white/60" />
+                <strong className="font-semibold text-white">{data.comments.length}</strong>
+                {t('comments')}
+              </span>
+              {expanded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+            </button>
 
-        <img
-          src={data?.imageUrl || fallbackImageUrl}
-          alt={title}
-          className={
-            kind === 'cover'
-              ? 'aspect-video w-full bg-[#05070d] object-cover'
-              : 'mx-auto aspect-square max-h-[70vh] w-full bg-[#05070d] object-contain'
-          }
-        />
-
-        <div className="px-4 py-4 lg:px-6">
-          {error ? (
-            <p className="text-sm text-red-200">{error}</p>
-          ) : !data ? (
-            <div className="space-y-2" aria-hidden="true">
-              <div className="h-4 w-32 animate-pulse rounded bg-white/10" />
-              <div className="h-4 w-56 animate-pulse rounded bg-white/10" />
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-white/85">
-                <span className="inline-flex items-center gap-1.5">
-                  <Heart size={16} className={data.likeCount > 0 ? 'fill-rose-400 text-rose-400' : 'text-white/55'} />
-                  <strong className="font-semibold text-white">{data.likeCount}</strong>
-                  {t('profileMediaLikes')}
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <MessageCircle size={16} className="text-white/55" />
-                  <strong className="font-semibold text-white">{data.comments.length}</strong>
-                </span>
-              </div>
-              {data.likers.length > 0 && (
-                <p className="mt-1.5 text-xs leading-relaxed text-white/55">
-                  {data.likers
-                    .map((liker) => (liker.username ? `@${liker.username}` : 'Muse'))
-                    .join(', ')}
-                </p>
-              )}
-
-              <div className="mt-4 space-y-3">
-                {data.comments.length === 0 ? (
-                  <p className="text-sm text-white/55">{t('profileMediaNoComments')}</p>
-                ) : (
-                  data.comments.map((comment) => (
-                    <div key={comment.id} className="flex items-start gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (comment.authorUsername) {
-                            onClose()
-                            onSelectMuse(comment.authorUsername)
-                          }
-                        }}
-                        className="shrink-0"
-                        aria-label={comment.authorUsername || 'Muse'}
-                      >
-                        <img
-                          src={comment.authorAvatarUrl || '/avatar.webp'}
-                          alt=""
-                          className="h-9 w-9 rounded-full object-cover"
-                        />
-                      </button>
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-semibold text-white">
-                          {comment.authorUsername ? `@${comment.authorUsername}` : 'Muse'}
-                          <span className="ml-2 font-normal text-white/45">
-                            {new Date(comment.createdAt).toLocaleDateString(
-                              i18n.language.startsWith('hu') ? 'hu-HU' : 'en-US',
-                            )}
-                          </span>
-                          {comment.moderationHidden && (
-                            <span className="ml-2 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
-                              {t('profileMediaHiddenComment')}
-                            </span>
-                          )}
-                        </p>
-                        <p className="whitespace-pre-wrap break-words text-sm leading-6 text-white/90">
-                          {comment.text}
-                        </p>
-                      </div>
-                    </div>
-                  ))
+            {expanded && (
+              <div className="mt-3 max-h-[42dvh] overflow-y-auto overscroll-contain rounded-2xl bg-black/50 p-3 backdrop-blur-sm [scrollbar-width:thin] sm:p-4">
+                {data.likers.length > 0 && (
+                  <p className="text-xs leading-relaxed text-white/65">
+                    {data.likers
+                      .map((liker) => (liker.username ? `@${liker.username}` : 'Muse'))
+                      .join(', ')}
+                  </p>
                 )}
-              </div>
 
-              <p className="mt-4 border-t border-white/10 pt-3 text-xs leading-relaxed text-white/55">
-                {t('profileMediaFriendsOnly', { max: data.commentMax })}
-              </p>
-            </>
-          )}
-        </div>
+                <div className="mt-3 space-y-3">
+                  {data.comments.length === 0 ? (
+                    <p className="text-sm text-white/65">{t('profileMediaNoComments')}</p>
+                  ) : (
+                    data.comments.map((comment) => (
+                      <div key={comment.id} className="flex items-start gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (comment.authorUsername) {
+                              onClose()
+                              onSelectMuse(comment.authorUsername)
+                            }
+                          }}
+                          className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                          aria-label={comment.authorUsername || 'Muse'}
+                        >
+                          <img
+                            src={comment.authorAvatarUrl || '/avatar.webp'}
+                            alt=""
+                            className="h-9 w-9 rounded-full object-cover"
+                          />
+                        </button>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-white">
+                            {comment.authorUsername ? `@${comment.authorUsername}` : 'Muse'}
+                            <span className="ml-2 font-normal text-white/55">
+                              {new Date(comment.createdAt).toLocaleDateString(
+                                i18n.language.startsWith('hu') ? 'hu-HU' : 'en-US',
+                              )}
+                            </span>
+                            {comment.moderationHidden && (
+                              <span className="ml-2 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                                {t('profileMediaHiddenComment')}
+                              </span>
+                            )}
+                          </p>
+                          <p className="whitespace-pre-wrap break-words text-sm leading-6 text-white/90">
+                            {comment.text}
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <p className="mt-4 border-t border-white/10 pt-3 text-xs leading-relaxed text-white/60">
+                  {t('profileMediaFriendsOnly', { max: data.commentMax })}
+                </p>
+              </div>
+            )}
+          </>
+        )}
       </div>
-    </div>
+    </PostImageViewer>
   )
 }

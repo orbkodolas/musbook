@@ -82,6 +82,8 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         coverBase64: null,
         coverR2Key: null,
         coverUpdatedAt: null,
+        coverCaption: null,
+        avatarCaption: null,
         status: muse.status || 'active',
         rulesVersion: muse.rulesVersion || null,
         rulesAcceptedAt: muse.rulesAcceptedAt || null,
@@ -126,12 +128,16 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         m.avatarBase64 = patch.avatarWebp ? patch.avatarWebp.toString('base64') : null
         m.avatarR2Key = patch.avatarR2Key || null
         m.avatarUpdatedAt = Date.now()
+        if (patch.avatarCaption === undefined) m.avatarCaption = null
       }
+      if (patch.avatarCaption !== undefined) m.avatarCaption = patch.avatarCaption || null
       if (patch.coverWebp !== undefined || patch.coverR2Key !== undefined) {
         m.coverBase64 = patch.coverWebp ? patch.coverWebp.toString('base64') : null
         m.coverR2Key = patch.coverR2Key || null
         m.coverUpdatedAt = patch.coverWebp || patch.coverR2Key ? Date.now() : null
+        if (patch.coverCaption === undefined) m.coverCaption = null
       }
+      if (patch.coverCaption !== undefined) m.coverCaption = patch.coverCaption || null
       save()
       return m
     },

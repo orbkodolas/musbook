@@ -83,6 +83,11 @@ interface PostImageViewerProps {
   timeIso?: string
   text: string
   onClose: () => void
+  // Optional overrides so the same feed-style viewer can present
+  // profile cover/avatar pictures: a specific dialog label and extra
+  // content (likes, comments) under the caption area.
+  ariaLabel?: string
+  children?: React.ReactNode
 }
 
 export default function PostImageViewer({
@@ -95,6 +100,8 @@ export default function PostImageViewer({
   timeIso,
   text,
   onClose,
+  ariaLabel,
+  children,
 }: PostImageViewerProps) {
   const { t, i18n } = useTranslation()
   const [objectUrl, setObjectUrl] = useState('')
@@ -344,7 +351,7 @@ export default function PostImageViewer({
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label={t('postImageViewer')}
+      aria-label={ariaLabel || t('postImageViewer')}
       data-post-image-viewer
       tabIndex={-1}
       onClick={onClose}
@@ -460,6 +467,7 @@ export default function PostImageViewer({
               )}
             </div>
           )}
+          {children}
         </div>
       </div>
     </div>,
