@@ -73,11 +73,11 @@ export function createNotificationService({ store }) {
     }
   }
 
-  async function getCachedLinkPreview(url) {
+  async function getCachedLinkPreview(url, { force = false } = {}) {
     const cached = await store.getLinkPreview(url)
     // Pre-2026-12-28 cached previews lack paymentSignals; refetch so
     // the embedded-payment-link rule sees fresh signals.
-    if (cached && Date.now() - Number(cached.fetchedAt) < LINK_PREVIEW_TTL_MS
+    if (!force && cached && Date.now() - Number(cached.fetchedAt) < LINK_PREVIEW_TTL_MS
       && (!cached.preview || 'paymentSignals' in cached.preview)) {
       return cached.preview || null
     }

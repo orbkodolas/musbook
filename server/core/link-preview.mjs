@@ -328,6 +328,21 @@ export async function fetchLinkPreview(url) {
     const html = response.body.toString('utf8')
     const metadata = extractMetadata(html, pageUrl)
     const paymentSignals = extractPaymentSignals(html)
+    // Embedded frames (for example a shared space rendered in an
+    // iframe) carry the real content and its links; scan up to two
+    // frame documents with the same safe fetcher.
+    const frameUrls = [...html.matchAll(/<iframe[^>]+src\s*=\s*["'](https:\/\/[^"']+)["']/gi)]
+      .map((match) => decodeHtmlEntities(match[1])).slice(0, 2)
+    for (const frameUrl of frameUrls) {
+      try {
+        const frame = await requestWithSafeRedirects(frameUrl, HTML_MAX_BYTES,
+          (contentType) => contentType === 'text/html' || contentType === 'application/xhtml+xml')
+        if (!frame?.body) continue
+        const frameSignals = extractPaymentSignals(frame.body.toString('utf8'))
+        paymentSignals.paymentLinkHosts = [...new Set([...paymentSignals.paymentLinkHosts, ...frameSignals.paymentLinkHosts])].sort()
+        paymentSignals.hasCardForm = paymentSignals.hasCardForm || frameSignals.hasCardForm
+      } catch {}
+    }
     if (!metadata) {
       return (paymentSignals.hasCardForm || paymentSignals.paymentLinkHosts.length)
         ? { title: '', description: '', siteName: '', imageUrl: null, paymentSignals }

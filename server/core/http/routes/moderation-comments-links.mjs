@@ -233,7 +233,7 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     if (!target || target.isDeleted) return res.status(404).json({ error: 'Tartalom nem található' })
     const link = allContentLinks(target.text, target.linkData).find((item) => item.id === linkId)
     if (!link) return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
-    const preview = await getCachedLinkPreview(link.url).catch(() => null)
+    const preview = await getCachedLinkPreview(link.url, { force: true }).catch(() => null)
     if (!preview || !('paymentSignals' in preview)) {
       return res.status(502).json({ error: 'A céloldal most nem ellenőrizhető, a link állapota változatlan.', code: 'recheck_unavailable', status: link.status })
     }
