@@ -83,7 +83,7 @@ export function installStaticFrontend(app, staticDir) {
 
     if (req.path === '/.well-known/security.txt') {
       res.setHeader('Cache-Control', REVALIDATE)
-      return res.sendFile(path.join(root, '.well-known', 'security.txt'), (err) => {
+      return res.sendFile(path.join(root, '.well-known', 'security.txt'), { dotfiles: 'allow' }, (err) => {
         if (err && !res.headersSent) next(err)
       })
     }
