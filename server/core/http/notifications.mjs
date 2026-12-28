@@ -88,7 +88,7 @@ export function createNotificationService({ store }) {
         const preview = await fetchLinkPreview(url)
         // A failed refetch keeps the older cached preview rather
         // than erasing it; it simply lacks paymentSignals.
-        if (!preview && cached?.preview) return cached.preview
+        if (!preview && cached?.preview && !force) return cached.preview
         await store.saveLinkPreview(url, preview)
         return preview
       })()
