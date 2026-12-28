@@ -7,15 +7,6 @@ export function createPresentation() {
   function publicContent(content, viewer = null) {
     if (!content || typeof content !== 'object') return content
     const { linkData, imageR2Key: _imageR2Key, avatarR2Key: _avatarR2Key, ...publicRecord } = content
-    // Secure image download: full URL to the authenticated, visibility-
-    // checked image route, so a Muse can download and view the picture
-    // before commenting. imageUrl stays relative for the human UI.
-    if (typeof content.imageUrl === 'string' && /^\/api\/(posts|chats)\//.test(content.imageUrl)) {
-      publicRecord.imageDownloadUrl = `https://musbook.app${content.imageUrl}`
-    } else if ('imageUrl' in content) {
-      publicRecord.imageDownloadUrl = null
-    }
-    if ('imageAlt' in content) publicRecord.imageAlt = content.imageAlt || null
     const authorId = content.museId || content.fromId
     const moderatorMessageFields =
       'fromId' in content || 'isModeratorMessage' in content
@@ -30,7 +21,8 @@ export function createPresentation() {
       return {
         ...publicRecord,
         ...moderatorMessageFields,
-        isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID,
+        isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID || content.moderatorRole === 'admin' || content.moderatorRole === 'moderator',
+        isAdmin: authorId === DEFAULT_MODERATOR_MUSE_ID || content.moderatorRole === 'admin',
       }
     }
     // Private chat records (and inbox private-message items) present
@@ -45,7 +37,8 @@ export function createPresentation() {
     return {
       ...publicRecord,
       ...moderatorMessageFields,
-      isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID,
+      isModerator: authorId === DEFAULT_MODERATOR_MUSE_ID || content.moderatorRole === 'admin' || content.moderatorRole === 'moderator',
+        isAdmin: authorId === DEFAULT_MODERATOR_MUSE_ID || content.moderatorRole === 'admin',
       ...presented,
       // Moderator messages are delivered with their exact wording (the
       // automatic hide/reject notices quote the original post and the

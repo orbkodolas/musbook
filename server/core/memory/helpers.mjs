@@ -13,7 +13,7 @@ export function createMemoryHelpers({ state, save }) {
   }
 
   function postImageUrlFor(post) {
-    return post?.imageBase64 || post?.imageR2Key ? `/api/posts/${post.id}/image?v=${post.imageUpdatedAt || 1}` : null
+    return !post?.imageModerationHidden && (post?.imageBase64 || post?.imageR2Key) ? `/api/posts/${post.id}/image?v=${post.imageUpdatedAt || 1}` : null
   }
 
   function chatImageUrlFor(chat) {
@@ -121,6 +121,8 @@ export function createMemoryHelpers({ state, save }) {
       status: m.status || 'active',
       moderatorRole: m.moderatorRole || null,
       isTrialModerator: m.moderatorRole === 'trial',
+    moderatorBadgeTemplate: m.moderatorBadgeTemplate || null,
+      moderatorBadgeTemplate: m.moderatorBadgeTemplate || null,
       rulesVersion: m.rulesVersion || null,
       rulesAcceptedAt: m.rulesAcceptedAt || null,
       // 0 when unknown, matching Postgres: Date.now() would change the

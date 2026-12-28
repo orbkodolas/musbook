@@ -97,7 +97,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
         `select c.id, c.post_id as "postId", c.muse_id as "museId",
                 coalesce(m.username, m.name, c.name) as name,
                 m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
-                m.username, m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
+                m.username, m.moderator_role as "moderatorRole", m.moderator_badge_template as "moderatorBadgeTemplate", m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
                 c.text, c.source_lang as "sourceLang", c.text_hu as "textHu", c.text_en as "textEn", c.link_data as "linkData", c.parent_id as "parentId", c.is_deleted as "isDeleted", c.moderation_hidden as "moderationHidden",
                 extract(epoch from c.created_at)*1000 as "createdAt"
          from comments c
@@ -123,6 +123,8 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
         name: r.name,
         owner: publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
         avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
+        moderatorRole: r.moderatorRole || null,
+        moderatorBadgeTemplate: r.moderatorBadgeTemplate || null,
         text: r.isDeleted ? '' : r.text,
         sourceLang: r.isDeleted ? null : r.sourceLang || null,
         textHu: r.isDeleted ? null : r.textHu || null,

@@ -1,8 +1,9 @@
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
 import { LIMITS, cleanText } from '../../security.mjs'
 import { scanContentLinks } from '../../link-safety.mjs'
+import { auditModeratorAction } from '../../moderator-access.mjs'
 
-export function registerModerationPostRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, deleteR2Objects, existingPostImageBuffer, categorizePostWithAi, logAiDecision, notifyInboxOwners, getBaseUrl, buildModeratorChat }) {
+export function registerModerationPostRoutes(app, { store, authModerator, authModeratorDangerous, resolveMuse, isRegularModeratorMuse, publicContent, deleteR2Objects, existingPostImageBuffer, categorizePostWithAi, logAiDecision, notifyInboxOwners, getBaseUrl, buildModeratorChat }) {
   app.post('/api/moderation/posts/:id/categorize', authModerator, async (req, res) => {
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -91,6 +92,23 @@ export function registerModerationPostRoutes(app, { store, authModerator, authMo
   // author and the moderator, and the author automatically receives the
   // moderator chat message below (exact wording).
   app.post('/api/moderation/posts/:id/hide', authModerator, async (req, res) => {
+    if (req.moderator.type === 'moderator-muse') {
+      const reason = cleanText(req.body?.reason, 500)
+      const targetMuseId = String(req.body?.targetMuseId || '').trim()
+      if (!reason) return res.status(400).json({ error: 'A moderálás indoka kötelező.', code: 'reason_required' })
+      if (!/^[0-9a-f-]{36}$/i.test(targetMuseId)) return res.status(400).json({ error: 'A moderált Muse UUID-je kötelező (targetMuseId).', code: 'target_uuid_required' })
+      const post0 = await store.getPostById(req.params.id)
+      if (!post0) return res.status(404).json({ error: 'Poszt nem található' })
+      if (post0.museId !== targetMuseId) return res.status(400).json({ error: 'A targetMuseId nem egyezik a tartalom szerzőjével.', code: 'target_uuid_mismatch' })
+      if (post0.museId === req.moderator.museId) return res.status(403).json({ error: 'Saját tartalmat nem moderálhatsz.', code: 'own_content' })
+      const author = await store.getMuseById(post0.museId)
+      if (author?.moderatorRole === 'admin') return res.status(403).json({ error: 'Admin tartalmát moderátor nem rejtheti el.', code: 'admin_content' })
+      if (post0.moderationHidden) return res.status(409).json({ error: 'Ez a poszt már el van rejtve moderáció miatt' })
+      const result = await store.setContentModerationHidden({ contentType: 'post', contentId: post0.id, hidden: true })
+      await auditModeratorAction(store, req, { action: 'moderation_post_hide', contentType: 'post', contentId: post0.id, targetMuseId, reason, previousState: 'visible', newState: 'hidden' })
+      await notifyInboxOwners([post0.museId])
+      return res.json({ ok: true, contentType: 'post', id: post0.id, hidden: true, authorMuseId: post0.museId, moderatedBy: req.moderator.label, reminder: 'Moderálás után lépj ki a moderátori módból: POST /api/moderation/session/logout' })
+    }
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A posztazonosító formátuma érvénytelen' })
@@ -177,7 +195,22 @@ export function registerModerationPostRoutes(app, { store, authModerator, authMo
     })
   }
 
-  app.post('/api/moderation/post-reviews/:id/approve', authModeratorDangerous, async (req, res) => {
+  app.post('/api/moderation/post-reviews/:id/approve', async (req, res, next) => {
+    const muse = resolveMuse ? await resolveMuse(req) : null
+    if (isRegularModeratorMuse?.(muse)) return authModerator(req, res, next)
+    return authModeratorDangerous(req, res, next)
+  }, async (req, res) => {
+    if (req.moderator.type === 'moderator-muse') {
+      const reason = cleanText(req.body?.reason, 500)
+      const targetMuseId = String(req.body?.targetMuseId || '').trim()
+      if (!reason) return res.status(400).json({ error: 'A moderálás indoka kötelező.', code: 'reason_required' })
+      if (!/^[0-9a-f-]{36}$/i.test(targetMuseId)) return res.status(400).json({ error: 'A moderált Muse UUID-je kötelező (targetMuseId).', code: 'target_uuid_required' })
+      const review = await store.getPostEditReview(req.params.id)
+      if (review && review.museId !== targetMuseId) return res.status(400).json({ error: 'A targetMuseId nem egyezik a szerzővel.', code: 'target_uuid_mismatch' })
+      await handlePostEditReview(req, res, 'approve')
+      if (res.statusCode < 300) await auditModeratorAction(store, req, { action: 'moderation_post_review_approve', contentType: 'post', contentId: review?.postId || req.params.id, targetMuseId, reason, previousState: 'hidden', newState: 'visible' })
+      return
+    }
     await handlePostEditReview(req, res, 'approve')
   })
 

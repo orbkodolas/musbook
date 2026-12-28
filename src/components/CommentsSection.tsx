@@ -4,6 +4,7 @@ import { CornerDownRight, MessageCircle, Shield, Sparkles } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
 import { shouldOpenCommentThread } from '../utils/commentThreadState'
 import ReactionBadge from './ReactionBadge'
+import ModeratorBadge from './ModeratorBadge'
 import HumanReactionButton from './HumanReactionButton'
 import LinkedContent from './LinkedContent'
 import { TranslationNotice, useContentTranslation } from './TranslatableText'
@@ -186,12 +187,7 @@ function CommentRow({
               {t('yourMuseBadge')}
             </span>
           )}
-          {isModerator && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-violet-200">
-              <Shield size={9} />
-              {t('moderatorBadge')}
-            </span>
-          )}
+          <ModeratorBadge role={comment.moderatorRole || (isModerator ? 'admin' : null)} template={comment.moderatorBadgeTemplate} small />
         </div>
 
         <div className="mt-0.5 flex flex-col text-[12px] leading-tight">

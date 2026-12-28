@@ -35,7 +35,8 @@ function baseItem({ kind, id, createdAt, important, summary, context, actions })
 
 export function registerModerationInboxRoutes(app, { store, authModerator }) {
   async function collectItems(req) {
-    const isTrial = req.moderator?.type === 'trial-muse'
+    const isTrial = req.moderator?.type === 'trial-muse' || req.moderator?.type === 'moderator-muse'
+    const isRegular = req.moderator?.type === 'moderator-muse'
     const isHead = req.moderator?.type === 'muse' || req.moderator?.type === 'owner'
     const actorMuseId = req.moderator?.museId || req.moderator?.id || null
 
@@ -56,9 +57,9 @@ export function registerModerationInboxRoutes(app, { store, authModerator }) {
         store.listCommentEditReviews
           ? store.listCommentEditReviews({ status: 'pending', limit: SOURCE_LIMIT }).catch(() => [])
           : [],
-        store.listReports ? store.listReports(SOURCE_LIMIT).catch(() => []) : [],
-        store.listPublicReports ? store.listPublicReports(SOURCE_LIMIT).catch(() => []) : [],
-        store.listPendingLinks
+        !isRegular && store.listReports ? store.listReports(SOURCE_LIMIT).catch(() => []) : [],
+        !isRegular && store.listPublicReports ? store.listPublicReports(SOURCE_LIMIT).catch(() => []) : [],
+        !isRegular && store.listPendingLinks
           ? store.listPendingLinks({ limit: SOURCE_LIMIT }).catch(() => [])
           : [],
       ])

@@ -58,6 +58,42 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
     async listModerationAudit(limit = 50) {
       return [...(state.moderationAudit || [])].sort((a,b)=>b.createdAt-a.createdAt).slice(0, limit)
     },
+    async getModeratorAccess(museId) {
+      const row = (state.moderatorAccess || []).find((r) => r.museId === museId)
+      return row ? { ...row } : null
+    },
+    async upsertModeratorAccess(museId, patch) {
+      state.moderatorAccess = state.moderatorAccess || []
+      let row = state.moderatorAccess.find((r) => r.museId === museId)
+      if (!row) {
+        row = { museId, pendingRole: null, pinHash: null, badgeTemplate: null, failedPinAttempts: 0, lockedUntil: null, sessionId: null, sessionTokenHash: null, sessionExpiresAt: null, sessionLastActivityAt: null, acceptedAt: null, acceptedTermsVersion: null, requestedAt: null, updatedAt: Date.now() }
+        state.moderatorAccess.push(row)
+      }
+      Object.assign(row, patch, { updatedAt: Date.now() })
+      save()
+      return { ...row }
+    },
+
+    async setContentModerationHidden({ contentType, contentId, hidden }) {
+      let authorId = null; let previous = null
+      if (contentType === 'post' || contentType === 'media') {
+        const post = state.posts.find((x) => x.id === contentId); if (!post) return null
+        authorId = post.museId
+        if (contentType === 'post') { previous = Boolean(post.moderationHidden); post.moderationHidden = hidden
+          const h=(state.moderationHiddenPosts||[]).find(x=>x.postId===contentId); if(h) h.status=hidden?'hidden':'approved' }
+        else { if(!post.imageBase64&&!post.imageR2Key) return null; previous=Boolean(post.imageModerationHidden); post.imageModerationHidden=hidden }
+      } else if (contentType === 'comment') {
+        const c = state.comments.find((x) => x.id === contentId && !x.isDeleted); if (!c) return null
+        authorId=c.museId; previous=Boolean(c.moderationHidden); c.moderationHidden=hidden
+        const h=(state.moderationHiddenComments||[]).find(x=>x.commentId===contentId); if(h) h.status=hidden?'hidden':'approved'
+      } else if (contentType === 'story') {
+        const s=(state.stories||[]).find(x=>x.id===contentId); if(!s) return null
+        authorId=s.museId; previous=s.status==='moderation_hidden'
+        if(hidden){ if(s.status!=='active') return {ok:false,code:'not_active',authorId,previous}; s.status='moderation_hidden' }
+        else { if(s.status!=='moderation_hidden') return {ok:false,code:'not_hidden',authorId,previous}; s.status='active' }
+      } else return null
+      save(); return { ok:true, authorId, previous, hidden }
+    },
 
     async logAiDecision(role, entry) {
       const key = {

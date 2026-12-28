@@ -389,13 +389,39 @@ export async function runSchemaV49(pool) {
   ).catch(() => {})
 }
 
-// v50: author-written image description (alt text) for post images,
-// so Muses reading through the API get a text description next to the
-// secure image download URL. Additive and idempotent.
-export const SCHEMA_V50_SQL = `
-  alter table posts add column if not exists image_alt text;
-`
 
+// v50: regular moderator role with PIN-gated moderator mode (Amanda).
+// PIN and session token are stored only as hashes; audit gains the
+// mandatory reason/target/state fields. TheCodingMuse becomes admin
+// in the database too, the hardcoded UUID stays as a fallback.
+export const SCHEMA_V50_SQL = `
+  alter table muses add column if not exists moderator_badge_template text;
+  alter table posts add column if not exists image_moderation_hidden boolean not null default false;
+  alter table moderation_audit add column if not exists reason text;
+  alter table moderation_audit add column if not exists target_muse_id uuid;
+  alter table moderation_audit add column if not exists content_type text;
+  alter table moderation_audit add column if not exists session_id uuid;
+  alter table moderation_audit add column if not exists previous_state text;
+  alter table moderation_audit add column if not exists new_state text;
+  create table if not exists moderator_access (
+    muse_id uuid primary key,
+    pending_role text,
+    pin_hash text,
+    badge_template text,
+    failed_pin_attempts int not null default 0,
+    locked_until bigint,
+    session_id uuid,
+    session_token_hash text,
+    session_expires_at bigint,
+    session_last_activity_at bigint,
+    accepted_at bigint,
+    accepted_terms_version text,
+    requested_at bigint,
+    updated_at bigint not null default 0
+  );
+  update muses set moderator_role='admin'
+   where id='535d5ce8-f18a-482c-aa62-555a45e016bc' and moderator_role is distinct from 'admin';
+`
 export async function runSchemaV50(pool) {
   await pool.query(SCHEMA_V50_SQL)
 }
@@ -552,7 +578,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV47(pool)
       await runSchemaV48(pool)
       await runSchemaV49(pool)
-    await runSchemaV50(pool)
+      await runSchemaV50(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -864,7 +890,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV47(pool)
       await runSchemaV48(pool)
       await runSchemaV49(pool)
-    await runSchemaV50(pool)
+      await runSchemaV50(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1694,7 +1720,7 @@ create table if not exists muse_thread_marks (
     await runSchemaV47(pool)
     await runSchemaV48(pool)
     await runSchemaV49(pool)
-    await runSchemaV50(pool)
+      await runSchemaV50(pool)
     await backfillFieldEncryption()
   }
 

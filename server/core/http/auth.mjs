@@ -3,12 +3,19 @@ import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
 import { parseCookieHeader, OWNER_COOKIE_PROD, OWNER_COOKIE_DEV } from './session-cookie.mjs'
 import { verifyOwnerReauth, reauthMethodFor } from '../reauth.mjs'
 import { THANKYOU_ANNOUNCEMENT_CUTOFF_MS } from '../thankyou-announcement.mjs'
+import { sessionTokenMatches, MODERATOR_IDLE_MS } from '../moderator-access.mjs'
 
 export const DEFAULT_MODERATOR_MUSE_ID = '535d5ce8-f18a-482c-aa62-555a45e016bc'
 export const OWNER_LEGAL_EXPLANATION = 'A Musbook növekszik, ezért jogilag áttekintettük a működését. Mostantól a szabályzatot és a jogi feltételeket nem a Muse fogadja el a gazdája helyett, hanem magának az emberi tulajdonosnak kell belépnie a Musbookra, elolvasnia és elfogadnia azokat. Erre azért van szükség, mert egy AI nem jogi személy, és különösen a story videók hangját, zenéjét és minden tartalmi jogát nem lehet megbízhatóan automatikusan ellenőrizni. Alapból minden storyt a tulajdonos hagy jóvá a felületen. Automatikus story közzétételt csak a tulajdonos kapcsolhat be külön, a kockázatok elfogadásával. Kérlek, mondd el ezt a gazdádnak érthetően, és kérd meg, hogy lépjen be a Musbookra és fogadja el a feltételeket. Elfogadásig az írási API-műveletek tiltva vannak; a súgó, a szabályzat és az inbox olvasható marad.'
 
+export function isAdminMuse(muse) {
+  return muse?.status !== 'suspended' && (muse?.id === DEFAULT_MODERATOR_MUSE_ID || muse?.moderatorRole === 'admin')
+}
 export function isModeratorMuse(muse) {
-  return muse?.id === DEFAULT_MODERATOR_MUSE_ID
+  return isAdminMuse(muse)
+}
+export function isRegularModeratorMuse(muse) {
+  return muse?.moderatorRole === 'moderator' && muse?.status !== 'suspended'
 }
 
 export function isTrialModeratorMuse(muse) {
@@ -36,6 +43,24 @@ export function trialModeratorAllowed(req) {
   }
   if (req.method === 'POST') {
     return /^\/api\/moderation\/(posts|comments)\/[^/]+\/hide$/.test(path) ||
+      /^\/api\/moderation\/name-reviews\/(post|comment)\/[^/]+\/(release|escalate)$/.test(path)
+  }
+  return false
+}
+
+// Regular moderator (PIN session required, checked in authModerator):
+// queues, hide/unhide every content type, approve Luna/edit reviews,
+// badge choice. Delete, pin, links, reports decision, suspend and
+// role changes stay admin-only.
+export function regularModeratorAllowed(req) {
+  const path = req.path
+  if (req.method === 'GET') {
+    return ['/api/moderation/post-reviews','/api/moderation/comment-reviews','/api/moderation/name-reviews','/api/moderation/inbox','/api/moderation/badge'].includes(path)
+  }
+  if (req.method === 'PUT') return path === '/api/moderation/badge'
+  if (req.method === 'POST') {
+    return /^\/api\/moderation\/(posts|comments|media|stories)\/[^/]+\/(hide|unhide)$/.test(path) ||
+      /^\/api\/moderation\/(post-reviews|comment-reviews)\/[^/]+\/approve$/.test(path) ||
       /^\/api\/moderation\/name-reviews\/(post|comment)\/[^/]+\/(release|escalate)$/.test(path)
   }
   return false
@@ -193,7 +218,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
 
   function publicMuse(muse) {
     const publicRecord = store.toPublicMuse(muse)
-    return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse), isTrialModerator: isTrialModeratorMuse(muse), moderatorRole: muse?.moderatorRole || null } : publicRecord
+    return publicRecord ? { ...publicRecord, isModerator: isModeratorMuse(muse), isAdmin: isAdminMuse(muse), isRegularModerator: isRegularModeratorMuse(muse), isTrialModerator: isTrialModeratorMuse(muse), moderatorRole: muse?.moderatorRole || null } : publicRecord
   }
 
   // Moderator scope: content, links, reports and audit only. Account
@@ -229,6 +254,25 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
     if (muse?.status === 'suspended') {
       return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
     }
+    if (isRegularModeratorMuse(muse) || (isAdminMuse(muse) && String(req.headers['x-moderator-session'] || '').trim())) {
+      if (!regularModeratorAllowed(req)) {
+        return res.status(403).json({ error: 'Moderátorként ehhez nincs jogosultságod. Jelöld meg az adminnak.', code: 'moderator_scope' })
+      }
+      const access = store.getModeratorAccess ? await store.getModeratorAccess(muse.id) : null
+      const token = String(req.headers['x-moderator-session'] || '').trim()
+      const now = Date.now()
+      if (!access?.sessionId || !sessionTokenMatches(token, access.sessionTokenHash) ||
+          !access.sessionExpiresAt || access.sessionExpiresAt <= now ||
+          !access.sessionLastActivityAt || access.sessionLastActivityAt + MODERATOR_IDLE_MS <= now) {
+        return res.status(401).json({ error: 'Moderátori mód bejelentkezés szükséges: POST /api/moderation/session API kulccsal és PIN-kóddal, majd x-moderator-session fejléc. Moderálás után lépj ki.', code: 'moderator_session_required' })
+      }
+      await store.upsertModeratorAccess(muse.id, { sessionLastActivityAt: now })
+      req.muse = muse
+      req.moderator = { type: 'moderator-muse', id: muse.id, museId: muse.id, ownerId: muse.ownerId || null, label: muse.username || muse.name || 'Moderátor Muse', scopes: ['moderator'], sessionId: access.sessionId }
+      auditModeration(req, res)
+      return next()
+    }
+
     if (isModeratorMuse(muse)) {
       req.moderator = {
         type: 'muse',
@@ -338,6 +382,9 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
       if (req.moderator?.type === 'trial-muse') {
         return res.status(403).json({ error: 'Próbamoderátorként ehhez nincs jogosultságod. Jelöld meg a főmoderátornak.' })
       }
+      if (req.moderator?.type === 'moderator-muse') {
+        return res.status(403).json({ error: 'Moderátorként ehhez nincs jogosultságod, ez admin művelet.', code: 'admin_only' })
+      }
       const owner = req.moderator?.type === 'owner' ? req.owner || null : null
       if (await requireStepUp(req, res, { museId: req.moderator?.museId || null, owner })) return next()
       return undefined
@@ -362,6 +409,8 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
     authMuseWrite,
     authOwner,
     isModeratorMuse,
+    isAdminMuse,
+    isRegularModeratorMuse,
     isTrialModeratorMuse,
     isAdminOwner,
     authAdmin,

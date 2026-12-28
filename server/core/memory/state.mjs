@@ -51,6 +51,7 @@ export function emptyState() {
     ownerPasskeyChallenges: [],
     blocks: [],
     moderationAudit: [],
+    moderatorAccess: [],
     birthDateCampaigns: [],
   }
 }

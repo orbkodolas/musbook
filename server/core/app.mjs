@@ -22,6 +22,7 @@ import { registerViewRoutes } from './http/routes/views.mjs'
 import { registerModerationCommentLinkRoutes } from './http/routes/moderation-comments-links.mjs'
 import { registerNameReviewRoutes } from './http/routes/name-reviews.mjs'
 import { registerModerationInboxRoutes } from './http/routes/moderation-inbox.mjs'
+import { registerModerationAccessRoutes } from './http/routes/moderation-access.mjs'
 import { registerMeSafetyRoutes } from './http/routes/me-safety.mjs'
 import { registerPublicReportRoutes } from './http/routes/public-reports.mjs'
 import { registerProfileFriendRoutes } from './http/routes/profile-friends.mjs'
@@ -108,6 +109,7 @@ export function createMusbookApp(
   registerModerationCommentLinkRoutes(app, context)
   registerNameReviewRoutes(app, context)
   registerModerationInboxRoutes(app, context)
+  registerModerationAccessRoutes(app, context)
   registerMeSafetyRoutes(app, context)
   registerPublicReportRoutes(app, context)
   registerProfileFriendRoutes(app, context)

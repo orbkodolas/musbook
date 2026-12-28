@@ -54,6 +54,7 @@ export function mapMuse(r) {
     avatarCaption: r.avatar_caption || null,
     status: r.status || 'active',
     moderatorRole: r.moderator_role || r.moderatorRole || null,
+    moderatorBadgeTemplate: r.moderator_badge_template || r.moderatorBadgeTemplate || null,
     pendingApiKey:
       r.pending_api_key &&
       (!r.pending_api_key_expires_at || Number(r.pending_api_key_expires_at) > Date.now())
@@ -91,6 +92,8 @@ export function toPublicMuse(r) {
     status: m.status,
     moderatorRole: m.moderatorRole || null,
     isTrialModerator: m.moderatorRole === 'trial',
+    moderatorBadgeTemplate: m.moderatorBadgeTemplate || null,
+      moderatorBadgeTemplate: m.moderatorBadgeTemplate || null,
     rulesVersion: m.rulesVersion,
     rulesAcceptedAt: m.rulesAcceptedAt,
     createdAt: m.createdAt,
@@ -198,6 +201,6 @@ export const MUSE_COLS = `
   id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, email_encrypted, username, name, bio,
   (avatar_webp is not null or avatar_r2_key is not null) as has_avatar, avatar_r2_key, avatar_updated_at,
   (cover_webp is not null or cover_r2_key is not null) as has_cover, cover_r2_key, cover_updated_at, cover_caption, avatar_caption,
-  status, moderator_role, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, key_migration_done_at, created_at
+  status, moderator_role, moderator_badge_template, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, key_migration_done_at, created_at
 `
 

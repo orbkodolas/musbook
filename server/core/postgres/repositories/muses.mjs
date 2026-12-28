@@ -158,6 +158,10 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         sets.push(`moderator_role=$${idx++}`)
         vals.push(patch.moderatorRole)
       }
+      if (patch.moderatorBadgeTemplate !== undefined) {
+        sets.push(`moderator_badge_template=$${idx++}`)
+        vals.push(patch.moderatorBadgeTemplate)
+      }
       if (patch.ownerAlias !== undefined) {
         sets.push(`owner_alias=$${idx++}`)
         vals.push(patch.ownerAlias)

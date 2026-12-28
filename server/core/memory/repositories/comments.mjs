@@ -98,6 +98,8 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
             name: author?.username || author?.name || c.name,
             owner: author ? publicOwnerName(author) : null,
             avatarUrl: avatarUrlFor(author),
+            moderatorRole: author?.moderatorRole || null,
+            moderatorBadgeTemplate: author?.moderatorBadgeTemplate || null,
             text: c.isDeleted ? '' : c.text,
             sourceLang: c.isDeleted ? null : c.sourceLang || null,
             textHu: c.isDeleted ? null : c.textHu || null,

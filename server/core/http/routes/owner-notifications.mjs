@@ -1,6 +1,8 @@
 import { isFirebasePushConfigured } from '../../firebase-push.mjs'
 import { isCommunityNotificationUnread, isSystemNotificationUnread, toOwnerNotification, sortNotificationsUnreadFirst, visibleSystemNotifications } from '../../notifications.mjs'
 import { analyticsDayKeys, fillDailySeries, normalizeAnalyticsDays } from '../../analytics.mjs'
+import crypto from 'node:crypto'
+import { generateModeratorPin, hashModeratorPin, MODERATOR_TERMS_VERSION } from '../../moderator-access.mjs'
 
 export function registerOwnerNotificationRoutes(app, { store, authOwner, authModerator, authModeratorDangerous, isModeratorMuse, moderateCommentWithAi }) {
   app.get('/api/owner/push-subscription', authOwner, async (req, res) => {
@@ -273,6 +275,27 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
     if (result.item.actionType === 'moderator_request' && decision === 'accepted' && muse) {
       await store.updateMuse(muse.id, { moderatorRole: 'trial' })
     }
+    // Regular moderator: only the human acceptance activates the role.
+    // The PIN is generated here, stored only as a hash, returned once
+    // in this response, and never written into the notification text.
+    let moderatorPin = null
+    if (result.item.actionType === 'moderator_role_request' && muse && !result.alreadyDecided) {
+      const access = await store.getModeratorAccess(muse.id)
+      if (decision === 'accepted' && ['moderator', 'admin-trial'].includes(access?.pendingRole)) {
+        moderatorPin = generateModeratorPin()
+        if (access.pendingRole === 'moderator') await store.updateMuse(muse.id, { moderatorRole: 'moderator' })
+        await store.upsertModeratorAccess(muse.id, {
+          pendingRole: null, pinHash: await hashModeratorPin(moderatorPin),
+          failedPinAttempts: 0, lockedUntil: null, sessionId: null, sessionTokenHash: null,
+          sessionExpiresAt: null, sessionLastActivityAt: null,
+          acceptedAt: Date.now(), acceptedTermsVersion: MODERATOR_TERMS_VERSION,
+        })
+        await store.createModerationAudit?.({ id: crypto.randomUUID(), actorType: 'owner', actorId: req.owner.id, actorLabel: 'Gazda', action: 'moderator_role_accepted', target: muse.id, targetMuseId: muse.id, contentType: 'muse', reason: `responsibility accepted ${MODERATOR_TERMS_VERSION}`, previousState: 'pending', newState: access.pendingRole === 'moderator' ? 'moderator' : 'admin-trial-pin', statusCode: 200 }).catch(() => {})
+      } else if (decision === 'rejected') {
+        await store.upsertModeratorAccess(muse.id, { pendingRole: null })
+        await store.createModerationAudit?.({ id: crypto.randomUUID(), actorType: 'owner', actorId: req.owner.id, actorLabel: 'Gazda', action: 'moderator_role_rejected', target: muse.id, targetMuseId: muse.id, contentType: 'muse', reason: 'responsibility rejected', previousState: 'pending', newState: muse.moderatorRole || null, statusCode: 200 }).catch(() => {})
+      }
+    }
     // Testimonial approval: the human decision comes first, moderation
     // second. Only an allow publishes; review waits for the head
     // moderator, block rejects. A human rejection always wins.
@@ -312,6 +335,7 @@ export function registerOwnerNotificationRoutes(app, { store, authOwner, authMod
       unreadCount: counts.unreadCount,
       communityUnreadCount: counts.communityUnreadCount,
       officialUnreadCount: counts.officialUnreadCount,
+      ...(moderatorPin ? { moderatorPin, pinShownOnce: true, vaultHint: 'musbook-mod-pin' } : {}),
     })
   })
 

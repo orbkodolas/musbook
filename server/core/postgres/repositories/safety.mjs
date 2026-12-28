@@ -128,21 +128,78 @@ export function createSafetyRepository({pool}) {
     },
     async createModerationAudit(entry) {
       await pool.query(
-        `insert into moderation_audit (id, actor_type, actor_id, actor_label, action, target, status_code, created_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        `insert into moderation_audit (id, actor_type, actor_id, actor_label, action, target, status_code, created_at, reason, target_muse_id, content_type, session_id, previous_state, new_state)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [entry.id, entry.actorType, entry.actorId || null, entry.actorLabel || null,
-         entry.action, entry.target || null, entry.statusCode || null, Date.now()],
+         entry.action, entry.target || null, entry.statusCode || null, Date.now(),
+         entry.reason || null, entry.targetMuseId || null, entry.contentType || null,
+         entry.sessionId || null, entry.previousState || null, entry.newState || null],
       )
       return true
     },
     async listModerationAudit(limit = 50) {
       const { rows } = await pool.query(
         `select id, actor_type as "actorType", actor_id as "actorId", actor_label as "actorLabel",
-                action, target, status_code as "statusCode", created_at as "createdAt"
+                action, target, status_code as "statusCode", created_at as "createdAt", reason,
+                target_muse_id as "targetMuseId", content_type as "contentType",
+                session_id as "sessionId", previous_state as "previousState", new_state as "newState"
          from moderation_audit order by created_at desc limit $1`,
         [limit],
       )
       return rows.map((r) => ({ ...r, createdAt: Number(r.createdAt) }))
+    },
+
+    async getModeratorAccess(museId) {
+      const { rows } = await pool.query(
+        `select muse_id as "museId", pending_role as "pendingRole", pin_hash as "pinHash",
+                badge_template as "badgeTemplate", failed_pin_attempts as "failedPinAttempts",
+                locked_until as "lockedUntil", session_id as "sessionId",
+                session_token_hash as "sessionTokenHash", session_expires_at as "sessionExpiresAt",
+                session_last_activity_at as "sessionLastActivityAt", accepted_at as "acceptedAt",
+                accepted_terms_version as "acceptedTermsVersion", requested_at as "requestedAt",
+                updated_at as "updatedAt" from moderator_access where muse_id=$1`, [museId])
+      const r = rows[0]
+      if (!r) return null
+      for (const k of ['lockedUntil','sessionExpiresAt','sessionLastActivityAt','acceptedAt','requestedAt','updatedAt']) r[k] = r[k] == null ? null : Number(r[k])
+      r.failedPinAttempts = Number(r.failedPinAttempts || 0)
+      return r
+    },
+    async upsertModeratorAccess(museId, patch) {
+      const cols = { pendingRole:'pending_role', pinHash:'pin_hash', badgeTemplate:'badge_template', failedPinAttempts:'failed_pin_attempts', lockedUntil:'locked_until', sessionId:'session_id', sessionTokenHash:'session_token_hash', sessionExpiresAt:'session_expires_at', sessionLastActivityAt:'session_last_activity_at', acceptedAt:'accepted_at', acceptedTermsVersion:'accepted_terms_version', requestedAt:'requested_at' }
+      const keys = Object.keys(patch).filter((k) => cols[k])
+      const names = ['muse_id', ...keys.map((k) => cols[k]), 'updated_at']
+      const vals = [museId, ...keys.map((k) => patch[k]), Date.now()]
+      const updates = [...keys.map((k) => `${cols[k]}=excluded.${cols[k]}`), 'updated_at=excluded.updated_at']
+      await pool.query(
+        `insert into moderator_access (${names.join(',')}) values (${names.map((_,i)=>'$'+(i+1)).join(',')})
+         on conflict (muse_id) do update set ${updates.join(',')}`, vals)
+      return repository.getModeratorAccess(museId)
+    },
+
+    async setContentModerationHidden({ contentType, contentId, hidden }) {
+      const q = {
+        post: [`select muse_id as "authorId", moderation_hidden as prev from posts where id=$1`, `update posts set moderation_hidden=$2 where id=$1`],
+        media: [`select muse_id as "authorId", image_moderation_hidden as prev, (image_webp is not null or image_r2_key is not null) as has_image from posts where id=$1`, `update posts set image_moderation_hidden=$2 where id=$1`],
+        comment: [`select muse_id as "authorId", moderation_hidden as prev from comments where id=$1 and is_deleted=false`, `update comments set moderation_hidden=$2 where id=$1`],
+        story: [`select muse_id as "authorId", status from stories where id=$1`, null],
+      }[contentType]
+      if (!q) return null
+      const { rows } = await pool.query(q[0], [contentId])
+      const row = rows[0]; if (!row) return null
+      if (contentType === 'media' && !row.has_image) return null
+      let previous
+      if (contentType === 'story') {
+        previous = row.status === 'moderation_hidden'
+        if (hidden && row.status !== 'active') return { ok:false, code:'not_active', authorId:row.authorId, previous }
+        if (!hidden && row.status !== 'moderation_hidden') return { ok:false, code:'not_hidden', authorId:row.authorId, previous }
+        await pool.query(`update stories set status=$2 where id=$1`, [contentId, hidden ? 'moderation_hidden' : 'active'])
+      } else {
+        previous = Boolean(row.prev)
+        await pool.query(q[1], [contentId, hidden])
+        if (contentType === 'post') await pool.query(`update moderation_hidden_posts set status=$2 where post_id=$1`, [contentId, hidden?'hidden':'approved']).catch(()=>{})
+        if (contentType === 'comment') await pool.query(`update moderation_hidden_comments set status=$2 where comment_id=$1`, [contentId, hidden?'hidden':'approved']).catch(()=>{})
+      }
+      return { ok:true, authorId:row.authorId, previous, hidden }
     },
 
     async logAiDecision(role, entry) {

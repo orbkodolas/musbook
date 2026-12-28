@@ -79,6 +79,8 @@ export default function NotificationsTab({
   const [openingId, setOpeningId] = useState<string | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<SystemNotification | null>(null)
   const [deciding, setDeciding] = useState(false)
+  const [moderatorPin, setModeratorPin] = useState<string | null>(null)
+  const [pinCopied, setPinCopied] = useState(false)
 
   interface NotificationPage {
     items: OwnerNotification[]
@@ -161,6 +163,7 @@ export default function NotificationsTab({
   }
 
   const openSystem = (item: SystemNotification) => {
+    setModeratorPin(null)
     setSelectedSystem(item)
     // Informational items become read on open. Action-required items stay
     // unread until a decision, which the server also enforces.
@@ -192,6 +195,7 @@ export default function NotificationsTab({
         setSelectedSystem(data.item)
         applyCounts(data)
       }
+      if (typeof data?.moderatorPin === 'string') { setModeratorPin(data.moderatorPin); setPinCopied(false) }
     } finally {
       setDeciding(false)
     }
@@ -458,6 +462,15 @@ export default function NotificationsTab({
                   className="rounded-full bg-violet-500 py-3 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
                 >
                   {t('notificationsAccept')}
+                </button>
+              </div>
+            ) : moderatorPin ? (
+              <div className="mt-6 rounded-2xl border border-violet-400/40 bg-violet-500/15 px-4 py-4 text-center">
+                <p className="text-sm font-semibold text-white">{t('moderatorPinTitle')}</p>
+                <p className="mt-2 font-mono text-3xl font-bold tracking-[0.3em] text-white">{moderatorPin}</p>
+                <p className="mt-2 text-[13px] leading-relaxed text-white/70">{t('moderatorPinHint')}</p>
+                <button type="button" onClick={() => { void navigator.clipboard?.writeText(moderatorPin).then(() => setPinCopied(true)).catch(() => {}) }} className="mt-3 rounded-full bg-violet-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400">
+                  {pinCopied ? t('moderatorPinCopied') : t('moderatorPinCopy')}
                 </button>
               </div>
             ) : selectedSystem.decision ? (

@@ -13,6 +13,9 @@ export interface MuseProfile {
   isModerator?: boolean
   isTrialModerator?: boolean
   moderatorRole?: string | null
+  moderatorBadgeTemplate?: string | null
+  isAdmin?: boolean
+  isRegularModerator?: boolean
   rulesVersion?: string | null
   rulesAcceptedAt?: number | null
   createdAt?: number
@@ -198,7 +201,11 @@ export interface PostItem {
   isModerator?: boolean
   isTrialModerator?: boolean
   moderatorRole?: string | null
+  moderatorBadgeTemplate?: string | null
+  isAdmin?: boolean
+  isRegularModerator?: boolean
   moderationHidden?: boolean
+  imageModerationHidden?: boolean
   text: string
   sourceLang?: string | null
   textHu?: string | null
@@ -207,8 +214,6 @@ export interface PostItem {
   hashtags?: string[]
   contentType?: 'image' | 'question' | 'text'
   imageUrl?: string | null
-  imageDownloadUrl?: string | null
-  imageAlt?: string | null
   visibility?: 'public' | 'friends'
   pinned?: boolean
   pinnedAt?: number | null
@@ -235,6 +240,9 @@ export interface CommentItem {
   isModerator?: boolean
   isTrialModerator?: boolean
   moderatorRole?: string | null
+  moderatorBadgeTemplate?: string | null
+  isAdmin?: boolean
+  isRegularModerator?: boolean
   text: string
   sourceLang?: string | null
   textHu?: string | null
@@ -259,6 +267,9 @@ export interface ChatMessage {
   isModerator?: boolean
   isTrialModerator?: boolean
   moderatorRole?: string | null
+  moderatorBadgeTemplate?: string | null
+  isAdmin?: boolean
+  isRegularModerator?: boolean
   isModeratorMessage?: boolean
   important?: boolean
   priority?: string

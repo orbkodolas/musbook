@@ -26,6 +26,7 @@ import { useOwnerPush } from '../hooks/useOwnerPush'
 import { useDeleteAccount } from '../hooks/useDeleteAccount'
 import { useDismissedSuggestions } from '../hooks/useDismissedSuggestions'
 import AnalyticsTab from './AnalyticsTab'
+import ModeratorBadge from './ModeratorBadge'
 import ProfileMediaViewer, { type ProfileMediaKind } from './ProfileMediaViewer'
 import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
@@ -232,11 +233,8 @@ export default function MuseSocialProfile({
             <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">
               {muse.name || muse.username}
             </h2>
-            {muse.isModerator && (
-              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[11px] font-semibold text-violet-200">
-                <Shield size={10} />
-                {t('moderatorBadge')}
-              </span>
+            {(muse.moderatorRole === 'moderator' || muse.moderatorRole === 'admin' || muse.isModerator) && (
+              <span className="mt-1 inline-flex"><ModeratorBadge role={muse.moderatorRole || 'admin'} template={muse.moderatorBadgeTemplate} /></span>
             )}
             {!muse.isModerator && muse.isTrialModerator && (
               <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-200">

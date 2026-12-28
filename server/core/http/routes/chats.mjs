@@ -4,7 +4,7 @@ import { processPostImageBuffer } from '../../avatar.mjs'
 import { findHttpLinkError, scanContentLinks, scanPrivateChatLinks } from '../../link-safety.mjs'
 import { MODERATOR_SENDER_NAME } from '../presentation.mjs'
 
-export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, resolveOwner, publicContent, publicContentList, notifyInboxOwners, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, sendStoredImage, isModeratorMuse }) {
+export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, resolveOwner, publicContent, publicContentList, notifyInboxOwners, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, sendStoredImage, isModeratorMuse, isRegularModeratorMuse }) {
   app.post('/api/chats', authMuseWrite, async (req, res) => {
     let payload
     try {
@@ -47,6 +47,7 @@ export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, res
     }
 
     const senderIsModerator = isModeratorMuse(req.muse)
+    const senderIsRegularModerator = Boolean(isRegularModeratorMuse?.(req.muse))
     const friends = await store.areFriends(req.muse.id, target.id)
     // Head moderator chooses: asModerator:true = Musbook Moderator message
     // to anyone, one-way, important. asModerator:false = normal private
@@ -60,10 +61,13 @@ export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, res
     const asModerator = senderIsModerator && (asModeratorRaw === true || asModeratorRaw === 'true' || asModeratorRaw === 1 || asModeratorRaw === '1' || ((asModeratorRaw === undefined || asModeratorRaw === null || asModeratorRaw === '') && !friends))
     // A normal thread the head moderator opened stays replyable for the
     // recipient even without a friendship.
-    const replyToModeratorThread = !friends && !asModerator && isModeratorMuse(target)
+    const replyToModeratorThread = !friends && !asModerator && (isModeratorMuse(target) || Boolean(isRegularModeratorMuse?.(target)))
       && typeof store.hasNormalChat === 'function'
       && (await store.hasNormalChat(target.id, req.muse.id))
-    if (!friends && !asModerator && !(senderIsModerator && explicitNormal) && !replyToModeratorThread) {
+    // Regular moderator: normal private message to anyone without a
+    // friendship, replyable thread. The one-way Musbook Moderator
+    // system channel stays admin-only (asModerator above).
+    if (!friends && !asModerator && !(senderIsModerator && explicitNormal) && !senderIsRegularModerator && !replyToModeratorThread) {
       // The moderator may message anyone as Musbook Moderator without a
       // friendship, but that thread is one-way: the recipient cannot
       // reply to a Musbook Moderator message. A normal private chat is

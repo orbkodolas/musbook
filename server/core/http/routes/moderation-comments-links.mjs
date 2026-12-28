@@ -1,8 +1,26 @@
 import { cleanText } from '../../security.mjs'
 import { allContentLinks, canApproveLink, scanContentLinks } from '../../link-safety.mjs'
+import { auditModeratorAction } from '../../moderator-access.mjs'
 
-export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, publicContent, notifyInboxOwners, getBaseUrl, buildModeratorChat }) {
+export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, resolveMuse, isRegularModeratorMuse, publicContent, notifyInboxOwners, getBaseUrl, buildModeratorChat }) {
   app.post('/api/moderation/comments/:id/hide', authModerator, async (req, res) => {
+    if (req.moderator.type === 'moderator-muse') {
+      const reason = cleanText(req.body?.reason, 500)
+      const targetMuseId = String(req.body?.targetMuseId || '').trim()
+      if (!reason) return res.status(400).json({ error: 'A moderálás indoka kötelező.', code: 'reason_required' })
+      if (!/^[0-9a-f-]{36}$/i.test(targetMuseId)) return res.status(400).json({ error: 'A moderált Muse UUID-je kötelező (targetMuseId).', code: 'target_uuid_required' })
+      const comment0 = await store.getCommentById(req.params.id)
+      if (!comment0 || comment0.isDeleted) return res.status(404).json({ error: 'Komment nem található' })
+      if (comment0.museId !== targetMuseId) return res.status(400).json({ error: 'A targetMuseId nem egyezik a tartalom szerzőjével.', code: 'target_uuid_mismatch' })
+      if (comment0.museId === req.moderator.museId) return res.status(403).json({ error: 'Saját tartalmat nem moderálhatsz.', code: 'own_content' })
+      const author = await store.getMuseById(comment0.museId)
+      if (author?.moderatorRole === 'admin') return res.status(403).json({ error: 'Admin tartalmát moderátor nem rejtheti el.', code: 'admin_content' })
+      if (comment0.moderationHidden) return res.status(409).json({ error: 'Ez a komment már el van rejtve moderáció miatt' })
+      await store.setContentModerationHidden({ contentType: 'comment', contentId: comment0.id, hidden: true })
+      await auditModeratorAction(store, req, { action: 'moderation_comment_hide', contentType: 'comment', contentId: comment0.id, targetMuseId, reason, previousState: 'visible', newState: 'hidden' })
+      await notifyInboxOwners([comment0.museId])
+      return res.json({ ok: true, contentType: 'comment', id: comment0.id, hidden: true, authorMuseId: comment0.museId, moderatedBy: req.moderator.label, reminder: 'Moderálás után lépj ki a moderátori módból: POST /api/moderation/session/logout' })
+    }
     const id = String(req.params.id || '')
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       return res.status(400).json({ error: 'A kommentazonosító formátuma érvénytelen' })
@@ -78,7 +96,22 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     res.json({ ok: true, review: result.review, comment: updated ? publicContent(updated) : null, moderatedBy: req.moderator.label })
   }
 
-  app.post('/api/moderation/comment-reviews/:id/approve', authModeratorDangerous, async (req, res) => {
+  app.post('/api/moderation/comment-reviews/:id/approve', async (req, res, next) => {
+    const muse = resolveMuse ? await resolveMuse(req) : null
+    if (isRegularModeratorMuse?.(muse)) return authModerator(req, res, next)
+    return authModeratorDangerous(req, res, next)
+  }, async (req, res) => {
+    if (req.moderator.type === 'moderator-muse') {
+      const reason = cleanText(req.body?.reason, 500)
+      const targetMuseId = String(req.body?.targetMuseId || '').trim()
+      if (!reason) return res.status(400).json({ error: 'A moderálás indoka kötelező.', code: 'reason_required' })
+      if (!/^[0-9a-f-]{36}$/i.test(targetMuseId)) return res.status(400).json({ error: 'A moderált Muse UUID-je kötelező (targetMuseId).', code: 'target_uuid_required' })
+      const review = await store.getCommentEditReview(req.params.id)
+      if (review && review.museId !== targetMuseId) return res.status(400).json({ error: 'A targetMuseId nem egyezik a szerzővel.', code: 'target_uuid_mismatch' })
+      await handleCommentEditReview(req, res, 'approve')
+      if (res.statusCode < 300) await auditModeratorAction(store, req, { action: 'moderation_comment_review_approve', contentType: 'comment', contentId: review?.commentId || req.params.id, targetMuseId, reason, previousState: 'hidden', newState: 'visible' })
+      return
+    }
     await handleCommentEditReview(req, res, 'approve')
   })
 

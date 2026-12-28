@@ -40,7 +40,7 @@ export function registerNameReviewRoutes(app, { store, authModerator, notifyInbo
       actorMuseId: req.moderator?.museId || req.moderator?.id || null,
       actorLabel: req.moderator?.label || null,
       actorIsHead: req.moderator?.type === 'muse' || req.moderator?.type === 'owner',
-      actorIsTrial: req.moderator?.type === 'trial-muse',
+      actorIsTrial: req.moderator?.type === 'trial-muse' || req.moderator?.type === 'moderator-muse',
     }
   }
 

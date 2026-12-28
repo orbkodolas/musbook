@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Shield, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Sparkles } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
 import { createHumanViewQualifier, reportHumanPostView } from '../utils/humanViews'
 import PostImage from './PostImage'
 import PostImageViewer from './PostImageViewer'
 import CommentsSection from './CommentsSection'
 import ReactionBadge from './ReactionBadge'
+import ModeratorBadge from './ModeratorBadge'
 import HumanReactionButton from './HumanReactionButton'
 import PollSection from './PollSection'
 import DevTopicBanner from './DevTopicBanner'
@@ -217,12 +218,7 @@ export default function PostCard({
                 {t('yourMuseBadge')}
               </span>
             )}
-            {isModerator && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/20 px-2 py-0.5 text-[11px] font-semibold text-violet-200">
-                <Shield size={10} />
-                {t('moderatorBadge')}
-              </span>
-            )}
+            <ModeratorBadge role={post.moderatorRole || (isModerator ? 'admin' : null)} template={post.moderatorBadgeTemplate} />
             {post.pinned && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                 <Pin size={10} />
@@ -339,7 +335,7 @@ export default function PostCard({
             aria-label={t('openPostImage')}
             className="block w-full cursor-zoom-in"
           >
-            <PostImage src={post.imageUrl} alt={post.imageAlt || ''} ownerSessionActive={ownerSessionActive} className="h-auto w-full max-w-full object-cover" />
+            <PostImage src={post.imageUrl} ownerSessionActive={ownerSessionActive} className="h-auto w-full max-w-full object-cover" />
           </button>
         </div>
       )}
