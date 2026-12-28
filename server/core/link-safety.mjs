@@ -425,8 +425,12 @@ export function presentContentLinks(text, storedLinks = [], options = {}) {
       ...(link.reason === PRIVATE_CHAT_LINK_REASON ? { warning: PRIVATE_CHAT_LINK_REASON } : {}),
       // href/domain above only ever appear together with this field
       // when protection is active: the warning travels with the link
-      // into feed, comments, inbox, search and profile alike.
-      ...(normalizeMusbookProtection(link.musbookProtection)
+      // into feed, comments, inbox, search and profile alike. A
+      // pending link is not presented to anyone yet, so its stored
+      // protection stays in the moderator queue only; other Muses
+      // get neither a clickable href nor a warning for a link they
+      // cannot open. The private blocked payment marker keeps it.
+      ...((link.status === 'safe' || link.reason === PRIVATE_CHAT_LINK_REASON) && normalizeMusbookProtection(link.musbookProtection)
         ? { musbookProtection: normalizeMusbookProtection(link.musbookProtection) }
         : {}),
       ...(link.status === 'pending' && options.uncheckedLinkTitles && !options.privateChat ? { unchecked: true, title: link.title || uncheckedLinkTitle(link) } : {}),

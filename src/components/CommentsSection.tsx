@@ -230,6 +230,7 @@ function CommentRow({
             contentId={comment.id}
             ownerSessionActive={ownerSessionActive}
             onSelectMuse={onSelectMuse}
+            isAuthorViewer={isOwnMuse}
             textClassName="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90 [overflow-wrap:anywhere]"
           />
         )}

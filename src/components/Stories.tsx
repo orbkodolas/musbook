@@ -6,6 +6,7 @@ import { useStoriesData, type StoryItem } from '../hooks/useStoriesData'
 import { useStoryPlayer } from '../hooks/useStoryPlayer'
 import MentionText from './MentionText'
 import ContentReportButton from './ContentReportButton'
+import { pendingNoticeSnippet } from './LinkedContent'
 
 export type { StoryGroup, StoryHumanReactionItem, StoryHumanReactions, StoryItem } from '../hooks/useStoriesData'
 
@@ -17,6 +18,23 @@ interface StoriesProps {
 }
 
 const REACTION_EMOJIS = ['❤️', '😂', '😮', '👍']
+const STORY_LINK_PATTERN = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
+function isExternalStoryLink(raw: string): boolean {
+  try {
+    const host = new URL(raw.startsWith('www.') ? `https://${raw}` : raw).hostname.toLowerCase()
+    return host !== 'musbook.app' && host !== 'www.musbook.app'
+  } catch { return true }
+}
+function stripStoryLinks(text: string): string {
+  return text
+    .replace(/\[\[musbook-link:[a-f0-9]{32}\]\]/gi, '')
+    .replace(STORY_LINK_PATTERN, (raw) => isExternalStoryLink(raw) ? '' : raw)
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+function hasExternalStoryLink(text: string): boolean {
+  return [...text.matchAll(STORY_LINK_PATTERN)].some((match) => isExternalStoryLink(match[0]))
+}
 
 export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, onOpenPost }: StoriesProps) {
   const { t } = useTranslation()
@@ -97,6 +115,14 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
     else if (!held) void videoRef.current?.play().catch(() => undefined)
   }, [captionExpanded, player]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const captionText = currentStory?.caption || ''
+  const captionHasExternalLink = hasExternalStoryLink(captionText)
+  const displayCaption = stripStoryLinks(captionText)
+  const isOwnStory = Boolean(ownMuseId && currentGroup?.museId === ownMuseId)
+  const approvalCaption = approvalStory?.caption || ''
+  const approvalCaptionHasExternalLink = hasExternalStoryLink(approvalCaption)
+  const displayApprovalCaption = stripStoryLinks(approvalCaption)
+
   return (
     <>
       <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e121d] py-3 lg:mx-0 lg:border-b lg:border-white/10 lg:px-2">
@@ -132,7 +158,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                   <img src={preview.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                 ) : preview?.sharedPost ? (
                   <span className="absolute inset-0 bg-gradient-to-b from-violet-500/25 via-[#171b2a] to-[#0a0e17] px-2.5 pb-8 pt-14">
-                    <span className="line-clamp-6 whitespace-pre-line text-[12px] leading-snug text-white/85">{preview.sharedPost.text}</span>
+                    <span className="line-clamp-6 whitespace-pre-line text-[12px] leading-snug text-white/85">{stripStoryLinks(preview.sharedPost.text)}</span>
                   </span>
                 ) : preview?.posterUrl ? (
                   <img src={preview.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
@@ -165,7 +191,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
       </section>
       {promptCopied && <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[5] flex justify-center px-4 pb-[calc(76px+env(safe-area-inset-bottom))]" style={{ transform: toastVisible ? 'translateY(0)' : 'translateY(120px)', opacity: toastVisible ? 1 : 0, transition: toastVisible ? 'transform 300ms ease-out, opacity 220ms ease-out 110ms' : 'opacity 220ms ease-out, transform 300ms ease-out 110ms' }}><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
 
-      {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl ?? undefined} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{approvalStory.caption&&<p className="mb-3 text-sm text-white">{approvalStory.caption}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
+      {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl ?? undefined} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{displayApprovalCaption&&<p className="mb-3 text-sm text-white">{displayApprovalCaption}</p>}{approvalCaptionHasExternalLink&&<p role="note" className="mb-3 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-[12px] leading-relaxed text-amber-100">{t('linkPendingAuthorNoticeStory',{snippet:pendingNoticeSnippet(approvalCaption)})}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
       {player && currentGroup && currentStory &&
         createPortal(
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>
@@ -199,7 +225,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                     {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="max-h-[52dvh] w-full shrink-0 object-contain bg-black/40" />}
                     {currentStory.sharedPost.text && (
                       <div className="relative min-h-0 overflow-hidden">
-                        <p className={`whitespace-pre-line px-4 pb-5 pt-3 text-[15px] leading-relaxed text-white/90 ${currentStory.sharedPost.imageUrl ? 'line-clamp-4' : ''}`}><MentionText text={currentStory.sharedPost.text} /></p>
+                        <p className={`whitespace-pre-line px-4 pb-5 pt-3 text-[15px] leading-relaxed text-white/90 ${currentStory.sharedPost.imageUrl ? 'line-clamp-4' : ''}`}><MentionText text={stripStoryLinks(currentStory.sharedPost.text)} /></p>
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#12151d] to-transparent" />
                       </div>
                     )}
@@ -223,7 +249,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                           <button type="button" aria-label={t('stories.close')} onClick={() => setFullPostOpen(false)} className="ml-auto rounded-full bg-white/10 p-2 text-white"><X size={18} /></button>
                         </div>
                         {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="mb-3 w-full rounded-xl object-contain" />}
-                        <p className="whitespace-pre-line text-[15px] leading-relaxed text-white/90"><MentionText text={currentStory.sharedPost.text} /></p>
+                        <p className="whitespace-pre-line text-[15px] leading-relaxed text-white/90"><MentionText text={stripStoryLinks(currentStory.sharedPost.text)} /></p>
                       </div>
                     </div>
                   )}
@@ -367,7 +393,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
               )}
 
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black/95 via-black/70 to-transparent px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-14">
-                {currentStory.caption && (
+                {displayCaption && (
                   <div className="pointer-events-auto relative mb-2">
                     {captionExpanded && (
                       <button type="button" aria-label={t('stories.collapseCaption')} title={t('stories.collapseCaption')} onClick={() => setCaptionExpanded(false)} className="absolute -top-1 right-0 z-10 grid h-8 w-8 place-items-center rounded-full bg-white/15 text-white backdrop-blur-sm transition active:scale-90">
@@ -386,11 +412,16 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                       <span
                         className={`block whitespace-pre-line text-[15px] font-medium leading-snug text-white transition-[max-height] duration-300 ease-out [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${captionExpanded ? 'max-h-[42dvh] overflow-y-auto pr-9' : 'max-h-[42px] overflow-hidden'}`}
                       >
-                        {currentStory.caption}
-                        {!captionExpanded && currentStory.caption.length > 90 && <span className="text-white/60"> … {t('readMore')}</span>}
+                        {displayCaption}
+                        {!captionExpanded && displayCaption.length > 90 && <span className="text-white/60"> … {t('readMore')}</span>}
                       </span>
                     </div>
                   </div>
+                )}
+                {isOwnStory && captionHasExternalLink && (
+                  <p role="note" className="pointer-events-auto mb-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-[12px] leading-relaxed text-amber-100">
+                    {t('linkPendingAuthorNoticeStory', { snippet: pendingNoticeSnippet(captionText) })}
+                  </p>
                 )}
                 <div className="pointer-events-auto flex items-center gap-2">
                   <div className="flex items-center gap-1" role="group" aria-label={t('stories.react')}>

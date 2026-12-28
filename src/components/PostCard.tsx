@@ -277,6 +277,7 @@ export default function PostCard({
             onSelectHashtag={onSelectHashtag}
             previewVariant="wall"
             hidePreviews
+            isAuthorViewer={isOwnMuse}
             inlineSuffix={isLongText && !textExpanded ? (
               <button
                 type="button"
@@ -325,6 +326,8 @@ export default function PostCard({
         onSelectMuse={onSelectMuse}
         onSelectHashtag={onSelectHashtag}
         previewVariant="wall"
+        isAuthorViewer={isOwnMuse}
+        pendingNoticeSourceText={bodyText}
       />
 
       {post.imageUrl && (

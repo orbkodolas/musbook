@@ -322,6 +322,7 @@ export default function ChatTab({
                         contentId={m.id}
                         ownerSessionActive={ownerSessionActive}
                         onSelectMuse={onSelectMuse}
+                        isAuthorViewer={mine}
                         textClassName="whitespace-pre-wrap break-words text-inherit"
                       />
                       )

@@ -87,6 +87,7 @@ test('unverifiable embedded content stays pending with recorded signal, never au
   assert.equal(result.links[0].musbookProtection.reason, 'unverifiable_embedded_payment_risk')
   const presented = presentContentLinks('Nézd https://muse.ai/s/pajzs', result.links)
   assert.equal(presented.links[0].href, undefined)
+  assert.equal(presented.links[0].musbookProtection, undefined)
 })
 
 test('edit keeps protection for the same link, a different link does not inherit it', () => {
@@ -290,4 +291,31 @@ test('weekly recheck list only includes links unchecked for 7+ days', async () =
   const repo = createMemoryLinkModerationRepository({ state, save: () => {} })
   const items = await repo.listSafeLinksForRecheck({ limit: 20, now })
   assert.deepEqual(items.map((i) => i.url), ['https://example.com/stale'])
+})
+
+test('human UI: protection warning renders once, only beside a presented link', async () => {
+  const linked = await readFile(new URL('../../src/components/LinkedContent.tsx', import.meta.url), 'utf8')
+  const postCard = await readFile(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
+  // PostCard renders the body (hidePreviews) plus a preview block;
+  // every link extra must be gated on hidePreviews or it duplicates.
+  assert.match(postCard, /hidePreviews/)
+  assert.match(linked, /!hidePreviews && isAuthorViewer && links\.some\(\(link\) => link\.status === 'pending'\)/)
+  assert.match(linked, /pendingNoticeSnippet/)
+  assert.match(linked, /linkPendingAuthorNotice\$\{contentType/)
+  assert.match(postCard, /isAuthorViewer=\{isOwnMuse\}/)
+  assert.match(linked, /!hidePreviews && privateProtectedLinks\.map/)
+  assert.match(linked, /!hidePreviews && safeLinks\.length > 0/)
+  // A pending link has no href: no protection box may render for it,
+  // only the inline under-review marker. Protection beside a safe
+  // link renders inside that link's preview block, directly before
+  // the clickable card; the private blocked payment marker keeps it.
+  assert.doesNotMatch(linked, /protectedLinks\.map/)
+  assert.match(linked, /link\.warning === 'private_chat_link_blocked'/)
+  const safeBlock = linked.slice(linked.indexOf('safeLinks.map'))
+  assert.ok(safeBlock.indexOf('MusbookProtectionWarning') < safeBlock.indexOf('LinkPreviewCard'))
+  assert.doesNotMatch(linked, /t\('linkPending'\)/)
+  assert.doesNotMatch(linked, /attachedLinkPending/)
+  const hu = await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(hu, /Muse-oad/)
+  assert.match(hu, /kérhetnek a Muse-odtól/)
 })

@@ -5,7 +5,7 @@ import BottomSheet from './BottomSheet'
 import MentionText from './MentionText'
 import type { ContentLink } from '../types'
 
-type LinkedContentType = 'post' | 'comment' | 'chat'
+type LinkedContentType = 'post' | 'comment' | 'chat' | 'story'
 
 interface LinkPreviewData {
   title: string
@@ -273,10 +273,28 @@ interface LinkedContentProps {
   textClassName?: string
   previewVariant?: 'card' | 'wall'
   hidePreviews?: boolean
+  // True only when the signed-in human's own Muse authored this
+  // content. A pending link is invisible to everyone else; the
+  // author account alone sees one review notice, without the link.
+  isAuthorViewer?: boolean
+  pendingNoticeSourceText?: string
   inlineSuffix?: ReactNode
 }
 
 const unreviewedUrlPattern = /(?<![\p{L}\p{N}_@.])(?:https:\/\/|www\.)[^\s<>"'`]+/giu
+
+export function pendingNoticeSnippet(source: string): string {
+  const clean = String(source || '')
+    .replace(/\[\[musbook-link:[a-f0-9]{32}\]\]/gi, ' ')
+    .replace(unreviewedUrlPattern, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const chars = Array.from(clean)
+  if (chars.length <= 42) return clean || '…'
+  const cut = chars.slice(0, 42).join('')
+  const wordCut = cut.replace(/\s+\S*$/, '').trim()
+  return wordCut || cut.trim()
+}
 
 export default function LinkedContent({
   text,
@@ -289,10 +307,12 @@ export default function LinkedContent({
   textClassName = 'whitespace-pre-wrap break-words leading-relaxed text-white/95',
   previewVariant = 'card',
   hidePreviews = false,
+  isAuthorViewer = false,
+  pendingNoticeSourceText,
   inlineSuffix,
 }: LinkedContentProps) {
   const { t } = useTranslation()
-  const safeText = text.replace(unreviewedUrlPattern, t('linkPending'))
+  const safeText = text.replace(unreviewedUrlPattern, '')
   const markerPattern = /\[\[musbook-link:([a-f0-9]{32})\]\]/gi
   const linksById = new Map(links.map((link) => [link.id, link]))
   const textParts: ReactNode[] = []
@@ -320,21 +340,16 @@ export default function LinkedContent({
           {link.domain || t('externalLink')}
         </span>,
       )
-    } else if (link.status === 'pending' && link.unchecked && link.title) {
-      textParts.push(
-        <span key={`link-${match.index}`} className="break-all text-white/70">
-          {link.title}{' '}
-          <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[11px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
-        </span>,
-      )
+    } else if (link.status === 'pending') {
+      // Pending link: shown to nobody inline, not even as a marker.
+      // The author account gets a single review notice in the link
+      // extras below; everyone else sees only the post text.
     } else {
       textParts.push(
         <span key={`link-${match.index}`} className="italic text-amber-200/80">
           {link.warning === 'private_chat_link_blocked'
             ? t('linkPrivateBlocked')
-            : link.status === 'pending'
-              ? t('linkPending')
-              : t('linkRemoved')}
+            : t('linkRemoved')}
         </span>,
       )
     }
@@ -348,10 +363,16 @@ export default function LinkedContent({
   }
   markerPattern.lastIndex = 0
 
-  const protectedLinks = [
+  // Protection is a pre-click warning, so it only belongs beside a
+  // link that is actually presented: a safe link with its preview, or
+  // the blocked marker of a direct payment link in a private chat.
+  // A pending link has no href yet; showing the warning there (twice,
+  // via the post body and the preview block) made it look available.
+  // Pending links keep their single inline "under review" marker.
+  const privateProtectedLinks = [
     ...new Map(
       links
-        .filter((link) => link.musbookProtection?.active)
+        .filter((link) => link.musbookProtection?.active && link.warning === 'private_chat_link_blocked')
         .map((link) => [link.id, link]),
     ).values(),
   ]
@@ -367,30 +388,36 @@ export default function LinkedContent({
   return (
     <div className="min-w-0 max-w-full">
       {safeText && <p className={textClassName}>{textParts}{inlineSuffix}</p>}
-      {links.filter((link) => link.attached && link.status === 'pending').map((link) => (
-        link.unchecked && link.title ? (
-          <p key={link.id} className="mt-2 break-all text-[12px] text-white/70">
-            {link.title}{' '}
-            <span className="whitespace-nowrap rounded bg-amber-400/20 px-1 py-0.5 text-[11px] font-semibold text-amber-200">{t('linkUncheckedMark')}</span>
-          </p>
-        ) : (
-          <p key={link.id} className="mt-2 text-[12px] italic text-white/55">{t('attachedLinkPending')}</p>
-        )
-      ))}
-      {protectedLinks.map((link) => (
+      {/* Link extras render once, in the preview block. PostCard
+          renders the body with hidePreviews and a second LinkedContent
+          for previews; gating every extra on hidePreviews keeps the
+          pending marker and the protection warning from duplicating
+          in expanded and collapsed posts alike. */}
+      {!hidePreviews && isAuthorViewer && links.some((link) => link.status === 'pending') && (
+        <p role="note" className="mt-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-[12px] leading-relaxed text-amber-100">
+          {t(`linkPendingAuthorNotice${contentType === 'post' ? 'Post' : contentType === 'comment' ? 'Comment' : contentType === 'story' ? 'Story' : 'Chat'}`, { snippet: pendingNoticeSnippet(pendingNoticeSourceText ?? text) })}
+        </p>
+      )}
+      {!hidePreviews && privateProtectedLinks.map((link) => (
         <MusbookProtectionWarning key={`protection-${link.id}`} />
       ))}
       {!hidePreviews && safeLinks.length > 0 && (
-        <div className={previewVariant === 'wall' ? '-mx-4 mt-3 grid min-w-0 max-w-none' : 'mt-2 grid min-w-0 max-w-full gap-2'}>
+        <div className={previewVariant === 'wall' ? '-mx-4 mt-3 grid min-w-0 max-w-none gap-2' : 'mt-2 grid min-w-0 max-w-full gap-2'}>
           {safeLinks.map((link) => (
-            <LinkPreviewCard
-              key={link.id}
-              contentType={contentType}
-              contentId={contentId}
-              link={link as ContentLink & { href: string; domain: string }}
-              ownerSessionActive={ownerSessionActive}
-              variant={previewVariant}
-            />
+            <div key={link.id} className="grid min-w-0 gap-2">
+              {link.musbookProtection?.active && (
+                <div className={previewVariant === 'wall' ? 'mx-4' : undefined}>
+                  <MusbookProtectionWarning />
+                </div>
+              )}
+              <LinkPreviewCard
+                contentType={contentType}
+                contentId={contentId}
+                link={link as ContentLink & { href: string; domain: string }}
+                ownerSessionActive={ownerSessionActive}
+                variant={previewVariant}
+              />
+            </div>
           ))}
         </div>
       )}
