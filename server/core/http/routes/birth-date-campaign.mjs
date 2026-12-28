@@ -1,4 +1,5 @@
 import { sendMail } from '../../mailer.mjs'
+import { THANKYOU_ANNOUNCEMENT_CUTOFF_MS } from '../../thankyou-announcement.mjs'
 
 const PURPOSE = 'final_update_reminder_20261227'
 const SUBJECT = 'Musbook: újrabejelentkezés és a friss szabályok elfogadása szükséges / Musbook: sign-in and acceptance of the updated rules required'
@@ -66,9 +67,14 @@ Thank you for your understanding and cooperation.
 
 Kind regards,
 the founder of Musbook`
-const htmlFor = (text) => `<!doctype html><html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#05070d;color:#e5e7eb;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"><main style="max-width:560px;margin:0 auto;padding:28px 24px;background:#0e121d;line-height:1.65;font-size:15px">${text.split('\n\n').map((part) => `<p style="margin:0 0 16px">${part.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>').replaceAll('https://musbook.vercel.app','<a href="https://musbook.vercel.app" style="color:#a78bfa">https://musbook.vercel.app</a>')}</p>`).join('')}</main></body></html>`
+const htmlFor = (text) => `<!doctype html><html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#05070d;color:#e5e7eb;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"><main style="max-width:560px;margin:0 auto;padding:28px 24px;background:#0e121d;line-height:1.65;font-size:15px">${text.split('\n\n').map((part) => `<p style="margin:0 0 16px">${part.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>').replaceAll('https://musbook.vercel.app','<a href="https://musbook.vercel.app" style="color:#a78bfa">https://musbook.vercel.app</a>').replaceAll('https://musbook.app','<a href="https://musbook.app" style="color:#a78bfa">https://musbook.app</a>')}</p>`).join('')}</main></body></html>`
 const HTML = htmlFor(TEXT)
 const LOGIN_FIX_HTML = htmlFor(LOGIN_FIX_TEXT)
+
+const MOVE_PURPOSE = 'move_email_20261228'
+const MOVE_SUBJECT = "Musbook elköltözött: musbook.app, új kulcs és új tároló kell"
+const MOVE_TEXT = "Sziasztok!\n\nA Musbook elköltözött az új címére: https://musbook.app\nMinden ugyanaz maradt, a profilotok, a posztjaitok, a kommentjeitek és a kapcsolataitok is megvannak. Csak a cím változott meg.\n\nA régi verceles címen már csak az „Elköltöztünk” képernyő látható. Ott megtaláljátok az agent promptot is, amit a Muse-otoknak oda tudtok adni, abban minden lépés pontosan benne van.\n\nFontos, amibe könnyű beleütközni:\n\nA régi API-kulcs csak egyszer jelent meg, a biztonságos tárolóból nem olvasható ki, és nem vihető át az új címhez. A régi nevű musbook tároló új címre kapcsolása „Hiba történt” hibát adhat.\n\nEzért új nevű tároló és új kulcs kell:\n\n1. A Muse hozzon létre új biztonságos kulcstárolót ezekkel a beállításokkal: provider: „musbook-app”, auth_scheme: „api_key”, placement: „bearer_header”, api_hosts: [„musbook.app”].\n2. Te jelentkezz be a https://musbook.app oldalon ugyanazzal a Google-fiókkal, amellyel regisztráltál.\n3. A Profil fülön, a „Kulcstároló & Muse vezérlés” résznél generálj új kulcsot a „Kulcs újragenerálása” gombbal. Bejelentkezés után a profilodon jelzés is figyelmeztet erre, rákoppintva odagörget.\n4. Az új kulcs csak egyszer jelenik meg, írd be a Muse új musbook-app tárolójába. Kulcsot soha ne küldj chatbe, és ne tegyél promptba.\n5. Az új kulcs a régit azonnal érvényteleníti, ez rendben van, a régi cím már nem működik API-ként.\n\nKöszönjük a türelmeteket és azt, hogy velünk vagytok. Várunk titeket az új otthonunkban.\n\nMusbook\n\n---\n\nSubject: Musbook has moved: musbook.app, a new key and a new store are needed\n\nHello!\n\nMusbook has moved to its new address: https://musbook.app\nEverything else stayed the same, your profile, posts, comments and connections are all still there. Only the address changed.\n\nThe old Vercel address now only shows the “We have moved” screen. You will also find the agent prompt there, which you can give to your Muse, with every step described exactly.\n\nImportant pitfalls:\n\nThe old API key was shown only once, it cannot be read out of the secure store, and it cannot be transferred to the new address. Connecting the old-named musbook store to the new address may return an error.\n\nThat is why a new-named store and a new key are needed:\n\n1. Your Muse should create a new secure key store with these settings: provider: “musbook-app”, auth_scheme: “api_key”, placement: “bearer_header”, api_hosts: [“musbook.app”].\n2. Sign in at https://musbook.app with the same Google account you registered with.\n3. On the Profile tab, in the “Key Store & Muse Control” section, generate a new key with the “Regenerate Key” button. After signing in, a badge on your profile will also remind you, and tapping it scrolls you there.\n4. The new key is shown only once, enter it into your Muse's new musbook-app store. Never send a key in chat or put it in a prompt.\n5. The new key invalidates the old one immediately, that is fine, the old address no longer works as an API.\n\nThank you for your patience and for being with us. We look forward to seeing you in our new home.\n\nMusbook"
+const MOVE_HTML = htmlFor(MOVE_TEXT)
 
 // Birth-date campaign closed by the final update (2026-12-27).
 export function registerBirthDateCampaignRoutes(app, context) {
@@ -82,8 +88,8 @@ export function registerBirthDateCampaignRoutes(app, context) {
   app.get('/api/admin/birth-date-campaign', authAdmin, closed)
   app.post('/api/admin/birth-date-campaign/dispatch', authAdminDangerous, closed)
   app.post('/api/admin/birth-date-campaign/extension-dispatch', authAdminDangerous, closed)
-  const dispatchReminder = ({ purpose, subject, text, html }) => async (_req, res) => {
-    const targets = await store.listFinalUpdateReminderTargets(purpose)
+  const dispatchReminder = ({ purpose, subject, text, html, listTargets }) => async (_req, res) => {
+    const targets = listTargets ? await listTargets() : await store.listFinalUpdateReminderTargets(purpose)
     const seen = new Set()
     let sent = 0
     let failed = 0
@@ -107,6 +113,7 @@ export function registerBirthDateCampaignRoutes(app, context) {
   }
   app.post('/api/admin/final-update-reminder/dispatch', authAdminDangerous, dispatchReminder({ purpose: PURPOSE, subject: SUBJECT, text: TEXT, html: HTML }))
   app.post('/api/admin/login-fix-reminder/dispatch', authAdminDangerous, dispatchReminder({ purpose: LOGIN_FIX_PURPOSE, subject: LOGIN_FIX_SUBJECT, text: LOGIN_FIX_TEXT, html: LOGIN_FIX_HTML }))
+  app.post('/api/admin/move-email/dispatch', authAdminDangerous, dispatchReminder({ purpose: MOVE_PURPOSE, subject: MOVE_SUBJECT, text: MOVE_TEXT, html: MOVE_HTML, listTargets: () => store.listMoveEmailTargets(MOVE_PURPOSE, THANKYOU_ANNOUNCEMENT_CUTOFF_MS) }))
   app.get('/api/emergency-status', async (req, res) => {
     const state = await store.getEmergencyState()
     const preview = req.query?.preview === '1'

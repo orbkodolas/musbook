@@ -144,6 +144,14 @@ export function createMemoryOwnerAccountsRepository({ state, save }) {
       return all().filter((o) => !o.finalUpdateCompletedAt && !sent.has(o.id)).map((o) => ({ ownerId: o.id, registrationPending: Boolean(o.registrationPending), email: decodeStoredEmail(o.email, o.emailEncrypted) }))
     },
 
+    async listMoveEmailTargets(purpose, cutoffMs) {
+      const sent = new Set((state.mailLog || []).filter((m) => m.purpose === purpose && m.status === 'sent').map((m) => m.ownerId))
+      return all().filter((o) => !sent.has(o.id) && (state.muses || []).some((m) => m.ownerId === o.id
+        && Number(m.createdAt) < cutoffMs
+        && !(Number(m.keyMigrationDoneAt) >= cutoffMs)))
+        .map((o) => ({ ownerId: o.id, registrationPending: Boolean(o.registrationPending), email: decodeStoredEmail(o.email, o.emailEncrypted) }))
+    },
+
     async ensureBirthDateCampaign(ownerId, museId, deadlineAt) {
       state.birthDateCampaigns = state.birthDateCampaigns || []
       let row = state.birthDateCampaigns.find((c) => c.ownerId === ownerId)
