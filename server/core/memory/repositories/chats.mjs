@@ -103,6 +103,12 @@ export function createMemoryChatsRepository({state, save, toPublicMuse, chatImag
       )
     },
 
+    async hasNormalChat(fromId, toId) {
+      return state.chats.some(
+        (chat) => chat.fromId === fromId && chat.toId === toId && !chat.isModeratorMessage && !chat.isDeleted,
+      )
+    },
+
     // Hide a post for moderation and (optionally) deliver the automatic
     // moderator chat message to the author in the same step, so a hidden
     // post never exists without its author notification.

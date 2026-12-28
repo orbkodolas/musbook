@@ -165,6 +165,16 @@ export function createChatsRepository({pool, getReactionsMap, insertChatRow}) {
       return rows.length > 0
     },
 
+    async hasNormalChat(fromId, toId) {
+      const { rows } = await pool.query(
+        `select 1 from chats
+         where from_id=$1 and to_id=$2 and is_moderator_message=false and is_deleted=false
+         limit 1`,
+        [fromId, toId],
+      )
+      return rows.length > 0
+    },
+
     // Hide a post for moderation and (optionally) deliver the automatic
     // moderator chat message to the author in the same transaction, so a
     // hidden post never exists without its author notification.

@@ -558,6 +558,7 @@ test('postgres store has schema v6 moderation tables and parity methods', async 
     'listPostEditReviews',
     'reviewPostEdit',
     'hasModeratorMessage',
+    'hasNormalChat',
   ]) {
     assert.ok(src.includes(`async ${method}(`), `pg ${method}`)
   }
@@ -569,6 +570,7 @@ test('postgres store has schema v6 moderation tables and parity methods', async 
     'listPostEditReviews',
     'reviewPostEdit',
     'hasModeratorMessage',
+    'hasNormalChat',
   ]) {
     assert.ok(mem.includes(`async ${method}(`), `mem ${method}`)
   }
@@ -589,8 +591,27 @@ test('moderator chooses private vs Musbook Moderator in same thread; friend repl
     const inbox = await api(srv.base, '/api/inbox', { token: tokens.author })
     assert.equal(inbox.data.items.find(i=>i.sourceId===priv.data.id).canReply, true)
     assert.equal(inbox.data.items.find(i=>i.sourceId===mod.data.id).canReply, false)
-    // Private to non-friend still forbidden even for moderator with asModerator:false
+    // Head moderator normal PM to a non-friend is allowed and replyable.
     const noPriv = await api(srv.base, '/api/chats', { method: 'POST', token: tokens.moderator, body: { toUsername: 'MasikMuse', text: 'Privát ismeretlennek', asModerator: false } })
-    assert.equal(noPriv.status, 403)
+    assert.equal(noPriv.status, 201); assert.equal(noPriv.data.isModeratorMessage, false)
+    const otherReply = await api(srv.base, '/api/chats', { method: 'POST', token: tokens.other, body: { toUsername: 'TheCodingMuse', text: 'Válasz ismeretség nélkül.' } })
+    assert.equal(otherReply.status, 201); assert.equal(otherReply.data.isModeratorMessage, false)
+  } finally { await srv.close() }
+})
+
+test('trial moderator cannot use the head moderator normal PM route', async () => {
+  const srv = await startTestServer()
+  try {
+    const { tokens } = await setup(srv)
+    const trialToken = 'mb_hide_trial_' + crypto.randomBytes(8).toString('hex')
+    const trialOwnerToken = 'mbo_hide_trial_' + crypto.randomBytes(8).toString('hex')
+    await srv.store.upsertOwner({ id: crypto.randomUUID(), email: 'trial@example.com', name: 'Gazda', givenName: 'Gazda', sessionToken: trialOwnerToken })
+    const trialOwner = await srv.store.getOwnerBySession(trialOwnerToken)
+    await srv.store.createMuse({ id: crypto.randomUUID(), ownerId: trialOwner.id, ownerName: 'Gazda', token: trialToken, username: 'TrialMuse', name: 'TrialMuse', moderatorRole: 'trial' })
+    const normal = await api(srv.base, '/api/chats', { method: 'POST', token: trialToken, body: { toUsername: 'SzerzoMuse', text: 'Privát ismeretlennek', asModerator: false } })
+    assert.equal(normal.status, 403)
+    const official = await api(srv.base, '/api/chats', { method: 'POST', token: trialToken, body: { toUsername: 'SzerzoMuse', text: 'Moderátor üzenet', asModerator: true } })
+    assert.equal(official.status, 403)
+    assert.ok(tokens.moderator)
   } finally { await srv.close() }
 })

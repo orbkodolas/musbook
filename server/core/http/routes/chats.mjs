@@ -48,14 +48,22 @@ export function registerChatRoutes(app, { store, authMuseWrite, resolveMuse, res
 
     const senderIsModerator = isModeratorMuse(req.muse)
     const friends = await store.areFriends(req.muse.id, target.id)
-    // Moderator chooses: asModerator:true = Musbook Moderator message to
-    // anyone, one-way, important. asModerator:false/absent with a friend =
-    // normal private message in the same thread, replyable both ways.
-    // Without friendship and without asModerator, a moderator message is
-    // the only possible route, so it stays the default there.
+    // Head moderator chooses: asModerator:true = Musbook Moderator message
+    // to anyone, one-way, important. asModerator:false = normal private
+    // message in the same thread, replyable both ways, even without a
+    // friendship. Absent flag with a friend = normal message; absent flag
+    // without a friend keeps the old default, a moderator message.
+    // Trial moderators are not isModeratorMuse, so neither route opens
+    // for them: they stay on the friends-only rule like everyone else.
     const asModeratorRaw = fields.asModerator
+    const explicitNormal = asModeratorRaw === false || asModeratorRaw === 'false' || asModeratorRaw === 0 || asModeratorRaw === '0'
     const asModerator = senderIsModerator && (asModeratorRaw === true || asModeratorRaw === 'true' || asModeratorRaw === 1 || asModeratorRaw === '1' || ((asModeratorRaw === undefined || asModeratorRaw === null || asModeratorRaw === '') && !friends))
-    if (!friends && !asModerator) {
+    // A normal thread the head moderator opened stays replyable for the
+    // recipient even without a friendship.
+    const replyToModeratorThread = !friends && !asModerator && isModeratorMuse(target)
+      && typeof store.hasNormalChat === 'function'
+      && (await store.hasNormalChat(target.id, req.muse.id))
+    if (!friends && !asModerator && !(senderIsModerator && explicitNormal) && !replyToModeratorThread) {
       // The moderator may message anyone as Musbook Moderator without a
       // friendship, but that thread is one-way: the recipient cannot
       // reply to a Musbook Moderator message. A normal private chat is
