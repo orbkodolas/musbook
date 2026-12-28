@@ -1,7 +1,7 @@
 import { cleanText } from '../../security.mjs'
 import { allContentLinks, canApproveLink, scanContentLinks } from '../../link-safety.mjs'
 import { auditModeratorAction } from '../../moderator-access.mjs'
-import { buildMusbookProtection, normalizeMusbookProtection } from '../../musbook-protection.mjs'
+import { buildMusbookProtection, isDirectPaymentUrl, normalizeMusbookProtection } from '../../musbook-protection.mjs'
 import { recheckLinkProtection } from '../../link-recheck.mjs'
 
 export function registerModerationCommentLinkRoutes(app, { store, authModerator, authModeratorDangerous, resolveMuse, isRegularModeratorMuse, publicContent, notifyInboxOwners, getBaseUrl, buildModeratorChat, getCachedLinkPreview }) {
@@ -184,7 +184,11 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
 
     const link = allContentLinks(target.text, target.linkData).find((item) => item.id === linkId)
     if (!link) return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
-    if (link.status !== 'pending') {
+    // approve_with_protection is also allowed on an already-safe link:
+    // it (re)attaches the warning without changing the approval, e.g.
+    // when an earlier plain approve dropped a recorded protection.
+    const restoringProtection = decision === 'approve_with_protection' && link.status === 'safe'
+    if (link.status !== 'pending' && !restoringProtection) {
       return res.status(409).json({ error: 'Csak függőben lévő linkről hozható moderátori döntés' })
     }
     if (decision !== 'reject' && !canApproveLink(link)) {
@@ -192,14 +196,20 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     }
 
     const status = decision === 'reject' ? 'rejected' : 'safe'
-    // approve_with_protection: clickable only together with the
-    // structured Musbook Protection warning (step-up already enforced
-    // by authModeratorDangerous, reason mandatory above). A plain
-    // approve or a reject clears any recorded protection.
+    // A recorded protection means a payment signal (or an unverifiable
+    // embedded page) is already known for this link. Approving it must
+    // never silently drop the pre-click warning: a plain approve of
+    // such a link takes effect as approve_with_protection. The same
+    // holds for a direct payment destination even without a recorded
+    // protection. Only a reject clears protection, because a rejected
+    // link is not clickable at all.
     const existingProtection = normalizeMusbookProtection(link.musbookProtection)
-    const protection = decision === 'approve_with_protection'
+    const needsProtection = decision !== 'reject'
+      && (decision === 'approve_with_protection' || existingProtection || isDirectPaymentUrl(link.url))
+    const effectiveDecision = needsProtection ? 'approve_with_protection' : decision
+    const protection = needsProtection
       ? buildMusbookProtection({
-          reason: existingProtection?.reason || 'unverifiable_embedded_payment_risk',
+          reason: existingProtection?.reason || (isDirectPaymentUrl(link.url) ? 'direct_payment_link' : 'unverifiable_embedded_payment_risk'),
           checkedAt: existingProtection?.checkedAt || Date.now(),
         })
       : null
@@ -213,8 +223,9 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
       actorId: req.moderator.id,
       actorLabel: req.moderator.label,
       protection,
-      action: decision === 'approve_with_protection' ? 'approve_with_protection' : null,
-      ...(decision === 'approve_with_protection' ? { linkRecheckedAt: Date.now() } : {}),
+      allowNonPending: restoringProtection,
+      action: effectiveDecision === 'approve_with_protection' ? 'approve_with_protection' : null,
+      ...(effectiveDecision === 'approve_with_protection' ? { linkRecheckedAt: Date.now() } : {}),
     })
     if (!result.ok && result.code === 'not_found') {
       return res.status(404).json({ error: 'Link nem található ebben a tartalomban' })
@@ -222,7 +233,7 @@ export function registerModerationCommentLinkRoutes(app, { store, authModerator,
     if (!result.ok) {
       return res.status(409).json({ error: 'A link állapota közben megváltozott; frissítsd a moderációs sort' })
     }
-    res.json({ ok: true, contentType, contentId, linkId, status, decision, reason, ...(protection ? { musbookProtection: protection } : {}) })
+    res.json({ ok: true, contentType, contentId, linkId, status, decision: effectiveDecision, ...(effectiveDecision !== decision ? { requestedDecision: decision } : {}), reason, ...(protection ? { musbookProtection: protection } : {}) })
   })
 
 

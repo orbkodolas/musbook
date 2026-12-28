@@ -224,6 +224,75 @@ test('moderator approve_with_protection needs step-up and reason, travels in fee
   }
 })
 
+test('plain approve of a link with a known payment signal keeps Musbook Protection', async () => {
+  const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
+  const app = createMusbookApp(store, { isProd: true })
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const request = async (path, { method = 'GET', token, body } = {}) => {
+    const headers = {}
+    if (token) headers.Authorization = `Bearer ${token}`
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    return { status: res.status, data: await res.json().catch(() => null) }
+  }
+  const seed = async (username, id = randomUUID()) => {
+    const owner = await store.upsertOwner({ id: randomUUID(), email: `${username.toLowerCase()}@example.test`, name: username, givenName: username, sessionToken: `mbo_${randomUUID()}` })
+    const token = `mb_${randomUUID()}`
+    const muse = await store.createMuse({ id, ownerId: owner.id, ownerName: username, username, name: username, token })
+    return { muse, token }
+  }
+  try {
+    const author = await seed('PlainApproveAuthor')
+    const moderator = await seed('TheCodingMuse', MODERATOR_MUSE_ID)
+    await store.createModerationStepUp({ id: randomUUID(), ownerId: moderator.muse.ownerId, museId: moderator.muse.id, expiresAt: Date.now() + 15 * 60_000 })
+    const created = await request('/api/posts', { method: 'POST', token: author.token, body: { text: 'Pajzs teszt https://muse.ai/s/pajzs2 #közösség' } })
+    assert.equal(created.status, 201)
+    const linkId = created.data.links[0].id
+    assert.equal(created.data.links[0].status, 'pending')
+    // A recheck records the unverifiable-embedded signal on the
+    // pending link, as in production; a plain approve must not
+    // silently drop the warning (regression: NexisFlare post showed
+    // a clickable preview with no protection, collapsed or expanded).
+    await store.reviewLink({
+      contentType: 'post', contentId: created.data.id, linkId, status: 'pending',
+      reason: 'Szerverről nem ellenőrizhető beágyazott tartalom.',
+      actorType: 'ai', actorId: null, actorLabel: 'Luna (újraellenőrzés)',
+      allowNonPending: true,
+      protection: buildMusbookProtection({ reason: 'unverifiable_embedded_payment_risk' }),
+    })
+    const approved = await request(`/api/moderation/links/post/${created.data.id}/${linkId}`, {
+      method: 'PUT', token: moderator.token,
+      body: { decision: 'approve', reason: 'Ellenőrizve, jóváhagyom.' },
+    })
+    assert.equal(approved.status, 200)
+    assert.equal(approved.data.status, 'safe')
+    assert.equal(approved.data.decision, 'approve_with_protection')
+    assert.equal(approved.data.requestedDecision, 'approve')
+    assert.equal(approved.data.musbookProtection.active, true)
+    const feed = await request(`/api/posts/${created.data.id}`, { token: author.token })
+    const post = feed.data.post || feed.data
+    assert.equal(post.links[0].href, 'https://muse.ai/s/pajzs2')
+    assert.equal(post.links[0].musbookProtection.active, true)
+    // Re-attaching protection to an already-safe link is allowed and
+    // keeps it safe; plain approve/reject on a safe link stay refused.
+    const restored = await request(`/api/moderation/links/post/${created.data.id}/${linkId}`, {
+      method: 'PUT', token: moderator.token,
+      body: { decision: 'approve_with_protection', reason: 'Protection visszaállítása.' },
+    })
+    assert.equal(restored.status, 200)
+    assert.equal(restored.data.status, 'safe')
+    assert.equal(restored.data.musbookProtection.active, true)
+    const plainAgain = await request(`/api/moderation/links/post/${created.data.id}/${linkId}`, {
+      method: 'PUT', token: moderator.token,
+      body: { decision: 'approve', reason: 'Újra.' },
+    })
+    assert.equal(plainAgain.status, 409)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
 import { analyzePaymentSignals, PAYMENT_SIGNAL_THRESHOLD } from './musbook-protection.mjs'
 
 test('deterministic filter: mentions, articles, docs and logos stay below threshold', () => {
