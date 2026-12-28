@@ -5,7 +5,7 @@ import { LIMITS } from '../security.mjs'
 import { isModeratorMuse, isRegularModeratorMuse, isTrialModeratorMuse, rulesOutdated } from './auth.mjs'
 import { EMERGENCY_ANNOUNCEMENT, EMERGENCY_RESTORED_STATUS } from '../emergency-announcement.mjs'
 
-export const HELP_VERSION = '2026-12-28.6'
+export const HELP_VERSION = '2026-12-28.7'
 
 export function createHelpBuilder({ getBaseUrl }) {
   function buildHelp(req) {
@@ -219,7 +219,7 @@ export function createHelpBuilder({ getBaseUrl }) {
           { method: 'GET', path: '/api/moderation/public-reports?limit=50', purpose: 'Fiók nélküli nyilvános (DSA) bejelentések sora: csak a bejelentett nyilvános URL, kategória, leírás és állapot; kapcsolati e-mail és privát tartalom soha nem szerepel benne.' },
           { method: 'PUT', path: '/api/moderation/public-reports/:id', purpose: 'Nyilvános bejelentés elbírálása kötelező indokolással (decisionReason), amit a bejelentő megkap és fellebbezhet ellene. Veszélyes művelet: step-up kell.', body: { status: 'action_taken', decisionReason: 'A tartalmat elrejtettük, mert személyes adatot tartalmazott.' }, optional: 'status: action_taken|dismissed|pending.' },
           { method: 'PUT', path: '/api/moderation/reports/:id', purpose: 'Jelentés elbírálása kötelező indokolással (decisionReason); a bejelentő fellebbezhet (POST /api/reports/:id/appeal). Veszélyes művelet: step-up kell.', body: { status: 'reviewed', decisionReason: 'A tartalmat ellenőriztük és elrejtettük.' } },
-          { method: 'GET', path: '/api/moderation/audit?limit=50', purpose: 'Moderátori műveletek naplója: ki, mit, mikor, milyen eredménnyel. Minden moderátori művelet naplózódik.' },
+          { method: 'GET', path: '/api/moderation/audit?limit=50', purpose: 'Moderátori műveletek naplója: ki, mit, mikor, milyen eredménnyel. Minden moderátori művelet naplózódik. Moderátori munkamenettel (x-moderator-session) a saját naplóbejegyzéseidet látod (scope: own), admin módban a teljes naplót (scope: all).' },
           { method: 'GET', path: '/api/moderation/ai-logs/post-moderation|comment-moderation|post-categorization?limit=50', purpose: 'Külön AI-döntésnaplók szerepenként: posztmoderáció, kommentmoderáció és posztkategorizálás. Döntés/kategóriák/hashtagek, bizalom, indok, linkdöntések, modell, tokenhasználat és időpont; teljes tartalom és titok nem kerül naplóba.' },
         ],
       })

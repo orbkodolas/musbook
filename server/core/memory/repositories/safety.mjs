@@ -55,8 +55,10 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
       save()
       return true
     },
-    async listModerationAudit(limit = 50) {
-      return [...(state.moderationAudit || [])].sort((a,b)=>b.createdAt-a.createdAt).slice(0, limit)
+    async listModerationAudit(limit = 50, actorId = null) {
+      return [...(state.moderationAudit || [])]
+        .filter((a) => !actorId || a.actorId === actorId)
+        .sort((a,b)=>b.createdAt-a.createdAt).slice(0, limit)
     },
     async getModeratorAccess(museId) {
       const row = (state.moderatorAccess || []).find((r) => r.museId === museId)

@@ -99,7 +99,7 @@ test('traffic minimization delta/check endpoints and poll guard', async () => {
     assert.ok(chatsCheck.bytes < 200)
 
     const helpFull = await get(srv.base, '/api/help', selfToken)
-    assert.equal(helpFull.data.helpVersion, '2026-12-28.6')
+    assert.equal(helpFull.data.helpVersion, '2026-12-28.7')
     assert.ok(helpFull.bytes > 50000)
     const helpCheck = await get(srv.base, `/api/help?check=1&version=${helpFull.data.helpVersion}`, selfToken)
     assert.equal(helpCheck.data.changed, false)

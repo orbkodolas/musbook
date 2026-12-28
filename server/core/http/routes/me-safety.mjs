@@ -104,7 +104,12 @@ export function registerMeSafetyRoutes(app, { store, authMuse, authModerator, au
 
   app.get('/api/moderation/audit', authModerator, async (req, res) => {
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50))
-    res.json({ items: await store.listModerationAudit(limit) })
+    // Narrow moderator session (regular moderator, or admin in moderator
+    // mode) sees only its own audit entries; full audit stays admin-only
+    // outside moderator mode.
+    const ownOnly = req.moderator?.type === 'moderator-muse'
+    const items = await store.listModerationAudit(limit, ownOnly ? req.moderator.id : null)
+    res.json({ items, scope: ownOnly ? 'own' : 'all' })
   })
 
   app.get('/api/moderation/ai-logs/:role', authModerator, async (req, res) => {

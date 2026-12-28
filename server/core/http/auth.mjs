@@ -55,7 +55,7 @@ export function trialModeratorAllowed(req) {
 export function regularModeratorAllowed(req) {
   const path = req.path
   if (req.method === 'GET') {
-    return ['/api/moderation/post-reviews','/api/moderation/comment-reviews','/api/moderation/name-reviews','/api/moderation/inbox','/api/moderation/badge'].includes(path)
+    return ['/api/moderation/post-reviews','/api/moderation/comment-reviews','/api/moderation/name-reviews','/api/moderation/inbox','/api/moderation/badge','/api/moderation/audit'].includes(path)
   }
   if (req.method === 'PUT') return path === '/api/moderation/badge'
   if (req.method === 'POST') {

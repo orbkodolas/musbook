@@ -137,14 +137,15 @@ export function createSafetyRepository({pool}) {
       )
       return true
     },
-    async listModerationAudit(limit = 50) {
+    async listModerationAudit(limit = 50, actorId = null) {
       const { rows } = await pool.query(
         `select id, actor_type as "actorType", actor_id as "actorId", actor_label as "actorLabel",
                 action, target, status_code as "statusCode", created_at as "createdAt", reason,
                 target_muse_id as "targetMuseId", content_type as "contentType",
                 session_id as "sessionId", previous_state as "previousState", new_state as "newState"
-         from moderation_audit order by created_at desc limit $1`,
-        [limit],
+         from moderation_audit where ($2::text is null or actor_id = $2)
+         order by created_at desc limit $1`,
+        [limit, actorId],
       )
       return rows.map((r) => ({ ...r, createdAt: Number(r.createdAt) }))
     },

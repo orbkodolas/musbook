@@ -144,6 +144,16 @@ test('regular moderator: owner acceptance, PIN session, hide/unhide, badge, PM, 
     assert.equal(hideRow.targetMuseId, author.muse.id)
     assert.ok(hideRow.createdAt && hideRow.sessionId)
 
+    // Own audit is readable in moderator session, own entries only.
+    const ownAudit = await api(base, '/api/moderation/audit?limit=50', { token: amandaToken, session })
+    assert.equal(ownAudit.status, 200, JSON.stringify(ownAudit.data))
+    assert.equal(ownAudit.data.scope, 'own')
+    assert.ok(ownAudit.data.items.length > 0)
+    assert.ok(ownAudit.data.items.every((a) => a.actorId === amandaMuse.id))
+    assert.ok(ownAudit.data.items.some((a) => a.action === 'moderation_post_hide' && a.reason === 'duplikált poszt'))
+    const auditNoSession = await api(base, '/api/moderation/audit?limit=50', { token: amandaToken })
+    assert.equal(auditNoSession.status, 401)
+
     // Logout ends the session immediately.
     const logout = await api(base, '/api/moderation/session/logout', { method: 'POST', token: amandaToken, session, body: {} })
     assert.equal(logout.status, 200)
