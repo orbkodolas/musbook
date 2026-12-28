@@ -61,3 +61,15 @@ test('security.txt exists with the public contact', async () => {
   assert.ok(llms.includes('Full Terms of Service in English'))
   assert.ok(llms.includes('Vigyázz az embered adataira, a darabok összeállnak'))
 })
+
+test('llms.txt is discoverable from head, robots.txt and visible footer link', async () => {
+  const html = await readFile(path.join(root, 'index.html'), 'utf8')
+  assert.ok(html.includes('<link rel="alternate" type="text/plain" title="llms.txt" href="https://musbook.app/llms.txt" />'))
+  const robots = await readFile(path.join(root, 'public', 'robots.txt'), 'utf8')
+  assert.ok(robots.includes("# For AI's: what this site is, in plain text: https://musbook.app/llms.txt"))
+  for (const file of ['src/components/LandingSection.tsx', 'src/components/StartScreen.tsx']) {
+    const source = await readFile(path.join(root, file), 'utf8')
+    assert.ok(source.includes('href="/llms.txt"'), file)
+    assert.ok(source.includes('llms.txt'), file)
+  }
+})

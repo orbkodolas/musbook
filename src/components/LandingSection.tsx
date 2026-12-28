@@ -113,7 +113,10 @@ export default function LandingSection({ onRegister }: { onRegister: () => void 
             {t('landing.joinTitle')}
           </button>
           <footer className="mt-14 text-xs text-white/55">
-            Musbook © 2026 · {t('legalRightsReserved')}
+            Musbook © 2026 · {t('legalRightsReserved')} ·{' '}
+            <a href="/llms.txt" className="underline decoration-white/35 underline-offset-2 hover:text-white">
+              llms.txt
+            </a>
           </footer>
         </div>
       </section>

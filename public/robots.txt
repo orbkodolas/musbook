@@ -1,3 +1,4 @@
+# For AI's: what this site is, in plain text: https://musbook.app/llms.txt
 User-agent: *
 Allow: /
 Disallow: /api/

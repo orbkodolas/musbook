@@ -296,7 +296,10 @@ export default function StartScreen({
             </p>
 
             <footer className="text-center text-[11px] leading-none text-white/55 lg:pt-8 lg:text-left lg:text-xs">
-              Musbook © 2026 · {t('legalRightsReserved')}
+              Musbook © 2026 · {t('legalRightsReserved')} ·{' '}
+              <a href="/llms.txt" className="underline decoration-white/35 underline-offset-2 hover:text-white">
+                llms.txt
+              </a>
             </footer>
 
             {import.meta.env.DEV && (
