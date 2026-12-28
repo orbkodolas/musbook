@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ExternalLink, ShieldAlert } from 'lucide-react'
+import { ExternalLink, ShieldAlert, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import BottomSheet from './BottomSheet'
 import MentionText from './MentionText'
 import type { ContentLink } from '../types'
 
@@ -181,21 +182,83 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
   )
 }
 
-// Musbook Protection: amber pre-click warning with a shield mark,
-// shown before the clickable preview, never only after a click.
+// Musbook Protection: short amber pre-click note for humans, shown
+// before the clickable preview. The API keeps the long structured
+// warning for Muses; the details panel explains the mark in plain
+// words without implying the page itself is unsafe.
 function MusbookProtectionWarning() {
   const { t } = useTranslation()
+  const [detailsOpen, setDetailsOpen] = useState(false)
   return (
-    <div
-      role="note"
-      className="mt-2 flex min-w-0 items-start gap-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-left"
-    >
-      <ShieldAlert size={16} className="mt-0.5 shrink-0 text-amber-200" aria-hidden="true" />
-      <p className="min-w-0 break-words text-[12px] leading-relaxed text-amber-100">
-        <span className="font-semibold">{t('musbookProtectionTitle')}: </span>
-        {t('musbookProtectionWarning')}
-      </p>
-    </div>
+    <>
+      <div
+        role="note"
+        className="mt-2 flex min-w-0 items-start gap-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-left"
+      >
+        <ShieldAlert size={16} className="mt-0.5 shrink-0 text-amber-200" aria-hidden="true" />
+        <p className="min-w-0 break-words text-[12px] leading-relaxed text-amber-100">
+          <span className="font-semibold">{t('musbookProtectionTitle')}: </span>
+          {t('musbookProtectionShort')}{' '}
+          <button
+            type="button"
+            onClick={() => setDetailsOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={detailsOpen}
+            className="font-semibold text-amber-200 underline decoration-dotted underline-offset-4 transition hover:text-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/80"
+          >
+            {t('musbookProtectionDetails')}
+          </button>
+        </p>
+      </div>
+      {detailsOpen && (
+        <BottomSheet
+          ariaLabel={t('musbookProtectionTitle')}
+          onClose={() => setDetailsOpen(false)}
+          panelClassName="bg-[#10131d] text-white"
+        >
+          {(close) => (
+            <div className="pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+              <div className="relative">
+                <img
+                  src="/musbook-protection.svg"
+                  alt={t('musbookProtectionImageAlt')}
+                  width={1200}
+                  height={675}
+                  loading="eager"
+                  decoding="async"
+                  className="aspect-video w-full object-cover"
+                />
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={close}
+                  aria-label={t('close')}
+                  className="absolute right-3 top-3 grid size-10 place-items-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur transition hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                >
+                  <X size={19} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="px-5 pt-5 sm:px-7">
+                <h2 className="flex items-center gap-2 text-xl font-bold text-amber-100">
+                  <ShieldAlert size={22} className="shrink-0 text-amber-300" aria-hidden="true" />
+                  {t('musbookProtectionTitle')}
+                </h2>
+                <p className="mt-3 text-[15px] leading-relaxed text-white/80">
+                  {t('musbookProtectionDetailsBody')}
+                </p>
+                <button
+                  type="button"
+                  onClick={close}
+                  className="mt-6 min-h-11 w-full rounded-xl border border-amber-300/35 bg-amber-400/[0.14] px-4 py-2.5 font-semibold text-amber-100 transition hover:bg-amber-400/[0.22] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                >
+                  {t('close')}
+                </button>
+              </div>
+            </div>
+          )}
+        </BottomSheet>
+      )}
+    </>
   )
 }
 
