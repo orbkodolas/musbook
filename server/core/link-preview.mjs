@@ -333,10 +333,12 @@ export async function fetchLinkPreview(url) {
     // frame documents with the same safe fetcher.
     // Script bundles too: a single-page app may carry its embedded
     // payment links only in its JavaScript.
-    const frameUrls = [
-      ...html.matchAll(/<iframe[^>]+src\s*=\s*["'](https:\/\/[^"']+)["']/gi),
-      ...html.matchAll(/<script[^>]+src\s*=\s*["'](https:\/\/[^"']+)["']/gi),
-    ].map((match) => decodeHtmlEntities(match[1])).slice(0, 4)
+    const frameUrls = [...new Set([
+      ...[...html.matchAll(/<(?:iframe|script)[^>]+src\s*=\s*["'](https:\/\/[^"']+)["']/gi)].map((m) => m[1]),
+      // Embedded-content hosts referenced anywhere in the document
+      // (shared spaces load their content from a user-content host).
+      ...[...html.matchAll(/https:\/\/[a-z0-9.-]+\.metaaiusercontent\.com\/[^\s"'<>\\]*/gi)].map((m) => m[0]),
+    ].map((value) => decodeHtmlEntities(value)))].slice(0, 4)
     for (const frameUrl of frameUrls) {
       try {
         const frame = await requestWithSafeRedirects(frameUrl, HTML_MAX_BYTES,
