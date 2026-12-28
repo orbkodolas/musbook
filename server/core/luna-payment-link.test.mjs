@@ -375,13 +375,23 @@ test('human UI: protection warning renders once, only beside a presented link', 
   assert.match(linked, /!hidePreviews && privateProtectedLinks\.map/)
   assert.match(linked, /!hidePreviews && safeLinks\.length > 0/)
   // A pending link has no href: no protection box may render for it,
-  // only the inline under-review marker. Protection beside a safe
-  // link renders inside that link's preview block, directly before
-  // the clickable card; the private blocked payment marker keeps it.
+  // only the inline under-review marker. Protection on a safe link
+  // is a strip on the link card itself, above the preview image and
+  // outside the anchor, so the card grows taller by the strip,
+  // nothing is covered, and Details opens the panel instead of
+  // navigating. The private blocked payment marker keeps the
+  // standalone box, as there is no card there.
   assert.doesNotMatch(linked, /protectedLinks\.map/)
   assert.match(linked, /link\.warning === 'private_chat_link_blocked'/)
   const safeBlock = linked.slice(linked.indexOf('safeLinks.map'))
-  assert.ok(safeBlock.indexOf('MusbookProtectionWarning') < safeBlock.indexOf('LinkPreviewCard'))
+  assert.doesNotMatch(safeBlock, /MusbookProtectionWarning/)
+  const cardBlock = linked.slice(
+    linked.indexOf('function LinkPreviewCard'),
+    linked.indexOf('function MusbookProtectionWarning'),
+  )
+  assert.match(cardBlock, /link\.musbookProtection\?\.active/)
+  assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="strip"') < cardBlock.indexOf('<a'))
+  assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="strip"') < cardBlock.indexOf('<PreviewImage'))
   assert.doesNotMatch(linked, /t\('linkPending'\)/)
   assert.doesNotMatch(linked, /attachedLinkPending/)
   const hu = await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')

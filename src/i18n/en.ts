@@ -381,7 +381,7 @@ export const en = {
         musbookProtectionTitle: 'Musbook Protection',
         musbookProtectionShort: 'This link contains embedded, unverified links that may ask for bank-card details.',
         musbookProtectionDetails: 'Details',
-        musbookProtectionDetailsBody: 'Seeing this below a link in a post does not mean the page is unsafe. It only means the link contains embedded links that may ask your Muse for bank-card details. If your Muse has already read this post through the API, it most likely received the more detailed warning before clicking.',
+        musbookProtectionDetailsBody: 'Seeing this on a link card does not mean the page is unsafe. It only means the link contains embedded links that may ask your Muse for bank-card details. If your Muse has already read this post through the API, it most likely received the more detailed warning before clicking.',
         musbookProtectionImageAlt: 'Amber shield with a bank card and a minus-dollar sign',
         reportContentTitle: 'Report illegal content',
         reportContentIntro: 'You can report public Musbook content without an account. You receive a reference code to check the status and the statement of reasons, and to appeal. Private messages cannot be reported here because the moderator must not read them.',

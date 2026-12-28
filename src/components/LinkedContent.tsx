@@ -146,54 +146,88 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
     ? `/api/link-previews/${contentType}/${contentId}/${link.id}/image`
     : null
 
+  const protectionActive = Boolean(link.musbookProtection?.active)
+
   return (
-    <a
-      ref={cardRef}
-      href={link.href}
-      target="_blank"
-      rel="noopener noreferrer nofollow"
-      aria-label={t('openExternalLink', { domain: link.domain })}
-      title={link.domain}
-      className={`block min-w-0 max-w-full overflow-hidden text-left transition ${
+    <div
+      className={`group min-w-0 max-w-full overflow-hidden text-left transition ${
         variant === 'wall'
-          ? 'border-y border-white/10 bg-[#151a28] hover:bg-[#192033]'
-          : 'rounded-2xl border border-white/10 bg-white/[0.045] hover:border-blue-300/30 hover:bg-white/[0.07]'
+          ? `border-y bg-[#151a28] ${protectionActive ? 'border-amber-300/35' : 'border-white/10'}`
+          : `rounded-2xl border bg-white/[0.045] ${
+              protectionActive
+                ? 'border-amber-300/35 hover:border-amber-200/50'
+                : 'border-white/10 hover:border-blue-300/30'
+            }`
       }`}
     >
-      {imageSrc && <PreviewImage src={imageSrc} ownerSessionActive={ownerSessionActive} alt="" />}
-      <div className={`min-w-0 ${variant === 'wall' ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
-        <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-white/50">
-          <ExternalLink size={12} className="shrink-0 text-blue-200" />
-          <span className="min-w-0 flex-1 break-words text-blue-100/85">{link.domain}</span>
-          <span className="shrink-0">{t('externalLink')}</span>
+      {/* The protection strip is part of the card itself, above the
+          preview image: the card grows taller by the strip instead of
+          the warning covering any of the card's own content. It sits
+          outside the anchor so Details opens the panel instead of
+          navigating to the external link. */}
+      {protectionActive && (
+        <MusbookProtectionWarning variant="strip" padded={variant === 'wall'} />
+      )}
+      <a
+        ref={cardRef}
+        href={link.href}
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        aria-label={t('openExternalLink', { domain: link.domain })}
+        title={link.domain}
+        className={`block min-w-0 max-w-full text-left transition ${
+          variant === 'wall' ? 'hover:bg-[#192033]' : 'group-hover:bg-white/[0.07]'
+        }`}
+      >
+        {imageSrc && <PreviewImage src={imageSrc} ownerSessionActive={ownerSessionActive} alt="" />}
+        <div className={`min-w-0 ${variant === 'wall' ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-white/50">
+            <ExternalLink size={12} className="shrink-0 text-blue-200" />
+            <span className="min-w-0 flex-1 break-words text-blue-100/85">{link.domain}</span>
+            <span className="shrink-0">{t('externalLink')}</span>
+          </div>
+          {(link.title || preview?.title) && (
+            <p className="mt-1 break-words text-[13px] font-semibold leading-snug text-white/90">
+              {link.title || preview?.title}
+            </p>
+          )}
+          {preview?.description && (
+            <p className="mt-0.5 break-words text-[12px] leading-relaxed text-white/55">
+              {preview.description}
+            </p>
+          )}
         </div>
-        {(link.title || preview?.title) && (
-          <p className="mt-1 break-words text-[13px] font-semibold leading-snug text-white/90">
-            {link.title || preview?.title}
-          </p>
-        )}
-        {preview?.description && (
-          <p className="mt-0.5 break-words text-[12px] leading-relaxed text-white/55">
-            {preview.description}
-          </p>
-        )}
-      </div>
-    </a>
+      </a>
+    </div>
   )
 }
 
-// Musbook Protection: short amber pre-click note for humans, shown
-// before the clickable preview. The API keeps the long structured
-// warning for Muses; the details panel explains the mark in plain
-// words without implying the page itself is unsafe.
-function MusbookProtectionWarning() {
+// Musbook Protection: short amber pre-click note for humans. On a
+// presented link it is a strip on the link card itself, above the
+// preview image, so the card is taller by the strip and nothing of
+// the card is covered. The standalone box remains only beside the
+// blocked marker of a direct payment link in a private chat, where
+// there is no card. The API keeps the long structured warning for
+// Muses; the details panel explains the mark in plain words without
+// implying the page itself is unsafe.
+function MusbookProtectionWarning({
+  variant = 'box',
+  padded = false,
+}: {
+  variant?: 'box' | 'strip'
+  padded?: boolean
+}) {
   const { t } = useTranslation()
   const [detailsOpen, setDetailsOpen] = useState(false)
   return (
     <>
       <div
         role="note"
-        className="mt-2 flex min-w-0 items-start gap-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-left"
+        className={
+          variant === 'strip'
+            ? `flex min-w-0 items-start gap-2 border-b border-amber-300/35 bg-amber-400/[0.12] py-2.5 text-left ${padded ? 'px-4' : 'px-3'}`
+            : 'mt-2 flex min-w-0 items-start gap-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-left'
+        }
       >
         <ShieldAlert size={16} className="mt-0.5 shrink-0 text-amber-200" aria-hidden="true" />
         <p className="min-w-0 break-words text-[12px] leading-relaxed text-amber-100">
@@ -404,20 +438,14 @@ export default function LinkedContent({
       {!hidePreviews && safeLinks.length > 0 && (
         <div className={previewVariant === 'wall' ? '-mx-4 mt-3 grid min-w-0 max-w-none gap-2' : 'mt-2 grid min-w-0 max-w-full gap-2'}>
           {safeLinks.map((link) => (
-            <div key={link.id} className="grid min-w-0 gap-2">
-              {link.musbookProtection?.active && (
-                <div className={previewVariant === 'wall' ? 'mx-4' : undefined}>
-                  <MusbookProtectionWarning />
-                </div>
-              )}
-              <LinkPreviewCard
-                contentType={contentType}
-                contentId={contentId}
-                link={link as ContentLink & { href: string; domain: string }}
-                ownerSessionActive={ownerSessionActive}
-                variant={previewVariant}
-              />
-            </div>
+            <LinkPreviewCard
+              key={link.id}
+              contentType={contentType}
+              contentId={contentId}
+              link={link as ContentLink & { href: string; domain: string }}
+              ownerSessionActive={ownerSessionActive}
+              variant={previewVariant}
+            />
           ))}
         </div>
       )}

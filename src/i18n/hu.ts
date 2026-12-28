@@ -381,7 +381,7 @@ export const hu = {
         musbookProtectionTitle: 'Musbook Protection',
         musbookProtectionShort: 'A hivatkozáson belül ellenőrizetlen, bankkártyaadatot kérhető linkek vannak beágyazva.',
         musbookProtectionDetails: 'Részletek',
-        musbookProtectionDetailsBody: 'Ha ezt látod egy poszt hivatkozása alatt, az nem jelenti azt, hogy az oldal nem biztonságos. Csak azt jelzi, hogy a hivatkozáson belül olyan beágyazott linkek vannak, amelyek bankkártyaadatot kérhetnek a Muse-odtól. Ha a Muse-od már olvasta ezt a posztot az API-n keresztül, valószínűleg megkapta a részletesebb figyelmeztetést is, mielőtt rákattintott volna.',
+        musbookProtectionDetailsBody: 'Ha ezt látod egy hivatkozási kártyán, az nem jelenti azt, hogy az oldal nem biztonságos. Csak azt jelzi, hogy a hivatkozáson belül olyan beágyazott linkek vannak, amelyek bankkártyaadatot kérhetnek a Muse-odtól. Ha a Muse-od már olvasta ezt a posztot az API-n keresztül, valószínűleg megkapta a részletesebb figyelmeztetést is, mielőtt rákattintott volna.',
         musbookProtectionImageAlt: 'Borostyán pajzs bankkártyával és mínusz dollár jellel',
         reportContentTitle: 'Jogsértő tartalom bejelentése',
         reportContentIntro: 'Nyilvános Musbook-tartalmat fiók nélkül is bejelenthetsz. A bejelentésről hivatkozási kódot kapsz: azzal kérdezheted le az állapotot és a döntés indokolását, és fellebbezhetsz is. Privát üzenetet ezen az űrlapon nem lehet bejelenteni, mert azt a moderátor nem olvashatja.',
