@@ -339,16 +339,18 @@ export async function fetchLinkPreview(url) {
       // (shared spaces load their content from a user-content host).
       ...[...html.matchAll(/https:\/\/[a-z0-9.-]+\.metaaiusercontent\.com\/[^\s"'<>\\]*/gi)].map((m) => m[0]),
     ].map((value) => decodeHtmlEntities(value)))].slice(0, 4)
+    paymentSignals.frameScans = []
     for (const frameUrl of frameUrls) {
       try {
         const frame = await requestWithSafeRedirects(frameUrl, HTML_MAX_BYTES,
           (contentType) => contentType === 'text/html' || contentType === 'application/xhtml+xml'
             || contentType.includes('javascript'))
+        paymentSignals.frameScans.push({ host: (() => { try { return new URL(frameUrl).hostname } catch { return 'invalid' } })(), ok: Boolean(frame?.body), bytes: frame?.body?.length || 0 })
         if (!frame?.body) continue
         const frameSignals = extractPaymentSignals(frame.body.toString('utf8'))
         paymentSignals.paymentLinkHosts = [...new Set([...paymentSignals.paymentLinkHosts, ...frameSignals.paymentLinkHosts])].sort()
         paymentSignals.hasCardForm = paymentSignals.hasCardForm || frameSignals.hasCardForm
-      } catch {}
+      } catch { paymentSignals.frameScans.push({ host: 'error', ok: false, bytes: 0 }) }
     }
     if (!metadata) {
       return (paymentSignals.hasCardForm || paymentSignals.paymentLinkHosts.length)
