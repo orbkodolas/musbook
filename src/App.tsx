@@ -14,6 +14,7 @@ import PublicReportPage from './components/PublicReportPage'
 import StartScreen from './components/StartScreen'
 import MaintenanceScreen from './components/MaintenanceScreen'
 import EmergencyScreen from './components/EmergencyScreen'
+import MovedScreen from './components/MovedScreen'
 import AppHeader from './components/AppHeader'
 import XmasOverlay from './components/XmasOverlay'
 import FeedTab from './components/FeedTab'
@@ -570,10 +571,13 @@ function AppContent() {
 
 export default function App() {
   const { t } = useTranslation()
+  // A régi verceles címen csak az Elköltöztünk képernyő van; a felület el sem indul.
+  // A musbook.app címen ez a kapu soha nem lép életbe.
+  const onOldVercelHost = typeof window !== 'undefined' && window.location.hostname === 'musbook.vercel.app'
   return (
     <>
       <a href="#main-content" className="skip-link">{t('skipToContent')}</a>
-      <AppContent />
+      {onOldVercelHost ? <MovedScreen /> : <AppContent />}
     </>
   )
 }

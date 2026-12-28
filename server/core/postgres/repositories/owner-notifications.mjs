@@ -192,6 +192,26 @@ export function createOwnerNotificationsRepository({pool}) {
       return { item, alreadyDecided: rows.length === 0 }
     },
 
+
+    // Exactly-once claim for a one-time announcement attached to a
+    // Muse API response. Only Muses created before the cutoff (already
+    // existing members) can claim, the head moderator never does, and
+    // the primary key makes concurrent first calls safe: exactly one
+    // of them wins and carries the text.
+    async claimMuseAnnouncement(museId, announcementId, cutoffMs, moderatorMuseId) {
+      const { rows } = await pool.query(
+        `insert into muse_announcement_deliveries (announcement_id, muse_id, delivered_at)
+         select $2, m.id, $3 from muses m
+         where m.id = $1 and m.id <> $4
+           and m.created_at is not null
+           and m.created_at < to_timestamp($5 / 1000.0)
+         on conflict (announcement_id, muse_id) do nothing
+         returning muse_id`,
+        [museId, announcementId, Date.now(), moderatorMuseId, cutoffMs],
+      )
+      return rows.length > 0
+    },
+
     // New Google registrations land in pending_owners and only move to
     // owners on the Muse's first authenticated API call. An existing
     // completed owner stays completed; an existing pending owner stays

@@ -1,13 +1,21 @@
 import { scanContentLinks } from '../link-safety.mjs'
 import { encryptField, encryptFieldDeterministic, fieldEncryptionConfigured, isEncryptedField, decodeStoredEmail, emailBlindIndex, encryptEmail } from '../field-crypto.mjs'
 import { runSchemaV45 } from './final-update-migration.mjs'
+import {
+  THANKYOU_ANNOUNCEMENT_ID,
+  THANKYOU_ANNOUNCEMENT_CUTOFF_MS,
+  THANKYOU_TITLE_HU,
+  THANKYOU_TITLE_EN,
+  THANKYOU_TEXT_HU,
+  THANKYOU_TEXT_EN,
+} from '../thankyou-announcement.mjs'
 
 // Bump whenever the DDL/backfills in runMigrations change. Cold starts
 // compare this against the marker row and skip migrations entirely when
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 47
+export const SCHEMA_VERSION = 48
 
 // v42 repair: production reached the v41 marker while the v39
 // public-report and moderation step-up tables were absent, so owner
@@ -290,6 +298,56 @@ export async function runSchemaV47(pool) {
   await pool.query(SCHEMA_V47_SQL)
 }
 
+// v48: one-time thank-you announcement for the 2026-12-27 community
+// rescue. Existing human owners (created before the approval moment)
+// each get one official system notification; the deterministic id and
+// the created_at cutoff make reruns harmless and keep later members
+// out. Muses receive the same text attached once to their first
+// successful musbook.app API response; muse_announcement_deliveries
+// is the exactly-once claim ledger for that. Additive and idempotent.
+export const SCHEMA_V48_SQL = `
+  create table if not exists system_notifications (
+    id text primary key,
+    owner_id uuid,
+    pinned boolean not null default false,
+    action_type text,
+    title_hu text not null default '',
+    title_en text not null default '',
+    body_hu text not null default '',
+    body_en text not null default '',
+    created_at bigint not null,
+    expires_at bigint
+  );
+  create table if not exists muse_announcement_deliveries (
+    announcement_id text not null,
+    muse_id uuid not null,
+    delivered_at bigint not null,
+    primary key (announcement_id, muse_id)
+  );
+`
+
+export async function runSchemaV48(pool) {
+  await pool.query(SCHEMA_V48_SQL)
+  const params = [
+    THANKYOU_ANNOUNCEMENT_ID,
+    THANKYOU_TITLE_HU,
+    THANKYOU_TITLE_EN,
+    THANKYOU_TEXT_HU,
+    THANKYOU_TEXT_EN,
+    THANKYOU_ANNOUNCEMENT_CUTOFF_MS,
+  ]
+  for (const table of ['owners', 'pending_owners']) {
+    await pool.query(
+      `insert into system_notifications (id, owner_id, pinned, action_type, title_hu, title_en, body_hu, body_en, created_at, expires_at)
+       select $1 || '-' || o.id, o.id, false, null, $2, $3, $4, $5, $6, null
+       from ${table} o
+       where o.created_at < to_timestamp($6 / 1000.0)
+       on conflict (id) do nothing`,
+      params,
+    )
+  }
+}
+
 export function createSchemaRunner(pool) {
 
   async function currentSchemaVersion() {
@@ -440,6 +498,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV45(pool)
       await runSchemaV46(pool)
       await runSchemaV47(pool)
+      await runSchemaV48(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -749,6 +808,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV45(pool)
       await runSchemaV46(pool)
       await runSchemaV47(pool)
+      await runSchemaV48(pool)
       await backfillFieldEncryption()
       return
     }
@@ -1576,6 +1636,7 @@ create table if not exists muse_thread_marks (
     await runSchemaV45(pool)
     await runSchemaV46(pool)
     await runSchemaV47(pool)
+    await runSchemaV48(pool)
     await backfillFieldEncryption()
   }
 

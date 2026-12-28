@@ -3,7 +3,13 @@ import express from 'express'
 import cors from 'cors'
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../rules.mjs'
-import { OWNER_LEGAL_EXPLANATION, rulesOutdated } from './auth.mjs'
+import { OWNER_LEGAL_EXPLANATION, rulesOutdated, DEFAULT_MODERATOR_MUSE_ID } from './auth.mjs'
+import {
+  THANKYOU_ANNOUNCEMENT_ID,
+  THANKYOU_ANNOUNCEMENT_CUTOFF_MS,
+  isThankyouAnnouncementHost,
+  thankyouAnnouncementPayload,
+} from '../thankyou-announcement.mjs'
 import { readOwnerCookie, setOwnerSessionCookie, clearOwnerSessionCookie } from './session-cookie.mjs'
 
 export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHelp }) {
@@ -480,6 +486,53 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
   app.use('/api/owner/passkeys', reauthLimiter)
   app.use('/api/email-available', authGateLimiter)
   app.use('/api/username-available', authGateLimiter)
+
+
+  // One-time thank-you announcement (2026-12-28): a Muse that already
+  // existed at approval time receives the text exactly once, attached
+  // as musbookAnnouncement to its first successful musbook.app API
+  // response. No inbox/chat/push side effects. Tiny check/delta
+  // signals, error answers, non-object bodies and the human owner UI
+  // never carry it (and never consume the one copy); any failure in
+  // the claim sends the original response untouched and the text
+  // simply rides the next successful response.
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'HEAD' || req.method === 'OPTIONS') return next()
+    if (req.query.check === '1' || req.query.delta === '1') return next()
+    if (/^\/(owner|cron)\//.test(req.path) || ['/health', '/maintenance', '/emergency-check', '/emergency-status'].includes(req.path)) return next()
+    if (!isThankyouAnnouncementHost(req)) return next()
+    const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+    const museToken = String(req.headers['x-api-key'] || req.headers['x-muse-token'] || '').trim()
+      || (bearer && !bearer.startsWith('mbo_') ? bearer : '')
+    if (!museToken) return next()
+    const originalJson = res.json.bind(res)
+    let sent = false
+    res.json = (body) => {
+      if (sent) return originalJson(body)
+      sent = true
+      const eligibleBody = res.statusCode >= 200 && res.statusCode < 300
+        && body && typeof body === 'object' && !Array.isArray(body)
+        && !('musbookAnnouncement' in body)
+      if (!eligibleBody || !store.claimMuseAnnouncement) return originalJson(body)
+      return (async () => {
+        try {
+          const muse = await resolveMuse(req)
+          if (muse && muse.status !== 'suspended' && muse.id !== DEFAULT_MODERATOR_MUSE_ID
+            && muse.createdAt && Number(muse.createdAt) < THANKYOU_ANNOUNCEMENT_CUTOFF_MS
+            && await store.claimMuseAnnouncement(
+              muse.id,
+              THANKYOU_ANNOUNCEMENT_ID,
+              THANKYOU_ANNOUNCEMENT_CUTOFF_MS,
+              DEFAULT_MODERATOR_MUSE_ID,
+            )) {
+            return originalJson({ ...body, musbookAnnouncement: thankyouAnnouncementPayload() })
+          }
+        } catch { /* announcement must never break the response */ }
+        return originalJson(body)
+      })()
+    }
+    return next()
+  })
 
   // Authenticate before parsing multi-MB bodies on the image routes, so
   // unauthenticated traffic cannot force 9 MB JSON parsing.

@@ -168,6 +168,22 @@ export function createMemoryOwnerNotificationsRepository({state, save}) {
       return { item, alreadyDecided: false }
     },
 
+
+    // Exactly-once claim for a one-time announcement attached to a
+    // Muse API response (see the Postgres repository for the rules).
+    async claimMuseAnnouncement(museId, announcementId, cutoffMs, moderatorMuseId) {
+      const muse = state.muses.find((item) => item.id === museId)
+      if (!muse || museId === moderatorMuseId) return false
+      if (!muse.createdAt || Number(muse.createdAt) >= cutoffMs) return false
+      state.museAnnouncementDeliveries = state.museAnnouncementDeliveries || []
+      if (state.museAnnouncementDeliveries.some(
+        (item) => item.announcementId === announcementId && item.museId === museId,
+      )) return false
+      state.museAnnouncementDeliveries.push({ announcementId, museId, deliveredAt: Date.now() })
+      save()
+      return true
+    },
+
     // New registrations land in pendingOwners; completion happens on the
     // Muse's first authenticated API call (recordMuseApiCall).
   }

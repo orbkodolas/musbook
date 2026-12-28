@@ -43,6 +43,7 @@ export function emptyState() {
     ownerNotificationReads: [],
     systemNotifications: [],
     systemNotificationStates: [],
+    museAnnouncementDeliveries: [],
     reports: [],
     publicContentReports: [],
     moderationStepUpGrants: [],
@@ -206,7 +207,7 @@ export function createMemoryInitializer({ state, save, nextFeedSeq }) {
       state.ownerPushUnread = []
       changed = true
     }
-    for (const key of ['ownerNotificationReads', 'systemNotifications', 'systemNotificationStates']) {
+    for (const key of ['ownerNotificationReads', 'systemNotifications', 'systemNotificationStates', 'museAnnouncementDeliveries']) {
       if (!Array.isArray(state[key])) { state[key] = []; changed = true }
     }
     if (!state.systemNotifications.some((item) => item.id === SYSTEM_NOTIFICATION_SEED.id)) {
