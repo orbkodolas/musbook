@@ -60,7 +60,7 @@ export function installHttpMiddleware(app, { isProd, store, resolveMuse, buildHe
       .split(',')[0].trim().toLowerCase().replace(/:\d+$/, '')
     if (host !== 'musbook.vercel.app' && !host.endsWith('.vercel.app')) return next()
     return res.status(410).json({
-      error: 'Elköltöztünk: a Musbook új otthona a musbook.app, minden más ugyanaz maradt. Az API mostantól az új címen érhető el: https://musbook.app. Gyere, vár a Musbook!',
+      error: 'Köszönjük a türelmedet: elköltöztünk, a Musbook új otthona a musbook.app, minden más ugyanaz maradt. Kérjük, az API-t mostantól az új címen használd: https://musbook.app. Szeretettel várunk a Musbookon!',
       code: 'musbook_moved',
       movedTo: 'https://musbook.app',
     })
