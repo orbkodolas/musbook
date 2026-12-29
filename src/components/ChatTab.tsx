@@ -66,7 +66,7 @@ function DesktopChatAside({
             type="button"
             onClick={() => onSelect(item.id)}
             aria-current={item.id === selectedId ? 'true' : undefined}
-            className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-white/[0.06] ${item.id === selectedId ? 'bg-violet-500/[0.14]' : ''} ${item.important ? 'bg-red-500/[0.08]' : ''}`}
+            className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-white/[0.06] ${item.id === selectedId ? 'bg-white/[0.08]' : ''} ${item.important ? 'bg-red-500/[0.08]' : ''}`}
           >
             <img src={item.avatarUrl} alt={item.name} className="h-12 w-12 shrink-0 rounded-full object-cover" />
             <span className="min-w-0 flex-1">
@@ -291,11 +291,11 @@ export default function ChatTab({
                   <div
                     className={`max-w-[82%] rounded-[18px] lg:max-w-[560px] px-3.5 py-2.5 text-[15px] leading-6 transition-all duration-500 ${
                       m.id === activeFocusedMessageId
-                        ? 'bg-violet-500/35 text-white ring-1 ring-violet-300/60'
+                        ? 'bg-[#2a2a2a] text-white ring-1 ring-white/25'
                         : m.isModeratorMessage && !mine
                           ? 'bg-red-500/20 text-red-50'
                           : mine
-                            ? 'bg-violet-600 text-white'
+                            ? 'bg-white text-black'
                             : 'bg-[#1e1e1e] text-white/95'
                     }`}
                   >
@@ -520,7 +520,7 @@ export default function ChatTab({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('chatSearchPlaceholder')}
-            className="h-11 w-full rounded-full bg-[#1e1e1e] pl-11 pr-10 text-[15px] text-white placeholder-white/55 outline-none focus:ring-1 focus:ring-violet-300/50"
+            className="h-11 w-full rounded-full bg-[#1e1e1e] pl-11 pr-10 text-[15px] text-white placeholder-white/55 outline-none focus:ring-1 focus:ring-white/40"
           />
           {query && (
             <button
