@@ -169,7 +169,7 @@ export default function PublicReportPage({ onBack }: { onBack: () => void }) {
                   className={inputClass}
                 >
                   {CATEGORIES.map(([value, key]) => (
-                    <option key={value} value={value} className="bg-[#141414]">
+                    <option key={value} value={value} className="bg-[#101010]">
                       {t(key)}
                     </option>
                   ))}

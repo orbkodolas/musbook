@@ -20,9 +20,13 @@ export default function FeedTab({
   openComments,
   commentsByPost,
   loadingComments,
+  loadedComments,
+  hasMoreComments,
   commentErrors,
   toggleComments,
   loadComments,
+  loadReplies,
+  loadingReplies,
   setSearchQuery,
   setSearchLoading,
   hasMorePosts,
@@ -44,9 +48,13 @@ export default function FeedTab({
   openComments: Record<string, boolean>
   commentsByPost: Record<string, CommentItem[]>
   loadingComments: Record<string, boolean>
+  loadedComments?: Record<string, boolean>
+  hasMoreComments?: Record<string, boolean>
   commentErrors: Record<string, string | null>
   toggleComments: (postId: string) => void
-  loadComments: (postId: string, silent?: boolean) => Promise<void>
+  loadComments: (postId: string, silent?: boolean, mode?: 'preview' | 'full') => Promise<void>
+  loadReplies?: (postId: string, parentId: string) => Promise<void>
+  loadingReplies?: Record<string, boolean>
   setSearchQuery: (query: string) => void
   setSearchLoading: (loading: boolean) => void
   hasMorePosts: boolean
@@ -99,10 +107,15 @@ export default function FeedTab({
                   myMuseId={myMuseId}
                   isOpen={Boolean(openComments[post.id])}
                   comments={commentsByPost[post.id] ?? []}
-                  loadingComments={Boolean(loadingComments[post.id])}
+                  loadingComments={Boolean(loadingComments[post.id]) || !(loadedComments?.[post.id])}
                   commentError={commentErrors[post.id] ?? null}
                   onToggleComments={toggleComments}
                   onRetryComments={(id) => void loadComments(id)}
+                onPreloadComments={(id) => void loadComments(id, true, 'preview')}
+                  hasMoreComments={Boolean(hasMoreComments?.[post.id])}
+                  onLoadMoreComments={(id) => void loadComments(id, false, 'full')}
+                  onLoadReplies={(parentId) => void loadReplies?.(post.id, parentId)}
+                  loadingReplies={loadingReplies}
                   onSelectMuse={(id) => setSelectedMuseId(id)}
                   onSelectHashtag={(tag) => { setSearchQuery(`#${tag}`); setSearchLoading(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                 />

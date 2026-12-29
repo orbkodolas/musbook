@@ -22,13 +22,16 @@ export function useHideBarsOnFeedScroll({
     let direction = 0
     // Cache-elt xmas elemek: kapcsoláskor nincs DOM-keresés görgetés közben.
     const xmasTop = document.querySelectorAll('[data-xmas-top]')
+    const feedSortFloating = document.querySelectorAll('[data-feed-sort-floating]')
     const ignoreScrollUntil = window.performance.now() + 900
 
     const setVisible = (visible: boolean) => {
       if (bottomNavVisibleRef.current === visible) return
       bottomNavVisibleRef.current = visible
+      window.dispatchEvent(new CustomEvent('musbook-bars-visible', { detail: visible }))
+      const floatingNavbar = (() => { try { return localStorage.getItem('musbook-navbar-style') !== 'fixed' } catch { return true } })()
       gsap.to(nav, {
-        yPercent: visible ? 0 : 110,
+        yPercent: visible || floatingNavbar ? 0 : 110,
         duration: 0.38,
         ease: visible ? 'power3.out' : 'power3.inOut',
         overwrite: 'auto',
@@ -52,6 +55,18 @@ export function useHideBarsOnFeedScroll({
           force3D: true,
         })
       }
+      const currentFeedSortFloating = document.querySelectorAll('[data-feed-sort-floating]')
+      currentFeedSortFloating.forEach((element) => {
+        element.classList.toggle('feed-sort-floating-blur', !visible)
+        if (floatingNavbar && !visible) window.setTimeout(() => element.classList.remove('feed-sort-floating-blur'), 1260)
+        if (!visible) {
+          const ripple = element.querySelector('.report-submit-ripple')
+          const blur = element.querySelector('.report-option-blur')
+          if (ripple) { const rippleElement = ripple as HTMLElement; rippleElement.style.setProperty('--tap-x', '50%'); rippleElement.style.setProperty('--tap-y', '50%'); gsap.fromTo(ripple, { opacity: 1, xPercent: -50, yPercent: -50, scale: 0.02 }, { opacity: 0, xPercent: -50, yPercent: -50, scale: 1, duration: 1.26, ease: 'power2.out', overwrite: 'auto' }) }
+          if (blur) gsap.fromTo(blur, { opacity: 0 }, { opacity: 1, duration: 0.5, delay: 0.25, ease: 'power2.out', overwrite: 'auto', onComplete: () => gsap.to(blur, { opacity: 0, duration: 0.35 }) })
+        }
+      })
+      if (currentFeedSortFloating.length) gsap.to(currentFeedSortFloating, { y: visible ? 0 : floatingNavbar ? 8 : 68, opacity: 1, duration: 0.38, ease: visible ? 'power3.out' : 'power3.inOut', overwrite: 'auto', force3D: true })
       if (!visible) setFeedSortMenuOpen(false)
     }
 
@@ -59,6 +74,7 @@ export function useHideBarsOnFeedScroll({
     gsap.set(nav, { yPercent: 0 })
     if (header) gsap.set(header, { yPercent: 0 })
     gsap.set(xmasTop, { y: 0 })
+    gsap.set(feedSortFloating, { y: 0, opacity: 1 })
 
     // Header and bottom navigation hide on scroll only in the feed.
     // Every other screen keeps both bars visible.
@@ -98,6 +114,7 @@ export function useHideBarsOnFeedScroll({
       gsap.killTweensOf(nav)
       if (header) gsap.killTweensOf(header)
       gsap.killTweensOf(xmasTop)
+      gsap.killTweensOf(feedSortFloating)
     }
   }, [tab, ownerSession, setFeedSortMenuOpen])
 

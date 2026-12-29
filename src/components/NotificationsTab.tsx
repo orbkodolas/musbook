@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import gsap from 'gsap'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
 import { useTranslation } from 'react-i18next'
-import { CheckCheck, Heart, MessageCircle, Pin, Reply, ShieldAlert, UserPlus, X } from 'lucide-react'
+import { Check, CheckCheck, Heart, ListFilter, MessageCircle, Pin, Reply, ShieldAlert, UserPlus, X } from 'lucide-react'
 import BottomSheet from './BottomSheet'
 
 export interface OwnerNotification {
@@ -81,6 +82,7 @@ export default function NotificationsTab({
   const [deciding, setDeciding] = useState(false)
   const [moderatorPin, setModeratorPin] = useState<string | null>(null)
   const [pinCopied, setPinCopied] = useState(false)
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
 
   interface NotificationPage {
     items: OwnerNotification[]
@@ -202,6 +204,15 @@ export default function NotificationsTab({
   }
 
   const activeFilter = panel === 'community' ? communityFilter : systemFilter
+  const filterBtnRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const filterIndicatorRef = useRef<HTMLSpanElement | null>(null)
+  useLayoutEffect(() => {
+    const idx = panel === 'musbook' ? 1 : 0
+    const btn = filterBtnRefs.current[idx]
+    const ind = filterIndicatorRef.current
+    if (!btn || !ind) return
+    gsap.to(ind, { x: btn.offsetLeft - 4, width: btn.offsetWidth, duration: 0.32, ease: 'power3.out', overwrite: 'auto' })
+  }, [panel])
   const setActiveFilter = (filter: NotificationFilter) => {
     if (panel === 'community') setCommunityFilter(filter)
     else setSystemFilter(filter)
@@ -234,31 +245,10 @@ export default function NotificationsTab({
   const systemBody = (item: SystemNotification) => (isHu ? item.bodyHu || item.bodyEn : item.bodyEn || item.bodyHu)
   const formatDate = (value: number) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-  const panelButton = (value: Panel, label: string, count: number) => (
-    <button
-      type="button"
-      onClick={() => setPanel(value)}
-      aria-pressed={panel === value}
-      className={`flex min-h-12 flex-1 items-center justify-center px-3 py-3 text-[15px] font-semibold transition ${panel === value ? 'bg-[#171d2b] text-white' : 'bg-[#121212] text-white/50 hover:text-white/80'}`}
-    >
-      <span className="inline-flex items-center gap-1.5">
-        {label}
-        {count > 0 && (
-          <span className="grid min-w-5 place-items-center rounded-full bg-violet-500 px-1 text-[12px] font-bold leading-5 text-white">
-            {count > 9 ? '9+' : count}
-          </span>
-        )}
-      </span>
-    </button>
-  )
 
   return (
     <div className="-mx-4 pb-32 lg:mx-0 lg:border-x lg:border-white/10 lg:pb-28">
       <h2 className="px-4 pb-1 pt-3 text-[20px] font-bold text-white lg:px-6 lg:pt-5 lg:text-[26px]">{t('notificationsTitle')}</h2>
-      <div className="mt-2 flex w-full border-y border-white/10" role="tablist" aria-label={t('notificationsTitle')}>
-        {panelButton('community', t('notificationsCommunityTab'), communityUnread)}
-        {panelButton('musbook', t('notificationsMusbookTab'), officialUnread)}
-      </div>
 
 
       {error ? (
@@ -266,7 +256,7 @@ export default function NotificationsTab({
       ) : !items ? (
         <div aria-hidden="true">
           {[0, 1, 2, 3, 4, 5].map((item) => (
-            <div key={item} className="flex items-start gap-3 border-b border-white/[0.07] bg-[#121212] px-4 py-3.5">
+            <div key={item} className="flex items-start gap-3 border-b border-white/[0.07] bg-[#0e0e0e] px-4 py-3.5">
               <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-full" />
               <div className="min-w-0 flex-1 space-y-2 pt-0.5">
                 <div className="skeleton-shimmer h-3.5 w-11/12 rounded-full" />
@@ -322,7 +312,7 @@ export default function NotificationsTab({
                   type="button"
                   disabled={openingId != null}
                   onClick={() => void openCommunity(item)}
-                  className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] disabled:opacity-60 ${item.unread ? (item.important ? 'bg-red-500/[0.07]' : 'bg-violet-500/[0.08]') : 'bg-[#121212] opacity-[0.58] hover:opacity-85'}`}
+                  className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] disabled:opacity-60 ${item.unread ? (item.important ? 'bg-red-500/[0.07]' : 'bg-white/[0.05]') : 'bg-[#0e0e0e] opacity-[0.58] hover:opacity-85'}`}
                 >
                   {item.actor?.avatarUrl ? (
                     <img src={item.actor.avatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
@@ -339,9 +329,9 @@ export default function NotificationsTab({
                   </span>
                   <span className="mt-1 flex shrink-0 flex-col items-center gap-1.5">
                     {openingId === item.id
-                      ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-violet-400" aria-label={t('loadingMore')} />
+                      ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/20 border-t-white" aria-label={t('loadingMore')} />
                       : <Icon size={16} className="text-white/55" />}
-                    {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="h-2.5 w-2.5 rounded-full bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.9)]" />}
+                    {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="h-2.5 w-2.5 rounded-full bg-white" />}
                   </span>
                 </button>
               )
@@ -351,7 +341,7 @@ export default function NotificationsTab({
                 type="button"
                 onClick={loadMore}
                 disabled={loadingMore}
-                className="w-full border-b border-white/[0.07] bg-[#121212] px-4 py-3.5 text-center text-sm text-white/70 transition hover:bg-white/[0.04] disabled:opacity-50"
+                className="w-full border-b border-white/[0.07] bg-[#0e0e0e] px-4 py-3.5 text-center text-sm text-white/70 transition hover:bg-white/[0.04] disabled:opacity-50"
               >
                 {loadingMore ? '…' : t('notificationsLoadMore')}
               </button>
@@ -367,12 +357,12 @@ export default function NotificationsTab({
               key={item.id}
               type="button"
               onClick={() => openSystem(item)}
-              className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] ${item.unread ? 'bg-violet-500/[0.08]' : 'bg-[#121212] opacity-[0.58] hover:opacity-85'}`}
+              className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] ${item.unread ? 'bg-white/[0.05]' : 'bg-[#0e0e0e] opacity-[0.58] hover:opacity-85'}`}
             >
               <img src="/musbook-fav.png" alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 text-[15px] font-semibold leading-snug text-white">
-                  {item.pinned && <Pin size={14} className="shrink-0 text-violet-300" aria-label={t('notificationsPinned')} />}
+                  {item.pinned && <Pin size={14} className="shrink-0 text-white/75" aria-label={t('notificationsPinned')} />}
                   <span className="min-w-0">{systemTitle(item)}</span>
                 </span>
                 <span className="mt-0.5 block text-[13px] leading-relaxed text-white/65 line-clamp-2">{systemBody(item)}</span>
@@ -388,7 +378,7 @@ export default function NotificationsTab({
                 )}
                 <span className="mt-0.5 block text-[12px] text-white/55">{formatDate(item.createdAt)}</span>
               </span>
-              {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.9)]" />}
+              {item.unread && <span aria-label={t('notificationsUnread')} title={t('notificationsUnread')} className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-white" />}
             </button>
           ))}
         </div>
@@ -397,39 +387,52 @@ export default function NotificationsTab({
 
       {/* Floating filter capsule above the bottom navbar (mobile) /
           above the page bottom (desktop). */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 lg:bottom-6">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.6rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 lg:bottom-6">
         <div
-          className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/15 bg-[#151515]/90 p-1 shadow-[0_12px_36px_rgba(0,0,0,.55)] backdrop-blur-md"
+          className="pointer-events-auto relative flex items-center gap-0.5 rounded-full border border-white/15 bg-[#101010]/90 p-1 shadow-[0_12px_36px_rgba(0,0,0,.55)] backdrop-blur-md"
           role="group"
           aria-label={t('notificationsTitle')}
         >
-          {(['all', 'unread', 'read'] as NotificationFilter[]).map((filter) => (
+          <button type="button" onClick={() => setFilterMenuOpen((v) => !v)} aria-expanded={filterMenuOpen} aria-label={t('notificationsFilterAll')} className={`relative z-10 grid h-10 w-10 shrink-0 place-items-center rounded-full transition ${activeFilter !== 'all' || filterMenuOpen ? 'bg-white/12 text-white' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}><ListFilter size={18} aria-hidden="true" /></button><span className="relative z-10 mx-0.5 h-6 w-px shrink-0 bg-white/12" aria-hidden="true" />
+          <span ref={filterIndicatorRef} aria-hidden="true" className="absolute bottom-1 left-1 top-1 rounded-full bg-white" style={{ width: 96 }} />
+          {([['community', t('notificationsCommunityTab')], ['musbook', t('notificationsMusbookTab')]] as const).map(([value, label], filterIndex) => (
             <button
-              key={filter}
+              key={value}
               type="button"
-              onClick={() => setActiveFilter(filter)}
-              aria-pressed={activeFilter === filter}
-              className={`min-h-10 rounded-full px-3.5 text-[13px] font-semibold transition ${activeFilter === filter ? 'bg-violet-500 text-white shadow-[0_4px_16px_rgba(139,92,246,.45)]' : 'text-white/60 hover:bg-white/[0.07] hover:text-white'}`}
+              ref={(el) => { filterBtnRefs.current[filterIndex] = el }}
+              onClick={() => setPanel(value)}
+              aria-pressed={panel === value}
+              className={`relative z-10 min-h-10 shrink-0 rounded-full px-4 text-[13px] font-semibold transition-colors duration-300 ${panel === value ? 'text-black' : 'text-white/60 hover:text-white'}`}
             >
-              {filter === 'all' ? t('notificationsFilterAll') : filter === 'unread' ? t('notificationsFilterUnread') : t('notificationsFilterRead')}
+              {label}{((value === 'community' ? communityUnread : officialUnread) > 0) && <span className={`ml-1.5 inline-grid min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold leading-5 ${panel === value ? 'bg-black text-white' : 'bg-white text-black'}`}>{(value === 'community' ? communityUnread : officialUnread) > 9 ? '9+' : (value === 'community' ? communityUnread : officialUnread)}</span>}
             </button>
           ))}
-          <span className="mx-0.5 h-6 w-px bg-white/12" aria-hidden="true" />
+          <span className="relative z-10 mx-0.5 h-6 w-px shrink-0 bg-white/12" aria-hidden="true" />
           <button
             type="button"
             onClick={() => void markAllRead()}
             disabled={!canMarkAll || markingAll}
             aria-label={t('notificationsMarkAllRead')}
             title={t('notificationsMarkAllRead')}
-            className="grid h-10 w-10 place-items-center rounded-full text-violet-300 transition hover:bg-violet-500/15 hover:text-violet-200 disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent"
+            className="grid h-10 w-10 place-items-center rounded-full text-white/75 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent"
           >
             <CheckCheck size={18} aria-hidden="true" />
           </button>
         </div>
+        {filterMenuOpen && (
+          <div className="pointer-events-auto absolute bottom-[calc(100%+0.6rem)] left-1/2 w-48 -translate-x-1/2 rounded-3xl border border-white/12 bg-[#101010]/95 p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.6)] backdrop-blur-xl">
+            {(['all', 'unread', 'read'] as NotificationFilter[]).map((filter) => (
+              <button key={filter} type="button" onClick={() => { setActiveFilter(filter); setFilterMenuOpen(false) }} className={`flex w-full items-center justify-between rounded-full px-4 py-2.5 text-left text-sm font-semibold transition ${activeFilter === filter ? 'bg-white text-black' : 'text-white/75 hover:bg-white/[0.07] hover:text-white'}`}>
+                <span>{filter === 'all' ? t('notificationsFilterAll') : filter === 'unread' ? t('notificationsFilterUnread') : t('notificationsFilterRead')}</span>
+                {activeFilter === filter && <Check size={16} aria-hidden="true" />}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {selectedSystem && (
-        <BottomSheet ariaLabel={systemTitle(selectedSystem)} onClose={() => setSelectedSystem(null)} panelClassName="bg-[#141414] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
+        <BottomSheet fitContent ariaLabel={systemTitle(selectedSystem)} onClose={() => setSelectedSystem(null)} panelClassName="bg-[#101010] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
           {(closeSystem) => (
             <>
             <div className="flex items-start gap-3">
@@ -459,17 +462,17 @@ export default function NotificationsTab({
                   type="button"
                   disabled={deciding}
                   onClick={() => void decideSystem('accepted')}
-                  className="rounded-full bg-violet-500 py-3 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
+                  className="rounded-full bg-white py-3 text-sm font-semibold text-black transition hover:bg-white/85 disabled:opacity-50"
                 >
                   {t('notificationsAccept')}
                 </button>
               </div>
             ) : moderatorPin ? (
-              <div className="mt-6 rounded-2xl border border-violet-400/40 bg-violet-500/15 px-4 py-4 text-center">
+              <div className="mt-6 rounded-2xl border border-white/15 bg-white/[0.05] px-4 py-4 text-center">
                 <p className="text-sm font-semibold text-white">{t('moderatorPinTitle')}</p>
                 <p className="mt-2 font-mono text-3xl font-bold tracking-[0.3em] text-white">{moderatorPin}</p>
                 <p className="mt-2 text-[13px] leading-relaxed text-white/70">{t('moderatorPinHint')}</p>
-                <button type="button" onClick={() => { void navigator.clipboard?.writeText(moderatorPin).then(() => setPinCopied(true)).catch(() => {}) }} className="mt-3 rounded-full bg-violet-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400">
+                <button type="button" onClick={() => { void navigator.clipboard?.writeText(moderatorPin).then(() => setPinCopied(true)).catch(() => {}) }} className="mt-3 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-white/85">
                   {pinCopied ? t('moderatorPinCopied') : t('moderatorPinCopy')}
                 </button>
               </div>

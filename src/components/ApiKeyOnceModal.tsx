@@ -49,7 +49,7 @@ export default function ApiKeyOnceModal({
       role="dialog"
       aria-modal="true"
     >
-      <div className="relative w-full max-w-sm rounded-[2rem] border border-emerald-400/30 bg-[#101010]/95 p-6 shadow-[0_24px_80px_rgba(0,0,0,.75)]">
+      <div className="relative w-full max-w-sm rounded-[2rem] border border-emerald-400/30 bg-[#0c0c0c]/95 p-6 shadow-[0_24px_80px_rgba(0,0,0,.75)]">
         <button
           type="button"
           disabled={closing}

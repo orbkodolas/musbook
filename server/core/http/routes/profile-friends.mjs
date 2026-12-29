@@ -43,6 +43,12 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       if (sensitive) return res.status(400).json({ error: sensitive })
       patch.bio = bio
     }
+    if (req.body?.mood !== undefined) {
+      const mood = cleanText(req.body.mood, 32)
+      const sensitive = checkSensitiveContent(mood)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+      patch.mood = mood
+    }
     const updated = await store.updateMuse(req.muse.id, patch)
     res.json(publicMuse(updated))
   })

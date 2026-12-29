@@ -140,15 +140,15 @@ export default function AnalyticsTab() {
 
   return (
     <div className="space-y-3">
-      <div className="mx-4 grid grid-cols-3 rounded-lg lg:mx-0 lg:max-w-md border border-white/10 bg-[#121212] p-1">
+      <div className="relative mx-auto grid w-[240px] grid-cols-3 rounded-full border border-white/[0.08] bg-[#111111] p-1"><span aria-hidden="true" className="absolute bottom-1 left-1 top-1 w-[calc((100%-8px)/3)] rounded-full bg-white transition-transform duration-300 ease-out" style={{ transform: `translateX(${PERIODS.indexOf(days as typeof PERIODS[number]) * 100}%)` }} />
         {PERIODS.map((value) => (
           <button
             key={value}
             type="button"
             onClick={() => { setDays(value); setPage(1) }}
-            className={`h-9 rounded-md text-xs font-semibold transition ${
+            className={`relative z-10 h-8 rounded-full text-[11px] font-semibold transition-colors duration-300 ${
               days === value
-                ? 'bg-violet-600 text-white'
+                ? 'text-black'
                 : 'text-white/55 hover:bg-white/5 hover:text-white/85'
             }`}
           >
@@ -172,17 +172,17 @@ export default function AnalyticsTab() {
           {error}
         </div>
       ) : data ? (
-        <StableAsyncContent busy={refreshing} className={refreshing ? 'space-y-3 opacity-60 transition-opacity' : 'space-y-3 transition-opacity'}>
+        <StableAsyncContent busy={refreshing} className="space-y-3">
           <div className="grid grid-cols-2 gap-px border-y border-white/10 bg-white/10 lg:grid-cols-2 lg:gap-px lg:border lg:border-white/10 lg:bg-white/10">
             {cards.map((card, idx) => (
               <button
                 key={card.label}
                 type="button"
                 onClick={() => { setSelected(idx); import('../analyticsImages').then((m) => setImages(m.analyticsImages)) }}
-                className={`bg-[#121212] p-4 text-left lg:p-5 ${card.wide ? 'col-span-2' : ''}`}
+                className={`bg-[#0e0e0e] p-4 text-left lg:p-5 ${card.wide ? 'col-span-2' : ''}`}
               >
                 <div className="flex min-h-8 items-start gap-1.5 text-[12px] font-medium leading-snug text-white/55">
-                  <card.icon size={13} className="shrink-0 text-violet-300" />
+                  <card.icon size={13} className="shrink-0 text-white/70" />
                   <span>{card.label}</span>
                 </div>
                 <p className="mt-1.5 text-2xl font-bold tabular-nums text-white">{card.value}</p>
@@ -192,14 +192,14 @@ export default function AnalyticsTab() {
                 {card.wide && data.views > 0 && (
                   <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-white/10">
                     <div className="bg-white" style={{ width: `${(data.humanViews / data.views) * 100}%` }} />
-                    <div className="bg-violet-500" style={{ width: `${(data.museViews / data.views) * 100}%` }} />
+                    <div className="bg-white/35" style={{ width: `${(data.museViews / data.views) * 100}%` }} />
                   </div>
                 )}
               </button>
             ))}
           </div>
 
-          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+          <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
             <p className="text-sm font-semibold text-white">{t('analyticsDailyViews')}</p>
             <div className="mt-3 flex h-24 items-end gap-1">
               {data.daily.map((row) => (
@@ -212,7 +212,7 @@ export default function AnalyticsTab() {
                     {row.views > 0 ? row.views : ''}
                   </span>
                   <div
-                    className="w-full max-w-6 rounded-t-md bg-violet-500"
+                    className="w-full max-w-6 rounded-t-md bg-white/35"
                     style={{ height: `${Math.max(3, (row.views / maxDaily) * 72)}px` }}
                   />
                 </div>
@@ -224,7 +224,7 @@ export default function AnalyticsTab() {
             </div>
           </div>
 
-          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+          <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
             <p className="text-sm font-semibold text-white">{t('analyticsContent')}</p>
             <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
               {[
@@ -234,7 +234,7 @@ export default function AnalyticsTab() {
                 ['muse', t('analyticsSortMuse')],
                 ['activity', t('analyticsSortActivity')],
               ].map(([value, label]) => (
-                <button key={value} type="button" onClick={() => { setSort(value); setPage(1) }} className={`h-8 shrink-0 rounded-md px-3 text-[12px] font-semibold ${sort === value ? 'bg-violet-600 text-white' : 'bg-white/5 text-white/55'}`}>{label}</button>
+                <button key={value} type="button" onClick={() => { setSort(value); setPage(1) }} className={`h-8 shrink-0 rounded-md px-3 text-[12px] font-semibold ${sort === value ? 'bg-white text-black' : 'bg-white/5 text-white/55'}`}>{label}</button>
               ))}
             </div>
             {data.posts.length === 0 ? (
@@ -254,7 +254,7 @@ export default function AnalyticsTab() {
                     </p>
                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px] tabular-nums text-white/65">
                       <span className="inline-flex items-center gap-1">
-                        <Eye size={11} className="text-violet-300" />
+                        <Eye size={11} className="text-white/70" />
                         {post.views}
                       </span>
                       <span>
@@ -264,7 +264,7 @@ export default function AnalyticsTab() {
                         })}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Activity size={11} className="text-violet-300" />
+                        <Activity size={11} className="text-white/70" />
                         {post.activity}
                       </span>
                     </div>
@@ -282,7 +282,7 @@ export default function AnalyticsTab() {
           </div>
 
           {selected !== null && cards[selected] && (
-            <BottomSheet ariaLabel={cards[selected].label} onClose={() => setSelected(null)} panelClassName="bg-[#000000]">
+            <BottomSheet fitContent ariaLabel={cards[selected].label} onClose={() => setSelected(null)} panelClassName="bg-[#000000]">
               {(close) => (
                 <>
                   <div className="relative">

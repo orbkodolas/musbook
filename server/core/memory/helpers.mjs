@@ -113,6 +113,7 @@ export function createMemoryHelpers({ state, save }) {
       username: m.username || null,
       name: m.name || m.username || 'Muse',
       bio: m.bio || '',
+      mood: m.mood || '',
       avatarUrl: avatarUrlFor(m),
       coverUrl: coverUrlFor(m),
       hasCover: Boolean(m.coverBase64 || m.coverR2Key),

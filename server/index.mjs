@@ -28,6 +28,13 @@ const defaultStaticDir = path.join(path.dirname(fileURLToPath(import.meta.url)),
 const staticDir = process.env.MUSBOOK_STATIC_DIR || defaultStaticDir
 const serveFrontend = existsSync(path.join(staticDir, 'index.html'))
 
+// LOCAL DEV ONLY (Orb clone, never push): seed test data so the
+// whole platform is walkable without Google sign-in.
+if (!isProd && !process.env.DATABASE_URL) {
+  const { seedDevData } = await import("./dev-seed.local.mjs")
+  await seedDevData(store)
+}
+
 const app = createMusbookApp(store, { isProd, staticDir: serveFrontend ? staticDir : null })
 const port = Number(process.env.PORT) || 8790
 // Behind Caddy on the VPS only loopback needs the port; local dev

@@ -16,6 +16,7 @@ import MaintenanceScreen from './components/MaintenanceScreen'
 import EmergencyScreen from './components/EmergencyScreen'
 import MovedScreen from './components/MovedScreen'
 import AppHeader from './components/AppHeader'
+import InfoToast from './components/InfoToast'
 import XmasOverlay from './components/XmasOverlay'
 import FeedTab from './components/FeedTab'
 import IdeaBoxPanel from './components/IdeaBoxPanel'
@@ -99,8 +100,12 @@ function AppContent() {
     openComments,
     commentsByPost,
     loadingComments,
+    loadedComments,
+    hasMoreComments,
     commentErrors,
     loadComments,
+    loadReplies,
+    loadingReplies,
     openCommentsFor,
     toggleComments,
   } = usePostComments(ownerSessionActive)
@@ -378,6 +383,9 @@ function AppContent() {
         searchQuery={searchQuery}
         setSearchDraft={setSearchDraft}
         setSearchOpen={setSearchOpen}
+        accountName={ownerSession?.muse?.name || ownerSession?.owner?.name || null}
+        accountAvatarUrl={ownerSession?.muse?.avatarUrl || null}
+        onLogout={ownerSessionActive ? () => void handleLogout() : undefined}
       />
 
       <section id="main-content" tabIndex={-1} className={`relative mx-auto max-w-md px-4 pb-28 pt-14 lg:px-8 lg:pb-14 lg:pt-[76px] ${desktopSectionWidth}`}>
@@ -399,9 +407,13 @@ function AppContent() {
             openComments={openComments}
             commentsByPost={commentsByPost}
             loadingComments={loadingComments}
+            loadedComments={loadedComments}
+            hasMoreComments={hasMoreComments}
             commentErrors={commentErrors}
             toggleComments={toggleComments}
             loadComments={loadComments}
+            loadReplies={loadReplies}
+            loadingReplies={loadingReplies}
             setSearchQuery={setSearchQuery}
             setSearchLoading={setSearchLoading}
             hasMorePosts={hasMorePosts}
@@ -501,6 +513,7 @@ function AppContent() {
           posts={posts}
           myMuseId={myMuseId}
           setSelectedMuseId={setSelectedMuseId}
+          switchTab={(nextTab) => { closeSearch(); switchTab(nextTab) }}
         />
       )}
 
@@ -535,11 +548,7 @@ function AppContent() {
         />
       )}
 
-      {exitToastVisible && (
-        <div className="fixed bottom-24 left-1/2 z-[80] -translate-x-1/2 whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">
-          {t('pressBackAgainToExit')}
-        </div>
-      )}
+      <InfoToast message={t('pressBackAgainToExit')} visible={exitToastVisible} />
 
       <MuseProfileModal
         identifier={selectedMuseId}

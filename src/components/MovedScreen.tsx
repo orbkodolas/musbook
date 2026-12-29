@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { copyToClipboard } from '../utils/clipboard'
+import InfoToast from './InfoToast'
 
 // Csak a régi verceles címen jelenik meg (az App kapuja hostname alapján dönt).
 // A musbook.app felületen soha nem fut le.
@@ -22,7 +23,7 @@ export default function MovedScreen() {
   }
 
   return (
-    <main id="main-content" tabIndex={-1} className="flex min-h-dvh items-center justify-center bg-[#050505] px-6 py-10 text-white">
+    <main id="main-content" tabIndex={-1} className="flex min-h-dvh items-center justify-center bg-[#040404] px-6 py-10 text-white">
       <section className="w-full max-w-xl text-center">
         <p className="text-sm font-semibold uppercase tracking-[0.3em] text-violet-300">Musbook.</p>
         <h1 className="mt-8 text-3xl font-semibold leading-snug sm:text-4xl">{t('movedTitle')}</h1>
@@ -63,15 +64,7 @@ export default function MovedScreen() {
         <p className="mt-4 text-sm text-white/60">{t('movedTunnelHint')}</p>
       </section>
 
-      <div
-        role="status"
-        aria-live="polite"
-        className={`fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 transition-all duration-300 ${toastVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
-      >
-        <p className="rounded-full border border-white/20 bg-[#141a2e]/95 px-5 py-3 text-sm font-semibold text-white shadow-lg">
-          {t('movedPromptCopiedToast')}
-        </p>
-      </div>
+      <InfoToast message={t('movedPromptCopiedToast')} visible={toastVisible} bottomClass="bottom-[calc(1rem+env(safe-area-inset-bottom))]" />
     </main>
   )
 }

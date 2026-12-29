@@ -68,8 +68,8 @@ input:-webkit-autofill:focus,
 input:-webkit-autofill:active {
   -webkit-text-fill-color: #fff;
   caret-color: #fff;
-  -webkit-box-shadow: 0 0 0 1000px #101010 inset;
-  box-shadow: 0 0 0 1000px #101010 inset;
+  -webkit-box-shadow: 0 0 0 1000px #0c0c0c inset;
+  box-shadow: 0 0 0 1000px #0c0c0c inset;
   transition: background-color 9999s ease-in-out 0s;
 }
 
@@ -103,7 +103,7 @@ input:-webkit-autofill:active {
    they are. Violet matches the link colour and passes contrast on
    the dark background. */
 :focus-visible {
-  outline: 2px solid #c4b5fd;
+  outline: 2px solid rgba(255,255,255,.65);
   outline-offset: 2px;
 }
 
@@ -131,3 +131,114 @@ input:-webkit-autofill:active {
 #main-content:focus {
   outline: none;
 }
+
+
+@keyframes report-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.report-menu-in { animation: report-menu-in 160ms ease-out both; transform-origin: top right; }
+@keyframes reaction-popup-in { from { opacity: 0; transform: translateY(6px) scale(0.92); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.reaction-popup-in { animation: reaction-popup-in 180ms ease-out both; transform-origin: bottom left; }
+@keyframes reaction-popup-out { from { opacity: 1; transform: translate(0, 0) scale(1); } to { opacity: 0; transform: translate(-12px, 12px) scale(0.88); } }
+.reaction-popup-out { animation: reaction-popup-out 220ms ease-in both; transform-origin: bottom left; pointer-events: none; }
+.reaction-emoji-pressed { transform: translateY(-6px) scale(1.18); }
+@media (prefers-reduced-motion: reduce) {
+  .report-menu-in, .reaction-popup-in, .reaction-popup-out { animation: none; }
+}
+
+/* Report panel: generated shield/flag artwork under a dark overlay.
+   Perf on weak phones: the artwork is a tiny 540x960 WebP (~3 KB),
+   the slide animation moves only transform/opacity on the sheet, and
+   nothing inside the panel uses backdrop-filter except the single
+   selected reason strip below. No inherited text-shadow (it forces
+   repaint of every glyph while the sheet moves). The header is a
+   separate non-scrolling row above the scroll area, so scrolled text
+   can never slide underneath it. */
+.report-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden !important;
+  background-color: #050505;
+  background-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.3) 55%, rgba(0, 0, 0, 0.62) 100%),
+    url('/report-panel-bg-v2.webp');
+  background-size: cover;
+  background-position: center 72%;
+  background-repeat: no-repeat;
+}
+.report-panel-header {
+  background: rgba(5, 5, 5, 0.9);
+}
+.report-panel-header h2 {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
+}
+
+/* Report reasons: plain text + radio. Tap feedback is one empty
+   filled radial-gradient circle with a transparent centre growing from the exact tap point. */
+.report-option {
+  position: relative;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+.report-option-blur {
+  will-change: opacity;
+  transform: translateZ(0);
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  opacity: 0;
+}
+.report-option-ripple {
+  position: absolute;
+  left: var(--tap-x, 50%);
+  top: var(--tap-y, 50%);
+  width: 200%;
+  aspect-ratio: 1;
+  z-index: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0) 4%, rgba(255, 255, 255, 0.26) 14%, rgba(255, 255, 255, 0.4) 45%, rgba(255, 255, 255, 0.5) 100%);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.02);
+}
+.report-submit-button {
+  -webkit-tap-highlight-color: transparent;
+}
+.report-submit-ripple {
+  will-change: transform, opacity;
+  position: absolute;
+  left: var(--tap-x, 50%);
+  top: var(--tap-y, 50%);
+  width: 180%;
+  aspect-ratio: 1;
+  z-index: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0) 4%, rgba(255, 255, 255, 0.26) 14%, rgba(255, 255, 255, 0.4) 45%, rgba(255, 255, 255, 0.5) 100%);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.02);
+}
+@media (prefers-reduced-motion: reduce) {
+  .report-option-ripple, .report-submit-ripple { display: none; }
+  .report-option-blur { opacity: 1; }
+}
+
+.report-panel textarea:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.55);
+  outline-offset: 2px;
+}
+
+
+[data-feed-sort-floating] > button { transition: background-color .38s ease, backdrop-filter .38s ease, -webkit-backdrop-filter .38s ease; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
+.feed-sort-floating-blur > button { background: rgba(17,17,17,.45); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+
+.no-focus-outline:focus-visible { outline: none !important; }
+
+.delete-activate-ripple { background: radial-gradient(circle, rgba(248,113,113,0) 0%, rgba(248,113,113,0) 4%, rgba(248,113,113,.26) 14%, rgba(248,113,113,.4) 45%, rgba(248,113,113,.5) 100%); }
+.delete-activate-blur { border-radius: 9999px; background: rgba(248,113,113,.08); }

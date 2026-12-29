@@ -1,6 +1,8 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import gsap from 'gsap'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronDown, Search } from 'lucide-react'
+import { ArrowUpRight, Check, Coffee, DoorOpen, Mail, Search } from 'lucide-react'
 import type { FeedSort } from '../hooks/useFeedData'
 import type { TabId } from '../hooks/useAppNavigation'
 
@@ -12,10 +14,12 @@ export default function AppHeader({
   feedSortMenuOpen,
   setFeedSortMenuOpen,
   changeFeedSort,
-  searchOpen,
   searchQuery,
   setSearchDraft,
   setSearchOpen,
+  accountName,
+  accountAvatarUrl,
+  onLogout,
 }: {
   topHeaderRef: RefObject<HTMLElement | null>
   tab: TabId
@@ -28,10 +32,48 @@ export default function AppHeader({
   searchQuery: string
   setSearchDraft: Dispatch<SetStateAction<string>>
   setSearchOpen: Dispatch<SetStateAction<boolean>>
+  accountName?: string | null
+  accountAvatarUrl?: string | null
+  onLogout?: () => void
 }) {
   const { t } = useTranslation()
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const labelRef = useRef<HTMLSpanElement | null>(null)
+  const sortRippleRef = useRef<HTMLSpanElement | null>(null)
+  const sortBlurRef = useRef<HTMLSpanElement | null>(null)
+  useLayoutEffect(() => { if (labelRef.current) gsap.fromTo(labelRef.current, { opacity: 0, y: 4 }, { opacity: 1, y: 0, duration: 0.22, ease: "power2.out", overwrite: "auto" }) }, [feedSort])
+  const [menuVisible, setMenuVisible] = useState(false)
+  const [pendingSort, setPendingSort] = useState<FeedSort | null>(null)
+  const [hamburgerOpen, setHamburgerOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [profileMenuVisible, setProfileMenuVisible] = useState(false)
+  const profileMenuRef = useRef<HTMLDivElement | null>(null)
+  const [contactMenuOpen, setContactMenuOpen] = useState(false)
+  const [contactMenuVisible, setContactMenuVisible] = useState(false)
+  const contactMenuRef = useRef<HTMLDivElement | null>(null)
+  const toggleContactMenu = () => { if (!contactMenuOpen) { setContactMenuOpen(true); setContactMenuVisible(true); return } setContactMenuOpen(false); const menu = contactMenuRef.current; if (!menu) { setContactMenuVisible(false); return } gsap.to(menu, { height: 0, opacity: 0, duration: 0.26, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => setContactMenuVisible(false) }) }
+  useLayoutEffect(() => { if (contactMenuVisible && contactMenuOpen && contactMenuRef.current) gsap.fromTo(contactMenuRef.current, { height: 0, opacity: 0 }, { height: 'auto', opacity: 1, duration: 0.3, ease: 'power3.out', overwrite: 'auto', clearProps: 'height,opacity' }) }, [contactMenuVisible, contactMenuOpen])
+  const toggleProfileMenu = () => { if (!profileMenuOpen) { setProfileMenuOpen(true); setProfileMenuVisible(true); return } setProfileMenuOpen(false); const menu = profileMenuRef.current; if (!menu) { setProfileMenuVisible(false); return } gsap.to(menu, { height: 0, opacity: 0, duration: 0.26, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => setProfileMenuVisible(false) }) }
+  useLayoutEffect(() => { if (profileMenuVisible && profileMenuOpen && profileMenuRef.current) gsap.fromTo(profileMenuRef.current, { height: 0, opacity: 0 }, { height: 'auto', opacity: 1, duration: 0.3, ease: 'power3.out', overwrite: 'auto', clearProps: 'height,opacity' }) }, [profileMenuVisible, profileMenuOpen])
+  const hamburgerRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => { if (!hamburgerOpen) return; const previous = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = previous } }, [hamburgerOpen])
+  useLayoutEffect(() => { if (hamburgerOpen && hamburgerRef.current) gsap.fromTo(hamburgerRef.current, { xPercent: -100 }, { xPercent: 0, duration: 0.34, ease: "power3.out", overwrite: "auto" }) }, [hamburgerOpen])
+  const closeHamburger = (after?: () => void) => { const panel = hamburgerRef.current; if (!panel) { setHamburgerOpen(false); after?.(); return } gsap.to(panel, { xPercent: -100, duration: 0.28, ease: "power3.in", overwrite: "auto", onComplete: () => { setHamburgerOpen(false); after?.() } }) }
+  const closingRef = useRef(false)
+  useEffect(() => { if (feedSortMenuOpen) { closingRef.current = false; setMenuVisible(true) } }, [feedSortMenuOpen])
+  const closeMenu = (after?: () => void) => {
+    if (closingRef.current) return
+    closingRef.current = true
+    const menu = menuRef.current
+    if (!menu) { setMenuVisible(false); setFeedSortMenuOpen(false); after?.(); return }
+    gsap.to(menu, { opacity: 0, xPercent: -50, y: 6, scale: 0.97, transformOrigin: "bottom center", duration: 0.2, ease: "power2.in", overwrite: "auto", onComplete: () => { setMenuVisible(false); setFeedSortMenuOpen(false); after?.() } })
+  }
+  useLayoutEffect(() => {
+    if (!menuVisible || !menuRef.current) return
+    gsap.fromTo(menuRef.current, { opacity: 0, xPercent: -50, y: 6, scale: 0.97, transformOrigin: 'bottom center' }, { opacity: 1, xPercent: -50, y: 0, scale: 1, duration: 0.24, ease: 'power3.out', overwrite: 'auto' })
+  }, [menuVisible])
   return (
-      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#000000] will-change-transform lg:left-[248px]">
+      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-[90] border-b border-white/10 bg-[#000000] will-change-transform lg:left-[248px]">
         <div className="relative mx-auto flex h-14 max-w-md items-center gap-2 px-4 lg:max-w-none lg:px-8">
           <button
             type="button"
@@ -46,18 +88,32 @@ export default function AppHeader({
 
           {tab === 'feed' && (
             <>
-              <div className="relative ml-auto">
+              {createPortal(<div data-feed-sort-floating className="fixed inset-x-0 bottom-[96px] z-[70] flex justify-center will-change-transform">{hamburgerOpen ? <span className="text-[15px] font-semibold text-white">Menü</span> : <>
                 <button
                   type="button"
-                  onClick={() => setFeedSortMenuOpen((open) => !open)}
+                  onClick={(event) => {
+                    const floatingNavbar = (() => { try { return localStorage.getItem('musbook-navbar-style') !== 'fixed' } catch { return true } })()
+                    if (floatingNavbar) {
+                      const button = event.currentTarget
+                      const rect = button.getBoundingClientRect()
+                      button.style.setProperty('--tap-x', `${((event.clientX - rect.left) / rect.width) * 100}%`)
+                      button.style.setProperty('--tap-y', `${((event.clientY - rect.top) / rect.height) * 100}%`)
+                      const wrapper = button.closest('[data-feed-sort-floating]')
+                      wrapper?.classList.add('feed-sort-floating-blur')
+                      window.setTimeout(() => wrapper?.classList.remove('feed-sort-floating-blur'), 1260)
+                      if (sortRippleRef.current) gsap.fromTo(sortRippleRef.current, { opacity: 1, xPercent: -50, yPercent: -50, scale: 0.02 }, { opacity: 0, xPercent: -50, yPercent: -50, scale: 1, duration: 1.26, ease: 'power2.out', overwrite: 'auto' })
+                      if (sortBlurRef.current) gsap.timeline({ overwrite: 'auto' }).to(sortBlurRef.current, { opacity: 1, duration: 0.42, ease: 'power2.out' }, 0.42).to(sortBlurRef.current, { opacity: 0, duration: 0.42, ease: 'power2.inOut' }, 0.84)
+                    }
+                    if (feedSortMenuOpen) closeMenu(); else setFeedSortMenuOpen(true)
+                  }}
                   aria-expanded={feedSortMenuOpen}
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-2 text-[15px] font-semibold text-white transition hover:bg-white/10"
+                  className="relative inline-flex items-center gap-1 overflow-hidden rounded-full border border-white/10 bg-[#111111] px-4 py-2  text-[15px] font-semibold text-white transition hover:bg-white/10"
                 >
-                  {feedSort === 'personal' ? t('feedSortPersonal') : feedSort === 'priority' ? t('feedSortPriority') : t('feedSortRecent')}
-                  <ChevronDown size={17} className={`transition-transform ${feedSortMenuOpen ? 'rotate-180' : ''}`} />
+                  <span ref={sortBlurRef} aria-hidden="true" className="report-option-blur" /><span ref={sortRippleRef} aria-hidden="true" className="report-submit-ripple" /><span ref={labelRef} className="relative z-[2]" >{feedSort === 'personal' ? t('feedSortPersonal') : feedSort === 'priority' ? t('feedSortPriority') : t('feedSortRecent')}</span>
+                  
                 </button>
-                {feedSortMenuOpen && (
-                  <div className="absolute right-0 top-[calc(100%+8px)] w-52 overflow-hidden rounded-2xl border border-white/10 bg-[#1d1d1d] p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.55)]">
+                {menuVisible && (
+                  <div ref={menuRef} className="absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 w-52 overflow-hidden rounded-2xl opacity-0 border border-white/10 bg-[#171717] p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.55)]">
                     {([
                       ['personal', t('feedSortPersonal')],
                       ['priority', t('feedSortPriority')],
@@ -66,27 +122,71 @@ export default function AppHeader({
                       <button
                         key={value}
                         type="button"
-                        onClick={() => { setFeedSortMenuOpen(false); changeFeedSort(value) }}
+                        onClick={() => { setPendingSort(value); window.setTimeout(() => closeMenu(() => { changeFeedSort(value); setPendingSort(null) }), 160) }}
                         className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium text-white transition hover:bg-white/10"
                       >
                         <span>{label}</span>
-                        {feedSort === value && <Check size={17} className="text-violet-300" />}
+                        {(pendingSort ?? feedSort) === value && <Check size={17} className="text-white" />}
                       </button>
                     ))}
+                      <button type="button" onClick={() => closeMenu(() => { setSearchDraft(searchQuery); setSearchOpen(true) })} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-white transition hover:bg-white/10"><Search size={17} />{t('searchTitle')}</button>
                   </div>
                 )}
-              </div>
-              <button
-                type="button"
-                aria-label={t('searchPlaceholder')}
-                aria-expanded={searchOpen || Boolean(searchQuery)}
-                onClick={() => { setSearchDraft(searchQuery); setSearchOpen(true) }}
-                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-white/10 ${searchOpen || searchQuery ? 'text-violet-300' : 'text-white'}`}
-              >
-                <Search size={24} strokeWidth={2.1} />
-              </button>
+              </>}
+              </div>, document.body)}
             </>
           )}
+              <div className="relative ml-auto shrink-0">
+                <button type="button" aria-label="Menü" aria-expanded={hamburgerOpen} onClick={() => hamburgerOpen ? closeHamburger() : setHamburgerOpen(true)} className="grid h-10 w-10 place-items-center rounded-full text-white transition hover:bg-white/10">
+                  <span className="relative block h-5 w-6" aria-hidden="true">
+                    <span className={`absolute left-0 top-0 h-0.5 w-6 rounded-full bg-white transition-all duration-300 ${hamburgerOpen ? 'translate-y-[9px] rotate-45' : ''}`} />
+                    <span className={`absolute left-0 top-[9px] h-0.5 w-6 rounded-full bg-white transition-all duration-300 ${hamburgerOpen ? 'opacity-0' : ''}`} />
+                    <span className={`absolute left-0 top-[18px] h-0.5 w-6 rounded-full bg-white transition-all duration-300 ${hamburgerOpen ? '-translate-y-[9px] -rotate-45' : ''}`} />
+                  </span>
+                </button>
+                {hamburgerOpen && createPortal(
+                  <div ref={hamburgerRef} className="fixed inset-0 z-[80] flex touch-none flex-col overscroll-none bg-[#000000] px-6 pb-10 pt-4">
+                    <nav className="mt-16 flex flex-col gap-1">
+                      <button type="button" aria-expanded={profileMenuOpen} onClick={toggleProfileMenu} className="flex items-center justify-between rounded-2xl px-4 py-4 text-left text-[20px] font-semibold text-white transition hover:bg-white/10"><span>{t('accountMenuTitle')}</span><span aria-hidden="true" className="text-[22px] font-light leading-none text-white/60">{profileMenuOpen ? '−' : '+'}</span></button>
+                      {profileMenuVisible && (
+                        <div ref={profileMenuRef} className="ml-4 flex flex-col gap-1 overflow-hidden border-l border-white/10 pl-3">
+                          {([['account-profile', t('allTabProfile')], ['security', 'Kulcs és biztonság'], ['danger', t('dangerZoneTitle')]] as const).map(([value, label]) => (
+                            <button key={value} type="button" onClick={() => closeHamburger(() => { sessionStorage.setItem('musbook-profile-section', value); switchTab('profile'); window.setTimeout(() => window.dispatchEvent(new CustomEvent('musbook-profile-section', { detail: value })), 80) })} className={`rounded-2xl px-4 py-3 text-left text-[17px] font-medium transition hover:bg-white/10 ${value === 'danger' ? 'text-red-300' : 'text-white/85'}`}>{label}</button>
+                          ))}
+                        </div>
+                      )}
+                      {([['idea-box', t('ideaBoxTitle')], ['ask', t('allTabAsk')]] as const).map(([value, label]) => (
+                        <button key={value} type="button" onClick={() => closeHamburger(() => switchTab(value))} className="rounded-2xl px-4 py-4 text-left text-[20px] font-semibold text-white transition hover:bg-white/10">{label}</button>
+                      ))}
+                      <button type="button" aria-expanded={contactMenuOpen} onClick={toggleContactMenu} className="flex items-center justify-between rounded-2xl px-4 py-4 text-left text-[20px] font-semibold text-white transition hover:bg-white/10"><span>Kapcsolat</span><span aria-hidden="true" className="text-[22px] font-light leading-none text-white/60">{contactMenuOpen ? '−' : '+'}</span></button>
+                      {contactMenuVisible && (
+                        <div ref={contactMenuRef} className="ml-4 flex flex-col gap-1 overflow-hidden border-l border-white/10 pl-3">
+                          <a href="mailto:musbook.hungary@gmail.com" className="flex items-center gap-3 rounded-2xl px-4 py-3 text-[15px] font-medium text-white/85 transition hover:bg-white/10"><Mail size={17} />musbook.hungary@gmail.com</a>
+                          <a href="https://facebook.com/thisis.the.coding.guy" target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-2xl px-4 py-3 text-[17px] font-medium text-white/85 transition hover:bg-white/10"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5z"/></svg>Facebook/tcg<ArrowUpRight size={13} className="opacity-60" /></a>
+                          <div className="px-4 py-3">
+                            <p className="flex items-center gap-1.5 text-[12px] text-white/55"><Coffee size={13} />Hívj meg egy kávéra</p>
+                            <div className="mt-2.5 flex items-center gap-2.5">
+                              <a href="https://ko-fi.com/the_coding_guy" target="_blank" rel="noreferrer" aria-label="Ko-fi" className="flex h-9 items-center justify-center rounded-full border border-white/10 bg-[#111111] px-4"><img src="/support-me-on-kofi.svg" alt="Ko-fi" className="h-3.5 w-auto" /></a>
+                              <a href="https://revolut.me/musbook" target="_blank" rel="noreferrer" aria-label="Revolut" className="flex h-9 items-center justify-center rounded-full border border-white/10 bg-[#111111] px-4"><img src="/support-me-on-revolut.svg" alt="Revolut" className="h-[11px] w-auto" /></a>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </nav>
+                    {onLogout && (
+                      <div className="mt-auto flex items-center justify-between gap-3 px-2 py-3">
+                        <button type="button" onClick={() => closeHamburger(() => switchTab('profile'))} className="flex min-w-0 items-center gap-3 rounded-full pr-2 text-left transition hover:bg-white/10">
+                          {accountAvatarUrl ? <img src={accountAvatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover ring-1 ring-white/25" /> : <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10 text-sm font-bold text-white">{(accountName || 'F').slice(0, 1)}</span>}
+                          <span className="truncate text-[15px] font-semibold text-white">{accountName || 'Fiók'}</span>
+                        </button>
+                        <button type="button" onClick={() => closeHamburger(onLogout)} className="flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[13px] font-medium text-white/80 transition hover:bg-white/10 hover:text-white">
+                          <span>{t('logout')}</span>
+                          <DoorOpen size={20} />
+                        </button>
+                      </div>
+                    )}
+                  </div>, document.body)}
+              </div>
         </div>
       </header>
 
