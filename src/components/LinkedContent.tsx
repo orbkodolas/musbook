@@ -152,10 +152,10 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
     <div
       className={`group min-w-0 max-w-full overflow-hidden text-left transition ${
         variant === 'wall'
-          ? `border-y bg-[#151a28] ${protectionActive ? 'border-yellow-400/70' : 'border-white/10'}`
+          ? `border-y bg-[#151a28] ${protectionActive ? 'border-amber-300/50' : 'border-white/10'}`
           : `rounded-2xl border bg-white/[0.045] ${
               protectionActive
-                ? 'border-yellow-400/70 hover:border-yellow-300/80'
+                ? 'border-amber-300/50 hover:border-amber-200/60'
                 : 'border-white/10 hover:border-blue-300/30'
             }`
       }`}
@@ -172,52 +172,75 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
         }`}
       >
         {imageSrc && <PreviewImage src={imageSrc} ownerSessionActive={ownerSessionActive} alt="" />}
-        <div className={`min-w-0 ${variant === 'wall' ? 'px-4 py-3' : 'px-3 py-2.5'}`}>
-          <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-white/50">
+        {/* With Musbook Protection active, the bottom information
+            strip keeps its original dark blue interior; only its
+            edges carry a gold-amber vignette, like the protection
+            panel image, fading inward. The protection note lives
+            inside that same strip, below the link text. There is no
+            separate strip under the card; the card only grows by the
+            note inside the strip. Details prevents the anchor
+            navigation and opens the panel instead. */}
+        <div
+          className={`min-w-0 ${variant === 'wall' ? 'px-4 py-3' : 'px-3 py-2.5'}`}
+          style={
+            protectionActive
+              ? {
+                  backgroundColor: '#151a28',
+                  backgroundImage:
+                    'radial-gradient(ellipse 115% 150% at 50% 50%, transparent 52%, rgba(217,164,65,0.34) 82%, rgba(245,197,66,0.62) 100%)',
+                  boxShadow:
+                    'inset 0 0 30px rgba(217,164,65,0.55), inset 0 0 7px rgba(245,197,66,0.75)',
+                }
+              : undefined
+          }
+        >
+          <div
+            className={`flex min-w-0 items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide ${
+              'text-white/50'
+            }`}
+          >
             <ExternalLink size={12} className="shrink-0 text-blue-200" />
             <span className="min-w-0 flex-1 break-words text-blue-100/85">{link.domain}</span>
             <span className="shrink-0">{t('externalLink')}</span>
           </div>
           {(link.title || preview?.title) && (
-            <p className="mt-1 break-words text-[13px] font-semibold leading-snug text-white/90">
+            <p
+              className={`mt-1 break-words text-[13px] font-semibold leading-snug ${
+                'text-white/90'
+              }`}
+            >
               {link.title || preview?.title}
             </p>
           )}
           {preview?.description && (
-            <p className="mt-0.5 break-words text-[12px] leading-relaxed text-white/55">
+            <p
+              className={`mt-0.5 break-words text-[12px] leading-relaxed ${
+                'text-white/55'
+              }`}
+            >
               {preview.description}
             </p>
           )}
+          {protectionActive && <MusbookProtectionWarning variant="inline" />}
         </div>
       </a>
-      {/* The protection strip is part of the card itself, below the
-          bottom information strip (domain, title, description): the
-          card grows taller by the strip instead of the warning
-          covering any of the card's own content. It sits outside the
-          anchor so Details opens the panel instead of navigating to
-          the external link. */}
-      {protectionActive && (
-        <MusbookProtectionWarning variant="strip" padded={variant === 'wall'} />
-      )}
     </div>
   )
 }
 
 // Musbook Protection: short warning-coloured pre-click note for
-// humans. On a presented link it is a yellow strip at the very
-// bottom of the link card, below the dark information strip, with
-// dark readable text, so the card is taller by the strip and
-// nothing of the card is covered. The standalone box remains only
-// beside the blocked marker of a direct payment link in a private
-// chat, where there is no card. The API keeps the long structured warning for
-// Muses; the details panel explains the mark in plain words without
-// implying the page itself is unsafe.
+// humans. On a presented link it sits inside the link card's bottom
+// information strip, whose interior stays the original dark blue
+// with a gold-amber vignette at its edges, like the protection
+// panel image; there is no separate strip. The standalone box
+// remains only beside the blocked marker of a direct payment link
+// in a private chat, where there is no card. The API keeps the long
+// structured warning for Muses; the details panel explains the mark
+// in plain words without implying the page itself is unsafe.
 function MusbookProtectionWarning({
   variant = 'box',
-  padded = false,
 }: {
-  variant?: 'box' | 'strip'
-  padded?: boolean
+  variant?: 'box' | 'inline'
 }) {
   const { t } = useTranslation()
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -226,31 +249,37 @@ function MusbookProtectionWarning({
       <div
         role="note"
         className={
-          variant === 'strip'
-            ? `flex min-w-0 items-start gap-2 border-t border-yellow-500/60 bg-yellow-300 py-2.5 text-left ${padded ? 'px-4' : 'px-3'}`
+          variant === 'inline'
+            ? 'mt-2 flex min-w-0 items-start gap-2 border-t border-amber-300/25 pt-2 text-left'
             : 'mt-2 flex min-w-0 items-start gap-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-left'
         }
       >
         <ShieldAlert
           size={16}
-          className={`mt-0.5 shrink-0 ${variant === 'strip' ? 'text-stone-900' : 'text-amber-200'}`}
+          className={`mt-0.5 shrink-0 ${variant === 'inline' ? 'text-amber-300' : 'text-amber-200'}`}
           aria-hidden="true"
         />
         <p
           className={`min-w-0 break-words text-[12px] leading-relaxed ${
-            variant === 'strip' ? 'text-stone-900' : 'text-amber-100'
+            variant === 'inline' ? 'text-amber-100' : 'text-amber-100'
           }`}
         >
           <span className="font-semibold">{t('musbookProtectionTitle')}: </span>
           {t('musbookProtectionShort')}{' '}
           <button
             type="button"
-            onClick={() => setDetailsOpen(true)}
+            onClick={(event) => {
+              // Inside the card anchor: Details opens the panel,
+              // it must not navigate to the external link.
+              event.preventDefault()
+              event.stopPropagation()
+              setDetailsOpen(true)
+            }}
             aria-haspopup="dialog"
             aria-expanded={detailsOpen}
             className={`font-semibold underline decoration-dotted underline-offset-4 transition focus-visible:outline-none focus-visible:ring-2 ${
-              variant === 'strip'
-                ? 'text-stone-900 hover:text-black focus-visible:ring-stone-900/70'
+              variant === 'inline'
+                ? 'text-amber-300 hover:text-amber-100 focus-visible:ring-amber-300/80'
                 : 'text-amber-200 hover:text-amber-50 focus-visible:ring-amber-200/80'
             }`}
           >
