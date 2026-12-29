@@ -212,7 +212,7 @@ export default function NotificationsTab({
     const ind = filterIndicatorRef.current
     if (!btn || !ind) return
     gsap.to(ind, { x: btn.offsetLeft - 4, width: btn.offsetWidth, duration: 0.32, ease: 'power3.out', overwrite: 'auto' })
-  }, [panel])
+  }, [panel, communityUnread, officialUnread])
   const setActiveFilter = (filter: NotificationFilter) => {
     if (panel === 'community') setCommunityFilter(filter)
     else setSystemFilter(filter)
