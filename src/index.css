@@ -163,7 +163,7 @@ input:-webkit-autofill:active {
   background-color: #050505;
   background-image:
     linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.3) 55%, rgba(0, 0, 0, 0.62) 100%),
-    url('/report-panel-bg-v2.webp');
+    url('/report-panel-bg-v2.svg');
   background-size: cover;
   background-position: center 72%;
   background-repeat: no-repeat;

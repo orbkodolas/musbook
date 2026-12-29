@@ -20,7 +20,7 @@ function preloadReportBg() {
   if (reportBgPreloaded || typeof Image === 'undefined') return
   reportBgPreloaded = true
   const img = new Image()
-  img.src = '/report-panel-bg-v2.webp'
+  img.src = '/report-panel-bg-v2.svg'
   void img.decode?.().catch(() => {})
 }
 
