@@ -65,11 +65,12 @@ export function useFeedData({
     setNextBefore(null)
     setNextOffset(0)
     setLoadingMore(false)
-    tabScrollRef.current.feed = 0
+    const currentScrollY = window.scrollY
+    tabScrollRef.current.feed = currentScrollY
     if (nextSort !== 'personal') effectiveFeedSortRef.current = nextSort
     setFeedSort(nextSort)
     try { window.localStorage.setItem('musbook-feed-sort', nextSort) } catch {}
-    window.scrollTo({ top: 0, behavior: 'auto' })
+    window.requestAnimationFrame(() => window.scrollTo({ top: currentScrollY, behavior: 'auto' }))
   }, [feedSort, tabScrollRef])
 
   const submitSearch = useCallback((rawQuery: string) => {

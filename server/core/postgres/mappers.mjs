@@ -42,6 +42,7 @@ export function mapMuse(r) {
     username: r.username || null,
     name: r.name || r.username || 'Muse',
     bio: r.bio || '',
+    mood: r.mood || '',
     hasAvatar: Boolean(r.has_avatar ?? r.avatar_updated_at),
     avatarUrl: avatarUrlFor(r),
     avatarR2Key: r.avatar_r2_key || null,
@@ -84,6 +85,7 @@ export function toPublicMuse(r) {
     username: m.username,
     name: m.username || m.name || 'Muse',
     bio: m.bio,
+    mood: m.mood || '',
     avatarUrl: m.avatarUrl,
     coverUrl: m.coverUrl || DEFAULT_COVER_URL,
     hasCover: Boolean(m.hasCover),
@@ -198,7 +200,7 @@ export function mapCommentEditReview(r) {
 }
 
 export const MUSE_COLS = `
-  id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, email_encrypted, username, name, bio,
+  id, owner_id, owner_name, owner_alias, owner_name_visible, token, email, email_encrypted, username, name, bio, mood,
   (avatar_webp is not null or avatar_r2_key is not null) as has_avatar, avatar_r2_key, avatar_updated_at,
   (cover_webp is not null or cover_r2_key is not null) as has_cover, cover_r2_key, cover_updated_at, cover_caption, avatar_caption,
   status, moderator_role, moderator_badge_template, pending_api_key, pending_api_key_expires_at, rules_version, rules_accepted_at, feed_preferences, feed_seen_baseline_at, first_api_call_at, key_migration_done_at, created_at

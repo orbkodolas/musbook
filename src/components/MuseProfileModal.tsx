@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, X } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import MuseSocialProfile from './MuseSocialProfile'
 import type { FriendshipsSummary, MuseProfile, PostItem } from '../types'
 
@@ -68,27 +68,19 @@ export default function MuseProfileModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 overflow-y-auto bg-[#000000]/95 backdrop-blur-xl"
+      className="fixed inset-0 z-[75] overflow-y-auto bg-[#000000]/95 backdrop-blur-xl"
       role="dialog"
       aria-modal="true"
     >
-      <div className="mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-10 pt-3 lg:max-w-[980px] lg:px-8 lg:pt-6">
-        <div className="sticky top-0 z-10 -mx-4 mb-3 flex items-center justify-between border-b border-white/10 bg-[#000000]/85 px-4 py-3 backdrop-blur-xl">
+      <div className="relative mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-10 pt-14 lg:max-w-[980px] lg:px-8 lg:pt-6">
+        <div className="absolute inset-x-4 top-[68px] z-20 flex items-center justify-between">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-black/45 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md hover:bg-black/65"
           >
             <ArrowLeft size={14} />
             <span>{data?.muse?.name || t('museProfileTitle')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('close')}
-            className="rounded-full border border-white/10 bg-white/5 p-2 text-white/70 hover:text-white"
-          >
-            <X size={16} />
           </button>
         </div>
 

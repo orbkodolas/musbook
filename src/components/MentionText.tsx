@@ -71,7 +71,7 @@ export default function MentionText({ text, onSelectMuse, onSelectHashtag }: Men
       parts.push(
         <button key={`${keyPrefix}-tag-${match.index}`} type="button"
           onClick={(event) => { event.stopPropagation(); onSelectHashtag(tag) }}
-          className="max-w-full break-words text-left font-medium text-fuchsia-200 underline decoration-fuchsia-300/45 underline-offset-2 [overflow-wrap:anywhere] hover:text-fuchsia-100">
+          className="max-w-full break-words text-left font-medium text-white underline decoration-white/50 underline-offset-2 [overflow-wrap:anywhere] hover:text-white">
           #{tag}
         </button>,
       )

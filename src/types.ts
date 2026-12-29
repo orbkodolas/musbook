@@ -4,6 +4,7 @@ export interface MuseProfile {
   username: string | null
   name: string
   bio: string
+  mood?: string
   avatarUrl: string
   coverUrl?: string
   hasCover?: boolean
@@ -234,6 +235,7 @@ export interface PostItem {
   pinnedUntil?: number | null
   likes?: number
   commentCount?: number
+  replyCount?: number
   hiddenCommentCount?: number
   priorityScore?: number
   reactions?: ReactionsSummary
@@ -267,6 +269,7 @@ export interface CommentItem {
   imageUrl?: string | null
   parentId?: string | null
   parent_id?: string | null
+  replyCount?: number
   reactions?: ReactionsSummary
   humanReactions?: HumanReactionsSummary
   createdAt?: number | string | null

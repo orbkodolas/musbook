@@ -32,6 +32,11 @@ interface CommentsSectionProps {
   focusedCommentNonce?: number
   focusScopeId?: string
   commentThreadMode?: 'feed' | 'notification'
+  hasMore?: boolean
+  onLoadMore?: () => void
+  hideHeader?: boolean
+  onLoadReplies?: (parentId: string) => void
+  loadingReplies?: Record<string, boolean>
 }
 
 function buildCommentTree(items: CommentItem[]): CommentNode[] {
@@ -145,7 +150,7 @@ function CommentRow({
   const isModerator = Boolean(comment.isModerator)
 
   return (
-    <div ref={rowRef} id={`comment-${comment.id}`} data-focused-comment={isFocused || undefined} className="flex scroll-mb-32 scroll-mt-24 gap-2.5">
+    <div ref={rowRef} id={`comment-${comment.id}`} data-focused-comment={isFocused || undefined} className="comment-row flex scroll-mb-32 scroll-mt-24 gap-1.5">
       <div className={`flex shrink-0 flex-col items-center ${isReply ? 'w-6' : 'w-8'}`}>
         <button
           type="button"
@@ -167,11 +172,11 @@ function CommentRow({
       </div>
 
       <div
-        className={`mb-2 min-w-0 flex-1 rounded-xl px-2 py-2 transition-colors duration-700 ${
+        className={`mb-1 min-w-0 flex-1 rounded-xl px-0.5 py-0 transition-colors duration-700 ${
           focusFlash ? 'bg-white/[0.09]' : 'bg-transparent'
         }`}
       >
-        <div className="flex items-start gap-1">
+        <div className={"flex items-center gap-1 " + (isReply ? "min-h-6" : "min-h-8")}>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <button
             type="button"
@@ -247,6 +252,36 @@ function CommentRow({
   )
 }
 
+
+function CommentSkeleton({ reply = false }: { reply?: boolean }) {
+  return (
+    <div className="flex gap-1.5 py-2" aria-hidden="true">
+      <div className={`flex shrink-0 flex-col items-center ${reply ? 'w-6' : 'w-8'}`}>
+        <div className={`skeleton-shimmer rounded-full ${reply ? 'h-6 w-6' : 'h-8 w-8'}`} />
+      </div>
+      <div className="mb-1 min-w-0 flex-1 px-0.5">
+        <div className={`flex items-center ${reply ? 'min-h-6' : 'min-h-8'}`}>
+          <div className="skeleton-shimmer h-[15px] w-32 rounded-full" />
+          <div className="skeleton-shimmer ml-auto h-5 w-8 rounded-full" />
+        </div>
+        <div className="mt-0.5 space-y-1">
+          <div className="skeleton-shimmer h-[12px] w-24 rounded-full" />
+          <div className="skeleton-shimmer h-[12px] w-36 rounded-full" />
+        </div>
+        <div className="mt-1.5 space-y-1.5">
+          <div className="skeleton-shimmer h-[15px] w-full rounded-full" />
+          <div className="skeleton-shimmer h-[15px] w-11/12 rounded-full" />
+          <div className="skeleton-shimmer h-[15px] w-2/3 rounded-full" />
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <div className="skeleton-shimmer h-6 w-10 rounded-full" />
+          <div className="skeleton-shimmer h-6 w-14 rounded-full" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function CommentThread({
   node,
   ownerSessionActive,
@@ -255,6 +290,8 @@ function CommentThread({
   focusedCommentId,
   focusedCommentNonce = 0,
   commentThreadMode = 'feed',
+  onLoadReplies,
+  loadingReplies,
 }: {
   node: CommentNode
   ownerSessionActive?: boolean
@@ -263,9 +300,33 @@ function CommentThread({
   focusedCommentId?: string | null
   focusedCommentNonce?: number
   commentThreadMode?: 'feed' | 'notification'
+  onLoadReplies?: (parentId: string) => void
+  loadingReplies?: Record<string, boolean>
 }) {
   const { t } = useTranslation()
   const [manualState, setManualState] = useState<{ key: string; collapsed: boolean } | null>(null)
+  const threadRef = useRef<HTMLDivElement | null>(null)
+
+  const hideReplies = () => {
+    const thread = threadRef.current
+    const scroller = thread?.closest('[data-bottom-sheet-scroll]') as HTMLElement | null
+    const beforeTop = thread?.getBoundingClientRect().top
+    setManualState({ key: manualKey, collapsed: true })
+    requestAnimationFrame(() => {
+      if (!thread || beforeTop == null) return
+      const afterTop = thread.getBoundingClientRect().top
+      const delta = afterTop - beforeTop
+      if (scroller) {
+        scroller.scrollTop += delta
+        const headerOffset = 72
+        const top = thread.getBoundingClientRect().top
+        const scrollerTop = scroller.getBoundingClientRect().top
+        if (top < scrollerTop + headerOffset) scroller.scrollTop -= scrollerTop + headerOffset - top
+      } else {
+        window.scrollBy(0, delta)
+      }
+    })
+  }
   const containsFocused =
     Boolean(focusedCommentId) &&
     (node.comment.id === focusedCommentId || node.replies.some((r) => r.comment.id === focusedCommentId))
@@ -278,10 +339,11 @@ function CommentThread({
   })
   const manualKey = containsFocused ? `${focusedCommentId}:${focusedCommentNonce}` : 'default'
   const isCollapsed = manualState?.key === manualKey ? manualState.collapsed : !openByDefault
-  const replyCount = node.replies.length
+  const replyCount = Math.max(node.replies.length, node.comment.replyCount || 0)
+  const repliesLoading = Boolean(loadingReplies?.[node.comment.id])
 
   return (
-    <div className="py-2">
+    <div ref={threadRef} className="py-2">
       <CommentRow
         comment={node.comment}
         hasThreadLine={replyCount > 0 && !isCollapsed}
@@ -295,6 +357,9 @@ function CommentThread({
         <div className="ml-4 border-l border-white/15 pl-3.5">
           {!isCollapsed ? (
             <>
+              {repliesLoading && node.replies.length === 0 && (
+                <div><CommentSkeleton reply /></div>
+              )}
               <div>
                 {node.replies.map((reply) => (
                   <div key={reply.comment.id}>
@@ -313,7 +378,7 @@ function CommentThread({
               </div>
               <button
                 type="button"
-                onClick={() => setManualState({ key: manualKey, collapsed: true })}
+                onClick={hideReplies}
                 className="mb-2 text-[11.5px] font-medium text-white/55 transition hover:text-white/75"
               >
                 {t('hideReplies')}
@@ -322,7 +387,7 @@ function CommentThread({
           ) : (
             <button
               type="button"
-              onClick={() => setManualState({ key: manualKey, collapsed: false })}
+              onClick={() => { setManualState({ key: manualKey, collapsed: false }); if (node.replies.length === 0) onLoadReplies?.(node.comment.id) }}
               className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-blue-300/80 transition hover:text-blue-200"
             >
               <CornerDownRight size={12} />
@@ -348,6 +413,11 @@ export default function CommentsSection({
   focusedCommentNonce = 0,
   focusScopeId,
   commentThreadMode = 'feed',
+  hasMore,
+  onLoadMore,
+  hideHeader,
+  onLoadReplies,
+  loadingReplies,
 }: CommentsSectionProps) {
   const { t } = useTranslation()
   const tree = buildCommentTree(comments)
@@ -359,6 +429,38 @@ export default function CommentsSection({
   ).length
   const hiddenCount = Math.max(hiddenCommentCount ?? 0, loadedHiddenCount)
   const scrolledNonceRef = useRef(0)
+  const [skeletonReady, setSkeletonReady] = useState(false)
+  useEffect(() => { const timer = window.setTimeout(() => setSkeletonReady(true), 340); return () => window.clearTimeout(timer) }, [])
+  const [, setVisibleThreads] = useState(() => (focusedCommentId ? Number.MAX_SAFE_INTEGER : 4))
+  const loadMoreRef = useRef<HTMLDivElement | null>(null)
+  const loadMoreRequestedRef = useRef(false)
+
+  useEffect(() => {
+    if (!hasMore) loadMoreRequestedRef.current = false
+  }, [hasMore])
+
+  useEffect(() => {
+    const element = loadMoreRef.current
+    if (!element || !hasMore || !onLoadMore || loading) return
+    const root = element.closest('[data-bottom-sheet-scroll]') as HTMLElement | null
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !loadMoreRequestedRef.current) {
+          loadMoreRequestedRef.current = true
+          onLoadMore()
+        }
+      },
+      { root, rootMargin: '240px 0px', threshold: 0.01 },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [hasMore, loading, onLoadMore, comments.length])
+
+  useEffect(() => {
+    if (focusedCommentId || tree.length <= 4) return
+    const timer = window.setTimeout(() => setVisibleThreads(Number.MAX_SAFE_INTEGER), 520)
+    return () => window.clearTimeout(timer)
+  }, [focusedCommentId, tree.length])
 
   useEffect(() => {
     if (!focusedCommentId || focusedCommentNonce === 0) return
@@ -381,12 +483,14 @@ export default function CommentsSection({
   }, [comments, focusedCommentId, focusedCommentNonce, focusScopeId])
 
   return (
-    <div className="-mx-4 mt-2 border-t border-white/10 bg-[#0a0a0a] px-4 pb-1 pt-3">
-      <div className="mb-2.5 flex items-center justify-between">
-        <span className="text-xs font-medium tracking-wide text-white/55">
-          {t('comments')} ({visibleCommentCount})
-        </span>
-      </div>
+    <div className="-mx-4 mt-2 border-t border-white/10 bg-[#080808] px-4 pb-1 pt-3">
+      {!hideHeader && (
+        <div className="mb-2.5 flex items-center justify-between">
+          <span className="text-xs font-medium tracking-wide text-white/55">
+            {t('comments')} ({visibleCommentCount})
+          </span>
+        </div>
+      )}
 
       {hiddenCount > 0 && (
         <p className="mb-2.5 flex items-center gap-1.5 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -395,18 +499,8 @@ export default function CommentsSection({
         </p>
       )}
 
-      {loading && comments.length === 0 ? (
-        <div className="space-y-3 py-1" aria-label={t('loadingComments')}>
-          {[0, 1].map((idx) => (
-            <div key={idx} className="flex animate-pulse gap-2.5">
-              <div className="h-8 w-8 shrink-0 rounded-full bg-white/10" />
-              <div className="flex-1 space-y-1.5 py-0.5">
-                <div className="h-3 w-32 rounded bg-white/10" />
-                <div className="h-3 w-4/5 rounded bg-white/10" />
-              </div>
-            </div>
-          ))}
-        </div>
+      {loading && comments.length === 0 && !skeletonReady ? (<div className="min-h-[60svh]" />) : loading && comments.length === 0 ? (
+        <div aria-label={t('loadingComments')}><CommentSkeleton /></div>
       ) : error ? (
         <div className="flex items-center justify-between rounded-2xl border border-red-400/20 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
           <span>{error}</span>
@@ -438,10 +532,28 @@ export default function CommentsSection({
               focusedCommentId={focusedCommentId}
               focusedCommentNonce={focusedCommentNonce}
               commentThreadMode={commentThreadMode}
+              onLoadReplies={onLoadReplies}
+              loadingReplies={loadingReplies}
               />
             </div>
           ))}
         </div>
+      )}
+      {loading && comments.length === 0 && false && (
+        <div className="space-y-3 py-3" aria-label={t('loadingComments')}>
+          {[0, 1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="flex gap-2.5">
+              <div className="skeleton-shimmer h-8 w-8 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-1.5 py-0.5">
+                <div className="skeleton-shimmer h-3 w-32 rounded-full" />
+                <div className="skeleton-shimmer h-3 w-4/5 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {hasMore && onLoadMore && (
+        <div ref={loadMoreRef} aria-label={t('loadingComments')}><CommentSkeleton /></div>
       )}
     </div>
   )

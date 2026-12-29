@@ -54,8 +54,8 @@ function DesktopChatAside({
   }, [selectedId])
 
   return (
-    <aside className="hidden min-h-0 overflow-y-auto border-r border-white/10 bg-[#0a0a0a] lg:block">
-      <div className="sticky top-0 z-10 border-b border-white/[0.07] bg-[#0a0a0a]/95 px-5 py-4 backdrop-blur">
+    <aside className="hidden min-h-0 overflow-y-auto border-r border-white/10 bg-[#080808] lg:block">
+      <div className="sticky top-0 z-10 border-b border-white/[0.07] bg-[#080808]/95 px-5 py-4 backdrop-blur">
         <h2 className="text-[22px] font-bold tracking-tight text-white">{title}</h2>
       </div>
       <div className="py-2">
@@ -72,12 +72,12 @@ function DesktopChatAside({
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-2">
                 <span className={`truncate text-[15px] ${item.unread ? 'font-bold text-white' : 'font-medium text-white'}`}>{item.name}</span>
-                <span className={`shrink-0 text-[12px] ${item.unread ? 'font-semibold text-violet-300' : 'text-white/55'}`}>{item.time}</span>
+                <span className={`shrink-0 text-[12px] ${item.unread ? 'font-semibold text-white' : 'text-white/55'}`}>{item.time}</span>
               </span>
               {item.ownerName && <span className="block truncate text-xs text-white/55">{item.ownerName}</span>}
               <span className="mt-0.5 flex items-center justify-between gap-2">
                 <span className={`truncate text-[13px] ${item.unread ? 'font-semibold text-white' : 'text-white/55'}`}>{item.preview}</span>
-                {item.count ? <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{item.count}</span> : item.unread ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400" /> : null}
+                {item.count ? <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{item.count}</span> : item.unread ? <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-white" /> : null}
               </span>
             </span>
           </button>
@@ -229,7 +229,7 @@ export default function ChatTab({
       <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#000000]">
         <DesktopChatAside title={t('chatsTitle')} items={desktopPrivateItems} selectedId={selectedPartnerId} onSelect={(id) => { const group = conversations.find((g) => g.partnerId === id); if (!group) return; beginScrollTransition(`thread:private:${id}`); onMarkRead(id, group.lastAt); setSelectedPartnerId(id) }} />
         <div id="musbook-chat-thread-scroll" className="space-y-3 lg:min-w-0 lg:overflow-y-auto lg:px-6 lg:pb-8">
-        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#000000] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#070707]/95 lg:px-6 lg:backdrop-blur">
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#000000] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#050505]/95 lg:px-6 lg:backdrop-blur">
           <button
             type="button"
             onClick={() => {
@@ -296,7 +296,7 @@ export default function ChatTab({
                           ? 'bg-red-500/20 text-red-50'
                           : mine
                             ? 'bg-violet-600 text-white'
-                            : 'bg-[#262626] text-white/95'
+                            : 'bg-[#1e1e1e] text-white/95'
                     }`}
                   >
                     {m.imageUrl && (
@@ -362,7 +362,7 @@ export default function ChatTab({
             type="button"
             onClick={() => scrollToLatest('smooth')}
             aria-label="Legfrissebb üzenetekhez"
-            className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 lg:bottom-10 lg:left-auto lg:right-10 lg:translate-x-0 items-center gap-1.5 rounded-full border border-blue-400/40 bg-[#101010]/90 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,.65),0_0_20px_rgba(59,130,246,.28)] backdrop-blur-xl transition hover:border-blue-400/70 hover:bg-[#111936]"
+            className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 lg:bottom-10 lg:left-auto lg:right-10 lg:translate-x-0 items-center gap-1.5 rounded-full border border-blue-400/40 bg-[#0c0c0c]/90 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,.65),0_0_20px_rgba(59,130,246,.28)] backdrop-blur-xl transition hover:border-blue-400/70 hover:bg-[#111936]"
           >
             <ArrowDown size={15} className="text-blue-300" />
             {newIncomingWhileUp > 0 && (
@@ -399,7 +399,7 @@ export default function ChatTab({
           <span className="text-[12px] text-white/55">{t('chatsReadOnly')}</span>
         </div>
         {chatTabs}
-        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#000000] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#070707]/95 lg:px-6 lg:backdrop-blur">
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#000000] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#050505]/95 lg:px-6 lg:backdrop-blur">
           <button type="button" onClick={() => { if (window.history.state?.musbookChatThread) window.history.back(); else { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) } }} aria-label={t('chatBackToList')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white lg:hidden"><ArrowLeft size={17} /></button>
           <img src={activeAdminGroup.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-10 w-10 rounded-full object-cover ring-1 ring-red-400/50" />
           <div className="min-w-0">
@@ -520,7 +520,7 @@ export default function ChatTab({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('chatSearchPlaceholder')}
-            className="h-11 w-full rounded-full bg-[#262626] pl-11 pr-10 text-[15px] text-white placeholder-white/55 outline-none focus:ring-1 focus:ring-violet-300/50"
+            className="h-11 w-full rounded-full bg-[#1e1e1e] pl-11 pr-10 text-[15px] text-white placeholder-white/55 outline-none focus:ring-1 focus:ring-violet-300/50"
           />
           {query && (
             <button
@@ -615,7 +615,7 @@ export default function ChatTab({
                     </p>
                     <span
                       className={`shrink-0 text-xs ${
-                        isUnread ? 'font-semibold text-violet-300' : 'text-white/55'
+                        isUnread ? 'font-semibold text-white' : 'text-white/55'
                       }`}
                     >
                       {timeShort}
@@ -637,7 +637,7 @@ export default function ChatTab({
                       {previewText}
                     </p>
                     {isUnread && (
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-400" />
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-white" />
                     )}
                   </div>
                 </div>

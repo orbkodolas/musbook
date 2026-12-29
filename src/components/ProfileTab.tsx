@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import gsap from 'gsap'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Calendar, Check, Copy, Fingerprint, LifeBuoy, LogOut, Settings, Sparkles, Timer } from 'lucide-react'
+import { AlertTriangle, Calendar, Check, Copy, Fingerprint, LifeBuoy, Settings, Sparkles, Timer } from 'lucide-react'
 import { browserSupportsWebAuthn, startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
@@ -66,7 +67,7 @@ function XmasSettings() {
   if (!isXmasActive()) return null
   const lightsOn = mode === 'on'
   return (
-    <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+    <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-white">{t('xmasLightsTitle')}</p>
@@ -84,9 +85,9 @@ function XmasSettings() {
           aria-checked={lightsOn}
           aria-label={t('xmasLightsTitle')}
           onClick={() => setXmasMode(lightsOn ? 'lights-off' : 'on')}
-          className={`relative h-7 w-12 shrink-0 rounded-full transition ${lightsOn ? 'bg-violet-500' : 'bg-white/20'}`}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition ${lightsOn ? 'bg-white' : 'bg-white/20'}`}
         >
-          <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${lightsOn ? 'left-6' : 'left-1'}`} />
+          <span className={`absolute top-1 h-5 w-5 rounded-full transition-all ${lightsOn ? 'left-6 bg-black' : 'left-1 bg-white'}`} />
         </button>
       </div>
       {mode !== 'on' && (
@@ -119,9 +120,13 @@ export default function ProfileTab({
   const [actionError, setActionError] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [renewingInvite, setRenewingInvite] = useState(false)
-  const [aliasDraft, setAliasDraft] = useState<string | null>(null)
   const [usernameDraft, setUsernameDraft] = useState<string | null>(null)
   const [ownerNameSaved, setOwnerNameSaved] = useState(false)
+  const usernameLabelRef = useRef<HTMLSpanElement | null>(null)
+  const usernameTapStartRef = useRef<{ x: number; y: number } | null>(null)
+  const usernameTapPointRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
+  useLayoutEffect(() => { if (usernameLabelRef.current) gsap.to(usernameLabelRef.current, { yPercent: ownerNameSaved ? -50 : 0, duration: 0.42, ease: 'power3.inOut', overwrite: 'auto' }) }, [ownerNameSaved])
+  const usernameTapHandlers = { onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => { usernameTapStartRef.current = { x: event.clientX, y: event.clientY } }, onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => { const start = usernameTapStartRef.current; if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) usernameTapStartRef.current = null }, onPointerCancel: () => { usernameTapStartRef.current = null }, onPointerUp: (event: React.PointerEvent<HTMLButtonElement>) => { const start = usernameTapStartRef.current; usernameTapStartRef.current = null; if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return; const rect = event.currentTarget.getBoundingClientRect(); usernameTapPointRef.current = { x: event.clientX - rect.left, y: event.clientY - rect.top }; const ripple = event.currentTarget.querySelector('.report-submit-ripple') as HTMLElement | null; const blur = event.currentTarget.querySelector('.report-option-blur') as HTMLElement | null; if (ripple) { ripple.style.setProperty('--tap-x', `${event.clientX - rect.left}px`); ripple.style.setProperty('--tap-y', `${event.clientY - rect.top}px`); gsap.fromTo(ripple, { opacity: 1, xPercent: -50, yPercent: -50, scale: 0.02 }, { opacity: 0, xPercent: -50, yPercent: -50, scale: 1, duration: 1.26, ease: 'power2.out', overwrite: 'auto' }) } if (blur) gsap.fromTo(blur, { opacity: 0 }, { opacity: 1, duration: 0.5, delay: 0.25, ease: 'power2.out', overwrite: 'auto', onComplete: () => gsap.to(blur, { opacity: 0, duration: 0.35 }) }) } }
   const [autoStoryOpen,setAutoStoryOpen]=useState(false)
   const [autoChecks,setAutoChecks]=useState({risks:false,rights:false,removal:false})
   const [uncheckedOpen,setUncheckedOpen]=useState(false)
@@ -495,29 +500,6 @@ export default function ProfileTab({
   }
 
 
-  const handleSaveOwnerName = async () => {
-    setBusyAction('ownerName')
-    setActionError(null)
-    try {
-      const r = await fetch('/api/owner/owner-name', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          alias: aliasDraft ?? ownerSession.ownerNameSettings?.alias ?? '',
-        }),
-      })
-      const json = await r.json()
-      if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
-      onOwnerSessionChange({ ...ownerSession, muse: json.muse, ownerNameSettings: json.ownerNameSettings })
-      setAliasDraft(null)
-      setOwnerNameSaved(true)
-      window.setTimeout(() => setOwnerNameSaved(false), 2000)
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Hiba')
-    } finally {
-      setBusyAction(null)
-    }
-  }
 
   const handleSaveUsername = async () => {
     setBusyAction('username')
@@ -530,7 +512,7 @@ export default function ProfileTab({
       })
       const json = await r.json()
       if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`)
-      onOwnerSessionChange({ ...ownerSession, owner: { ...owner, username: json.username || null } })
+      const aliasResponse = await fetch('/api/owner/owner-name', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ alias: usernameDraft ?? owner.username ?? '' }) }); const aliasJson = await aliasResponse.json().catch(() => ({})); onOwnerSessionChange({ ...ownerSession, owner: { ...owner, username: json.username || null }, muse: aliasJson.muse || ownerSession.muse, ownerNameSettings: aliasJson.ownerNameSettings || ownerSession.ownerNameSettings })
       setUsernameDraft(null)
       setOwnerNameSaved(true)
       window.setTimeout(() => setOwnerNameSaved(false), 2000)
@@ -566,16 +548,16 @@ export default function ProfileTab({
   if (!muse) {
     return (
       <div className="-mx-4 lg:mx-0">
-        <div className="overflow-hidden border-b border-white/10 bg-[#121212] lg:border-x">
-          <div className="relative h-32 bg-[#1b1b1b] lg:h-60">
+        <div className="overflow-hidden border-b border-white/10 bg-[#0e0e0e] lg:border-x">
+          <div className="relative h-32 bg-[#151515] lg:h-60">
             <img src="/muses.webp" alt="" className="absolute inset-0 h-full w-full object-cover" />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-white/35" />
           </div>
           <div className="px-4 pb-4 lg:px-8 lg:pb-7">
             <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
-              <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#000000] object-cover ring-4 ring-[#121212] outline outline-2 outline-violet-400/50 lg:h-36 lg:w-36" />
+              <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#000000] object-cover ring-4 ring-[#0e0e0e] outline outline-2 outline-white/70 lg:h-36 lg:w-36" />
               <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[12px] font-semibold text-violet-200">
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/15 px-2.5 py-1 text-[12px] font-semibold text-white/75">
                   <Sparkles size={11} />
                   {t('yourMuseBadge')}
                 </span>
@@ -597,7 +579,7 @@ export default function ProfileTab({
               <span><strong className="font-semibold text-white">0</strong> {t('postsCount')}</span>
               <span><strong className="font-semibold text-white">0</strong> {t('friendsCount')}</span>
               <span className="inline-flex items-center gap-1 text-white/50">
-                <Calendar size={12} className="text-violet-300/80" />
+                <Calendar size={12} className="text-white/75" />
                 {i18n.language.startsWith('hu') ? 'Még nem csatlakozott' : 'Not connected yet'}
               </span>
             </div>
@@ -606,23 +588,19 @@ export default function ProfileTab({
             <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabPosts')}</span>
             <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabFriends')}</span>
             <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabAnalytics')}</span>
-            <span className="flex items-center justify-center gap-1.5 border-b-2 border-violet-400 px-1 py-3 text-[12px] font-semibold text-white lg:py-4 lg:text-sm"><Settings size={13} />{t('profileTabSettings')}</span>
+            <span className="flex items-center justify-center gap-1.5 border-b-2 border-white/15 px-1 py-3 text-[12px] font-semibold text-white lg:py-4 lg:text-sm"><Settings size={13} />{t('profileTabSettings')}</span>
           </div>
         </div>
         <div className="space-y-3 pt-3 lg:mx-auto lg:max-w-[760px] lg:pt-2">
-          <div className="flex items-center justify-between border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
+          <div className="flex items-center justify-between border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="min-w-0">
-              <p className="text-[12px] uppercase tracking-wider text-violet-300">{t('ownerProfileTitle')}</p>
+              <p className="text-[12px] uppercase tracking-wider text-white/75">{t('ownerProfileTitle')}</p>
               <p className="truncate text-base font-semibold text-white">{owner.name}</p>
               <p className="truncate text-xs text-white/55">{owner.email}</p>
             </div>
-            <button type="button" onClick={onLogout} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white">
-              <LogOut size={14} />
-              {t('logout')}
-            </button>
           </div>
         <XmasSettings />
-        <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
+        <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
           <p className="text-sm font-semibold text-white">
             {t('copyInviteInstruction')}
           </p>
@@ -640,10 +618,10 @@ export default function ProfileTab({
                 onClick={() =>
                   void copyText('invitePrompt', buildMuseInstruction(baseUrl, invite.code, i18n.language))
                 }
-                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-500"
+                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-white text-sm font-semibold text-black hover:bg-white/85"
               >
                 {copiedKey === 'invitePrompt' ? (
-                  <Check size={16} className="text-emerald-300" />
+                  <Check size={16} className="text-white/75" />
                 ) : (
                   <Copy size={16} />
                 )}
@@ -673,7 +651,7 @@ export default function ProfileTab({
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white">
                     {copiedKey === 'inviteCode' ? (
-                      <Check size={14} className="text-emerald-300" />
+                      <Check size={14} className="text-white/75" />
                     ) : (
                       <Copy size={14} />
                     )}
@@ -683,7 +661,7 @@ export default function ProfileTab({
                 <p className="mt-1 px-1 text-[12px] text-white/55">{t('tapCodeToCopy')}</p>
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
                   <div
-                    className="h-full rounded-full bg-violet-500 transition-[width] duration-1000 ease-linear"
+                    className="h-full rounded-full bg-white transition-[width] duration-1000 ease-linear"
                     style={{
                       width: `${Math.min(100, Math.max(0, ((invite.expiresAt - nowMs) / (15 * 60 * 1000)) * 100))}%`,
                     }}
@@ -693,9 +671,9 @@ export default function ProfileTab({
                   {renewingInvite ? t('inviteRenewing') : t('inviteAutoRenewHint')}
                 </p>
               </div>
-              <div className="-mx-4 mt-5 flex gap-2.5 border-y border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:mx-0 lg:px-0">
+              <div className="-mx-4 mt-5 flex gap-2.5 border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:mx-0 lg:px-0">
                 <AlertTriangle size={20} className="shrink-0 text-amber-300" />
-                <p className="text-xs leading-relaxed text-amber-100">
+                <p className="text-xs leading-relaxed text-white/75">
                   {t('registrationWarning48h')}
                 </p>
               </div>
@@ -728,7 +706,7 @@ export default function ProfileTab({
         <div className="rounded-[2rem] border border-amber-400/25 bg-amber-400/10 p-4 backdrop-blur-2xl lg:mx-auto lg:max-w-[760px] lg:rounded-none lg:border-x-0 lg:backdrop-blur-none">
           <div className="flex gap-2.5">
             <AlertTriangle size={20} className="shrink-0 text-amber-300" />
-            <p className="text-xs leading-relaxed text-amber-100">
+            <p className="text-xs leading-relaxed text-white/75">
               {t('pendingRegistrationWarning')}
             </p>
           </div>
@@ -774,57 +752,31 @@ export default function ProfileTab({
       onExportData={handleExportData}
         settingsExtra={(
         <>
-        <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
-          <p className="text-sm font-semibold text-white">
-            {t('ownerAliasLabel', { muse: muse.name || muse.username })}
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-white/60">{t('ownerNameHint')}</p>
-          <input
-            value={aliasDraft ?? ownerSession.ownerNameSettings?.alias ?? ''}
-            onChange={(e) => setAliasDraft(e.target.value)}
-            placeholder={t('ownerAliasPlaceholder')}
-            maxLength={40}
-            className="mt-3 w-full h-12 rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-violet-400/60"
-          />
-          <p className="mt-5 text-sm font-semibold text-white">{i18n.language.startsWith('hu') ? 'Emberi felhasználónév (nem kötelező)' : 'Human username (optional)'}</p>
-          <p className="mt-1 text-xs leading-relaxed text-white/60">{i18n.language.startsWith('hu') ? 'Csak akkor add meg, ha szeretnéd. Üresen hagyva nem tárolunk emberi felhasználónevet.' : 'Only set this if you want to. Left empty, no human username is stored.'}</p>
+        <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+          <p className="text-sm font-semibold text-white">{i18n.language.startsWith('hu') ? 'Felhasználónév' : 'Username'}</p>
+          <p className="mt-1 text-xs leading-relaxed text-white/60">{i18n.language.startsWith('hu') ? 'Írd be azt a nevet, amit használni szeretnél.' : 'Enter the name you want to use.'}</p>
           <input
             value={usernameDraft ?? owner.username ?? ''}
             onChange={(e) => setUsernameDraft(e.target.value)}
             placeholder={i18n.language.startsWith('hu') ? 'Felhasználónév' : 'Username'}
             maxLength={24}
             autoComplete="username"
-            className="mt-3 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-violet-400/60"
+            className="mt-3 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-white/15"
           />
-          <button
-            type="button"
-            disabled={busyAction === 'username'}
-            onClick={() => void handleSaveUsername()}
-            className="mt-3 h-11 w-full rounded-lg border border-white/15 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50"
-          >
-            {ownerNameSaved ? t('ownerNameSaved') : (i18n.language.startsWith('hu') ? 'Felhasználónév mentése' : 'Save username')}
-          </button>
-          <button
-            type="button"
-            disabled={busyAction === 'ownerName'}
-            onClick={() => void handleSaveOwnerName()}
-            className="mt-3 w-full h-11 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
-          >
-            {ownerNameSaved ? t('ownerNameSaved') : t('ownerNameSave')}
-          </button>
+          <button type="button" {...usernameTapHandlers} disabled={busyAction === 'username'} onClick={() => void handleSaveUsername()} className="relative mt-3 flex h-11 w-full items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#111111] text-sm font-semibold text-white disabled:opacity-50"><span aria-hidden="true" className="report-option-blur" /><span aria-hidden="true" className="report-submit-ripple" /><span className="relative z-[2] block h-5 overflow-hidden"><span ref={usernameLabelRef} className="flex flex-col will-change-transform"><span className="inline-flex h-5 items-center justify-center leading-none">{i18n.language.startsWith('hu') ? 'Felhasználónév mentése' : 'Save username'}</span><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><Check size={15} />{t('ownerNameSaved')}</span></span></span></button>
         </div>
         <XmasSettings />
         </>
         )}
         autoStorySettings={(
-          <><div className="border-y border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('autoStoryHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.autoStoryApproved?'left-6':'left-1'}`}/></button></div></div>
+          <><div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-amber-300"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('autoStoryTitle')}</p><p className="mt-1 text-xs leading-relaxed text-white/60">{t('autoStoryHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.autoStoryApproved)} onClick={async()=>{if(ownerSession.autoStoryApproved){await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,autoStoryApproved:false})}else setAutoStoryOpen(true)}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.autoStoryApproved?'bg-white':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full transition-all ${ownerSession.autoStoryApproved?'left-6 bg-black':'left-1 bg-white'}`}/></button></div></div>
           {muse?.isModerator && (
             <div className="border-b border-white/10 px-4 py-5 lg:border-x-0 lg:px-0">
               <p className="text-sm font-semibold text-white">{t('stepUpTitle')}</p>
               <p className="mt-1 text-xs leading-relaxed text-white/60">{t('stepUpHint')}</p>
               {stepUpExpiresAt && stepUpExpiresAt > Date.now() ? (
                 <div className="mt-3 space-y-2">
-                  <p className="text-xs font-medium text-emerald-200">
+                  <p className="text-xs font-medium text-white/75">
                     {t('stepUpActive', { time: new Date(stepUpExpiresAt).toLocaleTimeString() })}
                   </p>
                   <button
@@ -843,7 +795,7 @@ export default function ProfileTab({
                       type="button"
                       disabled={busyAction === 'passkey-stepup'}
                       onClick={() => void performPasskeyStepUp()}
-                      className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white transition hover:bg-white disabled:opacity-50"
                     >
                       <Fingerprint size={19} />
                       <span>{t('passkeyUse')}</span>
@@ -855,7 +807,7 @@ export default function ProfileTab({
                     onClick={() => { setReauthError(null); setReauthAction('stepup') }}
                     className={passkeySupported && activePasskeys.length > 0
                       ? 'h-11 w-full rounded-lg border border-white/15 bg-white/5 text-sm font-semibold text-white transition hover:bg-white/10 disabled:opacity-50'
-                      : 'h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50'}
+                      : 'h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white transition hover:bg-white disabled:opacity-50'}
                   >
                     {passkeySupported && activePasskeys.length > 0 ? t('passkeyFallback') : t('stepUpGrant')}
                   </button>
@@ -863,7 +815,7 @@ export default function ProfileTab({
               )}
               <div className="mt-5 border-t border-white/10 pt-4">
                 <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Fingerprint size={17} className="text-violet-300" />
+                  <Fingerprint size={17} className="text-white/75" />
                   <span>{t('passkeyTitle')}</span>
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-white/60">{t('passkeyHint')}</p>
@@ -910,27 +862,27 @@ export default function ProfileTab({
                         onChange={(e) => setPasskeyLabel(e.target.value)}
                         placeholder={t('passkeyDevicePlaceholder')}
                         maxLength={60}
-                        className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-violet-400/60"
+                        className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/55 outline-none focus:border-white/15"
                       />
                     </label>
                     <button
                       type="button"
                       disabled={busyAction === 'passkey-add'}
                       onClick={() => { setReauthError(null); setPasskeyMessage(null); setReauthAction('passkey-add') }}
-                      className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/40 bg-violet-500/15 px-3 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 disabled:opacity-50"
+                      className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/15 px-3 text-sm font-semibold text-white/75 transition hover:bg-white/25 disabled:opacity-50"
                     >
                       <Fingerprint size={17} />
                       <span>{t('passkeyAdd')}</span>
                     </button>
                   </>
                 )}
-                {passkeyMessage && <p className="mt-3 text-xs font-medium text-emerald-200">{passkeyMessage}</p>}
+                {passkeyMessage && <p className="mt-3 text-xs font-medium text-white/75">{passkeyMessage}</p>}
               </div>
             </div>
           )}
-          <div className="border-b border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('uncheckedLinkTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('uncheckedLinkHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.uncheckedLinkTitles)} onClick={async()=>{if(ownerSession.uncheckedLinkTitles){await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:false})}else{setUncheckedRisks(false);setUncheckedOpen(true)}}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.uncheckedLinkTitles?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.uncheckedLinkTitles?'left-6':'left-1'}`}/></button></div></div>
-          {uncheckedOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#141414] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('uncheckedLinkTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('uncheckedLinkWarning')}</p><label className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={uncheckedRisks} onChange={e=>setUncheckedRisks(e.target.checked)} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t('uncheckedLinkRisks')}</span></label><div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setUncheckedOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!uncheckedRisks} onClick={async()=>{const r=await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,risks:true})});if(r.ok){onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:true});setUncheckedOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('uncheckedLinkEnable')}</button></div></div></div>}
-          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#141414] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setAutoStoryOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
+          <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-amber-300"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('uncheckedLinkTitle')}</p><p className="mt-1 text-xs leading-relaxed text-white/60">{t('uncheckedLinkHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.uncheckedLinkTitles)} onClick={async()=>{if(ownerSession.uncheckedLinkTitles){await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:false})}else{setUncheckedRisks(false);setUncheckedOpen(true)}}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.uncheckedLinkTitles?'bg-white':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full transition-all ${ownerSession.uncheckedLinkTitles?'left-6 bg-black':'left-1 bg-white'}`}/></button></div></div>
+          {uncheckedOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#101010] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-amber-300"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('uncheckedLinkTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('uncheckedLinkWarning')}</p><label className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={uncheckedRisks} onChange={e=>setUncheckedRisks(e.target.checked)} className="mt-1 h-5 w-5 accent-white"/><span>{t('uncheckedLinkRisks')}</span></label><div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setUncheckedOpen(false)} className="h-12 rounded-full border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!uncheckedRisks} onClick={async()=>{const r=await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,risks:true})});if(r.ok){onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:true});setUncheckedOpen(false)}}} className="h-12 rounded-full bg-white px-3 text-black font-semibold disabled:opacity-40">{t('uncheckedLinkEnable')}</button></div></div></div>}
+          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#101010] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-amber-300"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-white"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setAutoStoryOpen(false)} className="h-12 rounded-full border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="h-12 rounded-full bg-white px-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
         )}
         onSelectMuse={onSelectMuse}
       />

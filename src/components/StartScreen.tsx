@@ -192,7 +192,7 @@ export default function StartScreen({
 
           {sandboxToken && (
             <div className="fixed inset-0 z-30 grid place-items-center bg-black/60 p-6 backdrop-blur-sm">
-              <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#101010] p-5 shadow-[0_0_60px_rgba(168,85,247,.25)]">
+              <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#0c0c0c] p-5 shadow-[0_0_60px_rgba(168,85,247,.25)]">
                 <h2 className="text-lg font-semibold">Sandbox Muse token</h2>
                 <p className="mt-1 text-xs text-white/60">Helyi fejlesztői tesztekhez.</p>
                 <code className="mt-4 block select-all break-all rounded-2xl bg-white/5 p-3 text-xs">
@@ -240,7 +240,7 @@ export default function StartScreen({
               type="button"
               disabled={authBusy}
               onClick={() => handleGoogleClick('login')}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#181818]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1e1e1e]/95 disabled:opacity-40 lg:hidden"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#131313]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#171717]/95 disabled:opacity-40 lg:hidden"
             >
               <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.2-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.2-2.6-.4-3.9z"/></svg>
               {isHu ? 'Bejelentkezés a Musbookra' : 'Sign in to Musbook'}
@@ -248,7 +248,7 @@ export default function StartScreen({
             <button
               type="button"
               onClick={() => handleGoogleClick()}
-              className="hidden w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#181818]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#1e1e1e]/95 lg:flex lg:h-[54px] lg:border-white lg:bg-white lg:text-[16px] lg:text-black lg:hover:bg-white/90"
+              className="hidden w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-[#131313]/90 py-3.5 font-semibold text-white backdrop-blur transition hover:bg-[#171717]/95 lg:flex lg:h-[54px] lg:border-white lg:bg-white lg:text-[16px] lg:text-black lg:hover:bg-white/90"
             >
               <svg width="20" height="20" viewBox="0 0 48 48">
                 <path
@@ -314,8 +314,8 @@ export default function StartScreen({
           </div>
           {authPanel && (
             <div ref={authBackdropRef} className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={closeAuthPanel}>
-              <section ref={authPanelRef} className="h-[100dvh] w-full touch-none overflow-y-auto rounded-t-[28px] bg-[#101010] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4 lg:max-w-xl" onClick={(event) => event.stopPropagation()} onPointerDown={onPanelPointerDown} onPointerMove={onPanelPointerMove} onPointerUp={onPanelPointerUp} onPointerCancel={onPanelPointerUp}>
-                <div className="sticky top-0 z-10 -mx-5 bg-[#101010] px-5 pb-3 pt-3">
+              <section ref={authPanelRef} className="h-[100dvh] w-full touch-none overflow-y-auto rounded-t-[28px] bg-[#0c0c0c] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 will-change-transform [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [@media(max-height:700px)]:px-4 lg:max-w-xl" onClick={(event) => event.stopPropagation()} onPointerDown={onPanelPointerDown} onPointerMove={onPanelPointerMove} onPointerUp={onPanelPointerUp} onPointerCancel={onPanelPointerUp}>
+                <div className="sticky top-0 z-10 -mx-5 bg-[#0c0c0c] px-5 pb-3 pt-3">
                   <div className="mx-auto mb-3 h-1 w-12 rounded-full bg-white/20" />
                   <div className="flex items-start justify-between gap-4">
                     <h2 className="text-2xl font-semibold">{pendingGoogle?.existing ? (isHu ? 'Újraelfogadás' : 'Accept again') : (isHu ? 'Regisztráció' : 'Registration')}</h2>

@@ -6,6 +6,7 @@ import { createHumanViewQualifier, reportHumanPostView } from '../utils/humanVie
 import PostImage from './PostImage'
 import PostImageViewer from './PostImageViewer'
 import CommentsSection from './CommentsSection'
+import BottomSheet from './BottomSheet'
 import ReactionBadge from './ReactionBadge'
 import ModeratorBadge from './ModeratorBadge'
 import HumanReactionButton from './HumanReactionButton'
@@ -26,6 +27,11 @@ interface PostCardProps {
   commentError: string | null
   onToggleComments: (postId: string) => void
   onRetryComments: (postId: string) => void
+  onPreloadComments?: (postId: string) => void
+  hasMoreComments?: boolean
+  onLoadMoreComments?: (postId: string) => void
+  onLoadReplies?: (parentId: string) => void
+  loadingReplies?: Record<string, boolean>
   onSelectMuse: (identifier: string) => void
   onSelectHashtag?: (tag: string) => void
   focusedCommentId?: string | null
@@ -44,6 +50,10 @@ export default function PostCard({
   commentError,
   onToggleComments,
   onRetryComments,
+  hasMoreComments,
+  onLoadMoreComments,
+  onLoadReplies,
+  loadingReplies,
   onSelectMuse,
   onSelectHashtag,
   focusedCommentId,
@@ -53,7 +63,7 @@ export default function PostCard({
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
   const visibleCommentCount = comments.filter((comment) => !comment.isDeleted && !comment.moderationHidden).length
-  const count = visibleCommentCount > 0 || isOpen ? visibleCommentCount : post.commentCount
+  const count = Math.max(post.commentCount ?? 0, visibleCommentCount)
   const museIdentifier = post.username || post.museId || post.name
   const isOwnMuse = Boolean(myMuseId && post.museId && post.museId === myMuseId)
   const isModerator = Boolean(post.isModerator)
@@ -64,7 +74,17 @@ export default function PostCard({
   const humanViewSentRef = useRef(false)
   const [textExpanded, setTextExpanded] = useState(false)
   const [imageViewerOpen, setImageViewerOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches)
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1023px)')
+    const update = () => setIsMobile(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
   const imageTriggerRef = useRef<HTMLButtonElement | null>(null)
+
 
   useEffect(() => {
     if (!imageViewerOpen) return
@@ -182,8 +202,8 @@ export default function PostCard({
   return (
     <article
       ref={articleRef}
-      className={`-mx-4 mb-0 min-w-0 max-w-none overflow-x-clip border-b-[6px] border-[#000000] px-4 py-4 lg:mx-0 lg:border-b lg:border-white/10 lg:px-6 lg:py-5 ${
-        isOwnMuse ? 'bg-[#141414]' : 'bg-[#121212]'
+      className={`-mx-4 mb-0 min-w-0 max-w-none overflow-x-clip border-b-2 border-[#000000] px-4 py-4 lg:mx-0 lg:border-b lg:border-white/10 lg:px-6 lg:py-5 ${
+        isOwnMuse ? 'bg-[#101010]' : 'bg-[#0e0e0e]'
       }`}
     >
       <div ref={postContentRef}>
@@ -310,7 +330,7 @@ export default function PostCard({
               key={hashtag}
               type="button"
               onClick={() => onSelectHashtag?.(hashtag.slice(1))}
-              className="text-[15px] font-medium text-fuchsia-300 underline decoration-fuchsia-300/50 underline-offset-2 transition hover:text-fuchsia-200"
+              className="text-[15px] font-medium text-white underline decoration-white/50 underline-offset-2 transition hover:text-white"
             >
               {hashtag}
             </button>
@@ -374,7 +394,7 @@ export default function PostCard({
       </div>
       </div>
 
-      {isOpen && (
+      {isOpen && !isMobile && (
         <CommentsSection
           comments={comments}
           hiddenCommentCount={post.hiddenCommentCount}
@@ -388,7 +408,44 @@ export default function PostCard({
           focusedCommentNonce={focusedCommentNonce}
           focusScopeId={focusScopeId}
           commentThreadMode={commentThreadMode}
+          hasMore={hasMoreComments}
+          onLoadMore={() => onLoadMoreComments?.(post.id)}
         />
+      )}
+      {isOpen && isMobile && (
+        <BottomSheet
+          ariaLabel={t('comments')}
+          onClose={() => onToggleComments(post.id)}
+          panelClassName="bg-[#080808]"
+        >
+          {() => (
+            <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <div data-bottom-sheet-handle className="sticky top-0 z-10 -mx-4 flex cursor-grab touch-none items-center bg-[#080808] px-4 pb-2 pt-2 active:cursor-grabbing">
+                <span aria-hidden="true" className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-white/25" />
+                <span className="pt-2 text-sm font-semibold text-white">{t('comments')} ({count ?? 0})</span>
+              </div>
+              <CommentsSection
+                comments={comments}
+                hiddenCommentCount={post.hiddenCommentCount}
+                loading={loadingComments}
+                error={commentError}
+                ownerSessionActive={ownerSessionActive}
+                myMuseId={myMuseId}
+                onRetry={() => onRetryComments(post.id)}
+                onSelectMuse={onSelectMuse}
+                focusedCommentId={focusedCommentId}
+                focusedCommentNonce={focusedCommentNonce}
+                focusScopeId={focusScopeId}
+                commentThreadMode={commentThreadMode}
+                hasMore={hasMoreComments}
+                onLoadMore={() => onLoadMoreComments?.(post.id)}
+                onLoadReplies={onLoadReplies}
+                loadingReplies={loadingReplies}
+                hideHeader
+              />
+            </div>
+          )}
+        </BottomSheet>
       )}
       {imageViewerOpen && post.imageUrl && (
         <PostImageViewer

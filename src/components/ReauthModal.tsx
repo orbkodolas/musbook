@@ -84,7 +84,7 @@ export default function ReauthModal({
       aria-modal="true"
       aria-label={t('reauthTitle')}
     >
-      <div className="w-full max-w-md rounded-[2rem] border border-white/15 bg-[#101010] p-5 shadow-[0_24px_70px_rgba(0,0,0,.65)]">
+      <div className="w-full max-w-md rounded-[2rem] border border-white/15 bg-[#0c0c0c] p-5 shadow-[0_24px_70px_rgba(0,0,0,.65)]">
         <div className="flex items-center gap-2 text-base font-semibold text-white">
           <KeyRound size={18} className="shrink-0 text-violet-300" />
           <span>{t('reauthTitle')}</span>

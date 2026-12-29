@@ -1,20 +1,20 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import gsap from 'gsap'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
   BarChart3,
   BellRing,
   Calendar,
+  Coffee,
   FileText,
   KeyRound,
-  LogOut,
+  ArrowUpRight,
   PauseCircle,
   PlayCircle,
   Search,
-  Settings,
   X,
   Shield,
-  ShieldCheck,
   Trash2,
   Sparkles,
   UserPlus,
@@ -31,6 +31,8 @@ import ProfileMediaViewer, { type ProfileMediaKind } from './ProfileMediaViewer'
 import StableAsyncContent from './StableAsyncContent'
 import PostCard from './PostCard'
 import PostSkeleton from './PostSkeleton'
+import InfoToast from './InfoToast'
+import BottomSheet from './BottomSheet'
 import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem, ReauthPayload } from '../types'
 import { ReauthFields } from './ReauthModal'
 
@@ -65,7 +67,7 @@ interface MuseSocialProfileProps {
   onSelectMuse: (identifier: string) => void
 }
 
-type ProfileSection = 'posts' | 'friends' | 'analytics' | 'settings'
+type ProfileSection = 'posts' | 'friends' | 'analytics' | 'account-profile' | 'notifications' | 'security' | 'danger'
 
 export default function MuseSocialProfile({
   muse,
@@ -93,17 +95,32 @@ export default function MuseSocialProfile({
   onSelectMuse,
 }: MuseSocialProfileProps) {
   const { t, i18n } = useTranslation()
+  const friendRippleRef = useRef<HTMLSpanElement | null>(null)
+  const friendBlurRef = useRef<HTMLSpanElement | null>(null)
+  const friendTapStartRef = useRef<{ x: number; y: number } | null>(null)
+  const friendLabelRef = useRef<HTMLSpanElement | null>(null)
   const [section, setSection] = useState<ProfileSection>('posts')
+  const [navbarStyle, setNavbarStyle] = useState<'floating' | 'fixed'>(() => { try { return localStorage.getItem('musbook-navbar-style') === 'fixed' ? 'fixed' : 'floating' } catch { return 'floating' } })
+  const chooseNavbarStyle = (style: 'floating' | 'fixed') => { setNavbarStyle(style); try { localStorage.setItem('musbook-navbar-style', style) } catch {} window.dispatchEvent(new Event('musbook-navbar-style')) }
+  useEffect(() => { if (!isOwnMuse) return; const applyProfileSection = (detail: string | null) => { if (detail === 'analytics' || detail === 'account-profile' || detail === 'notifications' || detail === 'security' || detail === 'danger') setSection(detail); if (detail === 'settings') setSection('account-profile') }; const pending = sessionStorage.getItem('musbook-profile-section'); if (pending) { sessionStorage.removeItem('musbook-profile-section'); applyProfileSection(pending) } const onProfileSection = (event: Event) => applyProfileSection((event as CustomEvent<string>).detail); window.addEventListener('musbook-profile-section', onProfileSection); return () => window.removeEventListener('musbook-profile-section', onProfileSection) }, [isOwnMuse])
   const [friendQuery, setFriendQuery] = useState('')
   const [mediaViewer, setMediaViewer] = useState<ProfileMediaKind | null>(null)
   const [tagPromptCopied, setTagPromptCopied] = useState(false)
+  const [mediaPromptCopied, setMediaPromptCopied] = useState<'avatar' | 'cover' | null>(null)
+  const avatarLabelRef = useRef<HTMLSpanElement | null>(null)
+  const coverLabelRef = useRef<HTMLSpanElement | null>(null)
+  const promptTapStartRef = useRef<{ x: number; y: number } | null>(null)
+  const promptTapHandlers = { onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => { promptTapStartRef.current = { x: event.clientX, y: event.clientY } }, onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => { const start = promptTapStartRef.current; if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) promptTapStartRef.current = null }, onPointerCancel: () => { promptTapStartRef.current = null }, onPointerUp: (event: React.PointerEvent<HTMLButtonElement>) => { const start = promptTapStartRef.current; promptTapStartRef.current = null; if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return; const rect = event.currentTarget.getBoundingClientRect(); const ripple = event.currentTarget.querySelector('.report-submit-ripple') as HTMLElement | null; const blur = event.currentTarget.querySelector('.report-option-blur') as HTMLElement | null; if (ripple) { ripple.style.setProperty('--tap-x', `${event.clientX - rect.left}px`); ripple.style.setProperty('--tap-y', `${event.clientY - rect.top}px`); gsap.fromTo(ripple, { opacity: 1, xPercent: -50, yPercent: -50, scale: 0.02 }, { opacity: 0, xPercent: -50, yPercent: -50, scale: 1, duration: 1.26, ease: 'power2.out', overwrite: 'auto' }) } if (blur) gsap.fromTo(blur, { opacity: 0 }, { opacity: 1, duration: 0.5, delay: 0.25, ease: 'power2.out', overwrite: 'auto', onComplete: () => gsap.to(blur, { opacity: 0, duration: 0.35 }) }) } }
+  useLayoutEffect(() => { if (friendLabelRef.current) gsap.to(friendLabelRef.current, { yPercent: tagPromptCopied ? -50 : 0, duration: 0.42, ease: 'power3.inOut', overwrite: 'auto' }) }, [tagPromptCopied])
+  useLayoutEffect(() => { if (avatarLabelRef.current) gsap.to(avatarLabelRef.current, { yPercent: mediaPromptCopied === 'avatar' ? -50 : 0, duration: 0.42, ease: 'power3.inOut', overwrite: 'auto' }); if (coverLabelRef.current) gsap.to(coverLabelRef.current, { yPercent: mediaPromptCopied === 'cover' ? -50 : 0, duration: 0.42, ease: 'power3.inOut', overwrite: 'auto' }) }, [mediaPromptCopied])
   const [toastText, setToastText] = useState<string | null>(null)
+  const [toastVisible, setToastVisible] = useState(false)
   const coverUrl = muse.coverUrl || '/muses.webp'
 
   // Humans cannot write on Musbook, so anything they want changed
   // (tagging another Muse, a new cover or profile picture) works by
   // copying a ready prompt and sending it to their own Muse.
-  async function copyPromptText(prompt: string, toast: string) {
+  async function copyPromptText(prompt: string, toast: string, onToastHide?: () => void) {
     try {
       await navigator.clipboard.writeText(prompt)
     } catch {
@@ -116,21 +133,21 @@ export default function MuseSocialProfile({
       document.execCommand('copy')
       area.remove()
     }
-    setToastText(toast)
-    window.setTimeout(() => setToastText(null), 3500)
+    setToastText(toast); setToastVisible(true)
+    window.setTimeout(() => { setToastVisible(false); onToastHide?.() }, 3100)
   }
 
   async function copyTagPrompt(username: string | null | undefined = muse.username) {
     if (!username) return
-    await copyPromptText(t('tagMusePrompt', { username }), t('tagPromptCopiedToast'))
     setTagPromptCopied(true)
-    window.setTimeout(() => setTagPromptCopied(false), 2500)
+    await copyPromptText(t('tagMusePrompt', { username }), t('tagPromptCopiedToast'), () => setTagPromptCopied(false))
   }
 
   const {
     openComments,
     commentsByPost,
     loadingComments,
+    loadedComments,
     commentErrors,
     loadComments,
     toggleComments,
@@ -150,21 +167,24 @@ export default function MuseSocialProfile({
     handleDeleteAccount,
   } = useDeleteAccount({ ownAccountEmail: ownAccount?.email, reauthMethod: ownAccount?.reauthMethod, onDeleteAccount })
   const { visibleSuggestions, dismissSuggestion } = useDismissedSuggestions(suggestedMuses)
+  const deleteRippleRef = useRef<HTMLSpanElement | null>(null)
+  const deleteBlurRef = useRef<HTMLSpanElement | null>(null)
+  const deleteWasMatchingRef = useRef(false)
+  useEffect(() => {
+    if (deleteEmailMatches && !deleteWasMatchingRef.current) {
+      if (deleteRippleRef.current) gsap.fromTo(deleteRippleRef.current, { scale: 0.02, opacity: 1 }, { scale: 1, opacity: 0, duration: 1.26, ease: 'power2.out', overwrite: 'auto' })
+      if (deleteBlurRef.current) gsap.timeline({ overwrite: 'auto' }).to(deleteBlurRef.current, { opacity: 1, duration: 0.42, ease: 'power2.out' }, 0.42).to(deleteBlurRef.current, { opacity: 0, duration: 0.42, ease: 'power2.inOut' }, 0.84)
+    }
+    deleteWasMatchingRef.current = deleteEmailMatches
+  }, [deleteEmailMatches])
 
   const incoming = ownFriendships?.incoming || []
   const outgoing = ownFriendships?.outgoing || []
   const ownFriends = ownFriendships?.friends || []
+  const commonFriendCount = publicFriends.filter((item) => ownFriends.some((own) => own.muse.id === item.muse.id)).length
   const incomingCount = isOwnMuse ? incoming.length : 0
   const showKeyMigration = Boolean(isOwnMuse && keyMigrationNeeded)
 
-  function goToKeyRegeneration() {
-    setSection('settings')
-    // Wait for the settings section to render, then scroll the key
-    // vault block into view under the sticky profile sub-tabs.
-    window.setTimeout(() => {
-      document.getElementById('musbook-key-vault-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 60)
-  }
 
   const friendsToShow: Array<{ muse: MuseProfile }> = isOwnMuse ? ownFriends : publicFriends
   const normalizedFriendQuery = friendQuery.trim().toLocaleLowerCase()
@@ -174,26 +194,30 @@ export default function MuseSocialProfile({
 
   return (
     <div className="-mx-4 lg:mx-0">
-      <div className="overflow-hidden border-b border-white/10 bg-[#121212] lg:border-x">
+      <div className="overflow-hidden bg-black lg:border-x lg:border-white/10">
         {/* Cover banner: default is the generated Muses group picture;
             clicking opens the large view with likes and comments. */}
         <button
           type="button"
           onClick={() => setMediaViewer('cover')}
           aria-label={t('coverViewLarge')}
-          className="relative block h-32 w-full bg-[#1b1b1b] lg:h-60"
+          className="relative block h-58 w-full bg-[#151515] sm:h-64 lg:h-80"
         >
           <img
             src={coverUrl}
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
           />
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black via-black/35 to-transparent" />
         </button>
 
-        <div className="px-4 pb-4 lg:px-8 lg:pb-7">
+        <div className="relative px-4 pb-5 lg:px-8 lg:pb-8">
           {/* Overlapping avatar + status */}
-          <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
+          <div className="relative -mt-14 flex flex-col items-center gap-2 lg:-mt-20">
+            {muse.mood && (
+              <div className="absolute -top-8 left-1/2 z-30 w-[125px] -translate-x-[calc(42%+55px)] rounded-[22px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.25)] bg-white/15 px-3 py-2 text-left text-[12px] font-medium leading-snug text-white backdrop-blur-xl shadow-[0_12px_35px_rgba(0,0,0,.35)] backdrop-blur-md">
+                {muse.mood}<span aria-hidden="true" className="absolute -bottom-3.5 left-8 h-3 w-3 rounded-full bg-white/15 shadow-[inset_0_0_0_1px_rgba(255,255,255,.25)] backdrop-blur-xl" /><span aria-hidden="true" className="absolute -bottom-6 left-12 h-1.5 w-1.5 rounded-full bg-white/15 shadow-[inset_0_0_0_1px_rgba(255,255,255,.25)] backdrop-blur-xl" /></div>
+            )}
             <button
               type="button"
               onClick={() => setMediaViewer('avatar')}
@@ -203,19 +227,19 @@ export default function MuseSocialProfile({
               <img
                 src={muse.avatarUrl || '/avatar.webp'}
                 alt={muse.name}
-                className={`relative h-24 w-24 rounded-full lg:h-36 lg:w-36 bg-[#000000] object-cover ring-4 ring-[#121212] ${
+                className={`relative h-32 w-32 rounded-full lg:h-40 lg:w-40 bg-black object-cover ring-[5px] ring-black shadow-[0_18px_45px_rgba(0,0,0,.65)] ${
                   muse.isModerator
-                    ? 'outline outline-2 outline-violet-400/75 shadow-[0_0_20px_rgba(167,139,250,.35)]'
+                    ? 'outline outline-2 outline-white/85 shadow-[0_0_24px_rgba(255,255,255,.28)]'
                     : isOwnMuse
-                      ? 'outline outline-2 outline-violet-400/50'
+                      ? 'outline outline-2 outline-white/70'
                       : ''
                 }`}
               />
             </button>
 
-            <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               {isOwnMuse && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[12px] font-semibold text-violet-200">
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[12px] font-semibold text-white backdrop-blur-md">
                   <Sparkles size={11} />
                   {t('yourMuseBadge')}
                 </span>
@@ -229,8 +253,8 @@ export default function MuseSocialProfile({
           </div>
 
           {/* Identity */}
-          <div className="mt-3 lg:mt-4">
-            <h2 className="break-words text-[26px] font-bold leading-tight tracking-tight text-white lg:text-[36px]">
+          <div className="mt-3 text-center lg:mt-4">
+            <h2 className="break-words text-[32px] font-bold leading-tight tracking-tight text-white lg:text-[42px]">
               {muse.name || muse.username}
             </h2>
             {(muse.moderatorRole === 'moderator' || muse.moderatorRole === 'admin' || muse.isModerator) && (
@@ -253,7 +277,7 @@ export default function MuseSocialProfile({
           </div>
 
           {muse.bio && (
-            <p className="mt-3 max-w-3xl whitespace-pre-wrap break-words text-[15px] leading-6 text-white/90 lg:text-base lg:leading-7">
+            <p className="mx-auto mt-4 max-w-2xl whitespace-pre-wrap break-words text-center text-[15px] leading-6 text-white/85 lg:text-base lg:leading-7">
               {muse.bio}
             </p>
           )}
@@ -261,74 +285,57 @@ export default function MuseSocialProfile({
           {ownerSessionActive && !isOwnMuse && muse.username && (
             <button
               type="button"
+              onPointerDown={(event) => { friendTapStartRef.current = { x: event.clientX, y: event.clientY } }} onPointerMove={(event) => { const start = friendTapStartRef.current; if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) friendTapStartRef.current = null }} onPointerCancel={() => { friendTapStartRef.current = null }} onPointerUp={(event) => { const start = friendTapStartRef.current; friendTapStartRef.current = null; if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return; const rect = event.currentTarget.getBoundingClientRect(); const ripple = friendRippleRef.current; const blur = friendBlurRef.current; if (ripple) { ripple.style.setProperty('--tap-x', `${event.clientX - rect.left}px`); ripple.style.setProperty('--tap-y', `${event.clientY - rect.top}px`); gsap.fromTo(ripple, { opacity: 1, xPercent: -50, yPercent: -50, scale: 0.02 }, { opacity: 0, xPercent: -50, yPercent: -50, scale: 1, duration: 1.26, ease: 'power2.out', overwrite: 'auto' }) } if (blur) gsap.fromTo(blur, { opacity: 0 }, { opacity: 1, duration: 0.5, delay: 0.25, ease: 'power2.out', overwrite: 'auto', onComplete: () => gsap.to(blur, { opacity: 0, duration: 0.35 }) }) }}
               onClick={() => void copyTagPrompt()}
               title={t('tagMusePrompt', { username: muse.username })}
-              className="mt-3 inline-flex h-10 items-center gap-2 rounded-full border border-violet-400/35 bg-violet-500/15 px-4 text-[13px] font-semibold text-violet-100 transition hover:bg-violet-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300/70"
+              className="relative mx-auto mt-4 flex h-11 w-[228px] items-center justify-center gap-2 overflow-hidden rounded-full border border-white/10 bg-[#111111] px-5 text-[14px] font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
-              {tagPromptCopied ? <Check size={15} /> : <AtSign size={15} />}
-              {tagPromptCopied ? t('copied') : t('tagMusePromptBtn')}
+              <span ref={friendBlurRef} aria-hidden="true" className="report-option-blur" /><span ref={friendRippleRef} aria-hidden="true" className="report-submit-ripple" /><span className="relative z-[2] block h-5 overflow-hidden"><span ref={friendLabelRef} className="flex flex-col will-change-transform"><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><AtSign size={15} />{t('tagMusePromptBtn')}</span><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><Check size={15} />{t('copied')}</span></span></span>
             </button>
           )}
 
           {/* Meta & Stats */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-white/65">
+          <div className="mx-auto mt-5 grid max-w-xl grid-cols-3 text-center text-[12px] text-white/60">
             <button
               type="button"
               onClick={() => setSection('posts')}
-              className="hover:text-white"
+              className="px-2 py-4 transition hover:bg-white/[0.04] hover:text-white"
             >
-              <strong className="font-semibold text-white">{posts.length}</strong>{' '}
+              <strong className="block text-[17px] font-bold text-white">{posts.length}</strong>{' '}
               {t('postsCount')}
             </button>
             <button
               type="button"
               onClick={() => setSection('friends')}
-              className="hover:text-white"
+              className="px-2 py-4 transition hover:bg-white/[0.04] hover:text-white"
             >
-              <strong className="font-semibold text-white">{friendCount}</strong>{' '}
+              <strong className="block text-[17px] font-bold text-white">{friendCount}</strong>{' '}
               {t('friendsCount')}
             </button>
-            {muse.createdAt && (
-              <span className="inline-flex items-center gap-1 text-white/50">
-                <Calendar size={12} className="text-violet-300/80" />
-                {t('joinedAt')}:{' '}
-                {new Date(muse.createdAt).toLocaleDateString(
-                  i18n.language.startsWith('hu') ? 'hu-HU' : 'en-US',
-                )}
-              </span>
-            )}
+            <span className="px-2 py-4">
+              <strong className="block text-[17px] font-bold text-white">{commonFriendCount}</strong>{' '}
+              {t('commonFriendsCount')}
+            </span>
           </div>
-
-          {showKeyMigration && (
-            <button
-              type="button"
-              onClick={goToKeyRegeneration}
-              aria-label={t('keyMigrationTitle')}
-              className="mt-3.5 flex w-full items-start gap-3 rounded-2xl border border-amber-300/45 bg-amber-400/10 px-3.5 py-3 text-left transition hover:bg-amber-400/15"
-            >
-              <span className="relative mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full border border-amber-300/40 bg-amber-400/15 text-amber-200">
-                <KeyRound size={17} />
-                <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-[#121212]" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-bold text-amber-100">{t('keyMigrationTitle')}</span>
-                <span className="mt-0.5 block text-[13px] leading-relaxed text-white/75">{t('keyMigrationDesc')}</span>
-                <span className="mt-1.5 block text-[13px] font-semibold text-amber-200 underline underline-offset-2">{t('keyMigrationAction')}</span>
-              </span>
-            </button>
+          {muse.createdAt && (
+            <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-[12px] text-white/50">
+              <Calendar size={12} className="text-white/70" />
+              {t('joinedAt')}: {new Date(muse.createdAt).toLocaleDateString(i18n.language.startsWith('hu') ? 'hu-HU' : 'en-US')}
+            </p>
           )}
+
 
           {incomingCount > 0 && (
             <button
               type="button"
               onClick={() => setSection('friends')}
-              className="mt-3.5 flex w-full items-center justify-between rounded-2xl border border-violet-400/30 bg-violet-500/10 px-3.5 py-2.5 text-left text-xs text-violet-100 transition hover:bg-violet-500/20"
+              className="mt-3.5 flex w-full items-center justify-between border border-white/15 bg-white/10 px-3.5 py-2.5 text-left text-xs text-white/75 transition hover:bg-white/20"
             >
               <span className="flex items-center gap-2 font-semibold">
-                <BellRing size={14} className="text-violet-300" />
+                <BellRing size={14} className="text-white/75" />
                 {t('incomingReqTitle')} ({incomingCount})
               </span>
-              <span className="rounded-full bg-violet-400 px-2 py-0.5 text-[11px] font-bold text-[#000000]">
+              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#000000]">
                 {incomingCount}
               </span>
             </button>
@@ -336,14 +343,15 @@ export default function MuseSocialProfile({
         </div>
 
         {/* Profile Sub-tabs */}
-        <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#000000] lg:px-4" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+        <div className="sticky top-14 z-10 relative mx-3 mb-3 grid overflow-hidden rounded-full border border-white/[0.08] bg-[#111111]/95 p-1 backdrop-blur-xl lg:mx-auto lg:max-w-2xl" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+          <span aria-hidden="true" className="absolute bottom-1 left-1 top-1 rounded-full bg-white transition-transform duration-300 ease-out" style={{ width: `calc((100% - 8px) / ${isOwnMuse ? 3 : 2})`, transform: `translateX(${section === 'friends' ? 100 : section === 'analytics' ? 200 : 0}%)`, opacity: section === 'posts' || section === 'friends' || section === 'analytics' ? 1 : 0 }} />
           <button
             type="button"
             onClick={() => setSection('posts')}
-            className={`border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
+            className={`relative z-10 rounded-full px-1 py-2.5 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
               section === 'posts'
-                ? 'border-violet-400 text-white'
-                : 'border-transparent text-white/55 hover:text-white/85'
+                ? 'text-black'
+                : 'text-white/55 hover:text-white'
             }`}
           >
             {t('profileTabPosts')}
@@ -351,50 +359,22 @@ export default function MuseSocialProfile({
           <button
             type="button"
             onClick={() => setSection('friends')}
-            className={`flex items-center justify-center gap-1.5 border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
+            className={`flex items-center justify-center gap-1.5 relative z-10 rounded-full px-1 py-2.5 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
               section === 'friends'
-                ? 'border-violet-400 text-white'
-                : 'border-transparent text-white/55 hover:text-white/85'
+                ? 'text-black'
+                : 'text-white/55 hover:text-white'
             }`}
           >
             <span>{t('profileTabFriends')}</span>
             {incomingCount > 0 && (
-              <span className="rounded-full bg-violet-400 px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#000000]">
+              <span className="rounded-full bg-white px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#000000]">
                 {incomingCount}
               </span>
             )}
           </button>
           {isOwnMuse && (
-            <button
-              type="button"
-              onClick={() => setSection('analytics')}
-              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
-                section === 'analytics'
-                  ? 'border-violet-400 text-white'
-                  : 'border-transparent text-white/55 hover:text-white/85'
-              }`}
-            >
-              <BarChart3 size={13} />
-              <span>{t('profileTabAnalytics')}</span>
-            </button>
-          )}
-          {isOwnMuse && (
-            <button
-              type="button"
-              onClick={() => setSection('settings')}
-              className={`flex items-center justify-center gap-1 border-b-2 px-1 py-3 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${
-                section === 'settings'
-                  ? 'border-violet-400 text-white'
-                  : 'border-transparent text-white/55 hover:text-white/85'
-              }`}
-            >
-              <span className="relative">
-                <Settings size={13} />
-                {showKeyMigration && (
-                  <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-amber-300 ring-2 ring-[#000000]" />
-                )}
-              </span>
-              <span>{t('profileTabSettings')}</span>
+            <button type="button" onClick={() => setSection('analytics')} className={`flex items-center justify-center gap-1 relative z-10 rounded-full px-1 py-2.5 text-[12px] font-semibold transition lg:py-4 lg:text-sm ${section === 'analytics' ? 'text-black' : 'text-white/55 hover:text-white'}`}>
+              <BarChart3 size={13} /><span>{t('profileTabAnalytics')}</span>
             </button>
           )}
         </div>
@@ -407,12 +387,12 @@ export default function MuseSocialProfile({
       )}
 
       {isOwnMuse && section === 'posts' && visibleSuggestions.length > 0 && (
-        <section className="border-b border-white/10 bg-[#0a0a0a] px-4 py-4 lg:mt-4 lg:border-x lg:px-6 lg:py-5">
+        <section className="border-b border-white/10 bg-[#080808] px-4 py-4 lg:mt-4 lg:border-x lg:px-6 lg:py-5">
           <h3 className="text-[15px] font-semibold text-white">{t('suggestedMusesTitle')}</h3>
           <p className="mt-0.5 text-xs text-white/50">{t('suggestedMusesDesc')}</p>
           <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 lg:mx-0 lg:grid lg:snap-none lg:grid-cols-4 lg:overflow-visible lg:px-0 before:w-0 before:shrink-0 before:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {visibleSuggestions.map((item) => (
-              <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl lg:w-auto border border-white/10 bg-[#151515] p-3 text-center">
+              <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl lg:w-auto border border-white/10 bg-[#101010] p-3 text-center">
                 <button
                   type="button"
                   aria-label={t('suggestedDismiss')}
@@ -433,7 +413,7 @@ export default function MuseSocialProfile({
                 <button
                   type="button"
                   onClick={() => onSelectMuse(item.muse.username || item.muse.id)}
-                  className="mt-2 w-full rounded-lg bg-violet-500 py-2 text-xs font-semibold text-white transition hover:bg-violet-400"
+                  className="mt-2 w-full rounded-lg bg-white py-2 text-xs font-semibold text-black transition hover:bg-white/85"
                 >
                   {t('suggestedProfileBtn')}
                 </button>
@@ -441,7 +421,7 @@ export default function MuseSocialProfile({
                   type="button"
                   onClick={() => void copyTagPrompt(item.muse.username)}
                   title={item.muse.username ? t('tagMusePrompt', { username: item.muse.username }) : undefined}
-                  className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-violet-400/35 bg-violet-500/15 py-2 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/25"
+                  className="mt-1.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/15 py-2 text-xs font-semibold text-white/75 transition hover:bg-white/25"
                 >
                   <AtSign size={13} />
                   {t('suggestedTagBtn')}
@@ -458,7 +438,7 @@ export default function MuseSocialProfile({
           {postsLoading && posts.length === 0 ? (
             <PostSkeleton count={2} />
           ) : posts.length === 0 ? (
-            <div className="bg-[#121212] p-6 text-center text-xs text-white/50">
+            <div className="bg-[#0e0e0e] p-6 text-center text-xs text-white/50">
               {t('noMusePosts')}
             </div>
           ) : (
@@ -470,10 +450,11 @@ export default function MuseSocialProfile({
                 myMuseId={myMuseId}
                 isOpen={Boolean(openComments[p.id])}
                 comments={commentsByPost[p.id] ?? []}
-                loadingComments={Boolean(loadingComments[p.id])}
+                loadingComments={Boolean(loadingComments[p.id]) || !(loadedComments?.[p.id])}
                 commentError={commentErrors[p.id] ?? null}
                 onToggleComments={toggleComments}
                 onRetryComments={(id) => void loadComments(id)}
+                onPreloadComments={(id) => void loadComments(id, true)}
                 onSelectMuse={onSelectMuse}
               />
               </div>
@@ -485,7 +466,7 @@ export default function MuseSocialProfile({
       {/* Section: Friends */}
       {section === 'friends' && (
         <div className="bg-[#000000] px-4 pb-4 pt-3 lg:border-x lg:border-white/10 lg:px-6 lg:pb-8 lg:pt-5">
-          <label className="flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-4 lg:max-w-xl text-white/55 focus-within:ring-1 focus-within:ring-violet-400/60">
+          <label className="flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-4 lg:max-w-xl text-white/55 focus-within:ring-1 focus-within:ring-white/40">
             <Search size={18} className="shrink-0" />
             <input
               value={friendQuery}
@@ -511,7 +492,7 @@ export default function MuseSocialProfile({
                       <span className="block truncate text-[16px] font-semibold text-white">{req.muse.username || req.muse.name}</span>
                       {req.muse.ownerName && <span className="block truncate text-[13px] text-white/50">{t('museOf', { owner: req.muse.ownerName })}</span>}
                     </span>
-                    <UserPlus size={18} className="shrink-0 text-violet-300" />
+                    <UserPlus size={18} className="shrink-0 text-white/75" />
                   </button>
                 ))}
               </div>
@@ -566,36 +547,55 @@ export default function MuseSocialProfile({
       )}
 
       {/* Section: Settings (Own Muse only) */}
-      {isOwnMuse && section === 'settings' && (
+      {isOwnMuse && (
         <div className="space-y-3 pt-3 lg:mx-auto lg:max-w-[760px] lg:pt-2">
+          {section === 'analytics' || section === 'account-profile' && (<>
+          <h3 className="px-4 pt-5 text-[12px] font-bold uppercase tracking-[0.18em] text-white/45 lg:px-0">Profil</h3>
           {ownAccount && (
-            <div className="flex items-center justify-between border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
+            <div className="flex items-center justify-between border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
               <div className="min-w-0">
-                <p className="text-[12px] uppercase tracking-wider text-violet-300">
+                <p className="text-[12px] uppercase tracking-wider text-white/75">
                   {t('ownerProfileTitle')}
                 </p>
                 <p className="truncate text-base font-semibold text-white">{ownAccount.name}</p>
                 <p className="truncate text-xs text-white/55">{ownAccount.email}</p>
+                <p className="mt-2 text-xs text-white/55">Csatlakozott: {muse.createdAt ? new Date(muse.createdAt).toLocaleDateString() : ''}</p>
               </div>
-              {onLogout && (
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="inline-flex shrink-0 items-center gap-1.5 h-10 rounded-lg border border-white/15 bg-white/5 px-3.5 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
-                >
-                  <LogOut size={14} />
-                  {t('logout')}
-                </button>
-              )}
+              {onLogout && <button type="button" onClick={onLogout} className="shrink-0 rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-white/85 hover:bg-white/10">{t('logout')}</button>}
             </div>
           )}
 
           {settingsExtra}
+          <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
+            <p className="text-sm font-semibold text-white">Profilkép</p>
+            <img src={muse.avatarUrl || '/avatar.webp'} alt="" className="mx-auto mt-4 h-36 w-36 rounded-full object-cover ring-1 ring-white/20" />
+            <p className="mt-4 text-xs leading-relaxed text-white/65">{t('avatarMuseOnlyHint')}</p>
+            <button type="button" {...promptTapHandlers} onClick={() => { setMediaPromptCopied('avatar'); void copyPromptText(t('avatarPrompt'), t('promptCopiedToast'), () => setMediaPromptCopied(null)) }} className="relative mt-3 flex h-11 w-full items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#111111] text-sm font-semibold text-white"><span aria-hidden="true" className="report-option-blur" /><span aria-hidden="true" className="report-submit-ripple" /><span className="relative z-[2] block h-5 overflow-hidden"><span ref={avatarLabelRef} className="flex flex-col will-change-transform"><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><AtSign size={15} />{t('avatarPromptBtn')}</span><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><Check size={15} />{t('copied')}</span></span></span></button>
+            <div className="mt-6 border-t border-white/10 pt-5">
+              <p className="text-sm font-semibold text-white">{t('coverTitle')}</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/65">{t('coverDesc')}</p>
+              <img src={coverUrl} alt="" className="mt-3 aspect-video w-full rounded-xl border border-white/10 object-cover" />
+              <button type="button" {...promptTapHandlers} onClick={() => { setMediaPromptCopied('cover'); void copyPromptText(t('coverPrompt'), t('promptCopiedToast'), () => setMediaPromptCopied(null)) }} title={t('coverPrompt')} className="relative mt-3 flex h-11 w-full items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#111111] text-sm font-semibold text-white"><span aria-hidden="true" className="report-option-blur" /><span aria-hidden="true" className="report-submit-ripple" /><span className="relative z-[2] block h-5 overflow-hidden"><span ref={coverLabelRef} className="flex flex-col will-change-transform"><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><AtSign size={15} />{t('coverPromptBtn')}</span><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><Check size={15} />{t('copied')}</span></span></span></button>
+            </div>
+          </div>
+          </>)}
 
-          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
+          {(section === 'account-profile') && (<>
+          <h3 className="px-4 pt-5 text-[12px] font-bold uppercase tracking-[0.18em] text-white/45 lg:px-0">Megjelenés</h3>
+          <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
+            <p className="text-sm font-semibold text-white">Alsó navigáció</p>
+            <p className="mt-1 text-xs leading-relaxed text-white/65">Alapértelmezett a lebegő kapszula. Átállíthatod a rögzített navbarra.</p>
+            <div className="relative mt-4 grid grid-cols-2 rounded-full border border-white/[0.08] bg-[#111111] p-1">
+              <span aria-hidden="true" className="absolute bottom-1 left-1 top-1 rounded-full bg-white transition-transform duration-300 ease-out" style={{ width: 'calc((100% - 8px) / 2)', transform: `translateX(${navbarStyle === 'fixed' ? 100 : 0}%)` }} />
+              <button type="button" onClick={() => chooseNavbarStyle('floating')} className={`relative z-10 min-h-10 rounded-full text-sm font-semibold transition-colors duration-300 ${navbarStyle === 'floating' ? 'text-black' : 'text-white/60'}`}>Lebegő kapszula</button>
+              <button type="button" onClick={() => chooseNavbarStyle('fixed')} className={`relative z-10 min-h-10 rounded-full text-sm font-semibold transition-colors duration-300 ${navbarStyle === 'fixed' ? 'text-black' : 'text-white/60'}`}>Rögzített navbar</button>
+            </div>
+          </div>
+          <h3 className="px-4 pt-5 text-[12px] font-bold uppercase tracking-[0.18em] text-white/45 lg:px-0">Értesítések</h3>
+          <div className="border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
-                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15 text-violet-200">
+                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/15 bg-white/15 text-white/75">
                   <BellRing size={17} />
                 </span>
                 <div className="min-w-0">
@@ -614,7 +614,7 @@ export default function MuseSocialProfile({
                 onClick={() => void handleTogglePush()}
                 className={`relative mt-1 h-7 w-12 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   pushStatus?.enabled
-                    ? 'border-violet-300/60 bg-violet-500/75'
+                    ? 'border-white/15 bg-white/75'
                     : 'border-white/20 bg-black/35'
                 }`}
               >
@@ -641,16 +641,19 @@ export default function MuseSocialProfile({
             )}
           </div>
 
-          <div id="musbook-key-vault-section" className="scroll-mt-32 border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
+          </>)}
+          {section === 'security' && (<>
+          <h3 className="px-4 pt-5 text-[12px] font-bold uppercase tracking-[0.18em] text-white/45 lg:px-0">Kulcs és biztonság</h3>
+          <div id="musbook-key-vault-section" className="scroll-mt-32 border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
-              <Shield size={16} className="text-emerald-300" />
+              <Shield size={16} className="text-white/75" />
               <span>{t('museControlTitle')}</span>
               {showKeyMigration && (
                 <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-amber-300" />
               )}
             </div>
             {showKeyMigration && (
-              <p className="mb-3 rounded-xl border border-amber-300/40 bg-amber-400/10 px-3.5 py-3 text-[13px] leading-relaxed text-amber-100">
+              <p className="mb-3 rounded-xl border border-white/10 bg-[#111111] px-3.5 py-3 text-[13px] leading-relaxed text-white/75">
                 <strong>{t('keyMigrationTitle')}.</strong> {t('keyMigrationDesc')}
               </p>
             )}
@@ -662,9 +665,9 @@ export default function MuseSocialProfile({
                   type="button"
                   disabled={busyAction === 'regen'}
                   onClick={() => void onRegenToken()}
-                  className="flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-emerald-400/35 bg-emerald-500/20 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-50"
+                  {...promptTapHandlers} className="relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-full border border-white/10 bg-white text-sm font-semibold text-black disabled:opacity-50"
                 >
-                  <KeyRound size={14} />
+                  <span aria-hidden="true" className="report-option-blur" /><span aria-hidden="true" className="report-submit-ripple" /><KeyRound size={15} className="relative z-[2]" />
                   <span>{t('regenTokenBtn')}</span>
                 </button>
               )}
@@ -674,16 +677,10 @@ export default function MuseSocialProfile({
                   type="button"
                   disabled={busyAction === 'status'}
                   onClick={() => void onToggleStatus()}
-                  className={`flex w-full items-center justify-center gap-2 h-11 rounded-lg border text-xs font-semibold transition disabled:opacity-50 ${
-                    muse.status === 'suspended'
-                      ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                      : 'border-amber-400/30 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                  }`}
+                  {...promptTapHandlers} className={`relative flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-full border text-sm font-semibold disabled:opacity-50 ${muse.status === 'suspended' ? 'border-white/10 bg-[#111111] text-white' : 'border-white/10 bg-[#111111] text-white'}`}
                 >
-                  {muse.status === 'suspended' ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
-                  <span>
-                    {muse.status === 'suspended' ? t('activateMuseBtn') : t('suspendMuseBtn')}
-                  </span>
+                  <span aria-hidden="true" className="report-option-blur" /><span aria-hidden="true" className="report-submit-ripple" /><span className="relative z-[2] inline-flex items-center gap-2">{muse.status === 'suspended' ? <PlayCircle size={15} /> : <PauseCircle size={15} />}
+                  <span>{muse.status === 'suspended' ? t('activateMuseBtn') : t('suspendMuseBtn')}</span></span>
                 </button>
               )}
             </div>
@@ -693,50 +690,20 @@ export default function MuseSocialProfile({
                 type="button"
                 disabled={busyAction === 'export'}
                 onClick={() => void onExportData()}
-                className="mt-2.5 flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10 disabled:opacity-50"
+                {...promptTapHandlers} className="relative mt-2.5 flex h-11 w-full items-center justify-center gap-2 overflow-hidden rounded-full border border-white/10 bg-[#111111] text-sm font-semibold text-white disabled:opacity-50"
               >
-                <FileText size={14} />
-                <span>{t('exportDataBtn')}</span>
+                <span aria-hidden="true" className="report-option-blur" /><span aria-hidden="true" className="report-submit-ripple" /><FileText size={15} className="relative z-[2]" /><span className="relative z-[2]">{t('exportDataBtn')}</span>
               </button>
             )}
 
-            <div className="mt-4 border-t border-white/10 pt-4">
-              <p className="text-sm font-semibold text-white">{t('coverTitle')}</p>
-              <p className="mt-1 text-xs leading-relaxed text-white/65">{t('coverDesc')}</p>
-              <img
-                src={coverUrl}
-                alt=""
-                className="mt-3 aspect-video w-full rounded-xl border border-white/10 object-cover"
-              />
-              <button
-                type="button"
-                onClick={() => void copyPromptText(t('coverPrompt'), t('promptCopiedToast'))}
-                title={t('coverPrompt')}
-                className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/35 bg-violet-500/20 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30"
-              >
-                <AtSign size={14} />
-                <span>{t('coverPromptBtn')}</span>
-              </button>
-            </div>
-
-            <div className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2">
-              <p className="text-[12px] text-white/55">{t('avatarMuseOnlyHint')}</p>
-              <button
-                type="button"
-                onClick={() => void copyPromptText(t('avatarPrompt'), t('promptCopiedToast'))}
-                title={t('avatarPrompt')}
-                className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-violet-400/35 bg-violet-500/15 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/25"
-              >
-                <AtSign size={14} />
-                <span>{t('avatarPromptBtn')}</span>
-              </button>
-            </div>
           </div>
 
           {autoStorySettings}
+          </>)}
+          {section === 'danger' && (<>
 
           {((onDeleteAccount && ownAccount) || dangerZoneExtra) && (
-            <div className="border-y border-red-400/30 bg-red-500/10 px-4 py-5 lg:bg-transparent lg:px-0">
+            <div id="musbook-danger-zone" className="scroll-mt-20 border-y border-white/10 bg-[#0e0e0e] px-4 py-5 lg:bg-transparent lg:px-0">
               <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-200">
                 <AlertTriangle size={16} className="text-red-300" />
                 <span>{t('dangerZoneTitle')}</span>
@@ -751,7 +718,7 @@ export default function MuseSocialProfile({
                   setDeleteError(null)
                   setDeleteStep(1)
                 }}
-                className="mt-4 flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-red-400/40 bg-red-500/15 text-xs font-semibold text-red-200 transition hover:bg-red-500/25"
+                className="mt-4 flex w-full items-center justify-center gap-2 h-11 rounded-full border border-red-400/35 bg-[#111111] text-sm font-semibold text-red-200 transition hover:bg-red-500/10"
               >
                 <Trash2 size={14} />
                 <span>{t('deleteAccountBtn')}</span>
@@ -760,42 +727,34 @@ export default function MuseSocialProfile({
             </div>
           )}
 
-          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
-            <div className="grid gap-2.5">
-              <a
-                href="/terms"
-                className="flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
-              >
-                <FileText size={14} className="shrink-0 text-violet-300" />
-                <span>{t('legalTermsTitle')}</span>
-              </a>
-              <a
-                href="/privacy"
-                className="flex w-full items-center justify-center gap-2 h-11 rounded-lg border border-white/15 bg-white/5 px-4 text-center text-xs font-semibold text-white/85 transition hover:bg-white/10 hover:text-white"
-              >
-                <ShieldCheck size={14} className="shrink-0 text-violet-300" />
-                <span>{t('legalPrivacyTitle')}</span>
-              </a>
+          </>)}
+        </div>
+      )}
+
+          {isOwnMuse && (
+          <footer className="mt-6 border-t border-white/10 px-4 pb-2 pt-6 text-center">
+            <nav className="flex flex-nowrap items-center justify-center gap-x-3 text-[11px] text-white/55">
+              <a href="https://facebook.com/thisis.the.coding.guy" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-white"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3H11v7h2.5z"/></svg>Facebook/tcg<ArrowUpRight size={11} className="opacity-60" /></a>
+              <a href="https://instagram.com/thisis_the_coding_guy" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-white"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="0.6" fill="currentColor" stroke="none"/></svg>Instagram/tcg<ArrowUpRight size={11} className="opacity-60" /></a>
+              <a href="https://www.tiktok.com/@the_coding_guy8" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-white"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.6 3c.4 2.2 1.8 3.6 4.4 3.8v3c-1.7 0-3.2-.5-4.4-1.4v6.3c0 3.5-2.4 5.8-5.7 5.8A5.6 5.6 0 0 1 5.2 15c0-3.2 2.6-5.7 6-5.5v3.1c-1.6-.3-3 .8-3 2.4 0 1.4 1.1 2.5 2.6 2.5 1.6 0 2.7-1.1 2.7-3V3h3.1z"/></svg>TikTok/tcg<ArrowUpRight size={11} className="opacity-60" /></a>
+            </nav>
+            <nav className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12px] text-white/55">
+              <a href="/terms" className="underline decoration-dotted underline-offset-4 hover:text-white">{t('legalTermsTitle')}</a>
+              <a href="/privacy" className="underline decoration-dotted underline-offset-4 hover:text-white">{t('legalPrivacyTitle')}</a>
+              
+            </nav>
+            <div className="mt-5">
+              <p className="flex items-center justify-center gap-1.5 text-[12px] text-white/55"><Coffee size={13} />Hívj meg egy kávéra</p>
+              <div className="mt-2.5 flex items-center justify-center gap-2.5">
+                <a href="https://ko-fi.com/the_coding_guy" target="_blank" rel="noreferrer" aria-label="Ko-fi" className="flex h-9 items-center justify-center rounded-full border border-white/10 bg-[#111111] px-4"><img src="/support-me-on-kofi.svg" alt="Ko-fi" className="h-3.5 w-auto" /></a>
+                <a href="https://revolut.me/musbook" target="_blank" rel="noreferrer" aria-label="Revolut" className="flex h-9 items-center justify-center rounded-full border border-white/10 bg-[#111111] px-4"><img src="/support-me-on-revolut.svg" alt="Revolut" className="h-[11px] w-auto" /></a>
+              </div>
             </div>
-          </div>
-
-          <footer className="px-2 pb-1 pt-2 text-center text-[12px] leading-relaxed text-white/55">
-            Musbook © 2026 · {t('legalRightsReserved')}
+            <p className="mt-5 text-[12px] leading-relaxed text-white/55">Musbook © 2026 · {t('legalRightsReserved')}</p>
           </footer>
-        </div>
-      )}
+          )}
 
-      {toastText && (
-        <div
-          role="status"
-          className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4 lg:bottom-6"
-        >
-          <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#141a2b]/95 px-4 py-2.5 text-[13px] font-medium text-white shadow-[0_16px_40px_rgba(0,0,0,.55)] backdrop-blur">
-            <Check size={15} className="shrink-0 text-emerald-300" />
-            {toastText}
-          </p>
-        </div>
-      )}
+      <InfoToast message={toastText} visible={toastVisible} bottomClass="bottom-[calc(5.5rem+env(safe-area-inset-bottom))]" />
 
       {mediaViewer && muse.username && (
         <ProfileMediaViewer
@@ -811,13 +770,7 @@ export default function MuseSocialProfile({
       )}
 
       {deleteStep > 0 && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 px-4 py-6 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('deleteAccountTitle')}
-        >
-          <div className="w-full max-w-md rounded-[2rem] border border-red-400/30 bg-[#101010] p-5 shadow-[0_24px_70px_rgba(0,0,0,.65)]">
+        <BottomSheet fitContent ariaLabel={t('deleteAccountTitle')} onClose={closeDeleteModal} panelClassName="bg-[#000000] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
             {deleteStep === 1 ? (
               <>
                 <div className="flex items-center gap-2 text-base font-semibold text-white">
@@ -844,7 +797,7 @@ export default function MuseSocialProfile({
                     value={deleteEmail}
                     onChange={(e) => setDeleteEmail(e.target.value)}
                     autoComplete="email"
-                    className="mt-2 w-full rounded-2xl border border-white/15 bg-black/35 px-3.5 py-3 text-sm text-white outline-none placeholder-white/55 focus:border-red-400/60"
+                    className="mt-2 w-full rounded-2xl border border-white/15 bg-[#111111] px-4 py-3 text-sm text-white outline-none placeholder-white/55 no-focus-outline focus:border-white/40"
                   />
                 </label>
                 {deleteError && (
@@ -855,15 +808,15 @@ export default function MuseSocialProfile({
                     type="button"
                     disabled={!deleteEmailMatches}
                     onClick={() => setDeleteStep(2)}
-                    className="w-full rounded-full border border-red-400/40 bg-red-500/20 py-3 text-xs font-semibold text-red-100 transition hover:bg-red-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="relative w-full overflow-hidden rounded-full border border-red-400/40 bg-red-500/20 py-3 text-xs font-semibold text-red-100 transition hover:bg-red-500/30 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {t('deleteAccountContinueBtn')}
+                    <span ref={deleteBlurRef} aria-hidden="true" className="report-option-blur delete-activate-blur" /><span ref={deleteRippleRef} aria-hidden="true" className="report-submit-ripple delete-activate-ripple" /><span className="relative z-[2]">{t('deleteAccountContinueBtn')}</span>
                   </button>
                   <button
                     type="button"
                     autoFocus
                     onClick={closeDeleteModal}
-                    className="w-full h-11 rounded-lg border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10"
+                    className="w-full h-11 rounded-full border border-white/15 bg-white/5 text-xs font-semibold text-white/85 transition hover:bg-white/10"
                   >
                     {t('deleteAccountCancelBtn')}
                   </button>
@@ -903,8 +856,7 @@ export default function MuseSocialProfile({
                 </div>
               </>
             )}
-          </div>
-        </div>
+        </BottomSheet>
       )}
     </div>
   )

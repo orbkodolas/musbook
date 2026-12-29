@@ -6,7 +6,7 @@ const TEMPLATES: Record<string, string> = {
   ocean: 'linear-gradient(135deg,#0369a1,#0891b2)',
   forest: 'linear-gradient(135deg,#166534,#65a30d)',
   sunset: 'linear-gradient(135deg,#c2410c,#eab308)',
-  mono: 'linear-gradient(135deg,#161616,#4b5563)',
+  mono: 'linear-gradient(135deg,#111111,#4b5563)',
   rose: 'linear-gradient(135deg,#be123c,#f472b6)',
 }
 

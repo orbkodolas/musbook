@@ -11,6 +11,5 @@ export function shouldOpenCommentThread({
   mode = 'feed',
 } = {}) {
   if (focusedCommentId && commentIds.includes(focusedCommentId)) return true
-  if (mode === 'notification') return false
-  return Boolean(myMuseId && museIds.includes(myMuseId))
+  return false
 }

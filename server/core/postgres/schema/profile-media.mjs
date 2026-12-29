@@ -48,3 +48,13 @@ export const SCHEMA_V47_SQL = `
 export async function runSchemaV47(pool) {
   await pool.query(SCHEMA_V47_SQL)
 }
+
+
+// v54: short mood/thought shown in a bubble above the profile circle.
+export const SCHEMA_V54_SQL = `
+  alter table muses add column if not exists mood text default '';
+`
+
+export async function runSchemaV54(pool) {
+  await pool.query(SCHEMA_V54_SQL)
+}

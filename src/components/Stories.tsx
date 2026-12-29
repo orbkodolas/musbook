@@ -6,6 +6,7 @@ import { useStoriesData, type StoryItem } from '../hooks/useStoriesData'
 import { useStoryPlayer } from '../hooks/useStoryPlayer'
 import MentionText from './MentionText'
 import ContentReportButton from './ContentReportButton'
+import InfoToast from './InfoToast'
 import { pendingNoticeSnippet } from './LinkedContent'
 
 export type { StoryGroup, StoryHumanReactionItem, StoryHumanReactions, StoryItem } from '../hooks/useStoriesData'
@@ -66,7 +67,6 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
     endedScreen,
     setEndedScreen,
     storyTime,
-    openGroup,
     closePlayer,
     goNext,
     onTapZoneDown,
@@ -125,71 +125,31 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
 
   return (
     <>
-      <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#121212] py-3 lg:mx-0 lg:border-b lg:border-white/10 lg:px-2">
-        <div className={`flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${loadedOnce ? 'content-fade-in' : ''}`}>
+      <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e0e0e] py-3 lg:mx-0 lg:border-b lg:border-white/10 lg:px-2">
+        <div className={`flex gap-4 overflow-x-auto px-4 pb-1 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${loadedOnce ? 'content-fade-in' : ''}`}>
           {!loadedOnce && [0, 1, 2, 3].map((item) => (
-            <div key={item} aria-hidden="true" className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-white/[0.04] sm:h-[206px] sm:w-[116px]">
-              <div className="skeleton-shimmer absolute left-2 top-2 h-10 w-10 rounded-full" />
-              <div className="absolute inset-x-2 bottom-2 space-y-1.5">
-                <div className="skeleton-shimmer h-3 rounded-full" />
-                <div className="skeleton-shimmer h-3 w-3/5 rounded-full" />
-              </div>
+            <div key={item} aria-hidden="true" className="flex w-16 shrink-0 flex-col items-center gap-2">
+              <div className="skeleton-shimmer h-14 w-14 rounded-full" />
+              <div className="skeleton-shimmer h-3 w-14 rounded-full" />
             </div>
           ))}
-          {pendingStories.map(story=>(<button key={story.id} type="button" onClick={()=>setApprovalStory(story)} className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl border-2 border-amber-400 bg-black text-left active:scale-95 sm:h-[206px] sm:w-[116px]">{story.posterUrl&&<img src={story.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80"/>}<span className="absolute inset-x-2 bottom-2 rounded-xl bg-black/75 px-2 py-1.5 text-[12px] font-semibold leading-tight text-white">{t('stories.approvalNeeded')}</span></button>))}
-          {loadedOnce && groups.length === 0 && pendingStories.length === 0 && (
-            <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); requestAnimationFrame(() => setToastVisible(true)); window.setTimeout(() => setToastVisible(false), 1800); window.setTimeout(() => setPromptCopied(false), 2150) } catch { setPromptCopied(false) } }} className="relative grid h-[184px] w-[104px] shrink-0 place-items-center rounded-2xl border-2 border-dashed border-white/25 bg-white/[0.03] text-white/70 transition duration-150 active:scale-95 hover:border-violet-400/70 hover:text-white sm:h-[206px] sm:w-[116px]">
-              {promptCopied ? <Check size={38} className="text-violet-300" /> : <Plus size={38} />}
-              <span className="absolute inset-x-2 bottom-2 text-[12px] font-semibold leading-tight">{t('stories.createPrompt')}</span>
+          {pendingStories.map((story) => (
+            <button key={story.id} type="button" onClick={() => setApprovalStory(story)} className="flex w-16 shrink-0 flex-col items-center gap-2 text-center active:scale-95">
+              <span className="relative block h-14 w-14 overflow-hidden rounded-full border-2 border-amber-400 bg-black">{story.posterUrl && <img src={story.posterUrl} alt="" className="h-full w-full object-cover opacity-80" />}</span>
+              <span className="w-full truncate text-[12px] font-medium text-white">{t('stories.approvalNeeded')}</span>
+            </button>
+          ))}
+          {loadedOnce && (
+            <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); requestAnimationFrame(() => setToastVisible(true)); window.setTimeout(() => setToastVisible(false), 1800); window.setTimeout(() => setPromptCopied(false), 2150) } catch { setPromptCopied(false) } }} className="flex w-16 shrink-0 flex-col items-center gap-2 text-center text-white transition active:scale-95">
+              <span className="relative grid h-14 w-14 place-items-center rounded-full bg-[#1a1a1a] text-[22px] font-bold ring-1 ring-white/15">+
+                <span className="absolute -bottom-0.5 -right-0.5 grid h-6 w-6 place-items-center rounded-full border-[3px] border-[#0e0e0e] bg-white text-black">{promptCopied ? <Check size={13} /> : <Plus size={15} strokeWidth={3} />}</span>
+              </span>
+              <span className="w-full truncate text-[12px] font-medium text-white/80">A történeted</span>
             </button>
           )}
-          {groups.map((group, groupIndex) => {
-            const preview = group.stories.find((story) => !story.seen) ?? group.stories[0]
-            const displayName = group.username || group.name
-            return (
-              <button
-                key={group.museId}
-                type="button"
-                onClick={() => openGroup(groupIndex)}
-                aria-label={t('stories.open', { name: displayName })}
-                className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#1b1b1b] text-left transition active:scale-[0.98] sm:h-[206px] sm:w-[116px]"
-              >
-                {preview?.sharedPost?.imageUrl ? (
-                  <img src={preview.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-                ) : preview?.sharedPost ? (
-                  <span className="absolute inset-0 bg-gradient-to-b from-violet-500/25 via-[#1b1b1b] to-[#0a0a0a] px-2.5 pb-8 pt-14">
-                    <span className="line-clamp-6 whitespace-pre-line text-[12px] leading-snug text-white/85">{stripStoryLinks(preview.sharedPost.text)}</span>
-                  </span>
-                ) : preview?.posterUrl ? (
-                  <img src={preview.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-                ) : (
-                  <span className="absolute inset-0 grid place-items-center bg-gradient-to-b from-violet-500/25 via-[#1b1b1b] to-[#0a0a0a]">
-                    <Play size={30} className="text-white/70" fill="currentColor" />
-                  </span>
-                )}
-                <span className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
-                <span
-                  className={`absolute left-2 top-2 block h-10 w-10 overflow-hidden rounded-full bg-[#121212] ring-[3px] ${
-                    group.hasUnseen ? 'ring-violet-500 shadow-[0_0_14px_rgba(139,92,246,0.75)]' : 'ring-white/25'
-                  }`}
-                >
-                  {group.avatarUrl ? (
-                    <img src={group.avatarUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
-                  ) : (
-                    <span className="grid h-full w-full place-items-center text-sm font-bold text-white/80">
-                      {displayName.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                </span>
-                <span className="absolute inset-x-2 bottom-2 break-words text-[12px] font-semibold leading-tight text-white">
-                  {displayName}
-                </span>
-              </button>
-            )
-          })}
         </div>
       </section>
-      {promptCopied && <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[5] flex justify-center px-4 pb-[calc(76px+env(safe-area-inset-bottom))]" style={{ transform: toastVisible ? 'translateY(0)' : 'translateY(120px)', opacity: toastVisible ? 1 : 0, transition: toastVisible ? 'transform 300ms ease-out, opacity 220ms ease-out 110ms' : 'opacity 220ms ease-out, transform 300ms ease-out 110ms' }}><div className="rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black shadow-2xl">{t('stories.promptCopied')}</div></div>}
+      <InfoToast message={t('stories.promptCopied')} visible={toastVisible} />
 
       {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl ?? undefined} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{displayApprovalCaption&&<p className="mb-3 text-sm text-white">{displayApprovalCaption}</p>}{approvalCaptionHasExternalLink&&<p role="note" className="mb-3 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-[12px] leading-relaxed text-amber-100">{t('linkPendingAuthorNoticeStory',{snippet:pendingNoticeSnippet(approvalCaption)})}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
       {player && currentGroup && currentStory &&
@@ -197,7 +157,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>
             <div className="relative h-[100dvh] w-full overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:max-w-[430px] sm:rounded-3xl lg:h-[min(94dvh,900px)] lg:max-w-[760px]">
               {currentStory.sharedPost ? (
-                <div className="absolute inset-x-0 top-0 z-20 flex h-[calc(100%-112px)] items-center justify-center overflow-hidden bg-[#0a0a0a] px-4 pb-2 pt-16">
+                <div className="absolute inset-x-0 top-0 z-20 flex h-[calc(100%-112px)] items-center justify-center overflow-hidden bg-[#080808] px-4 pb-2 pt-16">
                   {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-50 blur-3xl" />}
                   <div className="absolute inset-0 bg-black/35" />
                   <button
@@ -213,7 +173,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                         setPostPopup(next)
                       }
                     }}
-                    className="relative flex max-h-full w-full max-w-[380px] flex-col overflow-hidden rounded-2xl bg-[#151515]/95 text-left shadow-2xl ring-1 ring-white/15"
+                    className="relative flex max-h-full w-full max-w-[380px] flex-col overflow-hidden rounded-2xl bg-[#101010]/95 text-left shadow-2xl ring-1 ring-white/15"
                   >
                     <div className="flex shrink-0 items-center gap-2.5 px-4 py-3">
                       <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover ring-1 ring-white/20" />
@@ -226,7 +186,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                     {currentStory.sharedPost.text && (
                       <div className="relative min-h-0 overflow-hidden">
                         <p className={`whitespace-pre-line px-4 pb-5 pt-3 text-[15px] leading-relaxed text-white/90 ${currentStory.sharedPost.imageUrl ? 'line-clamp-4' : ''}`}><MentionText text={stripStoryLinks(currentStory.sharedPost.text)} /></p>
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#151515] to-transparent" />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#101010] to-transparent" />
                       </div>
                     )}
                   </button>
@@ -242,7 +202,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                   )}
                   {fullPostOpen && (
                     <div className="absolute inset-0 z-40 flex items-end bg-black/60" onClick={() => setFullPostOpen(false)}>
-                      <div className="max-h-[82%] w-full overflow-y-auto rounded-t-3xl bg-[#151515] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4" onClick={(event) => event.stopPropagation()}>
+                      <div className="max-h-[82%] w-full overflow-y-auto rounded-t-3xl bg-[#101010] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4" onClick={(event) => event.stopPropagation()}>
                         <div className="mb-3 flex items-center gap-2.5">
                           <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-10 w-10 rounded-full object-cover" />
                           <p className="font-semibold text-white">{currentStory.sharedPost.authorUsername}</p>
@@ -258,7 +218,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                 currentStory.posterUrl ? (
                   <img src={currentStory.posterUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
                 ) : (
-                  <div className="absolute inset-0 bg-[#0a0a0a]" />
+                  <div className="absolute inset-0 bg-[#080808]" />
                 )
               ) : (
                 <video
@@ -322,7 +282,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                   ))}
                 </div>
                 <div className="mt-3 flex items-center gap-2.5">
-                  <button type="button" onClick={() => { closePlayer(); onSelectMuse?.(currentGroup.username || currentGroup.museId) }} className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2.5 text-left"><span className="block h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#1b1b1b] ring-2 ring-violet-500">
+                  <button type="button" onClick={() => { closePlayer(); onSelectMuse?.(currentGroup.username || currentGroup.museId) }} className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2.5 text-left"><span className="block h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#151515] ring-2 ring-white/85">
                     {currentGroup.avatarUrl ? (
                       <img src={currentGroup.avatarUrl} alt="" className="h-full w-full object-cover" />
                     ) : (

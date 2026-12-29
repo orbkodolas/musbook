@@ -76,6 +76,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
         username: muse.username || null,
         name: muse.name || muse.username || 'Muse',
         bio: muse.bio || '',
+        mood: muse.mood || '',
         avatarBase64: null,
         avatarR2Key: null,
         avatarUpdatedAt: null,

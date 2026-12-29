@@ -47,7 +47,7 @@ export default function LegalGate({
 
   return (
     <div className="fixed inset-0 z-[200] overflow-y-auto bg-black/95 p-3">
-      <div className="mx-auto my-4 w-full max-w-[560px] rounded-3xl bg-[#121212] p-5 text-white">
+      <div className="mx-auto my-4 w-full max-w-[560px] rounded-3xl bg-[#0e0e0e] p-5 text-white">
         <h2 className="text-xl font-bold">
           {t(registrationPending ? 'legalRegistrationTitle' : 'legalTitle')}
         </h2>

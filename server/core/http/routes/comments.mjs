@@ -52,8 +52,30 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     }
     const limit = req.query.limit == null ? null : Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 0)))
     let comments = since == null ? visibleAll : visibleAll.filter((c) => Number(c.createdAt || 0) >= since)
-    const hasMore = limit != null && comments.length > limit
-    if (limit != null) comments = comments.slice(0, limit)
+    let hasMore = limit != null && comments.length > limit
+    const replyCounts = new Map()
+    for (const c of visibleAll) if (c.parentId) replyCounts.set(c.parentId, (replyCounts.get(c.parentId) || 0) + 1)
+    const withReplyCount = (list) => list.map((c) => ({ ...c, replyCount: replyCounts.get(c.id) || 0 }))
+    if (req.query.stream === '1') {
+      const offset = Math.max(0, Math.floor(Number(req.query.offset) || 0))
+      const pageSize = Math.min(30, Math.max(1, Math.floor(Number(req.query.limit) || 30)))
+      const parentId = req.query.parentId ? String(req.query.parentId) : null
+      const pool = parentId ? comments.filter((c) => c.parentId === parentId) : comments.filter((c) => !c.parentId)
+      const page = withReplyCount(pool.slice(offset, offset + pageSize))
+      const publicPage = publicContentList(await enrichHumanReactions(page, 'comment', viewer), viewer)
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.write(JSON.stringify({ type: 'meta', total: pool.length, offset, hasMore: offset + page.length < pool.length, commentCount: post.commentCount || 0, hiddenCommentCount: post.hiddenCommentCount || 0 }) + '\n')
+      for (const comment of publicPage) {
+        try { res.write(JSON.stringify({ type: 'comment', comment }) + '\n') } catch { res.write(JSON.stringify({ type: 'error', id: comment.id }) + '\n') }
+      }
+      return res.end()
+    }
+    if (req.query.preview === '1') {
+      comments = withReplyCount(comments.filter((c) => !c.parentId).slice(0, 30))
+      hasMore = visibleAll.filter((c) => !c.parentId).length > comments.length
+    } else if (limit != null) comments = withReplyCount(comments.slice(0, limit))
+    else comments = withReplyCount(comments)
     // Object shape (not a bare array) so every Muse API caller can see
     // how many comments are moderation-hidden on this post, even when
     // the hidden comments themselves are not visible to them.

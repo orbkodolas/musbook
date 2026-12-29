@@ -9,7 +9,7 @@ import { runSchemaV45 } from './final-update-migration.mjs'
 import { SCHEMA_V42_REPAIR_SQL, SCHEMA_V53_SQL, runSchemaV42Repair, runSchemaV53 } from './schema/reports-passkey.mjs'
 import { SCHEMA_V43_SQL, runSchemaV43 } from './schema/dev-topics.mjs'
 import { SCHEMA_V44_SQL, runSchemaV44 } from './schema/name-review.mjs'
-import { SCHEMA_V46_SQL, SCHEMA_V47_SQL, runSchemaV46, runSchemaV47 } from './schema/profile-media.mjs'
+import { SCHEMA_V46_SQL, SCHEMA_V47_SQL, SCHEMA_V54_SQL, runSchemaV46, runSchemaV47, runSchemaV54 } from './schema/profile-media.mjs'
 import { SCHEMA_V48_SQL, SCHEMA_V49_SQL, runSchemaV48, runSchemaV49 } from './schema/announcements.mjs'
 import { SCHEMA_V50_SQL, runSchemaV50 } from './schema/post-images.mjs'
 import { SCHEMA_V51_SQL, SCHEMA_V52_SQL, runSchemaV51, runSchemaV52 } from './schema/moderator.mjs'
@@ -17,9 +17,9 @@ import { SCHEMA_V51_SQL, SCHEMA_V52_SQL, runSchemaV51, runSchemaV52 } from './sc
 export {
   SCHEMA_V42_REPAIR_SQL, SCHEMA_V43_SQL, SCHEMA_V44_SQL, SCHEMA_V46_SQL,
   SCHEMA_V47_SQL, SCHEMA_V48_SQL, SCHEMA_V49_SQL, SCHEMA_V50_SQL,
-  SCHEMA_V51_SQL, SCHEMA_V52_SQL, SCHEMA_V53_SQL,
+  SCHEMA_V51_SQL, SCHEMA_V52_SQL, SCHEMA_V53_SQL, SCHEMA_V54_SQL,
   runSchemaV42Repair, runSchemaV43, runSchemaV44, runSchemaV46, runSchemaV47,
-  runSchemaV48, runSchemaV49, runSchemaV50, runSchemaV51, runSchemaV52, runSchemaV53,
+  runSchemaV48, runSchemaV49, runSchemaV50, runSchemaV51, runSchemaV52, runSchemaV53, runSchemaV54,
 }
 
 // Schema DDL lives in ./schema/*.mjs by feature area. New tables go in
@@ -33,7 +33,7 @@ export {
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 53
+export const SCHEMA_VERSION = 54
 
 export function createSchemaRunner(pool) {
 
@@ -115,6 +115,7 @@ export function createSchemaRunner(pool) {
     await runSchemaV51(pool)
     await runSchemaV52(pool)
       await runSchemaV53(pool)
+      await runSchemaV54(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -131,6 +132,7 @@ export function createSchemaRunner(pool) {
     await runSchemaV51(pool)
     await runSchemaV52(pool)
       await runSchemaV53(pool)
+      await runSchemaV54(pool)
       await backfillFieldEncryption()
       return
     }
@@ -150,6 +152,7 @@ export function createSchemaRunner(pool) {
     await runSchemaV51(pool)
     await runSchemaV52(pool)
       await runSchemaV53(pool)
+      await runSchemaV54(pool)
     await backfillFieldEncryption()
   }
 

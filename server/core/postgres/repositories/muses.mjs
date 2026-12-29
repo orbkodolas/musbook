@@ -137,6 +137,10 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         sets.push(`bio=$${idx++}`)
         vals.push(patch.bio)
       }
+      if (patch.mood !== undefined) {
+        sets.push(`mood=$${idx++}`)
+        vals.push(patch.mood)
+      }
       if (patch.email !== undefined) {
         const norm = normalizeEmail(patch.email)
         sets.push(`email=$${idx++}`)
