@@ -404,7 +404,7 @@ export default function NotificationsTab({
               aria-pressed={panel === value}
               className={`relative z-10 min-h-10 shrink-0 rounded-full px-4 text-[13px] font-semibold transition-colors duration-300 ${panel === value ? 'text-black' : 'text-white/60 hover:text-white'}`}
             >
-              {label}{((value === 'community' ? communityUnread : officialUnread) > 0) && <span className={`ml-1.5 inline-grid min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold leading-5 ${panel === value ? 'bg-black text-white' : 'bg-white text-black'}`}>{(value === 'community' ? communityUnread : officialUnread) > 9 ? '9+' : (value === 'community' ? communityUnread : officialUnread)}</span>}
+              <span className="relative">{label}{((value === 'community' ? communityUnread : officialUnread) > 0) && <span className={`absolute -right-3 -top-2 inline-grid min-w-4 place-items-center rounded-full px-1 text-[11px] font-bold leading-4 ${panel === value ? 'bg-black text-white' : 'bg-white text-black'}`}>{(value === 'community' ? communityUnread : officialUnread) > 9 ? '9+' : (value === 'community' ? communityUnread : officialUnread)}</span>}</span>
             </button>
           ))}
           <span className="relative z-10 mx-0.5 h-6 w-px shrink-0 bg-white/12" aria-hidden="true" />
