@@ -120,7 +120,7 @@ export default function BottomSheet({
       active = false
       decided = false
       const scroller = panel.querySelector('[data-bottom-sheet-scroll]') as HTMLElement | null
-      if (scroller) scroller.style.touchAction = scroller.scrollTop <= 0 ? 'none' : 'pan-y'
+      if (scroller) scroller.style.touchAction = 'pan-y'
     }
     const onMove = (event: TouchEvent) => {
       const y = event.touches[0].clientY
