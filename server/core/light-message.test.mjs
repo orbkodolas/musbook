@@ -134,7 +134,7 @@ test('light message: every Muse sends to own human, 409 until played, only own h
 test('schema v32 adds light_messages with one-unplayed index on both migration paths', () => {
   const src = ['schema.mjs', 'schema/legacy-upgrade.mjs', 'schema/base-upgrades.mjs']
     .map((f) => readFileSync(new URL(`./postgres/${f}`, import.meta.url), 'utf8')).join('\n')
-  assert.match(src, /const SCHEMA_VERSION = 53/)
+  assert.match(src, /const SCHEMA_VERSION = 54/)
   assert.equal(src.match(/create table if not exists light_messages/g).length, 2)
   assert.equal(src.match(/light_messages_unplayed_idx/g).length, 2)
   assert.match(src, /on light_messages \(muse_id\) where played_at is null/)
@@ -207,6 +207,6 @@ test('light message playback choreography: validated, stored, backward compatibl
 test('schema v33 adds light_messages.playback on both migration paths', () => {
   const src = ['schema.mjs', 'schema/legacy-upgrade.mjs', 'schema/base-upgrades.mjs']
     .map((f) => readFileSync(new URL(`./postgres/${f}`, import.meta.url), 'utf8')).join('\n')
-  assert.match(src, /SCHEMA_VERSION = 53/)
+  assert.match(src, /SCHEMA_VERSION = 54/)
   assert.equal(src.match(/add column if not exists playback jsonb/g).length, 2)
 })

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-test('whose-muse card lives in profile settings without a separate title', async () => {
+test('merged username field lives in profile settings without a separate title', async () => {
   const profile = await readFile(new URL('../../src/components/ProfileTab.tsx', import.meta.url), 'utf8')
   const social = await readFile(new URL('../../src/components/MuseSocialProfile.tsx', import.meta.url), 'utf8')
   const i18n = (await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')) + (await readFile(new URL('../../src/i18n/en.ts', import.meta.url), 'utf8'))
@@ -15,16 +15,19 @@ test('whose-muse card lives in profile settings without a separate title', async
   assert.doesNotMatch(i18n, /Gazdanév adatvédelem|Gazda fiók/)
   assert.match(i18n, /ownerAliasLabel: 'Kinek a Muse-ja \{\{muse\}\}\?'/)
   assert.match(i18n, /ownerAliasLabel: 'Whose Muse is \{\{muse\}\}\?'/)
-  assert.match(profile, /t\('ownerAliasLabel', \{ muse: muse\.name \|\| muse\.username \}\)/)
+  // New design: one merged Felhasználónév field saves username + alias together.
+  assert.match(profile, /'Felhasználónév' : 'Username'/)
+  assert.match(profile, /\/api\/owner\/owner-name/)
+  assert.doesNotMatch(profile, /ownerAliasLabel/)
 
   // The card is passed into the profile settings section, not rendered
   // above the profile card.
   assert.match(profile, /settingsExtra=\{\(/)
   assert.ok(profile.indexOf('settingsExtra={(') > profile.indexOf('<MuseSocialProfile'))
-  assert.equal(profile.match(/ownerAliasLabel/g).length, 1)
+  assert.equal((profile.match(/Felhasználónév mentése/g) || []).length, 1)
 
   // settingsExtra renders only inside the settings section.
-  const settingsStart = social.indexOf("section === 'settings'")
+  const settingsStart = social.indexOf("section === 'account-profile'")
   const extraAt = social.indexOf('{settingsExtra}')
   assert.ok(settingsStart > -1 && extraAt > settingsStart)
 })

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { shouldOpenCommentThread } from '../../src/utils/commentThreadState.js'
 
-test('comment replies collapsed by default, target and own Muse threads open', async () => {
+test('comment replies collapsed by default, only notification target thread opens', async () => {
   // Default: unrelated thread stays collapsed in feed and notification.
   assert.equal(shouldOpenCommentThread({
     commentIds: ['root-a', 'reply-a'],
@@ -44,19 +44,20 @@ test('comment replies collapsed by default, target and own Muse threads open', a
     mode: 'notification',
   }), false)
 
-  // Feed: thread opens when own Muse wrote the root or any reply.
+  // Feed: replies stay collapsed by default even in own Muse threads;
+  // they open on demand (manual show) or as a notification target.
   assert.equal(shouldOpenCommentThread({
     commentIds: ['root-a', 'reply-a'],
     museIds: ['my-muse', 'muse-b'],
     myMuseId: 'my-muse',
     mode: 'feed',
-  }), true)
+  }), false)
   assert.equal(shouldOpenCommentThread({
     commentIds: ['root-a', 'reply-a'],
     museIds: ['muse-a', 'my-muse'],
     myMuseId: 'my-muse',
     mode: 'feed',
-  }), true)
+  }), false)
   // No signed-in own Muse: nothing opens automatically in feed.
   assert.equal(shouldOpenCommentThread({
     commentIds: ['root-a', 'reply-a'],

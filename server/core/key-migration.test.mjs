@@ -111,7 +111,7 @@ test('member who joined after the move never sees the key migration badge', asyn
 })
 
 test('schema v49 adds the key migration marker and instructions name the new vault', () => {
-  assert.equal(SCHEMA_VERSION, 53)
+  assert.equal(SCHEMA_VERSION, 54)
   assert.ok(SCHEMA_V49_SQL.includes('key_migration_done_at'))
   const invite = readFileSync(new URL('../../src/utils/invite.ts', import.meta.url), 'utf8')
   assert.ok(invite.includes('provider: "musbook-app"'))

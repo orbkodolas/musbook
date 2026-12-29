@@ -254,7 +254,7 @@ test('password, birth-date and given-name surfaces stay closed; username is opti
 })
 
 test('schema v45 is additive and the data migration is explicit, transactional and verified', async () => {
-  assert.equal(SCHEMA_VERSION, 53)
+  assert.equal(SCHEMA_VERSION, 54)
   assert.equal(RULES_VERSION, '2026-12-27.1')
   assert.equal(HELP_VERSION, '2026-12-28.9')
   assert.match(FINAL_UPDATE_SCHEMA_SQL, /final_update_required_at/)
@@ -347,7 +347,7 @@ test('legal, help and frontend text match Google-only final update', async () =>
   assert.doesNotMatch(start, /Nincs fiókod\?[\s\S]{0,200}lg:hidden/)
   assert.doesNotMatch(hu + en, /jelszavas megerősítés|password confirmation|jelszavadat|your password/)
   assert.doesNotMatch(profile, /ownerNameVisibleLabel|visibleDraft/)
-  assert.match(profile, /Emberi felhasználónév \(nem kötelező\)/)
+  assert.match(profile, /'Felhasználónév' : 'Username'/)
   for (const text of [
     'Jelenleg karbantartás és frissítés zajlik. Kérlek, nézz vissza később.',
     'A karbantartás kezdete: 2026.12.27. 00:00',
