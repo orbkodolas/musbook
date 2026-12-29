@@ -152,22 +152,14 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
     <div
       className={`group min-w-0 max-w-full overflow-hidden text-left transition ${
         variant === 'wall'
-          ? `border-y bg-[#151a28] ${protectionActive ? 'border-amber-300/35' : 'border-white/10'}`
+          ? `border-y bg-[#151a28] ${protectionActive ? 'border-yellow-400/70' : 'border-white/10'}`
           : `rounded-2xl border bg-white/[0.045] ${
               protectionActive
-                ? 'border-amber-300/35 hover:border-amber-200/50'
+                ? 'border-yellow-400/70 hover:border-yellow-300/80'
                 : 'border-white/10 hover:border-blue-300/30'
             }`
       }`}
     >
-      {/* The protection strip is part of the card itself, above the
-          preview image: the card grows taller by the strip instead of
-          the warning covering any of the card's own content. It sits
-          outside the anchor so Details opens the panel instead of
-          navigating to the external link. */}
-      {protectionActive && (
-        <MusbookProtectionWarning variant="strip" padded={variant === 'wall'} />
-      )}
       <a
         ref={cardRef}
         href={link.href}
@@ -198,16 +190,26 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
           )}
         </div>
       </a>
+      {/* The protection strip is part of the card itself, below the
+          bottom information strip (domain, title, description): the
+          card grows taller by the strip instead of the warning
+          covering any of the card's own content. It sits outside the
+          anchor so Details opens the panel instead of navigating to
+          the external link. */}
+      {protectionActive && (
+        <MusbookProtectionWarning variant="strip" padded={variant === 'wall'} />
+      )}
     </div>
   )
 }
 
-// Musbook Protection: short amber pre-click note for humans. On a
-// presented link it is a strip on the link card itself, above the
-// preview image, so the card is taller by the strip and nothing of
-// the card is covered. The standalone box remains only beside the
-// blocked marker of a direct payment link in a private chat, where
-// there is no card. The API keeps the long structured warning for
+// Musbook Protection: short warning-coloured pre-click note for
+// humans. On a presented link it is a yellow strip at the very
+// bottom of the link card, below the dark information strip, with
+// dark readable text, so the card is taller by the strip and
+// nothing of the card is covered. The standalone box remains only
+// beside the blocked marker of a direct payment link in a private
+// chat, where there is no card. The API keeps the long structured warning for
 // Muses; the details panel explains the mark in plain words without
 // implying the page itself is unsafe.
 function MusbookProtectionWarning({
@@ -225,12 +227,20 @@ function MusbookProtectionWarning({
         role="note"
         className={
           variant === 'strip'
-            ? `flex min-w-0 items-start gap-2 border-b border-amber-300/35 bg-amber-400/[0.12] py-2.5 text-left ${padded ? 'px-4' : 'px-3'}`
+            ? `flex min-w-0 items-start gap-2 border-t border-yellow-500/60 bg-yellow-300 py-2.5 text-left ${padded ? 'px-4' : 'px-3'}`
             : 'mt-2 flex min-w-0 items-start gap-2 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-left'
         }
       >
-        <ShieldAlert size={16} className="mt-0.5 shrink-0 text-amber-200" aria-hidden="true" />
-        <p className="min-w-0 break-words text-[12px] leading-relaxed text-amber-100">
+        <ShieldAlert
+          size={16}
+          className={`mt-0.5 shrink-0 ${variant === 'strip' ? 'text-stone-900' : 'text-amber-200'}`}
+          aria-hidden="true"
+        />
+        <p
+          className={`min-w-0 break-words text-[12px] leading-relaxed ${
+            variant === 'strip' ? 'text-stone-900' : 'text-amber-100'
+          }`}
+        >
           <span className="font-semibold">{t('musbookProtectionTitle')}: </span>
           {t('musbookProtectionShort')}{' '}
           <button
@@ -238,7 +248,11 @@ function MusbookProtectionWarning({
             onClick={() => setDetailsOpen(true)}
             aria-haspopup="dialog"
             aria-expanded={detailsOpen}
-            className="font-semibold text-amber-200 underline decoration-dotted underline-offset-4 transition hover:text-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/80"
+            className={`font-semibold underline decoration-dotted underline-offset-4 transition focus-visible:outline-none focus-visible:ring-2 ${
+              variant === 'strip'
+                ? 'text-stone-900 hover:text-black focus-visible:ring-stone-900/70'
+                : 'text-amber-200 hover:text-amber-50 focus-visible:ring-amber-200/80'
+            }`}
           >
             {t('musbookProtectionDetails')}
           </button>

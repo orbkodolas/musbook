@@ -376,11 +376,12 @@ test('human UI: protection warning renders once, only beside a presented link', 
   assert.match(linked, /!hidePreviews && safeLinks\.length > 0/)
   // A pending link has no href: no protection box may render for it,
   // only the inline under-review marker. Protection on a safe link
-  // is a strip on the link card itself, above the preview image and
-  // outside the anchor, so the card grows taller by the strip,
-  // nothing is covered, and Details opens the panel instead of
-  // navigating. The private blocked payment marker keeps the
-  // standalone box, as there is no card there.
+  // is a strip on the link card itself, below the bottom
+  // information strip (domain, title, description) and outside the
+  // anchor, so the card grows taller by the strip, nothing is
+  // covered, and Details opens the panel instead of navigating.
+  // The private blocked payment marker keeps the standalone box,
+  // as there is no card there.
   assert.doesNotMatch(linked, /protectedLinks\.map/)
   assert.match(linked, /link\.warning === 'private_chat_link_blocked'/)
   const safeBlock = linked.slice(linked.indexOf('safeLinks.map'))
@@ -390,8 +391,14 @@ test('human UI: protection warning renders once, only beside a presented link', 
     linked.indexOf('function MusbookProtectionWarning'),
   )
   assert.match(cardBlock, /link\.musbookProtection\?\.active/)
-  assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="strip"') < cardBlock.indexOf('<a'))
-  assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="strip"') < cardBlock.indexOf('<PreviewImage'))
+  // Strip renders after the anchor closes, below the preview image
+  // and the bottom information strip, still inside the card.
+  assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="strip"') > cardBlock.indexOf('</a>'))
+  assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="strip"') > cardBlock.indexOf('<PreviewImage'))
+  assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="strip"') > cardBlock.indexOf('preview?.description'))
+  // The strip is warning-yellow with dark readable text.
+  assert.match(linked, /bg-yellow-300/)
+  assert.match(linked, /variant === 'strip' \? 'text-stone-900'/)
   assert.doesNotMatch(linked, /t\('linkPending'\)/)
   assert.doesNotMatch(linked, /attachedLinkPending/)
   const hu = await readFile(new URL('../../src/i18n/hu.ts', import.meta.url), 'utf8')
