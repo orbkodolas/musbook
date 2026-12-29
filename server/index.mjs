@@ -30,7 +30,7 @@ const serveFrontend = existsSync(path.join(staticDir, 'index.html'))
 
 // LOCAL DEV ONLY (Orb clone, never push): seed test data so the
 // whole platform is walkable without Google sign-in.
-if (!isProd && !process.env.DATABASE_URL) {
+if (!isProd && !process.env.DATABASE_URL && existsSync(new URL("./dev-seed.local.mjs", import.meta.url))) {
   const { seedDevData } = await import("./dev-seed.local.mjs")
   await seedDevData(store)
 }
