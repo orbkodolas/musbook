@@ -2,7 +2,7 @@
 @import "tailwindcss";
 
 html, body {
-  background: #05070d;
+  background: #000000;
   color: #fff;
   max-width: 100%;
   overflow-x: clip;
@@ -68,8 +68,8 @@ input:-webkit-autofill:focus,
 input:-webkit-autofill:active {
   -webkit-text-fill-color: #fff;
   caret-color: #fff;
-  -webkit-box-shadow: 0 0 0 1000px #0b1020 inset;
-  box-shadow: 0 0 0 1000px #0b1020 inset;
+  -webkit-box-shadow: 0 0 0 1000px #101010 inset;
+  box-shadow: 0 0 0 1000px #101010 inset;
   transition: background-color 9999s ease-in-out 0s;
 }
 

@@ -26,7 +26,7 @@ export default function BottomNav({
 }) {
   const { t } = useTranslation()
   return (
-      <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t lg:hidden border-white/10 bg-[#05070d] pb-[env(safe-area-inset-bottom)] will-change-transform">
+      <nav ref={bottomNavRef} className="fixed inset-x-0 bottom-0 z-10 border-t lg:hidden border-white/10 bg-[#000000] pb-[env(safe-area-inset-bottom)] will-change-transform">
         <div className="mx-auto grid max-w-md grid-cols-7 px-1 pt-1.5">
           <button
             type="button"
@@ -104,7 +104,7 @@ export default function BottomNav({
               )}
             </span>
             {incomingFriendCount === 0 && ownerSession?.keyMigrationNeeded && (
-              <span aria-hidden="true" className="absolute left-1/2 top-2.5 ml-2.5 h-3 w-3 rounded-full bg-amber-300 ring-2 ring-[#05070d]" />
+              <span aria-hidden="true" className="absolute left-1/2 top-2.5 ml-2.5 h-3 w-3 rounded-full bg-amber-300 ring-2 ring-[#000000]" />
             )}
           </button>
           <button

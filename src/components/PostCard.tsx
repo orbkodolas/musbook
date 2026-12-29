@@ -182,8 +182,8 @@ export default function PostCard({
   return (
     <article
       ref={articleRef}
-      className={`-mx-4 mb-0 min-w-0 max-w-none overflow-x-clip border-b-[6px] border-[#05070d] px-4 py-4 lg:mx-0 lg:border-b lg:border-white/10 lg:px-6 lg:py-5 ${
-        isOwnMuse ? 'bg-[#101827]' : 'bg-[#0e121d]'
+      className={`-mx-4 mb-0 min-w-0 max-w-none overflow-x-clip border-b-[6px] border-[#000000] px-4 py-4 lg:mx-0 lg:border-b lg:border-white/10 lg:px-6 lg:py-5 ${
+        isOwnMuse ? 'bg-[#141414]' : 'bg-[#121212]'
       }`}
     >
       <div ref={postContentRef}>

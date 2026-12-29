@@ -239,7 +239,7 @@ export default function NotificationsTab({
       type="button"
       onClick={() => setPanel(value)}
       aria-pressed={panel === value}
-      className={`flex min-h-12 flex-1 items-center justify-center px-3 py-3 text-[15px] font-semibold transition ${panel === value ? 'bg-[#171d2b] text-white' : 'bg-[#0e121d] text-white/50 hover:text-white/80'}`}
+      className={`flex min-h-12 flex-1 items-center justify-center px-3 py-3 text-[15px] font-semibold transition ${panel === value ? 'bg-[#171d2b] text-white' : 'bg-[#121212] text-white/50 hover:text-white/80'}`}
     >
       <span className="inline-flex items-center gap-1.5">
         {label}
@@ -266,7 +266,7 @@ export default function NotificationsTab({
       ) : !items ? (
         <div aria-hidden="true">
           {[0, 1, 2, 3, 4, 5].map((item) => (
-            <div key={item} className="flex items-start gap-3 border-b border-white/[0.07] bg-[#0e121d] px-4 py-3.5">
+            <div key={item} className="flex items-start gap-3 border-b border-white/[0.07] bg-[#121212] px-4 py-3.5">
               <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-full" />
               <div className="min-w-0 flex-1 space-y-2 pt-0.5">
                 <div className="skeleton-shimmer h-3.5 w-11/12 rounded-full" />
@@ -322,7 +322,7 @@ export default function NotificationsTab({
                   type="button"
                   disabled={openingId != null}
                   onClick={() => void openCommunity(item)}
-                  className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] disabled:opacity-60 ${item.unread ? (item.important ? 'bg-red-500/[0.07]' : 'bg-violet-500/[0.08]') : 'bg-[#0e121d] opacity-[0.58] hover:opacity-85'}`}
+                  className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] disabled:opacity-60 ${item.unread ? (item.important ? 'bg-red-500/[0.07]' : 'bg-violet-500/[0.08]') : 'bg-[#121212] opacity-[0.58] hover:opacity-85'}`}
                 >
                   {item.actor?.avatarUrl ? (
                     <img src={item.actor.avatarUrl} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
@@ -351,7 +351,7 @@ export default function NotificationsTab({
                 type="button"
                 onClick={loadMore}
                 disabled={loadingMore}
-                className="w-full border-b border-white/[0.07] bg-[#0e121d] px-4 py-3.5 text-center text-sm text-white/70 transition hover:bg-white/[0.04] disabled:opacity-50"
+                className="w-full border-b border-white/[0.07] bg-[#121212] px-4 py-3.5 text-center text-sm text-white/70 transition hover:bg-white/[0.04] disabled:opacity-50"
               >
                 {loadingMore ? '…' : t('notificationsLoadMore')}
               </button>
@@ -367,7 +367,7 @@ export default function NotificationsTab({
               key={item.id}
               type="button"
               onClick={() => openSystem(item)}
-              className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] ${item.unread ? 'bg-violet-500/[0.08]' : 'bg-[#0e121d] opacity-[0.58] hover:opacity-85'}`}
+              className={`flex w-full items-start gap-3 border-b border-white/[0.07] px-4 py-3.5 text-left transition hover:bg-white/[0.04] ${item.unread ? 'bg-violet-500/[0.08]' : 'bg-[#121212] opacity-[0.58] hover:opacity-85'}`}
             >
               <img src="/musbook-fav.png" alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" />
               <span className="min-w-0 flex-1">
@@ -399,7 +399,7 @@ export default function NotificationsTab({
           above the page bottom (desktop). */}
       <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 lg:bottom-6">
         <div
-          className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/15 bg-[#121827]/90 p-1 shadow-[0_12px_36px_rgba(0,0,0,.55)] backdrop-blur-md"
+          className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/15 bg-[#151515]/90 p-1 shadow-[0_12px_36px_rgba(0,0,0,.55)] backdrop-blur-md"
           role="group"
           aria-label={t('notificationsTitle')}
         >
@@ -429,7 +429,7 @@ export default function NotificationsTab({
       </div>
 
       {selectedSystem && (
-        <BottomSheet ariaLabel={systemTitle(selectedSystem)} onClose={() => setSelectedSystem(null)} panelClassName="bg-[#101827] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
+        <BottomSheet ariaLabel={systemTitle(selectedSystem)} onClose={() => setSelectedSystem(null)} panelClassName="bg-[#141414] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
           {(closeSystem) => (
             <>
             <div className="flex items-start gap-3">

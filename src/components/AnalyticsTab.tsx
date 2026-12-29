@@ -140,7 +140,7 @@ export default function AnalyticsTab() {
 
   return (
     <div className="space-y-3">
-      <div className="mx-4 grid grid-cols-3 rounded-lg lg:mx-0 lg:max-w-md border border-white/10 bg-[#0e121d] p-1">
+      <div className="mx-4 grid grid-cols-3 rounded-lg lg:mx-0 lg:max-w-md border border-white/10 bg-[#121212] p-1">
         {PERIODS.map((value) => (
           <button
             key={value}
@@ -179,7 +179,7 @@ export default function AnalyticsTab() {
                 key={card.label}
                 type="button"
                 onClick={() => { setSelected(idx); import('../analyticsImages').then((m) => setImages(m.analyticsImages)) }}
-                className={`bg-[#0e121d] p-4 text-left lg:p-5 ${card.wide ? 'col-span-2' : ''}`}
+                className={`bg-[#121212] p-4 text-left lg:p-5 ${card.wide ? 'col-span-2' : ''}`}
               >
                 <div className="flex min-h-8 items-start gap-1.5 text-[12px] font-medium leading-snug text-white/55">
                   <card.icon size={13} className="shrink-0 text-violet-300" />
@@ -199,7 +199,7 @@ export default function AnalyticsTab() {
             ))}
           </div>
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
             <p className="text-sm font-semibold text-white">{t('analyticsDailyViews')}</p>
             <div className="mt-3 flex h-24 items-end gap-1">
               {data.daily.map((row) => (
@@ -224,7 +224,7 @@ export default function AnalyticsTab() {
             </div>
           </div>
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
             <p className="text-sm font-semibold text-white">{t('analyticsContent')}</p>
             <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1">
               {[
@@ -282,12 +282,12 @@ export default function AnalyticsTab() {
           </div>
 
           {selected !== null && cards[selected] && (
-            <BottomSheet ariaLabel={cards[selected].label} onClose={() => setSelected(null)} panelClassName="bg-[#05070d]">
+            <BottomSheet ariaLabel={cards[selected].label} onClose={() => setSelected(null)} panelClassName="bg-[#000000]">
               {(close) => (
                 <>
                   <div className="relative">
                     <img src={images[cards[selected].image]} alt="" loading="lazy" className="aspect-video w-full object-cover" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#05070d] via-black/25 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#000000] via-black/25 to-transparent" />
                     <button type="button" onClick={close} className="absolute right-3 top-3 rounded-full bg-black/55 p-2 text-white" aria-label="Close">
                       <X size={18} />
                     </button>

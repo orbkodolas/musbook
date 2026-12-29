@@ -29,7 +29,7 @@ export default function KofiTab() {
         </section>
       </div>
 
-      <div className="fixed inset-x-0 bottom-[calc(71px+env(safe-area-inset-bottom))] z-20 border-t border-white/10 bg-[#05070d]/95 px-4 py-2.5 backdrop-blur lg:sticky lg:inset-x-auto lg:bottom-6 lg:mt-8 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
+      <div className="fixed inset-x-0 bottom-[calc(71px+env(safe-area-inset-bottom))] z-20 border-t border-white/10 bg-[#000000]/95 px-4 py-2.5 backdrop-blur lg:sticky lg:inset-x-auto lg:bottom-6 lg:mt-8 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
         <a
           href="https://ko-fi.com/the_coding_guy"
           target="_blank"

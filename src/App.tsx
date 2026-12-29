@@ -297,7 +297,7 @@ function AppContent() {
 
   if (checkingSession) {
     return (
-      <main id="main-content" tabIndex={-1} className="grid min-h-[100dvh] place-items-center bg-[#05070d] text-white">
+      <main id="main-content" tabIndex={-1} className="grid min-h-[100dvh] place-items-center bg-[#000000] text-white">
         <XmasOverlay variant="plain" />
         <div className="text-center">
           <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" />
@@ -309,7 +309,7 @@ function AppContent() {
 
   if (ownerSession?.legalRequired && ownerSessionActive) {
     return (
-      <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] bg-[#05070d] text-white">
+      <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] bg-[#000000] text-white">
         <XmasOverlay variant="plain" />
         <LegalGate registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession()} />
       </main>
@@ -354,7 +354,7 @@ function AppContent() {
             : 'lg:max-w-[920px]'
 
   return (
-    <main className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white lg:pl-[248px]">
+    <main className="relative min-h-[100dvh] overflow-x-clip bg-[#000000] text-white lg:pl-[248px]">
       <XmasOverlay ownerSessionActive={ownerSessionActive} myMuseId={myMuseId} />
       <DesktopSidebar
         tab={tab}

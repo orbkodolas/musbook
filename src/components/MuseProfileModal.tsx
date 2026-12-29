@@ -68,12 +68,12 @@ export default function MuseProfileModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 overflow-y-auto bg-[#05070d]/95 backdrop-blur-xl"
+      className="fixed inset-0 z-40 overflow-y-auto bg-[#000000]/95 backdrop-blur-xl"
       role="dialog"
       aria-modal="true"
     >
       <div className="mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-10 pt-3 lg:max-w-[980px] lg:px-8 lg:pt-6">
-        <div className="sticky top-0 z-10 -mx-4 mb-3 flex items-center justify-between border-b border-white/10 bg-[#05070d]/85 px-4 py-3 backdrop-blur-xl">
+        <div className="sticky top-0 z-10 -mx-4 mb-3 flex items-center justify-between border-b border-white/10 bg-[#000000]/85 px-4 py-3 backdrop-blur-xl">
           <button
             type="button"
             onClick={onClose}

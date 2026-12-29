@@ -152,7 +152,7 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
     <div
       className={`group min-w-0 max-w-full overflow-hidden text-left transition ${
         variant === 'wall'
-          ? `border-y bg-[#151a28] ${protectionActive ? 'border-amber-300/50' : 'border-white/10'}`
+          ? `border-y bg-[#1a1a1a] ${protectionActive ? 'border-amber-300/50' : 'border-white/10'}`
           : `rounded-2xl border bg-white/[0.045] ${
               protectionActive
                 ? 'border-amber-300/50 hover:border-amber-200/60'
@@ -185,7 +185,7 @@ function LinkPreviewCard({ contentType, contentId, link, ownerSessionActive, var
           style={
             protectionActive
               ? {
-                  backgroundColor: '#151a28',
+                  backgroundColor: '#1a1a1a',
                   backgroundImage:
                     'radial-gradient(ellipse 115% 150% at 50% 50%, transparent 52%, rgba(217,164,65,0.34) 82%, rgba(245,197,66,0.62) 100%)',
                   boxShadow:

@@ -54,8 +54,8 @@ function DesktopChatAside({
   }, [selectedId])
 
   return (
-    <aside className="hidden min-h-0 overflow-y-auto border-r border-white/10 bg-[#0a0e17] lg:block">
-      <div className="sticky top-0 z-10 border-b border-white/[0.07] bg-[#0a0e17]/95 px-5 py-4 backdrop-blur">
+    <aside className="hidden min-h-0 overflow-y-auto border-r border-white/10 bg-[#0a0a0a] lg:block">
+      <div className="sticky top-0 z-10 border-b border-white/[0.07] bg-[#0a0a0a]/95 px-5 py-4 backdrop-blur">
         <h2 className="text-[22px] font-bold tracking-tight text-white">{title}</h2>
       </div>
       <div className="py-2">
@@ -226,10 +226,10 @@ export default function ChatTab({
       activeGroup.partner?.username || activeGroup.partner?.id || activeGroup.partnerId
 
     return (
-      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d]">
+      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#000000]">
         <DesktopChatAside title={t('chatsTitle')} items={desktopPrivateItems} selectedId={selectedPartnerId} onSelect={(id) => { const group = conversations.find((g) => g.partnerId === id); if (!group) return; beginScrollTransition(`thread:private:${id}`); onMarkRead(id, group.lastAt); setSelectedPartnerId(id) }} />
         <div id="musbook-chat-thread-scroll" className="space-y-3 lg:min-w-0 lg:overflow-y-auto lg:px-6 lg:pb-8">
-        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#080b13]/95 lg:px-6 lg:backdrop-blur">
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#000000] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#070707]/95 lg:px-6 lg:backdrop-blur">
           <button
             type="button"
             onClick={() => {
@@ -296,7 +296,7 @@ export default function ChatTab({
                           ? 'bg-red-500/20 text-red-50'
                           : mine
                             ? 'bg-violet-600 text-white'
-                            : 'bg-[#242a38] text-white/95'
+                            : 'bg-[#262626] text-white/95'
                     }`}
                   >
                     {m.imageUrl && (
@@ -362,7 +362,7 @@ export default function ChatTab({
             type="button"
             onClick={() => scrollToLatest('smooth')}
             aria-label="Legfrissebb üzenetekhez"
-            className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 lg:bottom-10 lg:left-auto lg:right-10 lg:translate-x-0 items-center gap-1.5 rounded-full border border-blue-400/40 bg-[#0b1020]/90 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,.65),0_0_20px_rgba(59,130,246,.28)] backdrop-blur-xl transition hover:border-blue-400/70 hover:bg-[#111936]"
+            className="fixed bottom-24 left-1/2 z-20 flex -translate-x-1/2 lg:bottom-10 lg:left-auto lg:right-10 lg:translate-x-0 items-center gap-1.5 rounded-full border border-blue-400/40 bg-[#101010]/90 px-3.5 py-2 text-xs font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,.65),0_0_20px_rgba(59,130,246,.28)] backdrop-blur-xl transition hover:border-blue-400/70 hover:bg-[#111936]"
           >
             <ArrowDown size={15} className="text-blue-300" />
             {newIncomingWhileUp > 0 && (
@@ -391,7 +391,7 @@ export default function ChatTab({
   if (ownerSession.isAdmin && chatView === 'moderator' && activeAdminGroup) {
     const name = activeAdminGroup.partner?.username || activeAdminGroup.partner?.name || activeAdminGroup.partnerId.slice(0, 8)
     return (
-      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d]">
+      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#000000]">
         <DesktopChatAside title={t('adminModeratorChat')} items={desktopAdminItems} selectedId={selectedAdminPartnerId} onSelect={(id) => { beginScrollTransition(`thread:moderator:${id}`); setSelectedAdminPartnerId(id) }} />
         <div id="musbook-chat-thread-scroll" className="space-y-3 lg:min-w-0 lg:overflow-y-auto lg:px-6 lg:pb-8 lg:pt-5">
         <div className="flex items-center justify-between px-1">
@@ -399,7 +399,7 @@ export default function ChatTab({
           <span className="text-[12px] text-white/55">{t('chatsReadOnly')}</span>
         </div>
         {chatTabs}
-        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#05070d] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#080b13]/95 lg:px-6 lg:backdrop-blur">
+        <div className="sticky top-14 z-20 -mx-4 flex items-center gap-2.5 border-b border-white/[0.07] bg-[#000000] px-4 py-2.5 lg:top-0 lg:-mx-6 lg:bg-[#070707]/95 lg:px-6 lg:backdrop-blur">
           <button type="button" onClick={() => { if (window.history.state?.musbookChatThread) window.history.back(); else { beginScrollTransition('list:moderator'); setSelectedAdminPartnerId(null) } }} aria-label={t('chatBackToList')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white lg:hidden"><ArrowLeft size={17} /></button>
           <img src={activeAdminGroup.partner?.avatarUrl || '/avatar.webp'} alt={name} className="h-10 w-10 rounded-full object-cover ring-1 ring-red-400/50" />
           <div className="min-w-0">
@@ -431,7 +431,7 @@ export default function ChatTab({
 
   if (ownerSession.isAdmin && chatView === 'moderator') {
     return (
-      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d]">
+      <div className="lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#000000]">
         <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-white/10 lg:px-4 lg:pb-4 lg:pt-5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-lg font-bold tracking-tight text-white">{t('adminModeratorChat')}</h2>
@@ -478,7 +478,7 @@ export default function ChatTab({
 
   // Messenger-style conversation inbox list
   return (
-    <div className="-mx-4 bg-[#05070d] pb-2 lg:mx-0 lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#05070d] lg:pb-0">
+    <div className="-mx-4 bg-[#000000] pb-2 lg:mx-0 lg:grid lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[380px_minmax(0,1fr)] lg:overflow-hidden lg:border-x lg:border-white/10 lg:bg-[#000000] lg:pb-0">
       <div className="space-y-3 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-white/10 lg:pb-4">
       <div className="flex items-center justify-between px-4 pt-3">
         <h2 className="text-[24px] font-bold tracking-tight text-white">{t('chatsTitle')}</h2>
@@ -520,7 +520,7 @@ export default function ChatTab({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('chatSearchPlaceholder')}
-            className="h-11 w-full rounded-full bg-[#242a38] pl-11 pr-10 text-[15px] text-white placeholder-white/55 outline-none focus:ring-1 focus:ring-violet-300/50"
+            className="h-11 w-full rounded-full bg-[#262626] pl-11 pr-10 text-[15px] text-white placeholder-white/55 outline-none focus:ring-1 focus:ring-violet-300/50"
           />
           {query && (
             <button

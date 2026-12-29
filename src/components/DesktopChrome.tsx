@@ -201,7 +201,7 @@ export function DesktopRightRail({
                 onClick={() => onSelectHashtag(stat.tag)}
                 className="flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-left transition hover:bg-white/[0.05]"
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#1a1f2b] text-violet-300"><Hash size={20} /></span>
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#1d1d1d] text-violet-300"><Hash size={20} /></span>
                 <span className="min-w-0">
                   <span className="block truncate text-[15px] font-semibold text-white">#{stat.tag}</span>
                   <span className="block truncate text-xs text-white/55">

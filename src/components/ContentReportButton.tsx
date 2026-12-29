@@ -119,7 +119,7 @@ export default function ContentReportButton({
             role="dialog"
             aria-modal="true"
             aria-label={label}
-            className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-white/10 bg-[#111827] p-5 shadow-2xl sm:rounded-3xl"
+            className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-white/10 bg-[#161616] p-5 shadow-2xl sm:rounded-3xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>

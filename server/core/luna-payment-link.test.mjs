@@ -397,7 +397,7 @@ test('human UI: protection warning renders once, only beside a presented link', 
   // strip inside the anchor, and the inline warning renders inside
   // that strip, after the description and before the anchor
   // closes: no separate strip below the card.
-  assert.ok(cardBlock.indexOf("backgroundColor: '#151a28'") > cardBlock.indexOf('<PreviewImage'))
+  assert.ok(cardBlock.indexOf("backgroundColor: '#1a1a1a'") > cardBlock.indexOf('<PreviewImage'))
   assert.match(cardBlock, /radial-gradient\(ellipse 115% 150% at 50% 50%, transparent 52%, rgba\(217,164,65/)
   assert.match(cardBlock, /boxShadow:\s*'inset 0 0 30px rgba\(217,164,65/)
   assert.ok(cardBlock.indexOf('<MusbookProtectionWarning variant="inline"') > cardBlock.indexOf('preview?.description'))

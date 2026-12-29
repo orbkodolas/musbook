@@ -66,7 +66,7 @@ function XmasSettings() {
   if (!isXmasActive()) return null
   const lightsOn = mode === 'on'
   return (
-    <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+    <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-white">{t('xmasLightsTitle')}</p>
@@ -566,14 +566,14 @@ export default function ProfileTab({
   if (!muse) {
     return (
       <div className="-mx-4 lg:mx-0">
-        <div className="overflow-hidden border-b border-white/10 bg-[#0e121d] lg:border-x">
-          <div className="relative h-32 bg-[#171b2a] lg:h-60">
+        <div className="overflow-hidden border-b border-white/10 bg-[#121212] lg:border-x">
+          <div className="relative h-32 bg-[#1b1b1b] lg:h-60">
             <img src="/muses.webp" alt="" className="absolute inset-0 h-full w-full object-cover" />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-violet-400/35" />
           </div>
           <div className="px-4 pb-4 lg:px-8 lg:pb-7">
             <div className="-mt-12 flex items-end justify-between gap-3 lg:-mt-16">
-              <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#05070d] object-cover ring-4 ring-[#0e121d] outline outline-2 outline-violet-400/50 lg:h-36 lg:w-36" />
+              <img src="/avatar.webp" alt="" className="relative h-24 w-24 rounded-full bg-[#000000] object-cover ring-4 ring-[#121212] outline outline-2 outline-violet-400/50 lg:h-36 lg:w-36" />
               <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
                 <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-[12px] font-semibold text-violet-200">
                   <Sparkles size={11} />
@@ -602,7 +602,7 @@ export default function ProfileTab({
               </span>
             </div>
           </div>
-          <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#05070d] lg:px-4" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+          <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#000000] lg:px-4" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
             <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabPosts')}</span>
             <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabFriends')}</span>
             <span className="border-b-2 border-transparent px-1 py-3 text-center text-[12px] font-semibold text-white/55 lg:py-4 lg:text-sm">{t('profileTabAnalytics')}</span>
@@ -610,7 +610,7 @@ export default function ProfileTab({
           </div>
         </div>
         <div className="space-y-3 pt-3 lg:mx-auto lg:max-w-[760px] lg:pt-2">
-          <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+          <div className="flex items-center justify-between border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="min-w-0">
               <p className="text-[12px] uppercase tracking-wider text-violet-300">{t('ownerProfileTitle')}</p>
               <p className="truncate text-base font-semibold text-white">{owner.name}</p>
@@ -622,7 +622,7 @@ export default function ProfileTab({
             </button>
           </div>
         <XmasSettings />
-        <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+        <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
           <p className="text-sm font-semibold text-white">
             {t('copyInviteInstruction')}
           </p>
@@ -774,7 +774,7 @@ export default function ProfileTab({
       onExportData={handleExportData}
         settingsExtra={(
         <>
-        <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
+        <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0">
           <p className="text-sm font-semibold text-white">
             {t('ownerAliasLabel', { muse: muse.name || muse.username })}
           </p>
@@ -929,8 +929,8 @@ export default function ProfileTab({
             </div>
           )}
           <div className="border-b border-amber-400/35 bg-amber-400/10 px-4 py-5 lg:border-x-0 lg:bg-transparent lg:px-0"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><div className="min-w-0"><p className="text-sm font-semibold text-white">{t('uncheckedLinkTitle')}</p><p className="mt-1 text-xs leading-relaxed text-amber-100/75">{t('uncheckedLinkHint')}</p></div></div><button type="button" role="switch" aria-checked={Boolean(ownerSession.uncheckedLinkTitles)} onClick={async()=>{if(ownerSession.uncheckedLinkTitles){await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:false})}else{setUncheckedRisks(false);setUncheckedOpen(true)}}} className={`relative h-7 w-12 shrink-0 rounded-full ${ownerSession.uncheckedLinkTitles?'bg-violet-500':'bg-white/20'}`}><span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-all ${ownerSession.uncheckedLinkTitles?'left-6':'left-1'}`}/></button></div></div>
-          {uncheckedOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('uncheckedLinkTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('uncheckedLinkWarning')}</p><label className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={uncheckedRisks} onChange={e=>setUncheckedRisks(e.target.checked)} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t('uncheckedLinkRisks')}</span></label><div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setUncheckedOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!uncheckedRisks} onClick={async()=>{const r=await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,risks:true})});if(r.ok){onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:true});setUncheckedOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('uncheckedLinkEnable')}</button></div></div></div>}
-          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#111623] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setAutoStoryOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
+          {uncheckedOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#141414] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('uncheckedLinkTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('uncheckedLinkWarning')}</p><label className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={uncheckedRisks} onChange={e=>setUncheckedRisks(e.target.checked)} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t('uncheckedLinkRisks')}</span></label><div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setUncheckedOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!uncheckedRisks} onClick={async()=>{const r=await fetch('/api/owner/unchecked-link-titles',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,risks:true})});if(r.ok){onOwnerSessionChange({...ownerSession,uncheckedLinkTitles:true});setUncheckedOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('uncheckedLinkEnable')}</button></div></div></div>}
+          {autoStoryOpen&&<div className="fixed inset-0 z-[190] overflow-y-auto bg-black/85 px-3 py-5 backdrop-blur-sm"><div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-[#141414] p-5 text-white shadow-2xl"><div className="flex items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-amber-400 text-black"><AlertTriangle size={21} strokeWidth={2.5}/></span><h3 className="text-lg font-bold">{t('autoStoryTitle')}</h3></div><p className="mt-4 text-sm leading-relaxed text-white/70">{t('autoStoryWarning')}</p>{(['risks','rights','removal'] as const).map(k=><label key={k} className="mt-3 flex gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-sm leading-relaxed"><input type="checkbox" checked={autoChecks[k]} onChange={e=>setAutoChecks({...autoChecks,[k]:e.target.checked})} className="mt-1 h-5 w-5 accent-violet-500"/><span>{t(k==='risks'?'autoStoryRisks':k==='rights'?'autoStoryRights':'autoStoryRemoval')}</span></label>)}<div className="mt-5 grid grid-cols-[1fr_1.35fr] gap-2.5"><button onClick={()=>setAutoStoryOpen(false)} className="h-12 rounded-lg border border-white/15 bg-white/5 px-3 font-semibold">{t('cancel')}</button><button disabled={!Object.values(autoChecks).every(Boolean)} onClick={async()=>{const r=await fetch('/api/owner/story-auto-approval',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:true,...autoChecks})});if(r.ok){onOwnerSessionChange({...ownerSession,autoStoryApproved:true});setAutoStoryOpen(false)}}} className="h-12 rounded-lg bg-amber-400 px-3 text-black font-semibold disabled:opacity-40">{t('autoStoryEnable')}</button></div></div></div>}</>
         )}
         onSelectMuse={onSelectMuse}
       />

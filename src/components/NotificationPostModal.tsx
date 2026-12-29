@@ -53,7 +53,7 @@ export default function NotificationPostModal({
       
         <div
           id="notification-post-modal"
-          className="fixed inset-0 z-[70] max-w-full overflow-x-clip overflow-y-auto overscroll-contain bg-[#05070d] [touch-action:manipulation]"
+          className="fixed inset-0 z-[70] max-w-full overflow-x-clip overflow-y-auto overscroll-contain bg-[#000000] [touch-action:manipulation]"
           role="dialog"
           aria-modal="true"
           aria-label={
@@ -65,7 +65,7 @@ export default function NotificationPostModal({
           }
         >
           <div className="mx-auto min-h-[100dvh] w-full min-w-0 max-w-md overflow-x-clip px-4 pb-10 pt-3 lg:max-w-[760px] lg:px-8 lg:pt-6">
-            <div className="sticky top-0 z-10 -mx-4 flex min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#05070d] px-4 py-3">
+            <div className="sticky top-0 z-10 -mx-4 flex min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#000000] px-4 py-3">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-xl font-bold leading-tight tracking-tight text-[#f5f5f5]">Musbook.</div>
                 <div className="truncate text-xs font-medium text-white/65">

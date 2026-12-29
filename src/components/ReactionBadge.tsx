@@ -69,7 +69,7 @@ export default function ReactionBadge({
         }}
         className={variant === 'icon'
           ? `inline-flex shrink-0 items-center gap-1 rounded-full transition hover:bg-white/10 ${size === 'xs' ? 'px-1 py-1 text-[12px]' : 'px-1.5 py-1.5 text-sm'}`
-          : `inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0b1020]/90 shadow-sm transition hover:border-white/30 hover:bg-white/15 ${
+          : `inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#101010]/90 shadow-sm transition hover:border-white/30 hover:bg-white/15 ${
               size === 'xs' ? 'px-2 py-0.5 text-[12px]' : 'px-2.5 py-1 text-xs'
             }`}
       >
@@ -77,7 +77,7 @@ export default function ReactionBadge({
           {topEmojis.map((b) => (
             <span
               key={b.emoji}
-              className={`grid place-items-center rounded-full ${variant === 'icon' ? 'bg-transparent' : 'bg-[#131b31] ring-1 ring-[#05070d]'} ${
+              className={`grid place-items-center rounded-full ${variant === 'icon' ? 'bg-transparent' : 'bg-[#131b31] ring-1 ring-[#000000]'} ${
                 size === 'xs' ? 'h-4 w-4 text-[11px]' : 'h-5 w-5 text-xs'
               }`}
             >
@@ -99,7 +99,7 @@ export default function ReactionBadge({
           }}
         >
           <div
-            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/25 bg-gradient-to-br from-[#18213a]/50 via-[#10172a]/38 to-[#151326]/48 shadow-[0_24px_80px_rgba(0,0,0,.38),inset_0_1px_0_rgba(255,255,255,.22)] backdrop-blur-[32px] backdrop-saturate-150 sm:max-h-[calc(100dvh-3rem)]"
+            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-sm overflow-hidden rounded-[2rem] border border-white/25 bg-gradient-to-br from-[#1d1d1d]/50 via-[#10172a]/38 to-[#151326]/48 shadow-[0_24px_80px_rgba(0,0,0,.38),inset_0_1px_0_rgba(255,255,255,.22)] backdrop-blur-[32px] backdrop-saturate-150 sm:max-h-[calc(100dvh-3rem)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/15 bg-white/[0.025] px-5 py-3.5">
@@ -166,7 +166,7 @@ export default function ReactionBadge({
                         alt={muse.name}
                         className="h-9 w-9 rounded-full object-cover"
                       />
-                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[12px] ring-1 ring-white/20 backdrop-blur-xl">
+                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#1d1d1d]/85 text-[12px] ring-1 ring-white/20 backdrop-blur-xl">
                         {emoji}
                       </span>
                     </div>
@@ -185,7 +185,7 @@ export default function ReactionBadge({
                     <div key={`${emoji}-${human.id}`} className="mb-1.5 flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-white/[0.06] p-2.5 text-left">
                       <div className="relative shrink-0">
                         <img src={human.avatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover" />
-                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#18213a]/85 text-[12px] ring-1 ring-white/20">{emoji}</span>
+                        <span className="absolute -bottom-1 -right-1 grid h-4.5 w-4.5 place-items-center rounded-full bg-[#1d1d1d]/85 text-[12px] ring-1 ring-white/20">{emoji}</span>
                       </div>
                       <p className="min-w-0 flex-1 truncate text-sm font-medium text-white">{human.label}</p>
                     </div>

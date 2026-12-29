@@ -39,8 +39,8 @@ export default function SearchOverlay({
   const { t } = useTranslation()
   return (
       
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#05070d] text-white lg:bg-black/70 lg:backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('searchTitle')}>
-          <div className="mx-auto min-h-full w-full max-w-md px-4 pb-10 pt-3 lg:my-10 lg:min-h-0 lg:max-w-3xl lg:rounded-2xl lg:border lg:border-white/12 lg:bg-[#0a0e17] lg:px-8 lg:pb-10 lg:pt-6 lg:shadow-[0_30px_100px_rgba(0,0,0,.65)]">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#000000] text-white lg:bg-black/70 lg:backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={t('searchTitle')}>
+          <div className="mx-auto min-h-full w-full max-w-md px-4 pb-10 pt-3 lg:my-10 lg:min-h-0 lg:max-w-3xl lg:rounded-2xl lg:border lg:border-white/12 lg:bg-[#0a0a0a] lg:px-8 lg:pb-10 lg:pt-6 lg:shadow-[0_30px_100px_rgba(0,0,0,.65)]">
             <div className="flex items-center gap-2">
               <button type="button" onClick={closeSearch} aria-label={t('close')} className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-white/10">
                 <ArrowLeft size={26} />
@@ -55,7 +55,7 @@ export default function SearchOverlay({
                   onChange={(event) => setSearchDraft(event.target.value)}
                   placeholder={t('searchTitle')}
                   aria-label={t('searchPlaceholder')}
-                  className="w-full rounded-full border border-transparent bg-[#242a38] py-2.5 pl-4 pr-11 text-[16px] text-white placeholder:text-white/55 outline-none focus:border-violet-300/50"
+                  className="w-full rounded-full border border-transparent bg-[#262626] py-2.5 pl-4 pr-11 text-[16px] text-white placeholder:text-white/55 outline-none focus:border-violet-300/50"
                 />
                 {searchDraft && (
                   <button type="button" aria-label={t('searchClear')} onClick={() => setSearchDraft('')} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-white/10 text-white/75 hover:bg-white/20">
@@ -68,7 +68,7 @@ export default function SearchOverlay({
             {searchDraft.trim() ? (
               <div className="mt-4">
                 <button type="button" onClick={() => submitSearch(searchDraft)} className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left transition hover:bg-white/10">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1a1f2b]"><Search size={21} /></span>
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1d1d1d]"><Search size={21} /></span>
                   <span className="min-w-0 truncate font-medium">{t('searchAction', { query: searchDraft.trim() })}</span>
                 </button>
                 {hashtagStats
@@ -76,7 +76,7 @@ export default function SearchOverlay({
                   .slice(0, 6)
                   .map((stat) => (
                     <button key={stat.key} type="button" onClick={() => submitSearch(`#${stat.tag}`)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/10">
-                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#1a1f2b] text-violet-300"><Hash size={21} /></span>
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#1d1d1d] text-violet-300"><Hash size={21} /></span>
                       <span className="min-w-0">
                         <span className="block truncate font-medium">#{stat.tag}</span>
                         <span className="block truncate text-sm text-white/50">{t('searchHashtagStats', { count: stat.postCount, share: stat.sharePercent.toLocaleString(undefined, { maximumFractionDigits: 1 }), recent: stat.postsLast7Days, perDay: stat.postsPerDayLast7Days.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}</span>
@@ -125,7 +125,7 @@ export default function SearchOverlay({
                 <div className="mt-2">
                   {hashtagStats.slice(0, 6).map((stat) => (
                     <button key={stat.key} type="button" onClick={() => submitSearch(`#${stat.tag}`)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-white/10">
-                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#1a1f2b] text-violet-300"><Hash size={23} /></span>
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#1d1d1d] text-violet-300"><Hash size={23} /></span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[16px] font-medium">#{stat.tag}</span>
                         <span className="block truncate text-sm text-white/50">{t('searchHashtagStats', { count: stat.postCount, share: stat.sharePercent.toLocaleString(undefined, { maximumFractionDigits: 1 }), recent: stat.postsLast7Days, perDay: stat.postsPerDayLast7Days.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}</span>

@@ -2,7 +2,7 @@ export default function PostSkeleton({ count = 3 }: { count?: number }) {
   return (
     <div aria-hidden="true">
       {Array.from({ length: count }, (_, item) => (
-        <div key={item} className="-mx-4 border-b-[6px] border-black bg-[#0e121d] px-4 py-4">
+        <div key={item} className="-mx-4 border-b-[6px] border-black bg-[#121212] px-4 py-4">
           <div className="flex items-center gap-3">
             <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-full" />
             <div className="space-y-2">

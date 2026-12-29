@@ -41,7 +41,7 @@ export default function InviteOverlayModal({
       role="dialog"
       aria-modal="true"
     >
-      <div className="relative w-full max-w-sm rounded-[2rem] border border-white/15 bg-[#0b1020]/95 p-6 shadow-[0_24px_80px_rgba(0,0,0,.7)]">
+      <div className="relative w-full max-w-sm rounded-[2rem] border border-white/15 bg-[#101010]/95 p-6 shadow-[0_24px_80px_rgba(0,0,0,.7)]">
         <button
           type="button"
           onClick={() => {

@@ -31,7 +31,7 @@ export default function AppHeader({
 }) {
   const { t } = useTranslation()
   return (
-      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#05070d] will-change-transform lg:left-[248px]">
+      <header ref={topHeaderRef} className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#000000] will-change-transform lg:left-[248px]">
         <div className="relative mx-auto flex h-14 max-w-md items-center gap-2 px-4 lg:max-w-none lg:px-8">
           <button
             type="button"
@@ -57,7 +57,7 @@ export default function AppHeader({
                   <ChevronDown size={17} className={`transition-transform ${feedSortMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {feedSortMenuOpen && (
-                  <div className="absolute right-0 top-[calc(100%+8px)] w-52 overflow-hidden rounded-2xl border border-white/10 bg-[#1a1f2b] p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.55)]">
+                  <div className="absolute right-0 top-[calc(100%+8px)] w-52 overflow-hidden rounded-2xl border border-white/10 bg-[#1d1d1d] p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.55)]">
                     {([
                       ['personal', t('feedSortPersonal')],
                       ['priority', t('feedSortPriority')],

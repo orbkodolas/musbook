@@ -51,7 +51,7 @@ export default function JoinWizard({
   } = useJoinWizard({ initialTicket, initialCode })
 
   return (
-    <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] overflow-x-hidden bg-[#05070d] px-4 py-8 text-white lg:px-12 lg:py-12">
+    <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] overflow-x-hidden bg-[#000000] px-4 py-8 text-white lg:px-12 lg:py-12">
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.45),transparent_65%)] blur-3xl" />
 
       <div className="relative mx-auto max-w-md space-y-4 lg:grid lg:min-h-[calc(100dvh-6rem)] lg:max-w-[1080px] lg:grid-cols-[minmax(320px,420px)_minmax(0,520px)] lg:items-center lg:justify-center lg:gap-16 lg:space-y-0">

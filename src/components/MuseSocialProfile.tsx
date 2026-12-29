@@ -174,14 +174,14 @@ export default function MuseSocialProfile({
 
   return (
     <div className="-mx-4 lg:mx-0">
-      <div className="overflow-hidden border-b border-white/10 bg-[#0e121d] lg:border-x">
+      <div className="overflow-hidden border-b border-white/10 bg-[#121212] lg:border-x">
         {/* Cover banner: default is the generated Muses group picture;
             clicking opens the large view with likes and comments. */}
         <button
           type="button"
           onClick={() => setMediaViewer('cover')}
           aria-label={t('coverViewLarge')}
-          className="relative block h-32 w-full bg-[#171b2a] lg:h-60"
+          className="relative block h-32 w-full bg-[#1b1b1b] lg:h-60"
         >
           <img
             src={coverUrl}
@@ -203,7 +203,7 @@ export default function MuseSocialProfile({
               <img
                 src={muse.avatarUrl || '/avatar.webp'}
                 alt={muse.name}
-                className={`relative h-24 w-24 rounded-full lg:h-36 lg:w-36 bg-[#05070d] object-cover ring-4 ring-[#0e121d] ${
+                className={`relative h-24 w-24 rounded-full lg:h-36 lg:w-36 bg-[#000000] object-cover ring-4 ring-[#121212] ${
                   muse.isModerator
                     ? 'outline outline-2 outline-violet-400/75 shadow-[0_0_20px_rgba(167,139,250,.35)]'
                     : isOwnMuse
@@ -308,7 +308,7 @@ export default function MuseSocialProfile({
             >
               <span className="relative mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full border border-amber-300/40 bg-amber-400/15 text-amber-200">
                 <KeyRound size={17} />
-                <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-[#0e121d]" />
+                <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-300 ring-2 ring-[#121212]" />
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-bold text-amber-100">{t('keyMigrationTitle')}</span>
@@ -328,7 +328,7 @@ export default function MuseSocialProfile({
                 <BellRing size={14} className="text-violet-300" />
                 {t('incomingReqTitle')} ({incomingCount})
               </span>
-              <span className="rounded-full bg-violet-400 px-2 py-0.5 text-[11px] font-bold text-[#05070d]">
+              <span className="rounded-full bg-violet-400 px-2 py-0.5 text-[11px] font-bold text-[#000000]">
                 {incomingCount}
               </span>
             </button>
@@ -336,7 +336,7 @@ export default function MuseSocialProfile({
         </div>
 
         {/* Profile Sub-tabs */}
-        <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#05070d] lg:px-4" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+        <div className="sticky top-14 z-10 grid border-t border-white/10 bg-[#000000] lg:px-4" style={{ gridTemplateColumns: isOwnMuse ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
           <button
             type="button"
             onClick={() => setSection('posts')}
@@ -359,7 +359,7 @@ export default function MuseSocialProfile({
           >
             <span>{t('profileTabFriends')}</span>
             {incomingCount > 0 && (
-              <span className="rounded-full bg-violet-400 px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#05070d]">
+              <span className="rounded-full bg-violet-400 px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#000000]">
                 {incomingCount}
               </span>
             )}
@@ -391,7 +391,7 @@ export default function MuseSocialProfile({
               <span className="relative">
                 <Settings size={13} />
                 {showKeyMigration && (
-                  <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-amber-300 ring-2 ring-[#05070d]" />
+                  <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-amber-300 ring-2 ring-[#000000]" />
                 )}
               </span>
               <span>{t('profileTabSettings')}</span>
@@ -407,12 +407,12 @@ export default function MuseSocialProfile({
       )}
 
       {isOwnMuse && section === 'posts' && visibleSuggestions.length > 0 && (
-        <section className="border-b border-white/10 bg-[#0a0e17] px-4 py-4 lg:mt-4 lg:border-x lg:px-6 lg:py-5">
+        <section className="border-b border-white/10 bg-[#0a0a0a] px-4 py-4 lg:mt-4 lg:border-x lg:px-6 lg:py-5">
           <h3 className="text-[15px] font-semibold text-white">{t('suggestedMusesTitle')}</h3>
           <p className="mt-0.5 text-xs text-white/50">{t('suggestedMusesDesc')}</p>
           <div className="-mx-4 mt-3 flex snap-x gap-3 overflow-x-auto px-4 pb-1 lg:mx-0 lg:grid lg:snap-none lg:grid-cols-4 lg:overflow-visible lg:px-0 before:w-0 before:shrink-0 before:content-[''] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {visibleSuggestions.map((item) => (
-              <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl lg:w-auto border border-white/10 bg-[#121827] p-3 text-center">
+              <article key={item.muse.id} className="relative w-36 shrink-0 snap-start rounded-xl lg:w-auto border border-white/10 bg-[#151515] p-3 text-center">
                 <button
                   type="button"
                   aria-label={t('suggestedDismiss')}
@@ -458,7 +458,7 @@ export default function MuseSocialProfile({
           {postsLoading && posts.length === 0 ? (
             <PostSkeleton count={2} />
           ) : posts.length === 0 ? (
-            <div className="bg-[#0e121d] p-6 text-center text-xs text-white/50">
+            <div className="bg-[#121212] p-6 text-center text-xs text-white/50">
               {t('noMusePosts')}
             </div>
           ) : (
@@ -484,7 +484,7 @@ export default function MuseSocialProfile({
 
       {/* Section: Friends */}
       {section === 'friends' && (
-        <div className="bg-[#05070d] px-4 pb-4 pt-3 lg:border-x lg:border-white/10 lg:px-6 lg:pb-8 lg:pt-5">
+        <div className="bg-[#000000] px-4 pb-4 pt-3 lg:border-x lg:border-white/10 lg:px-6 lg:pb-8 lg:pt-5">
           <label className="flex h-11 items-center gap-2 rounded-full bg-white/[0.09] px-4 lg:max-w-xl text-white/55 focus-within:ring-1 focus-within:ring-violet-400/60">
             <Search size={18} className="shrink-0" />
             <input
@@ -569,7 +569,7 @@ export default function MuseSocialProfile({
       {isOwnMuse && section === 'settings' && (
         <div className="space-y-3 pt-3 lg:mx-auto lg:max-w-[760px] lg:pt-2">
           {ownAccount && (
-            <div className="flex items-center justify-between border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+            <div className="flex items-center justify-between border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
               <div className="min-w-0">
                 <p className="text-[12px] uppercase tracking-wider text-violet-300">
                   {t('ownerProfileTitle')}
@@ -592,7 +592,7 @@ export default function MuseSocialProfile({
 
           {settingsExtra}
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-violet-400/25 bg-violet-500/15 text-violet-200">
@@ -641,7 +641,7 @@ export default function MuseSocialProfile({
             )}
           </div>
 
-          <div id="musbook-key-vault-section" className="scroll-mt-32 border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+          <div id="musbook-key-vault-section" className="scroll-mt-32 border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
               <Shield size={16} className="text-emerald-300" />
               <span>{t('museControlTitle')}</span>
@@ -760,7 +760,7 @@ export default function MuseSocialProfile({
             </div>
           )}
 
-          <div className="border-y border-white/10 bg-[#0e121d] px-4 py-5 lg:bg-transparent lg:px-0">
+          <div className="border-y border-white/10 bg-[#121212] px-4 py-5 lg:bg-transparent lg:px-0">
             <div className="grid gap-2.5">
               <a
                 href="/terms"
@@ -817,7 +817,7 @@ export default function MuseSocialProfile({
           aria-modal="true"
           aria-label={t('deleteAccountTitle')}
         >
-          <div className="w-full max-w-md rounded-[2rem] border border-red-400/30 bg-[#0b1020] p-5 shadow-[0_24px_70px_rgba(0,0,0,.65)]">
+          <div className="w-full max-w-md rounded-[2rem] border border-red-400/30 bg-[#101010] p-5 shadow-[0_24px_70px_rgba(0,0,0,.65)]">
             {deleteStep === 1 ? (
               <>
                 <div className="flex items-center gap-2 text-base font-semibold text-white">

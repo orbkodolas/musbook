@@ -120,7 +120,7 @@ export default function PublicReportPage({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] overflow-x-clip bg-[#05070d] text-white">
+    <main id="main-content" tabIndex={-1} className="relative min-h-[100dvh] overflow-x-clip bg-[#000000] text-white">
       <div className="pointer-events-none fixed -top-32 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(59,130,246,.4),transparent_65%)] blur-3xl" />
       <section className="relative mx-auto w-full max-w-2xl px-4 pb-10 pt-5 sm:px-6">
         <div className="flex items-center justify-between gap-3">
@@ -169,7 +169,7 @@ export default function PublicReportPage({ onBack }: { onBack: () => void }) {
                   className={inputClass}
                 >
                   {CATEGORIES.map(([value, key]) => (
-                    <option key={value} value={value} className="bg-[#111623]">
+                    <option key={value} value={value} className="bg-[#141414]">
                       {t(key)}
                     </option>
                   ))}

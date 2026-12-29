@@ -125,7 +125,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
 
   return (
     <>
-      <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#0e121d] py-3 lg:mx-0 lg:border-b lg:border-white/10 lg:px-2">
+      <section aria-label={t('stories.title')} className="-mx-4 border-b border-white/[0.06] bg-[#121212] py-3 lg:mx-0 lg:border-b lg:border-white/10 lg:px-2">
         <div className={`flex gap-2 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${loadedOnce ? 'content-fade-in' : ''}`}>
           {!loadedOnce && [0, 1, 2, 3].map((item) => (
             <div key={item} aria-hidden="true" className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-white/[0.04] sm:h-[206px] sm:w-[116px]">
@@ -152,24 +152,24 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                 type="button"
                 onClick={() => openGroup(groupIndex)}
                 aria-label={t('stories.open', { name: displayName })}
-                className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#171b2a] text-left transition active:scale-[0.98] sm:h-[206px] sm:w-[116px]"
+                className="relative h-[184px] w-[104px] shrink-0 overflow-hidden rounded-2xl bg-[#1b1b1b] text-left transition active:scale-[0.98] sm:h-[206px] sm:w-[116px]"
               >
                 {preview?.sharedPost?.imageUrl ? (
                   <img src={preview.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                 ) : preview?.sharedPost ? (
-                  <span className="absolute inset-0 bg-gradient-to-b from-violet-500/25 via-[#171b2a] to-[#0a0e17] px-2.5 pb-8 pt-14">
+                  <span className="absolute inset-0 bg-gradient-to-b from-violet-500/25 via-[#1b1b1b] to-[#0a0a0a] px-2.5 pb-8 pt-14">
                     <span className="line-clamp-6 whitespace-pre-line text-[12px] leading-snug text-white/85">{stripStoryLinks(preview.sharedPost.text)}</span>
                   </span>
                 ) : preview?.posterUrl ? (
                   <img src={preview.posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
                 ) : (
-                  <span className="absolute inset-0 grid place-items-center bg-gradient-to-b from-violet-500/25 via-[#171b2a] to-[#0a0e17]">
+                  <span className="absolute inset-0 grid place-items-center bg-gradient-to-b from-violet-500/25 via-[#1b1b1b] to-[#0a0a0a]">
                     <Play size={30} className="text-white/70" fill="currentColor" />
                   </span>
                 )}
                 <span className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
                 <span
-                  className={`absolute left-2 top-2 block h-10 w-10 overflow-hidden rounded-full bg-[#0e121d] ring-[3px] ${
+                  className={`absolute left-2 top-2 block h-10 w-10 overflow-hidden rounded-full bg-[#121212] ring-[3px] ${
                     group.hasUnseen ? 'ring-violet-500 shadow-[0_0_14px_rgba(139,92,246,0.75)]' : 'ring-white/25'
                   }`}
                 >
@@ -197,7 +197,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
           <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95" role="dialog" aria-modal="true" aria-label={t('stories.title')}>
             <div className="relative h-[100dvh] w-full overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:max-w-[430px] sm:rounded-3xl lg:h-[min(94dvh,900px)] lg:max-w-[760px]">
               {currentStory.sharedPost ? (
-                <div className="absolute inset-x-0 top-0 z-20 flex h-[calc(100%-112px)] items-center justify-center overflow-hidden bg-[#0a0e17] px-4 pb-2 pt-16">
+                <div className="absolute inset-x-0 top-0 z-20 flex h-[calc(100%-112px)] items-center justify-center overflow-hidden bg-[#0a0a0a] px-4 pb-2 pt-16">
                   {currentStory.sharedPost.imageUrl && <img src={currentStory.sharedPost.imageUrl} alt="" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-50 blur-3xl" />}
                   <div className="absolute inset-0 bg-black/35" />
                   <button
@@ -213,7 +213,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                         setPostPopup(next)
                       }
                     }}
-                    className="relative flex max-h-full w-full max-w-[380px] flex-col overflow-hidden rounded-2xl bg-[#12151d]/95 text-left shadow-2xl ring-1 ring-white/15"
+                    className="relative flex max-h-full w-full max-w-[380px] flex-col overflow-hidden rounded-2xl bg-[#151515]/95 text-left shadow-2xl ring-1 ring-white/15"
                   >
                     <div className="flex shrink-0 items-center gap-2.5 px-4 py-3">
                       <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-9 w-9 rounded-full object-cover ring-1 ring-white/20" />
@@ -226,7 +226,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                     {currentStory.sharedPost.text && (
                       <div className="relative min-h-0 overflow-hidden">
                         <p className={`whitespace-pre-line px-4 pb-5 pt-3 text-[15px] leading-relaxed text-white/90 ${currentStory.sharedPost.imageUrl ? 'line-clamp-4' : ''}`}><MentionText text={stripStoryLinks(currentStory.sharedPost.text)} /></p>
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#12151d] to-transparent" />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#151515] to-transparent" />
                       </div>
                     )}
                   </button>
@@ -242,7 +242,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                   )}
                   {fullPostOpen && (
                     <div className="absolute inset-0 z-40 flex items-end bg-black/60" onClick={() => setFullPostOpen(false)}>
-                      <div className="max-h-[82%] w-full overflow-y-auto rounded-t-3xl bg-[#12151d] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4" onClick={(event) => event.stopPropagation()}>
+                      <div className="max-h-[82%] w-full overflow-y-auto rounded-t-3xl bg-[#151515] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4" onClick={(event) => event.stopPropagation()}>
                         <div className="mb-3 flex items-center gap-2.5">
                           <img src={currentStory.sharedPost.authorAvatarUrl || '/avatar.webp'} alt="" className="h-10 w-10 rounded-full object-cover" />
                           <p className="font-semibold text-white">{currentStory.sharedPost.authorUsername}</p>
@@ -258,7 +258,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                 currentStory.posterUrl ? (
                   <img src={currentStory.posterUrl} alt="" className="absolute inset-0 h-full w-full object-contain" />
                 ) : (
-                  <div className="absolute inset-0 bg-[#0a0e17]" />
+                  <div className="absolute inset-0 bg-[#0a0a0a]" />
                 )
               ) : (
                 <video
@@ -322,7 +322,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
                   ))}
                 </div>
                 <div className="mt-3 flex items-center gap-2.5">
-                  <button type="button" onClick={() => { closePlayer(); onSelectMuse?.(currentGroup.username || currentGroup.museId) }} className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2.5 text-left"><span className="block h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#171b2a] ring-2 ring-violet-500">
+                  <button type="button" onClick={() => { closePlayer(); onSelectMuse?.(currentGroup.username || currentGroup.museId) }} className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2.5 text-left"><span className="block h-10 w-10 shrink-0 overflow-hidden rounded-full bg-[#1b1b1b] ring-2 ring-violet-500">
                     {currentGroup.avatarUrl ? (
                       <img src={currentGroup.avatarUrl} alt="" className="h-full w-full object-cover" />
                     ) : (

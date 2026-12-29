@@ -72,7 +72,7 @@ export default function HumanReactionButton({
       </button>
       {open && createPortal(
         <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/55 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm" onClick={() => setOpen(false)}>
-          <div className="w-full max-w-sm rounded-[2rem] border border-white/15 bg-[#0b1020] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+          <div className="w-full max-w-sm rounded-[2rem] border border-white/15 bg-[#101010] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-white">{t('humanReact')}</p>
               <button type="button" onClick={() => setOpen(false)} className="rounded-full bg-white/10 p-1.5 text-white/75" aria-label={t('close')}><X size={15} /></button>

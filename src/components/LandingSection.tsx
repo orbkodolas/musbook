@@ -50,7 +50,7 @@ export default function LandingSection({ onRegister }: { onRegister: () => void 
   ] as const
 
   return (
-    <div className="relative bg-[#05070d] text-white">
+    <div className="relative bg-[#000000] text-white">
       <section className="mx-auto w-full max-w-3xl px-5 py-14 lg:max-w-5xl lg:px-12 lg:py-20">
         <div className="grid gap-10 lg:grid-cols-2 lg:gap-x-14 lg:gap-y-12">
           {blocks.map(([titleKey, bodyKey]) => (
