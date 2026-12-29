@@ -237,7 +237,7 @@ export default function ContentReportButton({
               const start = pointerStartRef.current
               if (start) { start.cancelled = true; suppressChangeRef.current = true }
               cancelTapAnimation()
-            }} data-bottom-sheet-scroll className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
+            }} className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
             <p className="text-sm leading-relaxed text-white/65">{t('humanReportIntro')}</p>
 
             {done ? (
