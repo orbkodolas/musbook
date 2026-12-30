@@ -4,7 +4,7 @@ import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../../rules.mjs'
 import { REACTION_EMOJIS } from '../../reactions.mjs'
 import { LIMITS, checkSensitiveContent, isReservedName, protectedNameError, validateUsername, createChallengeData, verifyChallengeResponse, makeToken, cleanText } from '../../security.mjs'
 
-export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner }) {
+export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, isAdminOwner }) {
   app.get('/api/username-available', async (req, res) => {
     const check = validateUsername(String(req.query.username || ''))
     if (!check.ok) return res.json({ available: false, valid: false, error: check.error })
@@ -227,6 +227,30 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner }
     res.json({ ok: true, field, decision: 'pending', next: nextStep(draft) })
   })
 
+  // Live development simulation: admin starts a draft-only session, Muse
+  // (TheCodingMusé) drives it through the same draft API, no registration.
+  app.post('/api/owner/dev-simulation', authOwner, async (req, res) => {
+    if (!isAdminOwner(req.owner)) return res.status(403).json({ error: 'Csak admin indíthat élő szimulációt' })
+    const ticket = makeToken('sim_')
+    const expiresAt = Date.now() + 60 * 60_000
+    await store.createRegTicket({ ticket, inviteCode: null, rulesVersion: RULES_VERSION, rulesAcceptedAt: null, expiresAt })
+    const draft = { ...emptyDraft(), simulation: true, ownerId: req.owner.id }
+    await store.updateRegTicketDraft(ticket, draft)
+    res.json({ ok: true, ticket, expiresAt, draft })
+  })
+
+  app.post('/api/join/draft/:ticket/chat', async (req, res) => {
+    const t = await loadTicket(req, res)
+    if (!t) return
+    const field = String(req.body?.field || '')
+    const text = cleanText(req.body?.text, 500)
+    if (!DRAFT_FIELDS.includes(field) || !text) return res.status(400).json({ error: 'Mező és üzenet szükséges' })
+    const draft = draftOf(t)
+    draft.chat.push({ field, from: 'muse', text, at: Date.now() })
+    await store.updateRegTicketDraft(t.ticket, draft)
+    res.json({ ok: true, draft, next: nextStep(draft) })
+  })
+
   app.get('/api/owner/onboarding-draft', authOwner, async (req, res) => {
     const t = await store.getRegTicketByOwner(req.owner.id)
     if (!t) return res.json({ ok: true, draft: null })
@@ -288,6 +312,7 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner }
     }
 
     const body = req.body || {}
+    if (t.draft?.simulation) return res.status(409).json({ error: 'Ez élő szimuláció, valódi regisztráció nem történik', code: 'simulation_only' })
     const draft = t.draft && typeof t.draft === 'object' ? t.draft : null
     if (draft?.fields && Object.keys(draft.fields).length) {
       for (const field of ['name', 'username', 'bio']) {

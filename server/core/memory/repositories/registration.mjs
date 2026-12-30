@@ -93,7 +93,7 @@ export function createMemoryRegistrationRepository({state, save}) {
       const tickets = (state.regTickets || []).filter((x) => !x.usedAt && x.expiresAt > now)
       for (const t of tickets) {
         const inv = state.invites.find((i) => i.code === t.inviteCode)
-        if (inv && inv.ownerId === ownerId) return t
+        if ((inv && inv.ownerId === ownerId) || t.draft?.ownerId === ownerId) return t
       }
       return null
     },

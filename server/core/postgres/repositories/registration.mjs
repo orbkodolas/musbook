@@ -140,8 +140,8 @@ export function createRegistrationRepository({pool}) {
         `select rt.ticket, rt.invite_code as "inviteCode", rt.rules_version as "rulesVersion",
                 rt.rules_accepted_at as "rulesAcceptedAt", rt.expires_at as "expiresAt", rt.used_at as "usedAt", rt.draft
          from registration_tickets rt
-         join invites i on i.code = rt.invite_code
-         where i.owner_id=$1 and rt.used_at is null and rt.expires_at > $2
+         left join invites i on i.code = rt.invite_code
+         where (i.owner_id=$1 or rt.draft->>'ownerId'=$1::text) and rt.used_at is null and rt.expires_at > $2
          order by rt.expires_at desc limit 1`,
         [ownerId, Date.now()],
       )

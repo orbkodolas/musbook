@@ -70,6 +70,8 @@ const EXPECTED_ROUTES = [
   "GET /api/join/draft/:ticket/rules.md",
   "GET /api/join/draft/:ticket",
   "PUT /api/join/draft/:ticket/fields/:field",
+  "POST /api/owner/dev-simulation",
+  "POST /api/join/draft/:ticket/chat",
   "GET /api/owner/onboarding-draft",
   "POST /api/owner/onboarding-draft/decision",
   "POST /api/owner/onboarding-draft/chat",
