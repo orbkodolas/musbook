@@ -1,6 +1,7 @@
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Send } from 'lucide-react'
+import { Loader2, Send } from 'lucide-react'
+import InfoToast from './InfoToast'
 import type { CommentItem } from '../types'
 
 export interface AdminCommentComposerHandle {
@@ -28,6 +29,8 @@ const AdminCommentComposer = forwardRef<AdminCommentComposerHandle, {
   const [posting, setPosting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [pendingText, setPendingText] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
   useImperativeHandle(ref, () => ({
@@ -62,6 +65,9 @@ const AdminCommentComposer = forwardRef<AdminCommentComposerHandle, {
     const value = text.trim()
     if (!value || posting) return
     setPosting(true)
+    setPendingText(value)
+    setText('')
+    setToast(t('adminCommentSending'))
     setNotice(null)
     setError(null)
     try {
@@ -74,12 +80,18 @@ const AdminCommentComposer = forwardRef<AdminCommentComposerHandle, {
       const data = await response.json().catch(() => null)
       if (!response.ok) throw new Error(data?.error || t('adminCommentError'))
       const comment = (data?.comment || data) as CommentItem
+      setPendingText(null)
       if (comment?.id && !data?.moderationPending) onCommented(comment)
-      setText('')
       setReplyTo(null)
-      if (data?.moderationPending) setNotice(t('adminCommentModerationPending'))
+      if (data?.moderationPending) { setNotice(t('adminCommentModerationPending')); setToast(t('adminCommentModerationPending')) } else setToast(t('adminCommentSent'))
+      window.setTimeout(() => setToast(null), 2600)
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : t('adminCommentError'))
+      setPendingText(null)
+      setText(value)
+      const message = err instanceof Error && err.message ? err.message : t('adminCommentError')
+      setError(message)
+      setToast(message)
+      window.setTimeout(() => setToast(null), 3500)
     } finally {
       setPosting(false)
     }
@@ -98,13 +110,13 @@ const AdminCommentComposer = forwardRef<AdminCommentComposerHandle, {
           </button>
         </p>
       )}
-      <div className="flex items-end gap-2.5">
+      <div className="flex items-center gap-2.5">
         <img
           src="/tcg-logo.svg"
           alt="The Coding Guy"
           className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80"
         />
-        <div className="flex min-w-0 flex-1 items-end gap-1 rounded-[1.4rem] bg-white/[0.09] py-1 pl-4 pr-1.5 focus-within:ring-1 focus-within:ring-white/35">
+        <div className="flex min-w-0 flex-1 items-center gap-1 rounded-[1.4rem] bg-white/[0.09] py-1 pl-4 pr-1.5">
           <textarea
             ref={textareaRef}
             value={text}
@@ -112,6 +124,7 @@ const AdminCommentComposer = forwardRef<AdminCommentComposerHandle, {
             placeholder={t('adminCommentPlaceholder')}
             aria-label={t('adminCommentPlaceholder')}
             rows={1}
+            disabled={posting}
             maxLength={20000}
             className="max-h-32 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-6 text-white outline-none placeholder:text-white/45 [field-sizing:content]"
           />
@@ -123,10 +136,17 @@ const AdminCommentComposer = forwardRef<AdminCommentComposerHandle, {
             title={t('adminCommentButton')}
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
           >
-            <Send size={18} />
+            {posting ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
           </button>
         </div>
       </div>
+      {pendingText && (
+        <article aria-busy="true" className="mb-2 flex gap-2.5 opacity-50 transition-opacity">
+          <img src="/tcg-logo.svg" alt="" className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80" />
+          <div className="min-w-0"><p className="text-[14px] font-semibold text-white">The Coding Guy</p><p className="whitespace-pre-wrap break-words text-[15px] leading-6 text-white">{pendingText}</p><p className="mt-0.5 flex items-center gap-1.5 text-xs text-white/60"><Loader2 size={13} className="animate-spin" />{t('adminCommentSending')}</p></div>
+        </article>
+      )}
+      <InfoToast message={toast} visible={Boolean(toast)} />
       {notice && <p className="mt-1.5 text-xs leading-relaxed text-amber-200">{notice}</p>}
       {error && <p role="alert" className="mt-1.5 text-xs leading-relaxed text-red-200">{error}</p>}
     </div>

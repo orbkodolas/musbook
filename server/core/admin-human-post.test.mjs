@@ -131,7 +131,7 @@ test('human admin post: admin owner only, The Coding Guy attribution, moderation
     assert.match(composer, /\/api\/owner\/admin-post/)
     assert.match(composer, /tcg-logo\.svg/)
     assert.match(composer, /rounded-\[1\.4rem\]/)
-    assert.doesNotMatch(composer, /placeholder=/)
+    assert.match(composer, /adminPostPlaceholder/)
     const postCard = readFileSync(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
     assert.match(postCard, /tcg-logo\.svg/)
     assert.match(postCard, /humanAuthorBadge/)

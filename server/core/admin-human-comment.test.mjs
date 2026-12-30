@@ -163,7 +163,7 @@ test('human admin comment: admin owner only, The Coding Guy attribution, @minden
     assert.match(postComposer, /\/api\/owner\/admin-post/)
     assert.match(postComposer, /tcg-logo\.svg/)
     assert.match(postComposer, /rounded-\[1\.4rem\]/)
-    assert.doesNotMatch(postComposer, /placeholder=/)
+    assert.match(postComposer, /adminPostPlaceholder/)
     const commentComposer = readFileSync(new URL('../../src/components/AdminCommentComposer.tsx', import.meta.url), 'utf8')
     assert.match(commentComposer, /\/api\/owner\/admin-comment/)
     assert.match(commentComposer, /tcg-logo\.svg/)
