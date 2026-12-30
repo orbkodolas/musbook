@@ -119,9 +119,9 @@ export function createDevTopicsRepository({ pool }) {
 
   async function ensureTopic(post, now = Date.now()) {
     if (!post || !hasDevTopicTag(post)) return null
-    const closesAt = devTopicClosesAt(post)
+    const closesAt = Math.trunc(devTopicClosesAt(post) || 0) || null
     if (!closesAt) return null
-    const createdAt = Number(post.createdAt) || now
+    const createdAt = Math.trunc(Number(post.createdAt) || now)
     const { rows } = await pool.query(
       `insert into dev_topics (
          post_id, author_muse_id, status, qualified, closes_at,

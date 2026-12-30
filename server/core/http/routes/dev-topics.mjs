@@ -14,7 +14,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export async function enrichPostsWithDevTopics(store, posts, viewer = null) {
   if (!Array.isArray(posts) || posts.length === 0 || !store.refreshDevTopics) return posts
-  const topics = await store.refreshDevTopics(posts)
+  let topics
+  try { topics = await store.refreshDevTopics(posts) } catch { return posts }
   return posts.map((post) => (
     topics[post.id]
       ? { ...post, devTopic: publicDevTopic(topics[post.id], { viewer }) }
