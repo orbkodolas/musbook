@@ -420,7 +420,7 @@ export default function OnboardingScreen({
           )}
 
           {preview && !realDraft && (
-            <button type="button" onClick={() => fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } }).catch(() => {})} className="mt-4 w-full rounded-full bg-white py-3 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Élő szimuláció indítása velem' : 'Start live simulation with me'}</button>
+            <button type="button" onClick={() => fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba'))} className="mt-4 w-full rounded-full bg-white py-3 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Élő szimuláció indítása velem' : 'Start live simulation with me'}</button>
           )}
           {simTicket && (
             <p className="mt-3 rounded-2xl bg-white/10 px-4 py-3 text-center text-sm">{hu ? 'Szimulációs kód, küldd el nekem:' : 'Simulation code, send it to me:'} <strong className="select-all">{simTicket}</strong></p>

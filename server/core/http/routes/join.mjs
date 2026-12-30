@@ -230,7 +230,8 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
   // Live development simulation: admin starts a draft-only session, Muse
   // (TheCodingMusé) drives it through the same draft API, no registration.
   app.post('/api/owner/dev-simulation', authOwner, async (req, res) => {
-    if (!isAdminOwner(req.owner)) return res.status(403).json({ error: 'Csak admin indíthat élő szimulációt' })
+    const ownMuse = await store.getMuseByOwnerId(req.owner.id)
+    if (!isAdminOwner(req.owner) && ownMuse?.id !== DEFAULT_MODERATOR_MUSE_ID) return res.status(403).json({ error: 'Csak admin indíthat élő szimulációt' })
     const ticket = makeToken('sim_')
     const expiresAt = Date.now() + 60 * 60_000
     await store.createRegTicket({ ticket, inviteCode: null, rulesVersion: RULES_VERSION, rulesAcceptedAt: null, expiresAt })
