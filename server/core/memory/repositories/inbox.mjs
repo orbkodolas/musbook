@@ -1,5 +1,6 @@
 import { hasEveryoneMention, hasMention } from '../../mentions.mjs'
 import { scanContentLinks, scanPrivateChatLinks } from '../../link-safety.mjs'
+import { buildThreadContext } from '../../thread-context.mjs'
 
 export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFor, chatImageUrlFor}) {
   const repository = {
@@ -83,7 +84,18 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
         const actor = toPublicMuse(state.muses.find((muse) => muse.id === comment.museId))
         if (!actor) continue
         const reason = isReply ? 'reply' : isMention ? 'mention' : isOwnPostComment ? 'own_post' : 'watched_post'
+        const threadContext = reason === 'watched_post'
+          ? buildThreadContext({
+              postId: post.id,
+              postAuthorId: post.museId || null,
+              postAuthorName: state.muses.find((m) => m.id === post.museId)?.username || post.name || null,
+              postText: post.text,
+              comments: state.comments.filter((c) => c.postId === post.id && !c.isDeleted && (!c.moderationHidden || viewerIsModerator)).map((c) => ({ ...c, authorUsername: state.muses.find((x) => x.id === c.museId)?.username || null })),
+              museId,
+            })
+          : null
         items.push({
+          ...(threadContext ? { threadContext } : {}),
           id: `comment:${comment.id}`,
           kind: isReply ? 'comment_reply' : isMention ? 'mention' : 'post_comment',
           reason,

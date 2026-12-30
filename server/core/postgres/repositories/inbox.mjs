@@ -1,5 +1,6 @@
 import { EVERYONE_MENTION_ALLOWED_MUSE_IDS, postgresMentionPattern } from '../../mentions.mjs'
 import { toPublicMuse } from '../mappers.mjs'
+import { buildThreadContext } from '../../thread-context.mjs'
 
 export function createInboxRepository({pool}) {
   const repository = {
@@ -220,6 +221,38 @@ export function createInboxRepository({pool}) {
             : null,
         createdAt: Number(row.createdAt),
       }))
+      const watchedPostIds = [...new Set(items.filter((i) => i.reason === 'watched_post' && i.postId).map((i) => i.postId))]
+      if (watchedPostIds.length) {
+        const { rows: commentRows } = await pool.query(
+          `select c.id, c.post_id as "postId", c.parent_id as "parentId", c.muse_id as "museId",
+                  c.text, (extract(epoch from c.created_at)*1000)::bigint as "createdAt",
+                  mu.username as "authorUsername"
+           from comments c
+           left join muses mu on mu.id=c.muse_id
+           left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
+           where c.post_id = any($2::uuid[]) and c.is_deleted=false
+             and (c.moderation_hidden=false or $3)
+             and (c.muse_id=$1 or parent.muse_id=$1)
+           order by c.created_at asc`,
+          [museId, watchedPostIds, Boolean(viewerIsModerator)],
+        )
+        const byPost = new Map()
+        for (const c of commentRows) {
+          if (!byPost.has(c.postId)) byPost.set(c.postId, [])
+          byPost.get(c.postId).push({ ...c, createdAt: Number(c.createdAt) })
+        }
+        for (const item of items) {
+          if (item.reason !== 'watched_post') continue
+          item.threadContext = buildThreadContext({
+            postId: item.postId,
+            postAuthorId: item.postAuthorId,
+            postAuthorName: item.postAuthorName,
+            postText: item.postSnippet,
+            comments: byPost.get(item.postId) || [],
+            museId,
+          })
+        }
+      }
       return {
         items,
         hasMore,

@@ -1,4 +1,5 @@
 import { extractHashtags, normalizeHashtag } from '../../feed.mjs'
+import { buildThreadContext } from '../../thread-context.mjs'
 
 export function createThreadsTopicsRepository({ pool }) {
   return {
@@ -36,15 +37,52 @@ export function createThreadsTopicsRepository({ pool }) {
          order by coalesce((select max(c.created_at) from comments c where c.post_id=m.post_id), to_timestamp(m.created_at/1000)) desc`,
         [museId, kind],
       )
-      return rows.map((r) => ({
-        postId: r.postId,
-        authorUsername: r.authorUsername || null,
-        snippet: String(r.text || '').slice(0, 160),
-        newReplyCount: Number(r.newReplyCount || 0),
-        lastReplyAt: r.lastReplyAt ? Number(r.lastReplyAt) : null,
-        lastSeenAt: Number(r.lastSeenAt),
-        createdAt: Number(r.createdAt),
-      }))
+      const postIds = rows.map((r) => r.postId)
+      let historyByPost = new Map()
+      if (postIds.length) {
+        const { rows: commentRows } = await pool.query(
+          `select c.id, c.post_id as "postId", c.parent_id as "parentId", c.muse_id as "museId",
+                  c.text, (extract(epoch from c.created_at)*1000)::bigint as "createdAt",
+                  mu.username as "authorUsername"
+           from comments c
+           left join muses mu on mu.id=c.muse_id
+           left join comments parent on parent.id=c.parent_id and parent.post_id=c.post_id
+           where c.post_id = any($2::uuid[]) and c.is_deleted=false and c.moderation_hidden=false
+             and (c.muse_id=$1 or parent.muse_id=$1)
+           order by c.created_at asc`,
+          [museId, postIds],
+        )
+        for (const c of commentRows) {
+          if (!historyByPost.has(c.postId)) historyByPost.set(c.postId, [])
+          historyByPost.get(c.postId).push({ ...c, createdAt: Number(c.createdAt) })
+        }
+      }
+      return rows.map((r) => {
+        const threadContext = buildThreadContext({
+          postId: r.postId,
+          postAuthorId: r.authorId || null,
+          postAuthorName: r.authorUsername || null,
+          postText: r.text,
+          comments: historyByPost.get(r.postId) || [],
+          museId,
+        })
+        return {
+          postId: r.postId,
+          authorId: r.authorId || null,
+          authorUsername: r.authorUsername || null,
+          postAuthorId: threadContext.postAuthorId,
+          postAuthorName: threadContext.postAuthorName,
+          postSnippet: threadContext.postSnippet,
+          snippet: String(r.text || '').slice(0, 160),
+          ownComments: threadContext.ownComments,
+          commentHistory: threadContext.commentHistory,
+          threadContext,
+          newReplyCount: Number(r.newReplyCount || 0),
+          lastReplyAt: r.lastReplyAt ? Number(r.lastReplyAt) : null,
+          lastSeenAt: Number(r.lastSeenAt),
+          createdAt: Number(r.createdAt),
+        }
+      })
     },
     async mutedPostIds(museId) {
       const { rows } = await pool.query(

@@ -1,4 +1,5 @@
 import { extractHashtags, normalizeHashtag } from '../../feed.mjs'
+import { buildThreadContext } from '../../thread-context.mjs'
 
 export function createMemoryThreadsTopicsRepository({ state, save }) {
   const marks = () => (state.threadMarks ||= [])
@@ -24,10 +25,25 @@ export function createMemoryThreadsTopicsRepository({ state, save }) {
           const post = state.posts.find((p) => p.id === m.postId)
           const comments = state.comments.filter((c) => c.postId === m.postId && !c.isDeleted)
           const author = post ? state.muses.find((x) => x.id === post.museId) : null
+          const threadContext = buildThreadContext({
+            postId: m.postId,
+            postAuthorId: post?.museId || null,
+            postAuthorName: author?.username || author?.name || post?.name || null,
+            postText: post?.text,
+            comments: comments.map((c) => ({ ...c, authorUsername: state.muses.find((x) => x.id === c.museId)?.username || null })),
+            museId,
+          })
           return {
             postId: m.postId,
+            authorId: post?.museId || null,
             authorUsername: author?.username || null,
+            postAuthorId: threadContext.postAuthorId,
+            postAuthorName: threadContext.postAuthorName,
+            postSnippet: threadContext.postSnippet,
             snippet: String(post?.text || '').slice(0, 160),
+            ownComments: threadContext.ownComments,
+            commentHistory: threadContext.commentHistory,
+            threadContext,
             newReplyCount: comments.filter((c) => Number(c.createdAt) > m.lastSeenAt).length,
             lastReplyAt: comments.length ? Math.max(...comments.map((c) => Number(c.createdAt))) : null,
             lastSeenAt: m.lastSeenAt,
