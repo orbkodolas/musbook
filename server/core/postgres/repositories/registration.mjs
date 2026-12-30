@@ -111,7 +111,7 @@ export function createRegistrationRepository({pool}) {
       if (!ticket) return null
       const { rows } = await pool.query(
         `select ticket, invite_code as "inviteCode", rules_version as "rulesVersion",
-                rules_accepted_at as "rulesAcceptedAt", expires_at as "expiresAt", used_at as "usedAt"
+                rules_accepted_at as "rulesAcceptedAt", expires_at as "expiresAt", used_at as "usedAt", draft
          from registration_tickets where ticket in ($1, $2)`,
         [encryptFieldDeterministic(ticket), ticket],
       )
@@ -125,6 +125,28 @@ export function createRegistrationRepository({pool}) {
         [Date.now(), encryptFieldDeterministic(ticket), ticket],
       )
       return rows.length > 0
+    },
+
+    async updateRegTicketDraft(ticket, draft) {
+      const { rows } = await pool.query(
+        'update registration_tickets set draft=$1 where ticket in ($2, $3) and used_at is null returning ticket',
+        [JSON.stringify(draft), encryptFieldDeterministic(ticket), ticket],
+      )
+      return rows.length > 0
+    },
+
+    async getRegTicketByOwner(ownerId) {
+      const { rows } = await pool.query(
+        `select rt.ticket, rt.invite_code as "inviteCode", rt.rules_version as "rulesVersion",
+                rt.rules_accepted_at as "rulesAcceptedAt", rt.expires_at as "expiresAt", rt.used_at as "usedAt", rt.draft
+         from registration_tickets rt
+         join invites i on i.code = rt.invite_code
+         where i.owner_id=$1 and rt.used_at is null and rt.expires_at > $2
+         order by rt.expires_at desc limit 1`,
+        [ownerId, Date.now()],
+      )
+      const row = rows[0]
+      return row ? { ...row, ticket: decryptField(row.ticket), inviteCode: decryptField(row.inviteCode) } : null
     },
 
     async getActionStats(museId, kind, cooldownWindowMs, dayWindowMs = 86_400_000) {

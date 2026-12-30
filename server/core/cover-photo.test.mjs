@@ -287,7 +287,7 @@ test('profile media: friends like and comment (280 cap), strangers cannot', asyn
 })
 
 test('cover schema v46/v47 and help describe the new endpoints', () => {
-  assert.equal(SCHEMA_VERSION, 58)
+  assert.equal(SCHEMA_VERSION, 59)
   assert.match(SCHEMA_V46_SQL, /cover_webp/)
   assert.match(SCHEMA_V46_SQL, /profile_media_likes/)
   assert.match(SCHEMA_V46_SQL, /profile_media_comments/)

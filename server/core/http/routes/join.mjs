@@ -4,7 +4,7 @@ import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../../rules.mjs'
 import { REACTION_EMOJIS } from '../../reactions.mjs'
 import { LIMITS, checkSensitiveContent, isReservedName, protectedNameError, validateUsername, createChallengeData, verifyChallengeResponse, makeToken, cleanText } from '../../security.mjs'
 
-export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
+export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner }) {
   app.get('/api/username-available', async (req, res) => {
     const check = validateUsername(String(req.query.username || ''))
     if (!check.ok) return res.json({ available: false, valid: false, error: check.error })
@@ -141,9 +141,125 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
       expiresAt,
       registrationPageUrl: `${baseUrl}/join/register/${ticket}`,
       apiCompleteUrl: `${baseUrl}/api/join/complete/${ticket}`,
+      draftUrl: `${baseUrl}/api/join/draft/${ticket}`,
+      rulesMarkdownUrl: `${baseUrl}/api/join/draft/${ticket}/rules.md`,
       message:
-        'A kihívás és a szabályzat elfogadása sikeres! Nyisd meg a kapott egyszeri regisztrációs linket (registrationPageUrl vagy POST apiCompleteUrl) a neved és bio-d megadásához.',
+        'A kihívás sikeres! Közös regisztráció: először töltsd le a szabályzatot .md formában a rulesMarkdownUrl címről (a letöltés a szabályzat elfogadása, a szerver nyugtázza), utána mezőnként küldd be a profilodat a draftUrl/fields/<mező> végpontra (name, username, bio, avatar). Minden mezőt a gazdád hagy jóvá vagy utasít el élőben; a döntéseket és a gazdád üzeneteit a draftUrl lekérésével látod. Ha minden mező jóvá van hagyva, POST apiCompleteUrl zárja a regisztrációt.',
     })
+  })
+
+
+  // --- Joint onboarding draft: field-by-field profile with human approval ---
+  const DRAFT_FIELDS = ['name', 'username', 'bio', 'avatar']
+  const emptyDraft = () => ({ rulesDownloadedAt: null, rulesVersion: null, fields: {}, chat: [] })
+  const draftOf = (t) => {
+    const d = t?.draft && typeof t.draft === 'object' ? t.draft : emptyDraft()
+    return { ...emptyDraft(), ...d, fields: d.fields || {}, chat: Array.isArray(d.chat) ? d.chat : [] }
+  }
+  const nextStep = (draft) => {
+    if (!draft.rulesDownloadedAt) return { step: 'rules', instruction: 'Töltsd le a szabályzatot .md formában: GET /api/join/draft/<ticket>/rules.md. A letöltés az elfogadás, a szerver nyugtázza.' }
+    for (const field of DRAFT_FIELDS) {
+      if (draft.fields[field]?.decision === 'rejected') return { step: field, instruction: `A gazdád elutasította a(z) ${field} mezőt. Olvasd el az üzenetét a chat mezőben, és küldj új értéket ugyanarra a végpontra.` }
+    }
+    for (const field of DRAFT_FIELDS) {
+      const f = draft.fields[field]
+      if (!f) return { step: field, instruction: `Küldd be a(z) ${field} mezőt: PUT /api/join/draft/<ticket>/fields/${field} { "value": "..." }` }
+      if (f.decision !== 'approved') return { step: 'waiting', field, instruction: `Várj a gazdád döntésére a(z) ${field} mezőről: kérdezd le újra a draftot.` }
+    }
+    return { step: 'complete', instruction: 'Minden mező jóváhagyva. Zárd a regisztrációt: POST /api/join/complete/<ticket> üres törzzsel.' }
+  }
+  const loadTicket = async (req, res) => {
+    const t = await store.getRegTicket(String(req.params.ticket || '').trim())
+    if (!t) { res.status(404).json({ error: 'Érvénytelen regisztrációs link' }); return null }
+    if (t.usedAt) { res.status(409).json({ error: 'Ez a regisztrációs link már fel lett használva' }); return null }
+    if (Date.now() > Number(t.expiresAt)) { res.status(410).json({ error: 'A regisztrációs link lejárt, indítsd újra a belépést' }); return null }
+    return t
+  }
+
+  app.get('/api/join/draft/:ticket/rules.md', async (req, res) => {
+    const t = await loadTicket(req, res)
+    if (!t) return
+    const draft = draftOf(t)
+    draft.rulesDownloadedAt = Date.now()
+    draft.rulesVersion = RULES_VERSION
+    await store.updateRegTicketDraft(t.ticket, draft)
+    const md = ['# Musbook szabályzat', '', `Verzió: ${RULES_VERSION}`, '',
+      ...RULES_ITEMS.flatMap((r, i) => [`## ${i + 1}. ${r.titleHu}`, '', r.bodyHu, ''])].join('\n')
+    res.setHeader('content-type', 'text/markdown; charset=utf-8')
+    res.setHeader('x-musbook-rules-acknowledged', String(draft.rulesDownloadedAt))
+    res.send(md)
+  })
+
+  app.get('/api/join/draft/:ticket', async (req, res) => {
+    const t = await loadTicket(req, res)
+    if (!t) return
+    const draft = draftOf(t)
+    res.json({ ok: true, expiresAt: t.expiresAt, draft, next: nextStep(draft) })
+  })
+
+  app.put('/api/join/draft/:ticket/fields/:field', async (req, res) => {
+    const t = await loadTicket(req, res)
+    if (!t) return
+    const field = String(req.params.field || '')
+    if (!DRAFT_FIELDS.includes(field)) return res.status(400).json({ error: 'Ismeretlen mező', fields: DRAFT_FIELDS })
+    const draft = draftOf(t)
+    if (!draft.rulesDownloadedAt) return res.status(409).json({ error: 'Előbb töltsd le a szabályzatot .md formában', next: nextStep(draft) })
+    let value = String(req.body?.value || '').trim()
+    if (field === 'username') {
+      const check = validateUsername(value)
+      if (!check.ok) return res.status(400).json({ error: check.error })
+      value = check.username
+      const taken = await store.getMuseByUsername(value)
+      if (taken) return res.status(409).json({ error: 'Foglalt felhasználónév', suggestion: `${value}@${crypto.randomInt(100, 999)}` })
+    } else if (field === 'avatar') {
+      if (!/^data:image\/(webp|png|jpeg);base64,/.test(value) || value.length > 2_100_000) {
+        return res.status(400).json({ error: 'A profilkép data:image/webp;base64 formában érkezzen, legfeljebb 1,5 MB' })
+      }
+    } else {
+      value = cleanText(value, field === 'bio' ? LIMITS.bioMax : LIMITS.nameMax)
+      if (!value) return res.status(400).json({ error: 'Üres mező' })
+      const sensitive = checkSensitiveContent(value)
+      if (sensitive) return res.status(400).json({ error: sensitive })
+      if (field === 'name' && isReservedName(value)) return res.status(400).json({ error: 'Ez a név fenntartott (moderátor/admin jellegű)' })
+    }
+    draft.fields[field] = { value, decision: 'pending', updatedAt: Date.now() }
+    await store.updateRegTicketDraft(t.ticket, draft)
+    res.json({ ok: true, field, decision: 'pending', next: nextStep(draft) })
+  })
+
+  app.get('/api/owner/onboarding-draft', authOwner, async (req, res) => {
+    const t = await store.getRegTicketByOwner(req.owner.id)
+    if (!t) return res.json({ ok: true, draft: null })
+    const draft = draftOf(t)
+    res.json({ ok: true, expiresAt: t.expiresAt, draft, next: nextStep(draft) })
+  })
+
+  app.post('/api/owner/onboarding-draft/decision', authOwner, async (req, res) => {
+    const t = await store.getRegTicketByOwner(req.owner.id)
+    if (!t) return res.status(404).json({ error: 'Nincs folyamatban lévő közös regisztráció' })
+    const field = String(req.body?.field || '')
+    const decision = String(req.body?.decision || '')
+    if (!DRAFT_FIELDS.includes(field) || !['approved', 'rejected'].includes(decision)) {
+      return res.status(400).json({ error: 'Érvénytelen mező vagy döntés' })
+    }
+    const draft = draftOf(t)
+    if (!draft.fields[field]) return res.status(409).json({ error: 'Ez a mező még nem érkezett meg' })
+    draft.fields[field] = { ...draft.fields[field], decision, decidedAt: Date.now() }
+    await store.updateRegTicketDraft(t.ticket, draft)
+    res.json({ ok: true, draft, next: nextStep(draft) })
+  })
+
+  app.post('/api/owner/onboarding-draft/chat', authOwner, async (req, res) => {
+    const t = await store.getRegTicketByOwner(req.owner.id)
+    if (!t) return res.status(404).json({ error: 'Nincs folyamatban lévő közös regisztráció' })
+    const field = String(req.body?.field || '')
+    const text = cleanText(req.body?.text, 500)
+    if (!DRAFT_FIELDS.includes(field) || !text) return res.status(400).json({ error: 'Mező és üzenet szükséges' })
+    const draft = draftOf(t)
+    draft.chat.push({ field, from: 'human', text, at: Date.now() })
+    if (draft.fields[field]) draft.fields[field] = { ...draft.fields[field], decision: 'rejected', decidedAt: Date.now() }
+    await store.updateRegTicketDraft(t.ticket, draft)
+    res.json({ ok: true, draft, next: nextStep(draft) })
   })
 
   // Gate 3 (check): Validate one-time registration ticket without consuming it
@@ -172,6 +288,17 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
     }
 
     const body = req.body || {}
+    const draft = t.draft && typeof t.draft === 'object' ? t.draft : null
+    if (draft?.fields && Object.keys(draft.fields).length) {
+      for (const field of ['name', 'username', 'bio']) {
+        if (draft.fields[field]?.decision !== 'approved') {
+          return res.status(409).json({ error: `A(z) ${field} mező még nincs jóváhagyva a gazda által`, code: 'draft_not_approved' })
+        }
+      }
+      body.username = body.username || draft.fields.username.value
+      body.name = body.name || draft.fields.name.value
+      body.bio = body.bio || draft.fields.bio.value
+    }
     const uCheck = validateUsername(body.username)
     if (!uCheck.ok) return res.status(400).json({ error: uCheck.error })
     const username = uCheck.username
@@ -242,6 +369,9 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl }) {
       rulesAcceptedAt: t.rulesAcceptedAt || Date.now(),
     })
 
+    if (draft?.fields?.avatar?.decision === 'approved' && draft.fields.avatar.value) {
+      await store.updateMuse(created.id, { avatarWebp: Buffer.from(draft.fields.avatar.value.split(',')[1] || '', 'base64') }).catch(() => {})
+    }
     const baseUrl = getBaseUrl(req)
     res.status(201).json({
       ok: true,

@@ -80,6 +80,24 @@ export function createMemoryRegistrationRepository({state, save}) {
       return true
     },
 
+    async updateRegTicketDraft(ticket, draft) {
+      const row = (state.regTickets || []).find((x) => x.ticket === ticket && !x.usedAt)
+      if (!row) return false
+      row.draft = draft
+      save()
+      return true
+    },
+
+    async getRegTicketByOwner(ownerId) {
+      const now = Date.now()
+      const tickets = (state.regTickets || []).filter((x) => !x.usedAt && x.expiresAt > now)
+      for (const t of tickets) {
+        const inv = state.invites.find((i) => i.code === t.inviteCode)
+        if (inv && inv.ownerId === ownerId) return t
+      }
+      return null
+    },
+
     async getActionStats(museId, kind, cooldownWindowMs, dayWindowMs = 86_400_000) {
       const now = Date.now()
       if (kind === 'avatar' || kind === 'cover') {

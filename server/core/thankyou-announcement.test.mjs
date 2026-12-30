@@ -112,7 +112,7 @@ test('announcement stays off other hosts', async () => {
 })
 
 test('schema v48 seeds owner notifications for existing members only', () => {
-  assert.equal(SCHEMA_VERSION, 58)
+  assert.equal(SCHEMA_VERSION, 59)
   assert.ok(SCHEMA_V48_SQL.includes('muse_announcement_deliveries'))
   const pg = readPostgresSource()
   assert.ok(pg.includes('claimMuseAnnouncement'))
