@@ -205,6 +205,7 @@ export function createAuth({ store, buildHelp, isProd = false, verifyGoogleToken
         ? { alias: muse.ownerAlias || null, visible: false }
         : { alias: null, visible: false },
       rulesOutdated: rulesOutdated(muse),
+      canAdminPost: Boolean(owner && muse?.id === DEFAULT_MODERATOR_MUSE_ID && muse.ownerId === owner.id && isAdminMuse(muse)),
       // Existing member from before the move whose key step is not yet
       // recorded as done: the profile shows a badge until the owner
       // regenerates the key into the new musbook-app vault.

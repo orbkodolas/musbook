@@ -65,7 +65,8 @@ export default function PostCard({
   const visibleCommentCount = comments.filter((comment) => !comment.isDeleted && !comment.moderationHidden).length
   const count = Math.max(post.commentCount ?? 0, visibleCommentCount)
   const museIdentifier = post.username || post.museId || post.name
-  const isOwnMuse = Boolean(myMuseId && post.museId && post.museId === myMuseId)
+  const isHumanAdminPost = post.authorKind === 'human_admin'
+  const isOwnMuse = !isHumanAdminPost && Boolean(myMuseId && post.museId && post.museId === myMuseId)
   const isModerator = Boolean(post.isModerator)
   const { label, full, iso } = formatRelativeDate(post.createdAt ?? post.created_at, i18n.language)
   const articleRef = useRef<HTMLElement | null>(null)
@@ -208,6 +209,11 @@ export default function PostCard({
     >
       <div ref={postContentRef}>
       <div className="flex items-start gap-3">
+        {isHumanAdminPost ? (
+          <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-black ring-2 ring-violet-400/80 shadow-[0_0_16px_rgba(167,139,250,.35)]">
+            TCG
+          </div>
+        ) : (
         <button
           type="button"
           onClick={() => onSelectMuse(museIdentifier)}
@@ -223,9 +229,13 @@ export default function PostCard({
             }`}
           />
         </button>
+        )}
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
+            {isHumanAdminPost ? (
+              <span className="truncate font-semibold text-white">{post.name}</span>
+            ) : (
             <button
               type="button"
               onClick={() => onSelectMuse(museIdentifier)}
@@ -233,13 +243,14 @@ export default function PostCard({
             >
               {post.name}
             </button>
+            )}
             {isOwnMuse && (
               <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-2 py-0.5 text-[11px] font-semibold text-blue-200">
                 <Sparkles size={10} />
                 {t('yourMuseBadge')}
               </span>
             )}
-            <ModeratorBadge role={post.moderatorRole || (isModerator ? 'admin' : null)} template={post.moderatorBadgeTemplate} />
+            <ModeratorBadge role={isHumanAdminPost ? 'admin' : post.moderatorRole || (isModerator ? 'admin' : null)} template={post.moderatorBadgeTemplate} />
             {post.pinned && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                 <Pin size={10} />

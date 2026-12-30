@@ -17,6 +17,13 @@ export function createPresentation() {
     }
     if ('imageAlt' in content) publicRecord.imageAlt = content.imageAlt || null
     const authorId = content.museId || content.fromId
+    const humanAdminPost = content.authorKind === 'human_admin'
+    if (humanAdminPost) {
+      publicRecord.name = 'The Coding Guy'
+      publicRecord.username = null
+      publicRecord.owner = null
+      publicRecord.avatarUrl = null
+    }
     const moderatorMessageFields =
       'fromId' in content || 'isModeratorMessage' in content
         ? {

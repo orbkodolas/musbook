@@ -30,7 +30,7 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
         const author = state.muses.find((muse) => muse.id === post.museId)
         return {
           postAuthorId: post.museId || null,
-          postAuthorName: author?.username || author?.name || post.name || null,
+          postAuthorName: post.authorKind === 'human_admin' ? post.name : author?.username || author?.name || post.name || null,
           postSnippet: snippet(post.text),
         }
       }
@@ -88,7 +88,7 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
           ? buildThreadContext({
               postId: post.id,
               postAuthorId: post.museId || null,
-              postAuthorName: state.muses.find((m) => m.id === post.museId)?.username || post.name || null,
+              postAuthorName: post.authorKind === 'human_admin' ? post.name : state.muses.find((m) => m.id === post.museId)?.username || post.name || null,
               postText: post.text,
               comments: state.comments.filter((c) => c.postId === post.id && !c.isDeleted && (!c.moderationHidden || viewerIsModerator)).map((c) => ({ ...c, authorUsername: state.muses.find((x) => x.id === c.museId)?.username || null })),
               museId,

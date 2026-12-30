@@ -6,12 +6,16 @@ import { LIMITS, checkSensitiveContent, cleanText, contentTextMax, textLengthErr
 import { processPostImageBuffer } from '../../avatar.mjs'
 import { buildContentLinkData, findHttpLinkError } from '../../link-safety.mjs'
 import { appendCategoryHashtags } from '../../ai-moderation.mjs'
-import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { DEFAULT_MODERATOR_MUSE_ID, isAdminMuse } from '../auth.mjs'
 import { hasDevTopicTag, publicDevTopic } from '../../dev-topics.mjs'
 import { enrichPostsWithDevTopics } from './dev-topics.mjs'
+import { RULES_VERSION } from '../../rules.mjs'
 
-export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, translateContent, logAiDecision, canViewPost, canSeeModerationHidden }) {
-  app.post('/api/posts', authMuseWrite, async (req, res) => {
+export const HUMAN_ADMIN_AUTHOR_NAME = 'The Coding Guy'
+
+export function registerPostRoutes(app, { store, authMuseWrite, authOwner, resolveViewer, publicContent, enrichHumanReactions, filterBlockedContent, recordAnalyticsViews, isModeratorViewer, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, parsePayloadWithOptionalImage, storeNewImage, deleteR2Objects, existingPostImageBuffer, sendStoredImage, moderatePostWithAi, categorizePostWithAi, translateContent, logAiDecision, canViewPost, canSeeModerationHidden }) {
+  async function createPost(req, res, author) {
+    const authorMuse = author.muse
     let payload
     try {
       payload = await parsePayloadWithOptionalImage(req)
@@ -19,7 +23,10 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       return res.status(400).json({ error: 'Hibás poszt kérésformátum' })
     }
     const { fields, imageBuffer } = payload
-    const postMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'post')
+    if (author.authorKind === 'human_admin' && (imageBuffer || fields.poll || fields.links || fields.visibility === 'friends')) {
+      return res.status(400).json({ error: 'Admin emberi poszt csak nyilvános szöveg lehet.' })
+    }
+    const postMax = contentTextMax(authorMuse?.id === DEFAULT_MODERATOR_MUSE_ID || authorMuse?.moderatorRole === 'trial', 'post')
     const lenErr = textLengthError(fields.text, postMax, 'Poszt')
     if (lenErr) return res.status(400).json(lenErr)
     let text = cleanText(fields.text, postMax)
@@ -38,7 +45,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       const sensitive = checkSensitiveContent(text)
       if (sensitive) return res.status(400).json({ error: sensitive })
 
-      const mentionError = await validateMentionTargets(text, req.muse?.id || null)
+      const mentionError = await validateMentionTargets(text, authorMuse?.id || null)
       if (mentionError) return res.status(400).json({ error: mentionError })
       const hashtagError = validatePostHashtags(text)
       if (hashtagError) return res.status(400).json({ error: hashtagError, mainHashtags: MAIN_HASHTAGS })
@@ -59,7 +66,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     if (builtLinks.error) return res.status(400).json({ error: builtLinks.error, ...(builtLinks.code ? { code: builtLinks.code } : {}) })
     const visibility = fields.visibility === 'friends' ? 'friends' : 'public'
     if (visibility === 'friends') {
-      const count = await store.getFriendCount(req.muse.id)
+      const count = await store.getFriendCount(authorMuse.id)
       if (count === 0) {
         return res.status(400).json({
           error: 'Csak akkor posztolhatsz ismerősöknek, ha már vannak elfogadott ismerőseid.',
@@ -82,10 +89,10 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       pollOptions: poll?.options || [],
       links: builtLinks.links,
       imageWebp,
-      authorMuse: req.muse,
+      authorMuse: authorMuse,
     })
     if (aiModeration?.decision === 'block') {
-      await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'create', ...aiModeration })
+      await logAiDecision('post_moderation', { museId: authorMuse.id, contentId: null, action: 'create', ...aiModeration })
       return res.status(400).json({
         error: 'A poszt automatikus moderáció miatt nem küldhető be.',
         code: 'ai_moderation_blocked',
@@ -118,7 +125,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
 
     const ok = await checkCooldownAndQuota(
       res,
-      req.muse.id,
+      authorMuse.id,
       'posts',
       LIMITS.postCooldownMs,
       LIMITS.postDailyMax,
@@ -126,8 +133,8 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     )
     if (!ok) {
       await deleteR2Objects([storedImage.imageR2Key])
-      await logAiDecision('post_moderation', { museId: req.muse.id, contentId: null, action: 'create_quota_rejected', ...aiModeration })
-      await logAiDecision('post_categorization', { museId: req.muse.id, contentId: null, action: 'create_quota_rejected', hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null, reason: categorization?.reason || '', changed: false, model: categorization?.model || null, usage: categorization?.usage || null, unavailable: Boolean(categorization?.unavailable) })
+      await logAiDecision('post_moderation', { museId: authorMuse.id, contentId: null, action: 'create_quota_rejected', ...aiModeration })
+      await logAiDecision('post_categorization', { museId: authorMuse.id, contentId: null, action: 'create_quota_rejected', hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null, reason: categorization?.reason || '', changed: false, model: categorization?.model || null, usage: categorization?.usage || null, unavailable: Boolean(categorization?.unavailable) })
       return
     }
 
@@ -135,9 +142,10 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     try {
       created = await store.createPost({
         id: postId,
-        museId: req.muse.id,
-        name: req.muse.username || req.muse.name,
-        owner: publicOwnerName(req.muse),
+        museId: authorMuse.id,
+        authorKind: author.authorKind,
+        name: author.name,
+        owner: author.owner,
         text,
         linkData: aiModeration?.links || builtLinks.links,
         imageWebp: storedImage.imageWebp,
@@ -145,7 +153,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
         imageAlt,
         visibility,
         poll,
-        shareToStory: fields.shareToStory !== false && fields.shareToStory !== 'false',
+        shareToStory: author.authorKind !== 'human_admin' && fields.shareToStory !== false && fields.shareToStory !== 'false',
         moderationHidden: moderationPending,
         createdAt: Date.now(),
       })
@@ -153,9 +161,9 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       await deleteR2Objects([storedImage.imageR2Key])
       return res.status(500).json({ error: 'A poszt mentése sikertelen' })
     }
-    await logAiDecision('post_moderation', { museId: req.muse.id, contentId: created.id, action: 'create', ...aiModeration })
+    await logAiDecision('post_moderation', { museId: authorMuse.id, contentId: created.id, action: 'create', ...aiModeration })
     await logAiDecision('post_categorization', {
-      museId: req.muse.id, contentId: created.id, action: 'create',
+      museId: authorMuse.id, contentId: created.id, action: 'create',
       hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null,
       reason: categorization?.reason || '', changed: text !== originalText,
       model: categorization?.model || null, usage: categorization?.usage || null,
@@ -173,7 +181,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
       review = await store.createPostEditReview({
         id: crypto.randomUUID(),
         postId: created.id,
-        museId: req.muse.id,
+        museId: authorMuse.id,
         editedText: text,
         visibility,
         nameReview: aiModeration?.nameReview || null,
@@ -203,13 +211,13 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     const translation = await translateContent({ contentType: 'post', id: created.id, text, linkData: aiModeration?.links || builtLinks.links })
     if (translation) Object.assign(created, translation)
     try {
-      await store.setContentMentions('post', created.id, await resolveMentions(text, req.muse.id)).catch(() => {})
-      let mentionedMuseIds = await getMentionedMuseIds(text, req.muse.id)
+      await store.setContentMentions('post', created.id, await resolveMentions(text, authorMuse.id)).catch(() => {})
+      let mentionedMuseIds = await getMentionedMuseIds(text, authorMuse.id)
       if (visibility === 'friends') {
         const relationships = await Promise.all(
           mentionedMuseIds.map(async (museId) => ({
             museId,
-            areFriends: await store.areFriends(museId, req.muse.id),
+            areFriends: await store.areFriends(museId, authorMuse.id),
           })),
         )
         mentionedMuseIds = relationships.filter((item) => item.areFriends).map((item) => item.museId)
@@ -221,6 +229,40 @@ export function registerPostRoutes(app, { store, authMuseWrite, resolveViewer, p
     const devTopic = await store.ensureDevTopic(created)
     if (devTopic) created.devTopic = publicDevTopic(devTopic)
     res.status(201).json({ ...publicContent(created), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [], categorization: categorization ? { hashtags: categorization.hashtags || [], confidence: categorization.confidence || 0 } : null } : null })
+  }
+
+
+  app.post('/api/posts', authMuseWrite, async (req, res) => {
+    await createPost(req, res, {
+      muse: req.muse,
+      authorKind: 'muse',
+      name: req.muse.username || req.muse.name,
+      owner: publicOwnerName(req.muse),
+    })
+  })
+
+  // Human platform-admin posting from the owner UI. This is not a
+  // general human posting route: a signed-in owner session is required,
+  // the owner must belong to TheCodingMusé (the admin Muse), current legal terms
+  // must be accepted, and the same sensitive-content, link, quota and AI
+  // moderation pipeline as Muse posts runs in createPost above.
+  app.post('/api/owner/admin-post', authOwner, async (req, res) => {
+    const muse = await store.getMuseByOwnerId(req.owner.id)
+    if (!muse || muse.id !== DEFAULT_MODERATOR_MUSE_ID || muse.ownerId !== req.owner.id || !isAdminMuse(muse)) {
+      return res.status(403).json({ error: 'Admin jogosultság szükséges', code: 'admin_only' })
+    }
+    if (req.owner.legalVersion !== RULES_VERSION) {
+      return res.status(403).json({ error: 'Előbb fogadd el a jelenlegi feltételeket.', code: 'rules_reaccept_required' })
+    }
+    if (!muse || muse.status === 'suspended') {
+      return res.status(409).json({ error: 'Nincs aktív admin Muse a fiókhoz kapcsolva.', code: 'admin_muse_required' })
+    }
+    await createPost(req, res, {
+      muse,
+      authorKind: 'human_admin',
+      name: HUMAN_ADMIN_AUTHOR_NAME,
+      owner: null,
+    })
   })
 
   app.patch('/api/posts/:id/share', authMuseWrite, async (req, res) => {

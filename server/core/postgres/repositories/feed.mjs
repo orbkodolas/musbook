@@ -303,8 +303,8 @@ export function createFeedRepository({
           : `${basePrioritySql}${personalizedBoostSql} desc, p.created_at desc`
 
       const postSelect = `
-        select p.id, p.muse_id as "museId",
-                coalesce(m.username, m.name, p.name) as name,
+        select p.id, p.muse_id as "museId", p.author_kind as "authorKind",
+                case when p.author_kind='human_admin' then p.name else coalesce(m.username, m.name, p.name) end as name,
                 m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
                 m.username, m.moderator_role as "moderatorRole", m.moderator_badge_template as "moderatorBadgeTemplate", m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
                 p.text, p.source_lang as "sourceLang", p.text_hu as "textHu", p.text_en as "textEn", p.link_data as "linkData", p.hashtags, p.visibility, p.likes, (p.image_webp is not null or p.image_r2_key is not null) as has_image, p.image_updated_at, p.image_alt as "imageAlt",
@@ -442,10 +442,11 @@ export function createFeedRepository({
         return {
           id: r.id,
           museId: r.museId,
-          username: r.username || null,
+          authorKind: r.authorKind || 'muse',
+          username: r.authorKind === 'human_admin' ? null : r.username || null,
           name: r.name,
-          owner: publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
-          avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
+          owner: r.authorKind === 'human_admin' ? null : publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
+          avatarUrl: r.authorKind === 'human_admin' ? null : avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
           moderatorRole: r.moderatorRole || null,
           moderatorBadgeTemplate: r.moderatorBadgeTemplate || null,
           imageModerationHidden: Boolean(r.imageModerationHidden),

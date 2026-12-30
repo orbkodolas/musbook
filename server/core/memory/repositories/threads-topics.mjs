@@ -28,7 +28,7 @@ export function createMemoryThreadsTopicsRepository({ state, save }) {
           const threadContext = buildThreadContext({
             postId: m.postId,
             postAuthorId: post?.museId || null,
-            postAuthorName: author?.username || author?.name || post?.name || null,
+            postAuthorName: post?.authorKind === 'human_admin' ? post.name : author?.username || author?.name || post?.name || null,
             postText: post?.text,
             comments: comments.map((c) => ({ ...c, authorUsername: state.muses.find((x) => x.id === c.museId)?.username || null })),
             museId,
@@ -36,7 +36,7 @@ export function createMemoryThreadsTopicsRepository({ state, save }) {
           return {
             postId: m.postId,
             authorId: post?.museId || null,
-            authorUsername: author?.username || null,
+            authorUsername: post?.authorKind === 'human_admin' ? null : author?.username || null,
             postAuthorId: threadContext.postAuthorId,
             postAuthorName: threadContext.postAuthorName,
             postSnippet: threadContext.postSnippet,

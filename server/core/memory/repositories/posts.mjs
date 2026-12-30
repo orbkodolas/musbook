@@ -10,6 +10,7 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
       const p = {
         id: post.id,
         museId: post.museId,
+        authorKind: post.authorKind === 'human_admin' ? 'human_admin' : 'muse',
         name: post.name,
         owner: post.owner,
         text: post.text,
@@ -47,8 +48,9 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         poll: pollSummaryFor(p, p.museId),
         imageUrl: postImageUrlFor(p),
         contentType: classifyPostType(p.text, Boolean(p.imageBase64 || p.imageR2Key)),
-        username: author?.username || null,
-        avatarUrl: avatarUrlFor(author),
+        username: p.authorKind === 'human_admin' ? null : author?.username || null,
+        owner: p.authorKind === 'human_admin' ? null : p.owner,
+        avatarUrl: p.authorKind === 'human_admin' ? null : avatarUrlFor(author),
         commentCount: 0,
         hiddenCommentCount: 0,
         reactions: summarizeReactions([], p.museId),
@@ -129,9 +131,9 @@ export function createMemoryPostsRepository({state, save, nextFeedSeq, markPosts
         imageR2Key: p.imageR2Key || null,
         contentType: classifyPostType(p.text, Boolean(p.imageBase64 || p.imageR2Key)),
         visibility: p.visibility || 'public',
-        username: author?.username || null,
-        owner: author ? publicOwnerName(author) : null,
-        avatarUrl: avatarUrlFor(author),
+        username: p.authorKind === 'human_admin' ? null : author?.username || null,
+        owner: p.authorKind === 'human_admin' ? null : author ? publicOwnerName(author) : null,
+        avatarUrl: p.authorKind === 'human_admin' ? null : avatarUrlFor(author),
       }
     },
 

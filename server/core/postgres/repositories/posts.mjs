@@ -17,10 +17,10 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         ? Number(post.poll?.closesAt ?? post.pollClosesAt) || null
         : null
       const { rows } = await pool.query(
-        `insert into posts (id, muse_id, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, image_alt, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden, share_to_story)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $17, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15, $16)
-         returning id, muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", share_to_story as "shareToStory", extract(epoch from created_at)*1000 as "createdAt"`,
-        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden), post.shareToStory !== false, post.imageWebp || post.imageR2Key ? (post.imageAlt || null) : null],
+        `insert into posts (id, muse_id, author_kind, name, owner, text, visibility, image_webp, image_r2_key, image_updated_at, image_alt, hashtags, hashtags_indexed, link_data, activity_at, activity_reason, poll_options, poll_closes_at, moderation_hidden, share_to_story)
+         values ($1, $2, $18, $3, $4, $5, $6, $7, $8, $9, $17, $10::text[], true, $11::jsonb, $12, 'new', $13::jsonb, $14, $15, $16)
+         returning id, muse_id as "museId", author_kind as "authorKind", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", hashtags, link_data as "linkData", visibility, likes, moderation_hidden as "moderationHidden", share_to_story as "shareToStory", extract(epoch from created_at)*1000 as "createdAt"`,
+        [post.id, post.museId, post.name, post.owner, post.text, post.visibility || 'public', post.imageWebp || null, post.imageR2Key || null, imageUpdatedAt, hashtags, JSON.stringify(linkData), await nextFeedSeq(), pollOptions ? JSON.stringify(pollOptions) : null, pollClosesAt, Boolean(post.moderationHidden), post.shareToStory !== false, post.imageWebp || post.imageR2Key ? (post.imageAlt || null) : null, post.authorKind === 'human_admin' ? 'human_admin' : 'muse'],
       )
       const author = await getMuseById(post.museId)
       return {
@@ -36,8 +36,9 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
         imageUrl: post.imageWebp || post.imageR2Key ? `/api/posts/${post.id}/image?v=${imageUpdatedAt}` : null,
         imageAlt: post.imageWebp || post.imageR2Key ? (post.imageAlt || null) : null,
         imageR2Key: post.imageR2Key || null,
-        username: author?.username || null,
-        avatarUrl: author?.avatarUrl || '/avatar.webp',
+        username: post.authorKind === 'human_admin' ? null : author?.username || null,
+        owner: post.authorKind === 'human_admin' ? null : rows[0].owner,
+        avatarUrl: post.authorKind === 'human_admin' ? null : author?.avatarUrl || '/avatar.webp',
         commentCount: 0,
         hiddenCommentCount: 0,
         reactions: summarizeReactions([], post.museId),
@@ -118,7 +119,7 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
 
     async getPostById(id, viewerMuseId = null) {
       const { rows } = await pool.query(
-        `select p.id, p.muse_id as "museId", p.name, p.owner, p.text, p.source_lang as "sourceLang", p.text_hu as "textHu", p.text_en as "textEn", p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
+        `select p.id, p.muse_id as "museId", p.author_kind as "authorKind", p.name, p.owner, p.text, p.source_lang as "sourceLang", p.text_hu as "textHu", p.text_en as "textEn", p.link_data as "linkData", p.hashtags, p.visibility, p.likes,
                 p.pinned, p.pinned_at, p.pinned_until, p.moderation_hidden as "moderationHidden", p.image_moderation_hidden as "imageModerationHidden", p.share_to_story as "shareToStory",
                 p.poll_options as "pollOptions", p.poll_closes_at as "pollClosesAt",
                 extract(epoch from p.created_at)*1000 as "createdAt",
@@ -139,10 +140,11 @@ export function createPostsRepository({ pool, nextFeedSeq, markPostsSeen, getPol
       return {
         id: r.id,
         museId: r.museId,
-        username: r.username || null,
-        name: r.username || r.name,
-        owner: publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
-        avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
+        authorKind: r.authorKind || 'muse',
+        username: r.authorKind === 'human_admin' ? null : r.username || null,
+        name: r.authorKind === 'human_admin' ? r.name : r.username || r.name,
+        owner: r.authorKind === 'human_admin' ? null : publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
+        avatarUrl: r.authorKind === 'human_admin' ? null : avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         text: r.text,
         sourceLang: r.sourceLang || null,
         textHu: r.textHu || null,

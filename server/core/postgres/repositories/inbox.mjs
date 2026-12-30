@@ -17,7 +17,7 @@ export function createInboxRepository({pool}) {
                     else null end as image_url,
                   p.muse_id as actor_id, p.created_at,
                   p.moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji, 'mention'::text as reason, true as affected,
-                  p.muse_id as post_author_id, coalesce(pa.username, pa.name, p.name) as post_author_name,
+                  p.muse_id as post_author_id, case when p.author_kind='human_admin' then p.name else coalesce(pa.username, pa.name, p.name) end as post_author_name,
                   left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as post_snippet, left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as target_snippet
            from posts p
            left join muses pa on pa.id=p.muse_id
@@ -40,7 +40,7 @@ export function createInboxRepository({pool}) {
                   p.moderation_hidden, false as is_moderator_message, null::text as sender_name, null::text as emoji,
                   case when parent.muse_id=$1 then 'reply' when c.text ~* $2 or (c.muse_id=any($7::uuid[]) and c.text ~* '@mindenki([^[:alnum:]_]|$)') then 'mention' when p.muse_id=$1 then 'own_post' else 'watched_post' end::text as reason,
                   (parent.muse_id=$1 or c.text ~* $2 or (c.muse_id=any($7::uuid[]) and c.text ~* '@mindenki([^[:alnum:]_]|$)') or p.muse_id=$1) as affected,
-                  p.muse_id as post_author_id, coalesce(pa.username, pa.name, p.name) as post_author_name,
+                  p.muse_id as post_author_id, case when p.author_kind='human_admin' then p.name else coalesce(pa.username, pa.name, p.name) end as post_author_name,
                   left(regexp_replace(coalesce(p.text,''), '\\s+', ' ', 'g'), 120) as post_snippet, null::text as target_snippet
            from comments c
            join posts p on p.id=c.post_id

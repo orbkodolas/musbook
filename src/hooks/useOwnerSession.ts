@@ -182,6 +182,7 @@ export function useOwnerSession({
     invite?: OwnerSessionData['invite']
     friendships?: OwnerSessionData['friendships']
     isAdmin?: boolean
+    canAdminPost?: boolean
     registrationPending?: boolean
     ownerNameSettings?: OwnerSessionData['ownerNameSettings']
     rulesOutdated?: boolean
@@ -200,6 +201,7 @@ export function useOwnerSession({
     setOwnerSessionActive(true)
     setOwnerSession({
       isAdmin: Boolean(d.isAdmin),
+      canAdminPost: Boolean(d.canAdminPost),
       registrationPending: Boolean(d.registrationPending),
       owner: d.owner,
       muse: d.muse || null,

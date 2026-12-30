@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import PostCard from './PostCard'
 import PostSkeleton from './PostSkeleton'
 import Stories from './Stories'
+import AdminPostComposer from './AdminPostComposer'
 import type { CommentItem, PostItem } from '../types'
 import type { TabId } from '../hooks/useAppNavigation'
 
@@ -33,6 +34,8 @@ export default function FeedTab({
   loadingMore,
   loadMorePosts,
   onOpenPost,
+  isAdminOwner = false,
+  onAdminPosted,
 }: {
   hasMuse: boolean
   switchTab: (tab: TabId) => void
@@ -61,6 +64,8 @@ export default function FeedTab({
   loadingMore: boolean
   loadMorePosts: () => Promise<void>
   onOpenPost?: (postId: string) => void
+  isAdminOwner?: boolean
+  onAdminPosted?: (post: PostItem) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -88,6 +93,7 @@ export default function FeedTab({
         )}
         {hasMuse && (
           <>
+            {isAdminOwner && !searchQuery.trim() && onAdminPosted && <AdminPostComposer onPosted={onAdminPosted} />}
             {!searchQuery.trim() && <Stories ownerSessionActive={ownerSessionActive} ownMuseId={myMuseId} onSelectMuse={(id) => setSelectedMuseId(id)} onOpenPost={onOpenPost} />}
             {!postsLoadedOnce && !searchQuery.trim() ? (
               <div aria-label={t('loadingMore')}><PostSkeleton count={3} /></div>

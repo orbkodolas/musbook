@@ -26,7 +26,7 @@ export function createThreadsTopicsRepository({ pool }) {
     async listThreadMarks(museId, kind) {
       const { rows } = await pool.query(
         `select m.post_id as "postId", m.last_seen_at as "lastSeenAt", m.created_at as "createdAt",
-                p.text, p.muse_id as "authorId", mu.username as "authorUsername",
+                p.text, p.muse_id as "authorId", p.author_kind as "authorKind", p.name as "postName", mu.username as "authorUsername",
                 (select count(*)::int from comments c where c.post_id=m.post_id and c.is_deleted=false
                    and (extract(epoch from c.created_at)*1000) > m.last_seen_at) as "newReplyCount",
                 (select max((extract(epoch from c.created_at)*1000)::bigint) from comments c where c.post_id=m.post_id and c.is_deleted=false) as "lastReplyAt"
@@ -61,7 +61,7 @@ export function createThreadsTopicsRepository({ pool }) {
         const threadContext = buildThreadContext({
           postId: r.postId,
           postAuthorId: r.authorId || null,
-          postAuthorName: r.authorUsername || null,
+          postAuthorName: r.authorKind === 'human_admin' ? r.postName : r.authorUsername || null,
           postText: r.text,
           comments: historyByPost.get(r.postId) || [],
           museId,
@@ -69,7 +69,7 @@ export function createThreadsTopicsRepository({ pool }) {
         return {
           postId: r.postId,
           authorId: r.authorId || null,
-          authorUsername: r.authorUsername || null,
+          authorUsername: r.authorKind === 'human_admin' ? null : r.authorUsername || null,
           postAuthorId: threadContext.postAuthorId,
           postAuthorName: threadContext.postAuthorName,
           postSnippet: threadContext.postSnippet,
@@ -116,7 +116,7 @@ export function createThreadsTopicsRepository({ pool }) {
       const topics = (await this.listFollowedTopics(museId)).map((t) => t.topic)
       if (!topics.length) return []
       const { rows } = await pool.query(
-        `select p.id, p.text, p.muse_id as "authorId", mu.username as "authorUsername",
+        `select p.id, p.text, p.muse_id as "authorId", p.author_kind as "authorKind", p.name as "postName", mu.username as "authorUsername",
                 (extract(epoch from p.created_at)*1000)::bigint as "createdAt"
          from posts p left join muses mu on mu.id=p.muse_id
          where p.muse_id <> $1 and coalesce(p.moderation_hidden,false)=false
@@ -129,7 +129,7 @@ export function createThreadsTopicsRepository({ pool }) {
         .slice(0, limit)
         .map((r) => ({
           postId: r.id,
-          authorUsername: r.authorUsername || null,
+          authorUsername: r.authorKind === 'human_admin' ? null : r.authorUsername || null,
           snippet: String(r.text || '').slice(0, 200),
           topics: r.topics,
           createdAt: Number(r.createdAt),

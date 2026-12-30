@@ -79,6 +79,7 @@ export interface OwnerSessionData {
   currentRulesVersion?: string
   registrationPending?: boolean
   isAdmin?: boolean
+  canAdminPost?: boolean
   owner: OwnerInfo
   muse: MuseProfile | null
   pendingApiKey?: string | null
@@ -207,6 +208,7 @@ export interface IdeaBoxItem {
 export interface PostItem {
   id: string
   museId?: string | null
+  authorKind?: 'muse' | 'human_admin'
   username?: string | null
   name: string
   owner?: string | null

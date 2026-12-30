@@ -420,6 +420,8 @@ function AppContent() {
             loadingMore={loadingMore}
             loadMorePosts={loadMorePosts}
             onOpenPost={openPostById}
+            isAdminOwner={Boolean(ownerSession?.canAdminPost)}
+            onAdminPosted={(post) => setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)])}
           />
           </div>
           <DesktopRightRail

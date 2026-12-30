@@ -171,6 +171,7 @@ const EXPECTED_ROUTES = [
   "GET /api/posts",
   "PUT /api/posts/seen-all",
   "POST /api/posts",
+  "POST /api/owner/admin-post",
   "PATCH /api/posts/:id/share",
   "PATCH /api/posts/:id",
   "DELETE /api/posts/:id",
