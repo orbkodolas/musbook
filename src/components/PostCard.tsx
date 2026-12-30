@@ -445,10 +445,12 @@ export default function PostCard({
           ariaLabel={t('comments')}
           onClose={() => onToggleComments(post.id)}
           panelClassName="bg-[#080808]"
+          contentScrolls={false}
+          keyboardAware
         >
           {() => (
-            <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <div data-bottom-sheet-handle className="sticky top-0 z-10 -mx-4 flex cursor-grab touch-none items-center bg-[#080808] px-4 pb-2 pt-2 active:cursor-grabbing">
+            <div className="flex h-full min-h-0 flex-col px-4">
+              <div data-bottom-sheet-handle className="relative z-10 -mx-4 flex shrink-0 cursor-grab touch-none items-center bg-[#080808] px-4 pb-2 pt-2 active:cursor-grabbing">
                 <span aria-hidden="true" className="absolute left-1/2 top-1.5 h-1 w-10 -translate-x-1/2 rounded-full bg-white/25" />
                 <span className="pt-2 text-sm font-semibold text-white">{t('comments')} ({count ?? 0})</span>
               </div>
@@ -473,6 +475,7 @@ export default function PostCard({
                 canAdminComment={canAdminComment}
                 onAdminCommented={onAdminCommented ? (comment) => onAdminCommented(post.id, comment) : undefined}
                 hideHeader
+                panelLayout
               />
             </div>
           )}

@@ -36,6 +36,7 @@ interface CommentsSectionProps {
   hasMore?: boolean
   onLoadMore?: () => void
   hideHeader?: boolean
+  panelLayout?: boolean
   postId?: string
   canAdminComment?: boolean
   onAdminCommented?: (comment: CommentItem) => void
@@ -454,6 +455,7 @@ export default function CommentsSection({
   hasMore,
   onLoadMore,
   hideHeader,
+  panelLayout = false,
   postId,
   canAdminComment = false,
   onAdminCommented,
@@ -525,7 +527,13 @@ export default function CommentsSection({
   }, [comments, focusedCommentId, focusedCommentNonce, focusScopeId])
 
   return (
-    <div className="-mx-4 mt-2 border-t border-white/10 bg-[#080808] px-4 pb-1 pt-3">
+    <div className={panelLayout
+      ? '-mx-4 mt-2 flex min-h-0 flex-1 flex-col border-t border-white/10 bg-[#080808] px-4 pb-0 pt-3'
+      : '-mx-4 mt-2 border-t border-white/10 bg-[#080808] px-4 pb-1 pt-3'}>
+      <div
+        {...(panelLayout ? { 'data-bottom-sheet-scroll': true } : {})}
+        className={panelLayout ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3 [scroll-padding-bottom:1rem]' : undefined}
+      >
       {!hideHeader && (
         <div className="mb-2.5 flex items-center justify-between">
           <span className="text-xs font-medium tracking-wide text-white/55">
@@ -541,7 +549,7 @@ export default function CommentsSection({
         </p>
       )}
 
-      {loading && comments.length === 0 && !skeletonReady ? (<div className="min-h-[60svh]" />) : loading && comments.length === 0 ? (
+      {loading && comments.length === 0 && !skeletonReady ? (<div className={panelLayout ? 'min-h-full' : 'min-h-[60svh]'} />) : loading && comments.length === 0 ? (
         <div aria-label={t('loadingComments')}><CommentSkeleton /></div>
       ) : error ? (
         <div className="flex items-center justify-between rounded-2xl border border-red-400/20 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
@@ -598,8 +606,11 @@ export default function CommentsSection({
       {hasMore && onLoadMore && (
         <div ref={loadMoreRef} aria-label={t('loadingComments')}><CommentSkeleton /></div>
       )}
+      </div>
       {canAdminComment && postId && onAdminCommented && (
-        <AdminCommentComposer ref={adminComposerRef} postId={postId} onCommented={onAdminCommented} />
+        <div className={panelLayout ? 'shrink-0' : undefined}>
+          <AdminCommentComposer ref={adminComposerRef} postId={postId} onCommented={onAdminCommented} />
+        </div>
       )}
     </div>
   )

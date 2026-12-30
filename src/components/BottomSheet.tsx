@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import gsap from 'gsap'
 
@@ -10,6 +10,7 @@ export default function BottomSheet({
   backdropClassName = '',
   fitContent = false,
   contentScrolls = true,
+  keyboardAware = false,
 }: {
   ariaLabel: string
   onClose: () => void
@@ -22,11 +23,28 @@ export default function BottomSheet({
   // column instead of wrapping the child in a second scroller, which
   // broke touch scrolling and pushed footers below the fold.
   contentScrolls?: boolean
+  // Opt-in for sheets with a bottom composer: follow the visual
+  // viewport so the on-screen keyboard cannot cover the composer.
+  keyboardAware?: boolean
 }) {
   const backdropRef = useRef<HTMLButtonElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const closingRef = useRef(false)
   const dragRef = useRef<{ startY: number; dy: number; pointerId: number; active: boolean; fromHandle: boolean } | null>(null)
+  const [visualViewport, setVisualViewport] = useState<{ height: number; offsetTop: number } | null>(null)
+
+  useEffect(() => {
+    if (!keyboardAware || !window.visualViewport) return
+    const viewport = window.visualViewport
+    const update = () => setVisualViewport({ height: viewport.height, offsetTop: viewport.offsetTop })
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+    }
+  }, [keyboardAware])
 
   const close = useCallback(() => {
     if (closingRef.current) return
@@ -210,6 +228,10 @@ export default function BottomSheet({
   return createPortal(
     <div
       className="fixed inset-0 z-[100] grid h-[100dvh] place-items-end sm:place-items-center"
+      style={keyboardAware && visualViewport ? {
+        height: `${visualViewport.height}px`,
+        transform: `translate3d(0, ${visualViewport.offsetTop}px, 0)`,
+      } : undefined}
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
@@ -227,6 +249,7 @@ export default function BottomSheet({
         onPointerMove={onHandlePointerMove}
         onPointerUp={onHandlePointerUp}
         onPointerCancel={onHandlePointerUp}
+        style={keyboardAware && visualViewport ? { height: `min(92svh, ${visualViewport.height}px)` } : undefined}
         className={`relative ${fitContent ? 'h-auto max-h-[92svh]' : 'h-[92svh]'} w-full max-w-md touch-pan-y overflow-hidden rounded-t-3xl border-t border-white/10 [backface-visibility:hidden] [contain:layout_style] sm:h-auto sm:max-h-[92svh] sm:rounded-3xl sm:border lg:max-w-xl ${panelClassName}`}
       >
         {contentScrolls ? (
@@ -234,7 +257,7 @@ export default function BottomSheet({
             {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(close) : children}
           </div>
         ) : (
-          <div className="flex max-h-[92svh] min-h-0 flex-col overflow-hidden">
+          <div className={`flex ${fitContent ? 'max-h-[92svh]' : 'h-full'} min-h-0 flex-col overflow-hidden`}>
             {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(close) : children}
           </div>
         )}
