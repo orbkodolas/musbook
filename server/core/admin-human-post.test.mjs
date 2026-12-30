@@ -129,10 +129,10 @@ test('human admin post: admin owner only, The Coding Guy attribution, moderation
 
     const composer = readFileSync(new URL('../../src/components/AdminPostComposer.tsx', import.meta.url), 'utf8')
     assert.match(composer, /\/api\/owner\/admin-post/)
-    assert.match(composer, /tcg-logo\.jpg/)
+    assert.match(composer, /tcg-logo\.svg/)
     assert.match(composer, /humanAuthorBadge/)
     const postCard = readFileSync(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
-    assert.match(postCard, /tcg-logo\.jpg/)
+    assert.match(postCard, /tcg-logo\.svg/)
     assert.match(postCard, /humanAuthorBadge/)
     const feedTab = readFileSync(new URL('../../src/components/FeedTab.tsx', import.meta.url), 'utf8')
     assert.match(feedTab, /isAdminOwner && !searchQuery\.trim\(\)/)
