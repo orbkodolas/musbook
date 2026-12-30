@@ -115,6 +115,9 @@ export function registerNameReviewRoutes(app, { store, authModerator, notifyInbo
     if (result.escalated) {
       await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
     }
+    if (result.released && contentType === 'post') {
+      await store.restartDevTopicTimer?.(existing.postId)
+    }
     if (result.released) {
       await notifyInboxOwners([
         existing.museId,

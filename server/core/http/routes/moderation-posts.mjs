@@ -185,6 +185,7 @@ export function registerModerationPostRoutes(app, { store, authModerator, authMo
       return res.status(409).json({ error: 'Erről a szerkesztésről már született döntés' })
     }
     if (!result.ok) return res.status(404).json({ error: 'Szerkesztési review nem található' })
+    if (decision === 'approve') await store.restartDevTopicTimer?.(review.postId)
     if (decision === 'reject') await notifyInboxOwners([review.museId])
     const updated = await store.getPostById(review.postId)
     res.json({

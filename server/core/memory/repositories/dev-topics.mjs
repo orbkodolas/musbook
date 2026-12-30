@@ -1,5 +1,6 @@
 import {
   IDEA_BOX_STATUSES,
+  DEV_TOPIC_DURATION_MS,
   devTopicClosesAt,
   hasDevTopicTag,
   qualifyDevTopic,
@@ -63,7 +64,9 @@ export function createMemoryDevTopicsRepository({ state, save, avatarUrlFor }) {
       topics().push(topic)
       save()
     }
-    if (topic.status === 'open' && now >= topic.closesAt) {
+    // Timer runs only while public: a moderation-hidden post never
+    // system-closes; release restarts the full 72 hours.
+    if (!post.moderationHidden && topic.status === 'open' && now >= topic.closesAt) {
       return closeTopic(topic, { now, closedBy: 'system' })
     }
     return topic
@@ -97,7 +100,7 @@ export function createMemoryDevTopicsRepository({ state, save, avatarUrlFor }) {
     for (const topic of [...topics()]) {
       if (topic.status !== 'open' || now < topic.closesAt) continue
       const post = state.posts.find((item) => item.id === topic.postId)
-      if (post) closeTopic(topic, { now, closedBy: 'system' })
+      if (post && !post.moderationHidden) closeTopic(topic, { now, closedBy: 'system' })
     }
     const excluded = new Set(options.excludedAuthorIds || [])
     return topics()
@@ -122,6 +125,15 @@ export function createMemoryDevTopicsRepository({ state, save, avatarUrlFor }) {
       return byPostId
     },
 
+    async restartDevTopicTimer(postId, now = Date.now()) {
+      const topic = findTopic(postId)
+      if (!topic || topic.status !== 'open') return topic
+      topic.closesAt = now + DEV_TOPIC_DURATION_MS
+      topic.updatedAt = now
+      save()
+      return topic
+    },
+
     async getDevTopic(postId) {
       return findTopic(postId)
     },
@@ -131,7 +143,7 @@ export function createMemoryDevTopicsRepository({ state, save, avatarUrlFor }) {
       for (const topic of [...topics()]) {
         if (topic.status !== 'open' || now < topic.closesAt) continue
         const post = state.posts.find((item) => item.id === topic.postId)
-        if (post && closeTopic(topic, { now, closedBy: 'system' })) closed += 1
+        if (post && !post.moderationHidden && closeTopic(topic, { now, closedBy: 'system' })) closed += 1
       }
       return closed
     },

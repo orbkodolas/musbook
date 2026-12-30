@@ -240,6 +240,9 @@ export function registerModerationAccessRoutes(app, { store, isProd, authMuse, a
             return res.status(403).json({ error: 'Admin tartalmát moderátor nem rejtheti el.', code: 'admin_content' })
           }
         }
+        if (verb === 'unhide' && contentType === 'post' && result.previous) {
+          await store.restartDevTopicTimer?.(id)
+        }
         await auditModeratorAction(store, req, {
           action: `moderation_${contentType}_${verb}`, contentType, contentId: id,
           targetMuseId: result.authorId, reason: reason || null,

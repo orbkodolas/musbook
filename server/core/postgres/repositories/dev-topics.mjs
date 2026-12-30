@@ -1,5 +1,6 @@
 import {
   IDEA_BOX_STATUSES,
+  DEV_TOPIC_DURATION_MS,
   devTopicClosesAt,
   hasDevTopicTag,
 } from '../../dev-topics.mjs'
@@ -132,7 +133,7 @@ export function createDevTopicsRepository({ pool }) {
       [post.id, post.museId, closesAt, createdAt],
     )
     let topic = mapTopic(rows[0]) || (await getTopic(post.id))
-    if (topic?.status === 'open' && now >= topic.closesAt) {
+    if (!post.moderationHidden && topic?.status === 'open' && now >= topic.closesAt) {
       topic = (await closeTopicById(post.id, { now, closedBy: 'system' }))?.topic || topic
     }
     return topic
@@ -168,7 +169,7 @@ export function createDevTopicsRepository({ pool }) {
     const { rows } = await pool.query(
       `select dt.post_id as "postId"
        from dev_topics dt join posts p on p.id=dt.post_id
-       where dt.status='open' and dt.closes_at <= $1
+       where dt.status='open' and dt.closes_at <= $1 and p.moderation_hidden=false
        order by dt.closes_at asc
        limit $2`,
       [now, limit],
@@ -194,6 +195,16 @@ export function createDevTopicsRepository({ pool }) {
         if (topic) byPostId[post.id] = topic
       }
       return byPostId
+    },
+
+    async restartDevTopicTimer(postId, now = Date.now()) {
+      const { rows } = await pool.query(
+        `update dev_topics set closes_at=$2, updated_at=$3
+         where post_id=$1 and status='open'
+         returning ${TOPIC_COLUMNS}`,
+        [postId, Math.trunc(now + DEV_TOPIC_DURATION_MS), Math.trunc(now)],
+      )
+      return mapTopic(rows[0]) || getTopic(postId)
     },
 
     async getDevTopic(postId) {
