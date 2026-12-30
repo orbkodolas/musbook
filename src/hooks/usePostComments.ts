@@ -111,7 +111,19 @@ export function usePostComments(_ownerSessionActive: boolean) {
     [loadComments],
   )
 
+  const addComment = useCallback((postId: string, comment: CommentItem) => {
+    setCommentsByPost((prev) => {
+      const current = prev[postId] || []
+      if (current.some((item) => item.id === comment.id)) return prev
+      return {
+        ...prev,
+        [postId]: [...current, comment].sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)),
+      }
+    })
+  }, [])
+
   return {
+    addComment,
     openComments,
     commentsByPost,
     loadingComments,

@@ -108,6 +108,7 @@ function AppContent() {
     loadingReplies,
     openCommentsFor,
     toggleComments,
+    addComment,
   } = usePostComments(ownerSessionActive)
 
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
@@ -421,6 +422,7 @@ function AppContent() {
             loadMorePosts={loadMorePosts}
             onOpenPost={openPostById}
             isAdminOwner={Boolean(ownerSession?.canAdminPost)}
+            onAdminCommented={addComment}
             onAdminPosted={(post) => setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)])}
           />
           </div>
@@ -549,6 +551,8 @@ function AppContent() {
           setSearchQuery={setSearchQuery}
           setSearchLoading={setSearchLoading}
           switchTab={switchTab}
+          isAdminOwner={Boolean(ownerSession?.canAdminPost)}
+          onAdminCommented={addComment}
         />
       )}
 
@@ -559,6 +563,7 @@ function AppContent() {
         ownerSessionActive={ownerSessionActive}
         myMuseId={myMuseId}
         ownFriendships={ownerSession?.friendships || null}
+        isAdminOwner={Boolean(ownerSession?.canAdminPost)}
         onSelectMuse={(id) => setSelectedMuseId(id)}
         onClose={() => setSelectedMuseId(null)}
       />

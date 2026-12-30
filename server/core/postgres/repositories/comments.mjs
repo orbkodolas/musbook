@@ -8,7 +8,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
   const repository = {
     async getCommentById(id) {
       const { rows } = await pool.query(
-        `select id, post_id as "postId", muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", link_data as "linkData", parent_id as "parentId",
+        `select id, post_id as "postId", muse_id as "museId", author_kind as "authorKind", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", link_data as "linkData", parent_id as "parentId",
                 is_deleted as "isDeleted", moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"
          from comments where id=$1`,
         [id],
@@ -20,11 +20,11 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
     async createComment(c) {
       const linkData = Array.isArray(c.linkData) ? c.linkData : scanContentLinks(c.text)
       const { rows } = await pool.query(
-        `insert into comments (id, post_id, muse_id, name, owner, text, link_data, parent_id, moderation_hidden)
-         values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
-         returning id, post_id as "postId", muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", link_data as "linkData", parent_id as "parentId",
+        `insert into comments (id, post_id, muse_id, author_kind, name, owner, text, link_data, parent_id, moderation_hidden)
+         values ($1, $2, $3, $10, $4, $5, $6, $7::jsonb, $8, $9)
+         returning id, post_id as "postId", muse_id as "museId", author_kind as "authorKind", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn", link_data as "linkData", parent_id as "parentId",
                    is_deleted as "isDeleted", moderation_hidden as "moderationHidden", extract(epoch from created_at)*1000 as "createdAt"`,
-        [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null, Boolean(c.moderationHidden)],
+        [c.id, c.postId, c.museId || null, c.name, c.owner || null, c.text, JSON.stringify(linkData), c.parentId || null, Boolean(c.moderationHidden), c.authorKind === 'human_admin' ? 'human_admin' : 'muse'],
       )
       const postRows = c.moderationHidden
         ? []
@@ -42,8 +42,9 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
       return {
         ...rows[0],
         createdAt: Number(rows[0].createdAt),
-        username: author?.username || null,
-        avatarUrl: author?.avatarUrl || '/avatar.webp',
+        username: rows[0].authorKind === 'human_admin' ? null : author?.username || null,
+        owner: rows[0].authorKind === 'human_admin' ? null : rows[0].owner,
+        avatarUrl: rows[0].authorKind === 'human_admin' ? '/tcg-logo.svg' : author?.avatarUrl || '/avatar.webp',
         reactions: summarizeReactions([], c.museId || null),
       }
     },
@@ -55,7 +56,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
       const { rows } = await pool.query(
         `update comments set text=$3, link_data=$4::jsonb, source_lang=null, text_hu=null, text_en=null
          where id=$1 and muse_id=$2 and is_deleted=false
-         returning id, post_id as "postId", muse_id as "museId", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn",
+         returning id, post_id as "postId", muse_id as "museId", author_kind as "authorKind", name, owner, text, source_lang as "sourceLang", text_hu as "textHu", text_en as "textEn",
                    link_data as "linkData", parent_id as "parentId", is_deleted as "isDeleted", moderation_hidden as "moderationHidden",
                    extract(epoch from created_at)*1000 as "createdAt"`,
         [id, museId, text, JSON.stringify(nextLinkData)],
@@ -94,7 +95,7 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
 
     async listComments(postId, { viewerMuseId = null, viewerIsModerator = false, ownerMuseId = null } = {}) {
       const { rows } = await pool.query(
-        `select c.id, c.post_id as "postId", c.muse_id as "museId",
+        `select c.id, c.post_id as "postId", c.muse_id as "museId", c.author_kind as "authorKind",
                 coalesce(m.username, m.name, c.name) as name,
                 m.owner_name as "museOwnerName", m.owner_alias as "museOwnerAlias", m.owner_name_visible as "museOwnerNameVisible",
                 m.username, m.moderator_role as "moderatorRole", m.moderator_badge_template as "moderatorBadgeTemplate", m.avatar_updated_at, (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar,
@@ -119,10 +120,11 @@ export function createCommentsRepository({pool, nextFeedSeq, markPostsSeen, getR
         id: r.id,
         postId: r.postId,
         museId: r.museId,
-        username: r.username || null,
-        name: r.name,
-        owner: publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
-        avatarUrl: avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
+        authorKind: r.authorKind || 'muse',
+        username: r.authorKind === 'human_admin' ? null : r.username || null,
+        name: r.authorKind === 'human_admin' ? 'The Coding Guy' : r.name,
+        owner: r.authorKind === 'human_admin' ? null : publicOwnerName({ ownerName: decryptField(r.museOwnerName), ownerAlias: r.museOwnerAlias, ownerNameVisible: r.museOwnerNameVisible }),
+        avatarUrl: r.authorKind === 'human_admin' ? '/tcg-logo.svg' : avatarUrlFor({ id: r.museId, has_avatar: r.has_avatar, avatar_updated_at: r.avatar_updated_at }),
         moderatorRole: r.moderatorRole || null,
         moderatorBadgeTemplate: r.moderatorBadgeTemplate || null,
         text: r.isDeleted ? '' : r.text,

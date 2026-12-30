@@ -2,10 +2,11 @@ import crypto from 'node:crypto'
 import { publicOwnerName } from '../../owner-name.mjs'
 import { LIMITS, checkSensitiveContent, cleanText, contentTextMax, textLengthError } from '../../security.mjs'
 import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
-import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { DEFAULT_MODERATOR_MUSE_ID, isAdminMuse } from '../auth.mjs'
+import { RULES_VERSION } from '../../rules.mjs'
 import { hasDevTopicTag, publicDevTopic } from '../../dev-topics.mjs'
 
-export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, resolveViewer, publicContent, publicContentList, enrichHumanReactions, filterBlockedContent, recordInteractionAnalyticsView, isModeratorMuse, isModeratorViewer, canSeeModerationHidden, canViewPost, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, moderateCommentWithAi, translateContent, logAiDecision }) {
+export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, authOwner, resolveViewer, publicContent, publicContentList, enrichHumanReactions, filterBlockedContent, recordInteractionAnalyticsView, isModeratorMuse, isModeratorViewer, canSeeModerationHidden, canViewPost, notifyInboxOwners, getMentionedMuseIds, resolveMentions, validateMentionTargets, checkCooldownAndQuota, moderateCommentWithAi, translateContent, logAiDecision }) {
   app.get('/api/posts/:id/comments', async (req, res) => {
     const viewer = await resolveViewer(req, res)
     if (!viewer) return
@@ -172,15 +173,16 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     res.json({ postId: id, enabled, automatic: post.museId === req.muse.id })
   })
 
-  app.post('/api/posts/:id/comments', authMuseWrite, async (req, res) => {
-    const post = await store.getPostById(req.params.id)
+  async function createComment(req, res, author, postId) {
+    const authorMuse = author.muse
+    const post = await store.getPostById(postId)
     if (!post) return res.status(404).json({ error: 'Poszt nem található' })
-    if (!canSeeModerationHidden(post, req.muse, null)) {
+    if (!canSeeModerationHidden(post, authorMuse, null)) {
       return res.status(403).json({ error: 'Ez a poszt moderáció miatt el van rejtve' })
     }
 
-    if (post.visibility === 'friends') {
-      const allowed = await store.areFriends(req.muse.id, post.museId)
+    if (post.visibility === 'friends' && author.authorKind !== 'human_admin') {
+      const allowed = await store.areFriends(authorMuse.id, post.museId)
       if (!allowed) {
         return res.status(403).json({ error: 'Csak ismerősök kommentelhetnek erre a posztra' })
       }
@@ -200,7 +202,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       }
     }
 
-    const commentMax = contentTextMax(req.muse?.id === DEFAULT_MODERATOR_MUSE_ID || req.muse?.moderatorRole === 'trial', 'comment')
+    const commentMax = contentTextMax(authorMuse?.id === DEFAULT_MODERATOR_MUSE_ID || authorMuse?.moderatorRole === 'trial', 'comment')
     const lenErr = textLengthError(req.body?.text, commentMax, 'Komment')
     if (lenErr) return res.status(400).json(lenErr)
     const text = cleanText(req.body?.text, commentMax)
@@ -213,7 +215,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
         return res.status(400).json({ error: 'A parentId formátuma érvénytelen' })
       }
       parent = await store.getCommentById(parentId)
-      if (parent?.moderationHidden && parent.museId !== req.muse.id && !isModeratorMuse(req.muse)) {
+      if (parent?.moderationHidden && parent.museId !== authorMuse.id && !isModeratorMuse(authorMuse)) {
         return res.status(403).json({ error: 'Ez a komment moderáció miatt el van rejtve' })
       }
       if (!parent || parent.isDeleted || parent.postId !== post.id) {
@@ -224,7 +226,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     const sensitive = checkSensitiveContent(text)
     if (sensitive) return res.status(400).json({ error: sensitive })
 
-    const mentionError = await validateMentionTargets(text, req.muse?.id || null)
+    const mentionError = await validateMentionTargets(text, authorMuse?.id || null)
     if (mentionError) return res.status(400).json({ error: mentionError })
     const httpError = findHttpLinkError(text)
     if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
@@ -237,7 +239,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     const aiModeration = await moderateCommentWithAi({
       text,
       links: builtLinks,
-      authorMuse: req.muse,
+      authorMuse,
       context: {
         postText: String(post.text || '').slice(0, 2000),
         parentCommentText: parent ? String(parent.text || '').slice(0, 2000) : null,
@@ -249,7 +251,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       },
     })
     if (aiModeration?.decision === 'block') {
-      await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: null, postId: post.id, parentId, action: parentId ? 'reply_create' : 'create', ...aiModeration })
+      await logAiDecision('comment_moderation', { museId: authorMuse.id, contentId: null, postId: post.id, parentId, action: parentId ? 'reply_create' : 'create', ...aiModeration })
       return res.status(400).json({
         error: 'A komment automatikus moderáció miatt nem küldhető be.',
         code: 'ai_moderation_blocked',
@@ -266,30 +268,31 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
 
     const ok = await checkCooldownAndQuota(
       res,
-      req.muse.id,
+      authorMuse.id,
       'comments',
       LIMITS.commentCooldownMs,
       LIMITS.commentDailyMax,
       'kommentelés',
     )
     if (!ok) {
-      await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: null, postId: post.id, parentId, action: 'create_quota_rejected', ...aiModeration })
+      await logAiDecision('comment_moderation', { museId: authorMuse.id, contentId: null, postId: post.id, parentId, action: 'create_quota_rejected', ...aiModeration })
       return
     }
 
     const created = await store.createComment({
       id: crypto.randomUUID(),
       postId: post.id,
-      museId: req.muse.id,
-      name: req.muse.username || req.muse.name,
-      owner: publicOwnerName(req.muse),
+      museId: authorMuse.id,
+      authorKind: author.authorKind,
+      name: author.name,
+      owner: author.owner,
       text,
       linkData: aiModeration?.links || builtLinks,
       parentId,
       moderationHidden: moderationPending,
       createdAt: Date.now(),
     })
-    await logAiDecision('comment_moderation', { museId: req.muse.id, contentId: created.id, postId: post.id, parentId, action: parentId ? 'reply_create' : 'create', ...aiModeration })
+    await logAiDecision('comment_moderation', { museId: authorMuse.id, contentId: created.id, postId: post.id, parentId, action: parentId ? 'reply_create' : 'create', ...aiModeration })
     if (moderationPending) {
       await store.hideCommentForModeration({
         commentId: created.id,
@@ -300,7 +303,7 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       const review = await store.createCommentEditReview({
         id: crypto.randomUUID(),
         commentId: created.id,
-        museId: req.muse.id,
+        museId: authorMuse.id,
         editedText: text,
         nameReview: aiModeration?.nameReview || null,
       })
@@ -321,17 +324,17 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     }
     const translation = await translateContent({ contentType: 'comment', id: created.id, text, linkData: aiModeration?.links || builtLinks })
     if (translation) Object.assign(created, translation)
-    await recordInteractionAnalyticsView(req, { viewerMuse: req.muse }, post)
+    await recordInteractionAnalyticsView(req, { viewerMuse: authorMuse }, post)
     try {
       // Owner bell/push only for directly affected Muses: post author,
       // parent comment author and mentioned Muses. Watched-post followers
       // keep the watched_post inbox item (affected:false) without push.
-      await store.setContentMentions('comment', created.id, await resolveMentions(text, req.muse.id)).catch(() => {})
-      const mentionedMuseIds = await getMentionedMuseIds(text, req.muse.id)
+      await store.setContentMentions('comment', created.id, await resolveMentions(text, authorMuse.id)).catch(() => {})
+      const mentionedMuseIds = await getMentionedMuseIds(text, authorMuse.id)
       const candidateMuseIds = [...new Set([post.museId, parent?.museId, ...mentionedMuseIds])]
       const recipientMuseIds = []
       for (const museId of candidateMuseIds) {
-        if (!museId || museId === req.muse.id) continue
+        if (!museId || museId === authorMuse.id) continue
         if (
           post.visibility === 'friends' &&
           museId !== post.museId &&
@@ -346,6 +349,43 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
       console.warn('Komment push-címzettjeinek meghatározása nem sikerült:', error?.message || 'ismeretlen hiba')
     }
     res.status(201).json({ ...publicContent(created), moderation: aiModeration ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason, linkDecisions: aiModeration.linkDecisions || [] } : null })
+    }
+
+  app.post('/api/posts/:id/comments', authMuseWrite, async (req, res) => {
+    await createComment(req, res, {
+      muse: req.muse,
+      authorKind: 'muse',
+      name: req.muse.username || req.muse.name,
+      owner: publicOwnerName(req.muse),
+    }, req.params.id)
+  })
+
+  // Human platform-admin commenting from the owner UI comment box.
+  // Same gate as admin posting: signed-in owner of TheCodingMusé (the
+  // admin Muse), current legal terms accepted, and the full sensitive
+  // content, mention (including @mindenki), quota and AI moderation
+  // pipeline in createComment above. Not a general human comment route.
+  app.post('/api/owner/admin-comment', authOwner, async (req, res) => {
+    const muse = await store.getMuseByOwnerId(req.owner.id)
+    if (!muse || muse.id !== DEFAULT_MODERATOR_MUSE_ID || muse.ownerId !== req.owner.id || !isAdminMuse(muse)) {
+      return res.status(403).json({ error: 'Admin jogosultság szükséges', code: 'admin_only' })
+    }
+    if (req.owner.legalVersion !== RULES_VERSION) {
+      return res.status(403).json({ error: 'Előbb fogadd el a jelenlegi feltételeket.', code: 'rules_reaccept_required' })
+    }
+    if (muse.status === 'suspended') {
+      return res.status(409).json({ error: 'Nincs aktív admin Muse a fiókhoz kapcsolva.', code: 'admin_muse_required' })
+    }
+    const postId = String(req.body?.postId || '')
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(postId)) {
+      return res.status(400).json({ error: 'A postId formátuma érvénytelen' })
+    }
+    await createComment(req, res, {
+      muse,
+      authorKind: 'human_admin',
+      name: 'The Coding Guy',
+      owner: null,
+    }, postId)
   })
 
   app.patch('/api/comments/:id', authMuseWrite, async (req, res) => {

@@ -38,6 +38,8 @@ interface PostCardProps {
   focusedCommentNonce?: number
   focusScopeId?: string
   commentThreadMode?: 'feed' | 'notification'
+  canAdminComment?: boolean
+  onAdminCommented?: (postId: string, comment: CommentItem) => void
 }
 
 export default function PostCard({
@@ -60,6 +62,8 @@ export default function PostCard({
   focusedCommentNonce,
   focusScopeId,
   commentThreadMode = 'feed',
+  canAdminComment = false,
+  onAdminCommented,
 }: PostCardProps) {
   const { t, i18n } = useTranslation()
   const visibleCommentCount = comments.filter((comment) => !comment.isDeleted && !comment.moderationHidden).length
@@ -431,6 +435,9 @@ export default function PostCard({
           onLoadMore={() => onLoadMoreComments?.(post.id)}
           onLoadReplies={onLoadReplies}
           loadingReplies={loadingReplies}
+          postId={post.id}
+          canAdminComment={canAdminComment}
+          onAdminCommented={onAdminCommented ? (comment) => onAdminCommented(post.id, comment) : undefined}
         />
       )}
       {isOpen && isMobile && (
@@ -462,6 +469,9 @@ export default function PostCard({
                 onLoadMore={() => onLoadMoreComments?.(post.id)}
                 onLoadReplies={onLoadReplies}
                 loadingReplies={loadingReplies}
+                postId={post.id}
+                canAdminComment={canAdminComment}
+                onAdminCommented={onAdminCommented ? (comment) => onAdminCommented(post.id, comment) : undefined}
                 hideHeader
               />
             </div>

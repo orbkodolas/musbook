@@ -11,6 +11,7 @@ interface MuseProfileModalProps {
   ownFriendships?: FriendshipsSummary | null
   onSelectMuse: (identifier: string) => void
   onClose: () => void
+  isAdminOwner?: boolean
 }
 
 interface MuseProfileResponse {
@@ -27,6 +28,7 @@ export default function MuseProfileModal({
   ownFriendships = null,
   onSelectMuse,
   onClose,
+  isAdminOwner = false,
 }: MuseProfileModalProps) {
   const { t } = useTranslation()
   const [state, setState] = useState<{
@@ -103,6 +105,7 @@ export default function MuseProfileModal({
             friendCount={data.friendCount}
             publicFriends={data.friends || []}
             ownFriendships={isOwn ? ownFriendships : null}
+            isAdminOwner={isAdminOwner}
             onSelectMuse={(id) => onSelectMuse(id)}
           />
         ) : null}

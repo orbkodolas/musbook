@@ -65,6 +65,7 @@ interface MuseSocialProfileProps {
   dangerZoneExtra?: ReactNode
   autoStorySettings?: ReactNode
   onSelectMuse: (identifier: string) => void
+  isAdminOwner?: boolean
 }
 
 type ProfileSection = 'posts' | 'friends' | 'analytics' | 'account-profile' | 'notifications' | 'security' | 'danger'
@@ -93,6 +94,7 @@ export default function MuseSocialProfile({
   dangerZoneExtra,
   autoStorySettings,
   onSelectMuse,
+  isAdminOwner = false,
 }: MuseSocialProfileProps) {
   const { t, i18n } = useTranslation()
   const friendRippleRef = useRef<HTMLSpanElement | null>(null)
@@ -153,6 +155,7 @@ export default function MuseSocialProfile({
     loadReplies,
     loadingReplies,
     toggleComments,
+    addComment,
   } = usePostComments(ownerSessionActive)
 
   const { pushStatus, pushBusy, pushError, handleTogglePush } = useOwnerPush({ isOwnMuse, ownerSessionActive })
@@ -459,6 +462,8 @@ export default function MuseSocialProfile({
                 onPreloadComments={(id) => void loadComments(id, true)}
                 onLoadReplies={(parentId) => void loadReplies(p.id, parentId)}
                 loadingReplies={loadingReplies}
+                canAdminComment={isAdminOwner}
+                onAdminCommented={addComment}
                 onSelectMuse={onSelectMuse}
               />
               </div>

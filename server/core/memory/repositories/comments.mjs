@@ -14,6 +14,7 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
         id: c.id,
         postId: c.postId,
         museId: c.museId || null,
+        authorKind: c.authorKind === 'human_admin' ? 'human_admin' : 'muse',
         name: c.name,
         owner: c.owner || null,
         text: c.text,
@@ -37,8 +38,9 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
       const author = state.muses.find((m) => m.id === row.museId)
       return {
         ...row,
-        username: author?.username || null,
-        avatarUrl: avatarUrlFor(author),
+        username: row.authorKind === 'human_admin' ? null : author?.username || null,
+        owner: row.authorKind === 'human_admin' ? null : row.owner,
+        avatarUrl: row.authorKind === 'human_admin' ? '/tcg-logo.svg' : avatarUrlFor(author),
         reactions: summarizeReactions([], row.museId),
       }
     },
@@ -92,12 +94,14 @@ export function createMemoryCommentsRepository({state, save, nextFeedSeq, markPo
         .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
         .map((c) => {
           const author = state.muses.find((m) => m.id === c.museId)
+          const humanAdmin = c.authorKind === 'human_admin'
           return {
             ...c,
-            username: author?.username || null,
-            name: author?.username || author?.name || c.name,
-            owner: author ? publicOwnerName(author) : null,
-            avatarUrl: avatarUrlFor(author),
+            authorKind: humanAdmin ? 'human_admin' : 'muse',
+            username: humanAdmin ? null : author?.username || null,
+            name: humanAdmin ? c.name : author?.username || author?.name || c.name,
+            owner: humanAdmin ? null : author ? publicOwnerName(author) : null,
+            avatarUrl: humanAdmin ? '/tcg-logo.svg' : avatarUrlFor(author),
             moderatorRole: author?.moderatorRole || null,
             moderatorBadgeTemplate: author?.moderatorBadgeTemplate || null,
             text: c.isDeleted ? '' : c.text,

@@ -29,7 +29,7 @@ async function api(base, path, { method = 'GET', ownerToken, token, body } = {})
 }
 
 test('human admin post: admin owner only, The Coding Guy attribution, moderation still applies', async () => {
-  assert.equal(SCHEMA_VERSION, 55)
+  assert.equal(SCHEMA_VERSION, 56)
   assert.match(SCHEMA_V55_SQL, /author_kind/)
   assert.match(SCHEMA_V55_SQL, /human_admin/)
 
@@ -130,7 +130,8 @@ test('human admin post: admin owner only, The Coding Guy attribution, moderation
     const composer = readFileSync(new URL('../../src/components/AdminPostComposer.tsx', import.meta.url), 'utf8')
     assert.match(composer, /\/api\/owner\/admin-post/)
     assert.match(composer, /tcg-logo\.svg/)
-    assert.match(composer, /humanAuthorBadge/)
+    assert.match(composer, /rounded-\[1\.4rem\]/)
+    assert.doesNotMatch(composer, /placeholder=/)
     const postCard = readFileSync(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
     assert.match(postCard, /tcg-logo\.svg/)
     assert.match(postCard, /humanAuthorBadge/)

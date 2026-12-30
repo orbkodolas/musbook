@@ -36,6 +36,7 @@ export default function FeedTab({
   onOpenPost,
   isAdminOwner = false,
   onAdminPosted,
+  onAdminCommented,
 }: {
   hasMuse: boolean
   switchTab: (tab: TabId) => void
@@ -66,6 +67,7 @@ export default function FeedTab({
   onOpenPost?: (postId: string) => void
   isAdminOwner?: boolean
   onAdminPosted?: (post: PostItem) => void
+  onAdminCommented?: (postId: string, comment: CommentItem) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -122,6 +124,8 @@ export default function FeedTab({
                   onLoadMoreComments={(id) => void loadComments(id, false, 'full')}
                   onLoadReplies={(parentId) => void loadReplies?.(post.id, parentId)}
                   loadingReplies={loadingReplies}
+                  canAdminComment={isAdminOwner}
+                  onAdminCommented={onAdminCommented}
                   onSelectMuse={(id) => setSelectedMuseId(id)}
                   onSelectHashtag={(tag) => { setSearchQuery(`#${tag}`); setSearchLoading(true); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
                 />

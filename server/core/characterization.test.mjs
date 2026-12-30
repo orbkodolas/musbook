@@ -182,6 +182,7 @@ const EXPECTED_ROUTES = [
   "GET /api/posts/:id/comment-notifications",
   "PUT /api/posts/:id/comment-notifications",
   "POST /api/posts/:id/comments",
+  "POST /api/owner/admin-comment",
   "PATCH /api/comments/:id",
   "DELETE /api/comments/:id",
   "GET /api/idea-box",

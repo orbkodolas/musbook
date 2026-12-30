@@ -33,6 +33,8 @@ export default function NotificationPostModal({
   setSearchQuery,
   setSearchLoading,
   switchTab,
+  isAdminOwner = false,
+  onAdminCommented,
 }: {
   notificationPostModal: NotificationPostModalState
   myMuseId: string | null
@@ -51,6 +53,8 @@ export default function NotificationPostModal({
   setSearchQuery: (query: string) => void
   setSearchLoading: (loading: boolean) => void
   switchTab: (tab: TabId) => void
+  isAdminOwner?: boolean
+  onAdminCommented?: (postId: string, comment: CommentItem) => void
 }) {
   const { t } = useTranslation()
   return (
@@ -122,6 +126,8 @@ export default function NotificationPostModal({
                 onRetryComments={(id) => void loadComments(id)}
                 onLoadReplies={(parentId) => void loadReplies(notificationPostModal.post!.id, parentId)}
                 loadingReplies={loadingReplies}
+                canAdminComment={isAdminOwner}
+                onAdminCommented={onAdminCommented}
                 onSelectMuse={(id) => setSelectedMuseId(id)}
                 onSelectHashtag={(tag) => {
                   if (window.history.state?.musbookPostModal === notificationPostModal.nonce) {

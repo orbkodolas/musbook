@@ -731,6 +731,7 @@ export default function ProfileTab({
         </div>
       )}
       <MuseSocialProfile
+      isAdminOwner={Boolean(ownerSession.canAdminPost)}
       muse={muse}
       ownerSessionActive={ownerSessionActive}
       myMuseId={muse.id}

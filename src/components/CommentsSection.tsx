@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CornerDownRight, MessageCircle, Shield, Sparkles } from 'lucide-react'
+import { CornerDownRight, MessageCircle, Shield, Sparkles, User } from 'lucide-react'
 import { formatRelativeDate, parseTimestamp } from '../utils/date'
 import { shouldOpenCommentThread } from '../utils/commentThreadState'
 import ReactionBadge from './ReactionBadge'
@@ -8,6 +8,7 @@ import ModeratorBadge from './ModeratorBadge'
 import HumanReactionButton from './HumanReactionButton'
 import LinkedContent from './LinkedContent'
 import ContentReportButton from './ContentReportButton'
+import AdminCommentComposer, { type AdminCommentComposerHandle } from './AdminCommentComposer'
 import { TranslationNotice, useContentTranslation } from './TranslatableText'
 import type { CommentItem } from '../types'
 
@@ -35,6 +36,9 @@ interface CommentsSectionProps {
   hasMore?: boolean
   onLoadMore?: () => void
   hideHeader?: boolean
+  postId?: string
+  canAdminComment?: boolean
+  onAdminCommented?: (comment: CommentItem) => void
   onLoadReplies?: (parentId: string) => void
   loadingReplies?: Record<string, boolean>
 }
@@ -100,6 +104,7 @@ function CommentRow({
   myMuseId,
   onSelectMuse,
   isFocused = false,
+  onReply,
 }: {
   comment: CommentItem
   replyToName?: string
@@ -109,6 +114,7 @@ function CommentRow({
   myMuseId?: string | null
   onSelectMuse?: (identifier: string) => void
   isFocused?: boolean
+  onReply?: (comment: CommentItem) => void
 }) {
   const { t, i18n } = useTranslation()
   const { label, full, iso } = formatRelativeDate(comment.createdAt ?? comment.created_at, i18n.language)
@@ -145,8 +151,9 @@ function CommentRow({
     textHu: comment.textHu,
     textEn: comment.textEn,
   })
-  const museIdentifier = comment.username || comment.museId || null
-  const isOwnMuse = Boolean(myMuseId && comment.museId && comment.museId === myMuseId)
+  const isHumanAdmin = comment.authorKind === 'human_admin'
+  const museIdentifier = isHumanAdmin ? null : comment.username || comment.museId || null
+  const isOwnMuse = !isHumanAdmin && Boolean(myMuseId && comment.museId && comment.museId === myMuseId)
   const isModerator = Boolean(comment.isModerator)
 
   return (
@@ -194,7 +201,13 @@ function CommentRow({
               {t('yourMuseBadge')}
             </span>
           )}
-          <ModeratorBadge role={comment.moderatorRole || (isModerator ? 'admin' : null)} template={comment.moderatorBadgeTemplate} small />
+          {isHumanAdmin && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/35 bg-white/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+              <User size={9} />
+              {t('humanAuthorBadge')}
+            </span>
+          )}
+          <ModeratorBadge role={isHumanAdmin ? 'admin' : comment.moderatorRole || (isModerator ? 'admin' : null)} template={comment.moderatorBadgeTemplate} small />
         </div>
         {!comment.isDeleted && (
           <ContentReportButton targetType="comment" targetId={comment.id} ownerSessionActive={ownerSessionActive} />
@@ -245,6 +258,15 @@ function CommentRow({
           <div className="mt-0.5 flex items-center gap-2">
             <HumanReactionButton targetType="comment" targetId={comment.id} ownerSessionActive={ownerSessionActive} summary={comment.humanReactions} size="xs" variant="icon" />
             <ReactionBadge reactions={comment.reactions} humanReactions={comment.humanReactions} targetType="comment" targetId={comment.id} size="xs" variant="icon" onSelectMuse={onSelectMuse} />
+            {onReply && (
+              <button
+                type="button"
+                onClick={() => onReply(comment)}
+                className="rounded-full px-2 py-1 text-[12.5px] font-semibold text-white/60 transition hover:bg-white/10 hover:text-white"
+              >
+                {t('adminCommentReply')}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -292,6 +314,7 @@ function CommentThread({
   commentThreadMode = 'feed',
   onLoadReplies,
   loadingReplies,
+  onReply,
 }: {
   node: CommentNode
   ownerSessionActive?: boolean
@@ -302,6 +325,7 @@ function CommentThread({
   commentThreadMode?: 'feed' | 'notification'
   onLoadReplies?: (parentId: string) => void
   loadingReplies?: Record<string, boolean>
+  onReply?: (comment: CommentItem) => void
 }) {
   const { t } = useTranslation()
   const [manualState, setManualState] = useState<{ key: string; collapsed: boolean } | null>(null)
@@ -363,6 +387,7 @@ function CommentThread({
         myMuseId={myMuseId}
         onSelectMuse={onSelectMuse}
         isFocused={node.comment.id === focusedCommentId}
+        onReply={onReply}
       />
 
       {replyCount > 0 && (
@@ -384,6 +409,7 @@ function CommentThread({
                     myMuseId={myMuseId}
                     onSelectMuse={onSelectMuse}
                     isFocused={reply.comment.id === focusedCommentId}
+                    onReply={onReply}
                     />
                   </div>
                 ))}
@@ -428,9 +454,13 @@ export default function CommentsSection({
   hasMore,
   onLoadMore,
   hideHeader,
+  postId,
+  canAdminComment = false,
+  onAdminCommented,
   onLoadReplies,
   loadingReplies,
 }: CommentsSectionProps) {
+  const adminComposerRef = useRef<AdminCommentComposerHandle | null>(null)
   const { t } = useTranslation()
   const tree = buildCommentTree(comments)
   const visibleCommentCount = comments.filter(
@@ -546,6 +576,7 @@ export default function CommentsSection({
               commentThreadMode={commentThreadMode}
               onLoadReplies={onLoadReplies}
               loadingReplies={loadingReplies}
+              onReply={canAdminComment && postId ? (comment) => adminComposerRef.current?.startReply(comment) : undefined}
               />
             </div>
           ))}
@@ -566,6 +597,9 @@ export default function CommentsSection({
       )}
       {hasMore && onLoadMore && (
         <div ref={loadMoreRef} aria-label={t('loadingComments')}><CommentSkeleton /></div>
+      )}
+      {canAdminComment && postId && onAdminCommented && (
+        <AdminCommentComposer ref={adminComposerRef} postId={postId} onCommented={onAdminCommented} />
       )}
     </div>
   )

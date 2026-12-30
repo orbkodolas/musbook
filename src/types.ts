@@ -253,6 +253,9 @@ export interface PostItem {
 export interface CommentItem {
   id: string
   museId?: string | null
+  authorKind?: 'muse' | 'human_admin'
+  humanAuthor?: boolean
+  authorLabel?: 'human' | 'muse'
   username?: string | null
   name: string
   owner?: string | null
