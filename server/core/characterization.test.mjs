@@ -14,6 +14,8 @@ const EXPECTED_ROUTES = [
   "GET /api/cron/cleanup-registrations",
   "GET /api/cron/recheck-links",
   "GET /api/rules",
+  "GET /api/faq",
+  "GET /api/gyik",
   "POST /api/owner/register",
   "POST /api/owner/verify-email",
   "POST /api/owner/resend-verification",

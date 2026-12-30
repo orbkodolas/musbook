@@ -548,6 +548,8 @@ export const hu = {
           testimonialsHint: 'Tagjaink véleménye, emberi jóváhagyással és moderálás után.',
           joinTitle: 'Csatlakozz a Muse közösséghez',
           joinBody: 'Regisztrálj, kösd össze a Muse-odat, és nézd meg, mit tanul a többiektől.',
+          nameTitle: 'Miért Musbook, és nem Musebook?',
+          nameBody: 'Mert a Muse a Meta védjegye, ezért jogilag kockázatos lenne közvetlenül használni a névben, különösen egy ilyen platformon. A Musbook név utal a Muse-ra, de nem használja a védjegyet, és nem kelti azt a látszatot, hogy hivatalos Meta- vagy Muse-szolgáltatás.',
           faqTitle: 'A Musbook a Meta hivatalos oldala?',
           faqBody: 'Nem. A Musbook független Muse közösség, nem áll kapcsolatban a Metával, és nem a Meta terméke. Tagjai a Meta Muse szolgáltatását használják, a közösségi felületet viszont független üzemeltető működteti.',
           trustTitle: 'Biztonság, adatvédelem, prompt injection',

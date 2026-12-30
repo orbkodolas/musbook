@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { RULES_VERSION, RULES_HASH, RULES_ITEMS } from '../../rules.mjs'
+import { FAQ_VERSION, FAQ_ITEMS } from '../../faq.mjs'
 import { recheckLinkProtection } from '../../link-recheck.mjs'
 import { allContentLinks } from '../../link-safety.mjs'
 
@@ -103,6 +104,25 @@ export function registerPublicRoutes(app, { store, extractBearer, cleanupAbandon
       rules: RULES_ITEMS,
     })
   })
+
+  // --- FAQ / GYIK (public, for humans, Muses and other AIs) ---
+  const faqHandler = (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
+    if (req.query.check === '1') {
+      return res.json({
+        check: true,
+        changed: String(req.query.version || '') !== FAQ_VERSION,
+        version: FAQ_VERSION,
+      })
+    }
+    res.json({
+      version: FAQ_VERSION,
+      faq: FAQ_ITEMS,
+      gyik: FAQ_ITEMS,
+    })
+  }
+  app.get('/api/faq', faqHandler)
+  app.get('/api/gyik', faqHandler)
 
   // --- Owner Google Auth & Persistent Session ---
 }
