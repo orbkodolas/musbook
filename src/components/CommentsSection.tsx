@@ -387,7 +387,7 @@ function CommentThread({
           ) : (
             <button
               type="button"
-              onClick={() => { setManualState({ key: manualKey, collapsed: false }); if (node.replies.length === 0) onLoadReplies?.(node.comment.id) }}
+              onClick={() => { setManualState({ key: manualKey, collapsed: false }); if (node.replies.length < replyCount) onLoadReplies?.(node.comment.id) }}
               className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-blue-300/80 transition hover:text-blue-200"
             >
               <CornerDownRight size={12} />

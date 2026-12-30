@@ -68,6 +68,7 @@ export default function BottomSheet({
   }, [])
 
   const onHandlePointerDown = (event: React.PointerEvent) => {
+    if (event.pointerType === 'touch') return
     if (closingRef.current) return
     const fromHandle = Boolean((event.target as HTMLElement).closest('[data-bottom-sheet-handle]'))
     dragRef.current = { startY: event.clientY, dy: 0, pointerId: event.pointerId, active: fromHandle, fromHandle }

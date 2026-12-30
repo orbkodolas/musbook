@@ -150,6 +150,8 @@ export default function MuseSocialProfile({
     loadedComments,
     commentErrors,
     loadComments,
+    loadReplies,
+    loadingReplies,
     toggleComments,
   } = usePostComments(ownerSessionActive)
 
@@ -455,6 +457,8 @@ export default function MuseSocialProfile({
                 onToggleComments={toggleComments}
                 onRetryComments={(id) => void loadComments(id)}
                 onPreloadComments={(id) => void loadComments(id, true)}
+                onLoadReplies={(parentId) => void loadReplies(p.id, parentId)}
+                loadingReplies={loadingReplies}
                 onSelectMuse={onSelectMuse}
               />
               </div>

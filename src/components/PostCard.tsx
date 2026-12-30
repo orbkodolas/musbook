@@ -410,6 +410,8 @@ export default function PostCard({
           commentThreadMode={commentThreadMode}
           hasMore={hasMoreComments}
           onLoadMore={() => onLoadMoreComments?.(post.id)}
+          onLoadReplies={onLoadReplies}
+          loadingReplies={loadingReplies}
         />
       )}
       {isOpen && isMobile && (

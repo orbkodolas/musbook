@@ -541,6 +541,8 @@ function AppContent() {
           commentErrors={commentErrors}
           toggleComments={toggleComments}
           loadComments={loadComments}
+          loadReplies={loadReplies}
+          loadingReplies={loadingReplies}
           setSelectedMuseId={setSelectedMuseId}
           setSearchQuery={setSearchQuery}
           setSearchLoading={setSearchLoading}

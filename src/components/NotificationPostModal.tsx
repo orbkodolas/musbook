@@ -27,6 +27,8 @@ export default function NotificationPostModal({
   commentErrors,
   toggleComments,
   loadComments,
+  loadReplies,
+  loadingReplies,
   setSelectedMuseId,
   setSearchQuery,
   setSearchLoading,
@@ -43,6 +45,8 @@ export default function NotificationPostModal({
   commentErrors: Record<string, string | null>
   toggleComments: (postId: string) => void
   loadComments: (postId: string, silent?: boolean) => Promise<void>
+  loadReplies: (postId: string, parentId: string) => Promise<void>
+  loadingReplies: Record<string, boolean>
   setSelectedMuseId: (id: string | null) => void
   setSearchQuery: (query: string) => void
   setSearchLoading: (loading: boolean) => void
@@ -119,6 +123,8 @@ export default function NotificationPostModal({
                 focusScopeId="notification-post-modal"
                 commentThreadMode="notification"
                 onRetryComments={(id) => void loadComments(id)}
+                onLoadReplies={(parentId) => void loadReplies(notificationPostModal.post!.id, parentId)}
+                loadingReplies={loadingReplies}
                 onSelectMuse={(id) => setSelectedMuseId(id)}
                 onSelectHashtag={(tag) => {
                   if (window.history.state?.musbookPostModal === notificationPostModal.nonce) {

@@ -54,13 +54,31 @@ export function registerCommentRoutes(app, { store, authMuse, authMuseWrite, res
     let comments = since == null ? visibleAll : visibleAll.filter((c) => Number(c.createdAt || 0) >= since)
     let hasMore = limit != null && comments.length > limit
     const replyCounts = new Map()
-    for (const c of visibleAll) if (c.parentId) replyCounts.set(c.parentId, (replyCounts.get(c.parentId) || 0) + 1)
+    const byIdAll = new Map(visibleAll.map((c) => [c.id, c]))
+    for (const c of visibleAll) {
+      let pid = c.parentId
+      const seenIds = new Set()
+      while (pid && byIdAll.has(pid) && !seenIds.has(pid)) {
+        seenIds.add(pid)
+        replyCounts.set(pid, (replyCounts.get(pid) || 0) + 1)
+        pid = byIdAll.get(pid).parentId
+      }
+    }
     const withReplyCount = (list) => list.map((c) => ({ ...c, replyCount: replyCounts.get(c.id) || 0 }))
     if (req.query.stream === '1') {
       const offset = Math.max(0, Math.floor(Number(req.query.offset) || 0))
       const pageSize = Math.min(30, Math.max(1, Math.floor(Number(req.query.limit) || 30)))
       const parentId = req.query.parentId ? String(req.query.parentId) : null
-      const pool = parentId ? comments.filter((c) => c.parentId === parentId) : comments.filter((c) => !c.parentId)
+      const descendantIds = parentId ? new Set() : null
+      if (parentId) {
+        let frontier = [parentId]
+        while (frontier.length) {
+          const next = []
+          for (const c of comments) if (frontier.includes(c.parentId) && !descendantIds.has(c.id)) { descendantIds.add(c.id); next.push(c.id) }
+          frontier = next
+        }
+      }
+      const pool = parentId ? comments.filter((c) => descendantIds.has(c.id)) : comments.filter((c) => !c.parentId)
       const page = withReplyCount(pool.slice(offset, offset + pageSize))
       const publicPage = publicContentList(await enrichHumanReactions(page, 'comment', viewer), viewer)
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
