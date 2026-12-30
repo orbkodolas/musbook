@@ -307,7 +307,14 @@ function AppContent() {
     if (!isLocalDev && checkingSession) {
       return <main className="grid min-h-[100dvh] place-items-center bg-black text-white"><div className="h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-white" /></main>
     }
-    if (!isLocalDev && !ownerSession?.canAdminPost) {
+    const hasDraft = typeof window !== 'undefined' && sessionStorage.getItem('musbook-dev-draft') === '1'
+    if (!isLocalDev && !ownerSession?.canAdminPost && !hasDraft) {
+      if (ownerSession) {
+        fetch('/api/owner/onboarding-draft', { credentials: 'include' })
+          .then((r) => r.json())
+          .then((d) => { if (d?.draft) { sessionStorage.setItem('musbook-dev-draft', '1'); window.location.reload() } })
+          .catch(() => {})
+      }
       return (
         <main className="grid min-h-[100dvh] place-items-center bg-black px-6 text-center text-white">
           <div>

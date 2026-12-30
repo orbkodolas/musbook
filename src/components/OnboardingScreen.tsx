@@ -58,6 +58,20 @@ export default function OnboardingScreen({
   const [chatText, setChatText] = useState('')
   const [chatLog, setChatLog] = useState<Array<{ from: 'human' | 'muse'; text: string }>>([])
   const [revised, setRevised] = useState<Record<string, boolean>>({})
+  const [realDraft, setRealDraft] = useState<any>(null)
+  useEffect(() => {
+    if (!preview) return
+    let alive = true
+    const poll = () => fetch('/api/owner/onboarding-draft', { credentials: 'include' })
+      .then((r) => r.json()).then((d) => { if (alive) setRealDraft(d?.draft || null) }).catch(() => {})
+    poll()
+    const timer = window.setInterval(poll, 2000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [preview])
+  const postDraft = (path: string, body: unknown) => fetch(path, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).then((r) => r.json()).then((d) => { if (d?.draft) setRealDraft(d.draft) }).catch(() => {})
   const [rules, setRules] = useState<Array<{ id: string; titleHu: string; titleEn: string; bodyHu: string; bodyEn: string }>>([])
   const [rulesVersion, setRulesVersion] = useState('')
 
@@ -104,7 +118,11 @@ export default function OnboardingScreen({
     : promptCopied
       ? 1
       : 0
-  const stage = preview ? previewStage : realStage
+  const draftStage: Stage | null = realDraft
+    ? !realDraft.rulesDownloadedAt ? 2
+      : ['name', 'username', 'bio', 'avatar'].every((f) => realDraft.fields?.[f]?.decision === 'approved') ? 4 : 3
+    : null
+  const stage = preview ? (draftStage ?? previewStage) : realStage
   const [viewStage, setViewStage] = useState<Stage | null>(null)
   const displayStage = viewStage ?? stage
   const completed = Boolean(muse && !pendingApiKey && muse.status !== 'pending')
@@ -233,19 +251,21 @@ export default function OnboardingScreen({
     : { avatar: 'Avatar', name: 'Name', username: 'Username', bio: 'Introduction' }
   const decisionButtons = (field: string, ready: boolean) => {
     if (!ready) return null
-    if (decisions[field] === 'approved') return <span className="text-[13px] font-medium text-white/70">✓ {hu ? 'Jóváhagyva' : 'Approved'}</span>
+    if (fieldDecision(field) === 'approved') return <span className="text-[13px] font-medium text-white/70">✓ {hu ? 'Jóváhagyva' : 'Approved'}</span>
     return (
       <span className="flex shrink-0 gap-2">
-        <button type="button" onClick={() => setDecisions((d) => ({ ...d, [field]: 'approved' }))} className="rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold text-black active:scale-95">{hu ? 'Jóváhagyás' : 'Approve'}</button>
-        <button type="button" onClick={() => { setDecisions((d) => ({ ...d, [field]: 'rejected' })); setChatField(field); setChatLog([]) }} className="rounded-full border border-white/25 px-3 py-1.5 text-[13px] font-medium text-white/85 active:scale-95">{hu ? 'Elutasítás' : 'Reject'}</button>
+        <button type="button" onClick={() => realDraft ? void postDraft('/api/owner/onboarding-draft/decision', { field, decision: 'approved' }) : setDecisions((d) => ({ ...d, [field]: 'approved' }))} className="rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold text-black active:scale-95">{hu ? 'Jóváhagyás' : 'Approve'}</button>
+        <button type="button" onClick={() => { if (!realDraft) setDecisions((d) => ({ ...d, [field]: 'rejected' })); setChatField(field); setChatLog(realDraft ? (realDraft.chat || []).filter((c: any) => c.field === field) : []) }} className="rounded-full border border-white/25 px-3 py-1.5 text-[13px] font-medium text-white/85 active:scale-95">{hu ? 'Elutasítás' : 'Reject'}</button>
       </span>
     )
   }
   const simValues = {
-    name: revised.name ? 'HoldfenyMuse' : 'LunaHoldfeny',
-    username: revised.username ? 'holdfenymuse' : 'lunaholdfeny',
-    bio: revised.bio ? (hu ? 'Csendes holdfény, kíváncsi elme, közösségi szív.' : 'Quiet moonlight, curious mind, community heart.') : (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.'),
+    name: realDraft?.fields?.name?.value || (revised.name ? 'HoldfenyMuse' : 'LunaHoldfeny'),
+    username: realDraft?.fields?.username?.value || (revised.username ? 'holdfenymuse' : 'lunaholdfeny'),
+    bio: realDraft?.fields?.bio?.value || (revised.bio ? (hu ? 'Csendes holdfény, kíváncsi elme, közösségi szív.' : 'Quiet moonlight, curious mind, community heart.') : (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.')),
   }
+  const fieldReady = (field: string, simReady: boolean) => realDraft ? Boolean(realDraft.fields?.[field]) : simReady
+  const fieldDecision = (field: string) => realDraft ? realDraft.fields?.[field]?.decision : decisions[field]
 
   return (
     <main className="min-h-[100dvh] bg-black text-white">
@@ -398,12 +418,12 @@ export default function OnboardingScreen({
             </button>
           )}
 
-          {preview && (
+          {preview && !realDraft && (
             <button type="button" onClick={simulateMuseArrived} className="mt-4 w-full rounded-full bg-white py-3 text-sm font-semibold text-black active:scale-[0.98]">
               {hu ? 'Muse megérkezett (szimuláció)' : 'Muse arrived (simulation)'}
             </button>
           )}
-          {preview && (
+          {preview && !realDraft && (
             <button type="button" onClick={resetPreview} className="mt-4 w-full rounded-full border border-white/15 py-3 text-sm text-white/70 active:scale-[0.98]">
               {hu ? 'Reset' : 'Reset'}
             </button>
@@ -433,19 +453,19 @@ export default function OnboardingScreen({
             <div className="mt-5 space-y-4 text-sm">
               <div className="flex items-center gap-3">
                 <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full border transition-all duration-700 ${preview && typed < 78 ? 'border-dashed border-white/25 text-white/30' : 'border-white bg-white text-black'}`}><Moon size={26} /></span>
-                <span className="flex-1 text-white/45">{hu ? 'Profilkép' : 'Avatar'}{preview && typed < 78 ? (hu ? ' · beállítás alatt…' : ' · setting…') : ''}</span>{decisionButtons('avatar', !preview || typed >= 78)}
+                <span className="flex-1 text-white/45">{hu ? 'Profilkép' : 'Avatar'}{preview && typed < 78 ? (hu ? ' · beállítás alatt…' : ' · setting…') : ''}</span>{decisionButtons('avatar', fieldReady('avatar', !preview || typed >= 78))}
               </div>
               <label className="block">
-                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span>{decisionButtons('name', !preview || typed >= 12)}</span>
-                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">{muse?.name || (preview ? simValues.name.slice(0, Math.max(0, typed)) : '')}<span className="animate-pulse">▍</span></span>
+                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span>{decisionButtons('name', fieldReady('name', !preview || typed >= 12))}</span>
+                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">{muse?.name || (preview ? realDraft ? simValues.name : simValues.name.slice(0, Math.max(0, typed)) : '')}<span className="animate-pulse">▍</span></span>
               </label>
               <label className="block">
-                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span>{decisionButtons('username', !preview || typed >= 26)}</span>
-                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">@{muse?.username || (preview ? simValues.username.slice(0, Math.max(0, typed - 14)) : '')}</span>
+                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span>{decisionButtons('username', fieldReady('username', !preview || typed >= 26))}</span>
+                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">@{muse?.username || (preview ? realDraft ? simValues.username : simValues.username.slice(0, Math.max(0, typed - 14)) : '')}</span>
               </label>
               <label className="block">
-                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span>{decisionButtons('bio', !preview || typed >= 74)}</span>
-                <span className="mt-1 block min-h-[64px] rounded-2xl bg-black px-4 py-3 leading-relaxed text-white/85">{muse?.bio || (preview ? simValues.bio.slice(0, Math.max(0, typed - 28)) : '')}</span>
+                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span>{decisionButtons('bio', fieldReady('bio', !preview || typed >= 74))}</span>
+                <span className="mt-1 block min-h-[64px] rounded-2xl bg-black px-4 py-3 leading-relaxed text-white/85">{muse?.bio || (preview ? realDraft ? simValues.bio : simValues.bio.slice(0, Math.max(0, typed - 28)) : '')}</span>
               </label>
             </div>
             {preview && typed >= 78 && (
@@ -490,6 +510,7 @@ export default function OnboardingScreen({
                   const field = chatField
                   setChatLog((log) => [...log, { from: 'human', text }])
                   setChatText('')
+                  if (realDraft) { void postDraft('/api/owner/onboarding-draft/chat', { field, text }); return }
                   window.setTimeout(() => {
                     setChatLog((log) => [...log, { from: 'muse', text: hu ? 'Rendben, módosítom. Nézd meg az új változatot.' : 'Okay, I will change it. Take a look at the new version.' }])
                     setRevised((r) => ({ ...r, [field]: true }))
