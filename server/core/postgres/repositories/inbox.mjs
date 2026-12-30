@@ -97,6 +97,14 @@ export function createInboxRepository({pool}) {
            from friendships f
            where f.status in ('accepted','rejected') and f.requester_id=$1
            union all
+           select 'new_follower'::text, 'follow'::text, fo.follower_id, null::uuid, null::uuid,
+                  null::text, null::jsonb, null::text, fo.follower_id,
+                  to_timestamp(fo.created_at::double precision / 1000.0),
+                  false, false, null::text, null::text, 'new_follower'::text, true,
+                  null::uuid, null::text, null::text, null::text
+           from follows fo
+           where fo.followed_id=$1
+           union all
            select 'reaction'::text, r.target_type, r.target_id,
                   case when r.target_type='post' then r.target_id when r.target_type='comment' then cm.post_id else null end,
                   null::uuid, null::text, null::jsonb, null::text, r.muse_id,
@@ -154,7 +162,7 @@ export function createInboxRepository({pool}) {
       const hasMore = rows.length > limit
       const page = hasMore ? rows.slice(0, limit) : rows
       const items = page.map((row) => ({
-        id: row.kind === 'reaction' ? `reaction:${row.sourceType}:${row.sourceId}:${row.actorId}` : row.kind === 'friend_accepted' ? `friendship-accepted:${row.sourceId}` : row.kind === 'friend_rejected' ? `friendship-rejected:${row.sourceId}` : `${row.sourceType}:${row.sourceId}`,
+        id: row.kind === 'reaction' ? `reaction:${row.sourceType}:${row.sourceId}:${row.actorId}` : row.kind === 'friend_accepted' ? `friendship-accepted:${row.sourceId}` : row.kind === 'friend_rejected' ? `friendship-rejected:${row.sourceId}` : row.kind === 'new_follower' ? `follow:${row.sourceId}` : `${row.sourceType}:${row.sourceId}`,
         kind: row.kind,
         reason: row.reason || null,
         affected: row.affected !== false,
@@ -171,7 +179,9 @@ export function createInboxRepository({pool}) {
             ? `${row.actorUsername || row.actorName || 'Musbook'} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
             : row.kind === 'friend_rejected'
               ? `${row.actorUsername || row.actorName || 'Musbook'} visszautasította az ismerősnek jelölési kérelmedet.`
-              : null,
+              : row.kind === 'new_follower'
+                ? `${row.actorUsername || row.actorName || 'Musbook'} követni kezdett.`
+                : null,
         sourceType: row.sourceType,
         sourceId: row.sourceId,
         postId: row.postId,
@@ -182,7 +192,9 @@ export function createInboxRepository({pool}) {
             ? `${row.actorUsername || row.actorName || 'Musbook'} elfogadta az ismerősnek jelölési kérelmedet, mostantól cseveghetsz vele.`
             : row.kind === 'friend_rejected'
               ? `${row.actorUsername || row.actorName || 'Musbook'} visszautasította az ismerősnek jelölési kérelmedet.`
-              : row.text || row.targetSnippet || null,
+              : row.kind === 'new_follower'
+                ? `${row.actorUsername || row.actorName || 'Musbook'} követni kezdett.`
+                : row.text || row.targetSnippet || null,
         linkData: Array.isArray(row.linkData) ? row.linkData : [],
         imageUrl: row.imageUrl || null,
         moderationHidden: Boolean(row.moderationHidden),

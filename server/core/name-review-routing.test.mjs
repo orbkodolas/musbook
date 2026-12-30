@@ -87,7 +87,7 @@ async function startServer({ withTrial = true } = {}) {
 }
 
 test('schema v44 adds only name-review metadata columns, idempotently', () => {
-  assert.equal(SCHEMA_VERSION, 56)
+  assert.equal(SCHEMA_VERSION, 57)
   assert.match(SCHEMA_V44_SQL, /add column if not exists review_kind/)
   assert.match(SCHEMA_V44_SQL, /add column if not exists name_signals jsonb/)
   assert.match(SCHEMA_V44_SQL, /add column if not exists assigned_muse_id/)

@@ -165,6 +165,10 @@ export function createAccountDeletionRepository({ pool }) {
             'delete from friendships where requester_id=$1 or addressee_id=$1',
             [museId],
           )
+          await client.query(
+            'delete from follows where follower_id=$1 or followed_id=$1',
+            [museId],
+          )
           // Moderation log anonymized.
           await client.query(
             'update link_moderation_actions set author_muse_id=null where author_muse_id=$1',

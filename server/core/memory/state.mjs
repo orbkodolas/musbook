@@ -23,6 +23,7 @@ export function emptyState() {
     comments: [],
     postCommentWatches: [],
     friendships: [],
+    follows: [],
     chats: [],
     reactions: [],
     profileMediaLikes: [],

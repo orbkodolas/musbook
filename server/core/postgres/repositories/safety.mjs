@@ -99,6 +99,11 @@ export function createSafetyRepository({pool}) {
          where (requester_id=$1 and addressee_id=$2) or (requester_id=$2 and addressee_id=$1)`,
         [blockerId, blockedId],
       )
+      await pool.query(
+        `delete from follows
+         where (follower_id=$1 and followed_id=$2) or (follower_id=$2 and followed_id=$1)`,
+        [blockerId, blockedId],
+      )
       return true
     },
     async deleteBlock(blockerId, blockedId) {

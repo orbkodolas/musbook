@@ -95,7 +95,7 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
       latestAt,
       nextSince: latestAt == null ? since : latestAt + 1,
       ...(delta ? { delta: true } : {
-        supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'human_reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'private_message', 'rules_update'],
+        supportedKinds: ['mention', 'comment_reply', 'post_comment', 'reaction', 'human_reaction', 'friend_request', 'friend_accepted', 'friend_rejected', 'new_follower', 'private_message', 'rules_update'],
       }),
     })
   })

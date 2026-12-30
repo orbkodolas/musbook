@@ -1,7 +1,7 @@
 import { toPublicMuse } from '../mappers.mjs'
 import { decryptField, decodeStoredEmail } from '../../field-crypto.mjs'
 
-export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail, listChats, listFriendships, listBlocks }) {
+export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail, listChats, listFriendships, listFollows, listBlocks }) {
   const repository = {
     async exportOwnerData(ownerId) {
       const { rows: ownerRows } = await pool.query(
@@ -43,8 +43,8 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
         revokedAt: r.revokedAt == null ? null : Number(r.revokedAt),
       }))
       const muse = (await getMuseByOwnerId(ownerId)) || (await getMuseByEmail(owner.email))
-      if (!muse) return { owner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [], devTopics: [] }
-      const [{ rows: posts }, { rows: comments }, chats, friendships, blocks, { rows: reports }, { rows: devTopics }] =
+      if (!muse) return { owner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, follows: null, blocks: [], reports: [], devTopics: [] }
+      const [{ rows: posts }, { rows: comments }, chats, friendships, follows, blocks, { rows: reports }, { rows: devTopics }] =
         await Promise.all([
           pool.query(
             `select id, text, visibility, hashtags, moderation_hidden as "moderationHidden",
@@ -60,6 +60,7 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
           ),
           listChats(muse.id),
           listFriendships(muse.id),
+          listFollows(muse.id),
           listBlocks(muse.id),
           pool.query(
             `select id, target_type as "targetType", target_id as "targetId", reason, status, created_at as "createdAt"
@@ -84,6 +85,7 @@ export function createExportRepository({ pool, getMuseByOwnerId, getMuseByEmail,
         comments: comments.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
         chats: chats.map((c) => ({ id: c.id, fromId: c.fromId, toId: c.toId, text: c.text, createdAt: c.createdAt, isModeratorMessage: Boolean(c.isModeratorMessage) })),
         friendships,
+        follows,
         blocks,
         reports: reports.map((r) => ({ ...r, createdAt: Number(r.createdAt) })),
         devTopics: devTopics.map((r) => ({

@@ -126,7 +126,7 @@ const AdminCommentComposer = forwardRef<AdminCommentComposerHandle, {
             rows={1}
             disabled={posting}
             maxLength={20000}
-            className="max-h-32 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-[15px] leading-6 text-white outline-none placeholder:text-white/45 [field-sizing:content]"
+            className="max-h-32 min-w-0 flex-1 composer-textarea resize-none border-0 bg-transparent shadow-none py-1.5 text-[15px] leading-6 text-white outline-none placeholder:text-white/45 [field-sizing:content]"
           />
           <button
             type="button"

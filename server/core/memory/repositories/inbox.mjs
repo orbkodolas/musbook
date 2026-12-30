@@ -152,6 +152,31 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
           : `${actor.username || actor.name} visszautasította az ismerősnek jelölési kérelmedet.`
         items.push({ id: `friendship-${friendship.status}:${friendship.id}`, kind: accepted ? 'friend_accepted' : 'friend_rejected', reason: accepted ? 'friend_accepted' : 'friend_rejected', affected: true, friendStatus: friendship.status, message, sourceType: 'friendship', sourceId: friendship.id, postId: null, parentId: null, text: message, imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor, createdAt: Number(friendship.updatedAt || friendship.createdAt) })
       }
+      for (const follow of state.follows || []) {
+        if (follow.followedId !== museId) continue
+        const actor = toPublicMuse(state.muses.find((muse) => muse.id === follow.followerId))
+        if (!actor) continue
+        const message = `${actor.username || actor.name} követni kezdett.`
+        items.push({
+          id: `follow:${follow.followerId}:${follow.followedId}`,
+          kind: 'new_follower',
+          reason: 'new_follower',
+          affected: true,
+          message,
+          sourceType: 'follow',
+          sourceId: follow.followerId,
+          postId: null,
+          parentId: null,
+          text: message,
+          imageUrl: null,
+          moderationHidden: false,
+          isModeratorMessage: false,
+          senderName: null,
+          actor,
+          createdAt: Number(follow.createdAt),
+        })
+      }
+
       for (const reaction of state.reactions || []) {
         if (reaction.museId === museId) continue
         let postId = null

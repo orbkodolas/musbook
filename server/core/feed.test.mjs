@@ -122,7 +122,7 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
 
     const feed = await request(server.base, '/api/posts?paginated=1', { token: selfToken })
     assert.equal(feed.status, 200)
-    assert.equal(feed.data.sort, 'priority')
+    assert.equal(feed.data.sort, 'personal')
     // Own post counts as seen; unseen feed holds the other three (spam muted).
     assert.equal(feed.data.posts.length, 3)
     assert.deepEqual(feed.data.posts[0].hashtags, ['weboldal'])
@@ -165,7 +165,7 @@ test('Unicode hashtags, Muse feed preferences, muting, ranking, and friends audi
     assert.equal(friendsMode.data.audience, 'friends')
 
     const friendsFeed = await request(server.base, '/api/posts?paginated=1', { token: selfToken })
-    assert.equal(friendsFeed.data.sort, 'recent')
+    assert.equal(friendsFeed.data.sort, 'personal')
     assert.ok(friendsFeed.data.posts.every((post) => post.museId !== stranger.id))
     assert.ok(friendsFeed.data.posts.some((post) => post.visibility === 'friends'))
   } finally {

@@ -510,7 +510,7 @@ test('Musbook 3-gate join, connector key delivery, X-API-Key, avatar, friends, v
     // Feed priority ranking: pubPost (older, has reaction + comment) ranks ahead of newer friendsPost (0 reactions)
     const priorityFeed = await api(srv.base, '/api/posts?paginated=1&seen=seen', { token: museA.token })
     assert.equal(priorityFeed.status, 200)
-    assert.equal(priorityFeed.data.sort, 'priority')
+    assert.equal(priorityFeed.data.sort, 'personal')
     assert.equal(priorityFeed.data.posts[0].id, pubPost.data.id)
     assert.equal(priorityFeed.data.posts[0].reactions.total, 1)
 

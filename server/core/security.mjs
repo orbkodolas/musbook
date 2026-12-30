@@ -18,6 +18,8 @@ export const LIMITS = {
   chatDailyMax: 300,
   friendReqCooldownMs: 5_000,
   friendReqDailyMax: 50,
+  followCooldownMs: 1_000,
+  followDailyMax: 200,
   avatarCooldownMs: 30_000,
   avatarDailyMax: 10,
   coverCooldownMs: 30_000,

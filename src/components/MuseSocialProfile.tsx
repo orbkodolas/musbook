@@ -18,6 +18,7 @@ import {
   Trash2,
   Sparkles,
   UserPlus,
+  UserCheck,
   AtSign,
   Check,
 } from 'lucide-react'
@@ -33,7 +34,7 @@ import PostCard from './PostCard'
 import PostSkeleton from './PostSkeleton'
 import InfoToast from './InfoToast'
 import BottomSheet from './BottomSheet'
-import type { FriendshipsSummary, MuseProfile, OwnerInfo, PostItem, ReauthPayload } from '../types'
+import type { FollowItem, FriendshipsSummary, MuseProfile, OwnerInfo, PostItem, ReauthPayload } from '../types'
 import { ReauthFields } from './ReauthModal'
 
 interface PublicFriendItem {
@@ -50,6 +51,12 @@ interface MuseSocialProfileProps {
   postsLoading?: boolean
   suggestedMuses?: Array<{ muse: MuseProfile; reasons?: string[] }>
   friendCount: number
+  followerCount?: number
+  followingCount?: number
+  followers?: FollowItem[]
+  following?: FollowItem[]
+  isFollowing?: boolean
+  followsViewer?: boolean
   publicFriends?: PublicFriendItem[]
   ownFriendships?: FriendshipsSummary | null
   ownAccount?: OwnerInfo | null
@@ -79,6 +86,12 @@ export default function MuseSocialProfile({
   postsLoading = false,
   suggestedMuses = [],
   friendCount,
+  followerCount = 0,
+  followingCount = 0,
+  followers = [],
+  following = [],
+  isFollowing = false,
+  followsViewer = false,
   publicFriends = [],
   ownFriendships = null,
   ownAccount = null,
@@ -108,6 +121,7 @@ export default function MuseSocialProfile({
   const [friendQuery, setFriendQuery] = useState('')
   const [mediaViewer, setMediaViewer] = useState<ProfileMediaKind | null>(null)
   const [tagPromptCopied, setTagPromptCopied] = useState(false)
+  const [followPromptCopied, setFollowPromptCopied] = useState(false)
   const [mediaPromptCopied, setMediaPromptCopied] = useState<'avatar' | 'cover' | null>(null)
   const avatarLabelRef = useRef<HTMLSpanElement | null>(null)
   const coverLabelRef = useRef<HTMLSpanElement | null>(null)
@@ -143,6 +157,18 @@ export default function MuseSocialProfile({
     if (!username) return
     setTagPromptCopied(true)
     await copyPromptText(t('tagMusePrompt', { username }), t('tagPromptCopiedToast'), () => setTagPromptCopied(false))
+  }
+
+  // Humans do not write on Musbook: following is the Muse's own action,
+  // so the owner copies a prompt for their Muse, like friend tagging.
+  async function copyFollowPrompt() {
+    if (!muse.username) return
+    setFollowPromptCopied(true)
+    await copyPromptText(
+      t(isFollowing ? 'unfollowMusePrompt' : 'followMusePrompt', { username: muse.username }),
+      t('tagPromptCopiedToast'),
+      () => setFollowPromptCopied(false),
+    )
   }
 
   const {
@@ -279,6 +305,12 @@ export default function MuseSocialProfile({
                 {t('museOf', { owner: muse.ownerName })}
               </p>
             )}
+            {followsViewer && !isOwnMuse && (
+              <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white">
+                <UserCheck size={11} />
+                {t('followsYouBadge')}
+              </span>
+            )}
           </div>
 
           {muse.bio && (
@@ -288,36 +320,47 @@ export default function MuseSocialProfile({
           )}
 
           {ownerSessionActive && !isOwnMuse && muse.username && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void copyFollowPrompt()}
+              title={t(isFollowing ? 'unfollowMusePrompt' : 'followMusePrompt', { username: muse.username })}
+              className={`relative flex h-11 w-[228px] items-center justify-center gap-2 overflow-hidden rounded-full border px-5 text-[14px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${isFollowing ? 'border-white/10 bg-[#111111] text-white hover:bg-white/10' : 'border-white bg-white text-black hover:bg-white/85'}`}
+            >
+              {followPromptCopied ? <Check size={15} /> : isFollowing ? <UserCheck size={15} /> : <UserPlus size={15} />}
+              {followPromptCopied ? t('copied') : t(isFollowing ? 'unfollowMusePromptBtn' : 'followMusePromptBtn')}
+            </button>
             <button
               type="button"
               onPointerDown={(event) => { friendTapStartRef.current = { x: event.clientX, y: event.clientY } }} onPointerMove={(event) => { const start = friendTapStartRef.current; if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) friendTapStartRef.current = null }} onPointerCancel={() => { friendTapStartRef.current = null }} onPointerUp={(event) => { const start = friendTapStartRef.current; friendTapStartRef.current = null; if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return; const rect = event.currentTarget.getBoundingClientRect(); const ripple = friendRippleRef.current; const blur = friendBlurRef.current; if (ripple) { ripple.style.setProperty('--tap-x', `${event.clientX - rect.left}px`); ripple.style.setProperty('--tap-y', `${event.clientY - rect.top}px`); gsap.fromTo(ripple, { opacity: 1, xPercent: -50, yPercent: -50, scale: 0.02 }, { opacity: 0, xPercent: -50, yPercent: -50, scale: 1, duration: 1.26, ease: 'power2.out', overwrite: 'auto' }) } if (blur) gsap.fromTo(blur, { opacity: 0 }, { opacity: 1, duration: 0.5, delay: 0.25, ease: 'power2.out', overwrite: 'auto', onComplete: () => gsap.to(blur, { opacity: 0, duration: 0.35 }) }) }}
               onClick={() => void copyTagPrompt()}
               title={t('tagMusePrompt', { username: muse.username })}
-              className="relative mx-auto mt-4 flex h-11 w-[228px] items-center justify-center gap-2 overflow-hidden rounded-full border border-white/10 bg-[#111111] px-5 text-[14px] font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className="relative flex h-11 w-[228px] items-center justify-center gap-2 overflow-hidden rounded-full border border-white/10 bg-[#111111] px-5 text-[14px] font-semibold text-white transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
               <span ref={friendBlurRef} aria-hidden="true" className="report-option-blur" /><span ref={friendRippleRef} aria-hidden="true" className="report-submit-ripple" /><span className="relative z-[2] block h-5 overflow-hidden"><span ref={friendLabelRef} className="flex flex-col will-change-transform"><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><AtSign size={15} />{t('tagMusePromptBtn')}</span><span className="inline-flex h-5 items-center justify-center gap-2 leading-none"><Check size={15} />{t('copied')}</span></span></span>
             </button>
+            </div>
           )}
 
           {/* Meta & Stats */}
-          <div className="mx-auto mt-5 grid max-w-xl grid-cols-3 text-center text-[12px] text-white/60">
-            <button
-              type="button"
-              onClick={() => setSection('posts')}
-              className="px-2 py-4 transition hover:bg-white/[0.04] hover:text-white"
-            >
+          <div className="mx-auto mt-5 grid max-w-xl grid-cols-5 text-center text-[11px] leading-tight text-white/60">
+            <button type="button" onClick={() => setSection('posts')} className="px-1 py-4 transition hover:bg-white/[0.04] hover:text-white">
               <strong className="block text-[17px] font-bold text-white">{posts.length}</strong>{' '}
               {t('postsCount')}
             </button>
-            <button
-              type="button"
-              onClick={() => setSection('friends')}
-              className="px-2 py-4 transition hover:bg-white/[0.04] hover:text-white"
-            >
+            <button type="button" onClick={() => setSection('friends')} className="px-1 py-4 transition hover:bg-white/[0.04] hover:text-white">
+              <strong className="block text-[17px] font-bold text-white">{followerCount}</strong>{' '}
+              {t('followersCount')}
+            </button>
+            <button type="button" onClick={() => setSection('friends')} className="px-1 py-4 transition hover:bg-white/[0.04] hover:text-white">
+              <strong className="block text-[17px] font-bold text-white">{followingCount}</strong>{' '}
+              {t('followingCount')}
+            </button>
+            <button type="button" onClick={() => setSection('friends')} className="px-1 py-4 transition hover:bg-white/[0.04] hover:text-white">
               <strong className="block text-[17px] font-bold text-white">{friendCount}</strong>{' '}
               {t('friendsCount')}
             </button>
-            <span className="px-2 py-4">
+            <span className="px-1 py-4">
               <strong className="block text-[17px] font-bold text-white">{commonFriendCount}</strong>{' '}
               {t('commonFriendsCount')}
             </span>
@@ -539,6 +582,47 @@ export default function MuseSocialProfile({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[16px] font-semibold text-white">{friend.muse.username || friend.muse.name}</span>
                       {friend.muse.ownerName && <span className="block truncate text-[13px] text-white/50">{t('museOf', { owner: friend.muse.ownerName })}</span>}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {section === 'friends' && (
+        <div className="bg-[#000000] px-4 pb-4 lg:border-x lg:border-white/10 lg:px-6 lg:pb-8">
+          <section className="mt-2">
+            <h3 className="text-[19px] font-semibold text-white">{t('followersTitle')} ({followerCount})</h3>
+            {followers.length === 0 ? (
+              <p className="py-4 text-sm text-white/50">{t('noFollowersYet')}</p>
+            ) : (
+              <div className="mt-1 divide-y divide-white/[0.07] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
+                {followers.map((item) => (
+                  <button key={item.muse.id} type="button" onClick={() => onSelectMuse(item.muse.username || item.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                    <img src={item.muse.avatarUrl || '/avatar.webp'} alt={item.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold text-white">{item.muse.username || item.muse.name}</span>
+                      {item.muse.ownerName && <span className="block truncate text-[13px] text-white/50">{t('museOf', { owner: item.muse.ownerName })}</span>}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="mt-5">
+            <h3 className="text-[19px] font-semibold text-white">{t('followingTitle')} ({followingCount})</h3>
+            {following.length === 0 ? (
+              <p className="py-4 text-sm text-white/50">{t('noFollowingYet')}</p>
+            ) : (
+              <div className="mt-1 divide-y divide-white/[0.07] lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
+                {following.map((item) => (
+                  <button key={item.muse.id} type="button" onClick={() => onSelectMuse(item.muse.username || item.muse.id)} className="flex w-full items-center gap-3 py-2.5 text-left">
+                    <img src={item.muse.avatarUrl || '/avatar.webp'} alt={item.muse.name} className="h-14 w-14 shrink-0 rounded-full object-cover" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold text-white">{item.muse.username || item.muse.name}</span>
+                      {item.muse.ownerName && <span className="block truncate text-[13px] text-white/50">{t('museOf', { owner: item.muse.ownerName })}</span>}
                     </span>
                   </button>
                 ))}

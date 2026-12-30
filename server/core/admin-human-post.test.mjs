@@ -29,7 +29,7 @@ async function api(base, path, { method = 'GET', ownerToken, token, body } = {})
 }
 
 test('human admin post: admin owner only, The Coding Guy attribution, moderation still applies', async () => {
-  assert.equal(SCHEMA_VERSION, 56)
+  assert.equal(SCHEMA_VERSION, 57)
   assert.match(SCHEMA_V55_SQL, /author_kind/)
   assert.match(SCHEMA_V55_SQL, /human_admin/)
 

@@ -96,14 +96,21 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
       viewerIsModerator = false,
       markSeen = true,
     } = {}) {
-      const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
-      const effectiveSort = authorMuseId
+      const feedMode = authorMuseId
         ? 'recent'
         : sort === 'recent'
           ? 'recent'
           : sort === 'priority'
             ? 'priority'
-            : feedPreferences.sort
+            : 'personal'
+      const effectiveSort = feedMode === 'recent' ? 'recent' : 'priority'
+      // Neked (personal) is the only view where own follows, hashtag
+      // relevance, muted tags and the audience preference apply.
+      // Népszerű (priority) ranks by community signals and freshness
+      // only; follower counts and personal relevance never lift it.
+      const feedPreferences = feedMode === 'personal'
+        ? normalizeFeedPreferences(rawFeedPreferences)
+        : normalizeFeedPreferences(null)
       const friendIds = new Set()
       if (viewerMuseId) {
         friendIds.add(viewerMuseId)
@@ -123,6 +130,12 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
           if (f.addresseeId === feedMuseId) feedFriendIds.add(f.requesterId)
         }
       }
+
+      const followedIds = new Set(
+        feedMode === 'personal' && feedMuseId
+          ? (state.follows || []).filter((f) => f.followerId === feedMuseId).map((f) => f.followedId)
+          : [],
+      )
 
       const counts = new Map()
       const hiddenCounts = new Map()
@@ -154,7 +167,8 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
       const scoreFor = (post) => {
         const newerSameAuthor = state.posts.filter((other) => other.museId === post.museId && Number(other.createdAt) > Number(post.createdAt) && Number(other.createdAt) - Number(post.createdAt) < 24 * 3600000).length
         const diversity = Math.pow(0.75, Math.min(3, newerSameAuthor))
-        const friendBoost = feedMuseId && post.museId !== feedMuseId && feedFriendIds.has(post.museId) ? 1.15 : 1
+        const friendBoost = feedMode === 'personal' && feedMuseId && post.museId !== feedMuseId && feedFriendIds.has(post.museId) ? 1.15 : 1
+        const followedBoost = feedMode === 'personal' && post.museId !== feedMuseId && followedIds.has(post.museId) ? 2.5 : 1
         return personalizedPriorityScore(
           computePostPriorityScore({
             reactionCount: rxCounts.get(post.id) || 0,
@@ -164,7 +178,7 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
             uniqueReactors: uniqueSets.reactors.get(post.id)?.size || 0,
             createdAt: post.createdAt,
             now,
-          }) * diversity * friendBoost,
+          }) * diversity * friendBoost * followedBoost,
           post.hashtags || extractHashtags(post.text),
           feedPreferences,
           classifyPostType(post.text, Boolean(post.imageBase64 || post.imageR2Key)),
@@ -321,6 +335,7 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
           commentCount,
           hiddenCommentCount: hiddenCommentCount || 0,
           priorityScore: Number(priorityScore.toFixed(4)),
+          authorFollowedByViewer: followedIds.has(p.museId),
           reactions: getReactionsSummary('post', p.id, viewerMuseId),
           poll: pollSummaryFor(p, viewerMuseId || ownerMuseId),
           createdAt: p.createdAt,
@@ -341,7 +356,8 @@ export function createMemoryFeedRepository({state, save, nextFeedSeq, markPostsS
       }
       return {
         posts: items,
-        sort: effectiveSort,
+        sort: feedMode,
+        feedMode,
         seenFilter: viewerMuseId ? seenFilter : 'all',
         unseenCount: Math.max(0, unseenTotal - (markSeen ? returnedUnseen : 0)),
         hasMore: normalScored.length > safeOffset + limit,

@@ -115,14 +115,21 @@ export function createFeedRepository({
     } = {}) {
       const params = []
       const where = []
-      const feedPreferences = normalizeFeedPreferences(rawFeedPreferences)
-      const effectiveSort = authorMuseId
+      const feedMode = authorMuseId
         ? 'recent'
         : sort === 'recent'
           ? 'recent'
           : sort === 'priority'
             ? 'priority'
-            : feedPreferences.sort
+            : 'personal'
+      const effectiveSort = feedMode === 'recent' ? 'recent' : 'priority'
+      // Neked (personal) is the only view where own follows, hashtag
+      // relevance, muted tags and the audience preference apply.
+      // Népszerű (priority) ranks by community signals and freshness
+      // only; follower counts and personal relevance never lift it.
+      const feedPreferences = feedMode === 'personal'
+        ? normalizeFeedPreferences(rawFeedPreferences)
+        : normalizeFeedPreferences(null)
 
       if (authorMuseId) {
         params.push(authorMuseId)
@@ -242,13 +249,30 @@ export function createFeedRepository({
         where.push(seenFilter === 'seen' ? seenCond : `not ${seenCond}`)
       }
 
+      let followedAuthorIds = []
+      let friendAuthorIds = []
+      if (feedMode === 'personal' && feedMuseId) {
+        const [{ rows: followRows }, { rows: friendRows }] = await Promise.all([
+          pool.query('select followed_id from follows where follower_id=$1', [feedMuseId]),
+          pool.query(
+            `select case when requester_id=$1 then addressee_id else requester_id end as id
+             from friendships where status='accepted' and (requester_id=$1 or addressee_id=$1)`,
+            [feedMuseId],
+          ),
+        ])
+        followedAuthorIds = followRows.map((r) => r.followed_id)
+        friendAuthorIds = friendRows.map((r) => r.id)
+      }
+      const followedAuthorIdSet = new Set(followedAuthorIds)
+      const friendAuthorIdSet = new Set(friendAuthorIds)
+
       const boostPreferredTags = feedPreferences.preferredTags.filter(
         (tag) => !feedPreferences.followedTags.includes(tag),
       )
       let followedCountSql = '0'
       let preferredCountSql = '0'
       let typeBoostSql = '0'
-      if (effectiveSort === 'priority') {
+      if (feedMode === 'personal') {
         if (feedPreferences.followedTags.length > 0) {
           params.push(feedPreferences.followedTags)
           followedCountSql = `(select count(*) from unnest(p.hashtags) as followed_tag(tag) where followed_tag.tag=any($${params.length}::text[]))`
@@ -271,13 +295,23 @@ export function createFeedRepository({
         }
       }
       const personalized =
-        effectiveSort === 'priority' &&
+        feedMode === 'personal' &&
         (feedPreferences.followedTags.length > 0 ||
           boostPreferredTags.length > 0 ||
           feedPreferences.preferredTypes.length > 0)
       const personalizedBoostSql = personalized
         ? ` * (1 + least(1.65, ${followedCountSql} * 0.45 + ${preferredCountSql} * 0.2 + ${typeBoostSql}))`
         : ''
+      let followedAuthorBoostSql = ''
+      if (followedAuthorIds.length > 0) {
+        params.push(followedAuthorIds)
+        followedAuthorBoostSql = ` * (case when p.muse_id = any($${params.length}::uuid[]) then 2.5 else 1.0 end)`
+      }
+      let friendAuthorBoostSql = ''
+      if (friendAuthorIds.length > 0) {
+        params.push(friendAuthorIds)
+        friendAuthorBoostSql = ` * (case when p.muse_id = any($${params.length}::uuid[]) then 1.15 else 1.0 end)`
+      }
 
       params.push(limit + 1)
       const limitIdx = params.length
@@ -300,7 +334,7 @@ export function createFeedRepository({
       const orderClause =
         effectiveSort === 'recent'
           ? 'p.created_at desc'
-          : `${basePrioritySql}${personalizedBoostSql} desc, p.created_at desc`
+          : `${basePrioritySql}${personalizedBoostSql}${followedAuthorBoostSql}${friendAuthorBoostSql} desc, p.created_at desc`
 
       const postSelect = `
         select p.id, p.muse_id as "museId", p.author_kind as "authorKind",
@@ -317,7 +351,8 @@ export function createFeedRepository({
                 coalesce(rx.reaction_count, 0)::int as "reactionCount",
                 coalesce(cc.unique_commenters, 0)::int as "uniqueCommenters",
                 coalesce(rx.unique_reactors, 0)::int as "uniqueReactors",
-                coalesce(pv.unique_voters, 0)::int as "uniqueVoters"
+                coalesce(pv.unique_voters, 0)::int as "uniqueVoters",
+                (select count(*)::int from posts newer where newer.muse_id=p.muse_id and newer.created_at>p.created_at and newer.created_at < p.created_at + interval '24 hours') as "newerSameAuthor"
          from posts p
          left join muses m on m.id = p.muse_id
          left join (
@@ -475,12 +510,16 @@ export function createFeedRepository({
                 uniqueReactors: r.uniqueReactors || 0,
                 createdAt,
                 now,
-              }),
+              }) *
+                Math.pow(0.75, Math.min(3, Number(r.newerSameAuthor) || 0)) *
+                (followedAuthorIdSet.has(r.museId) ? 2.5 : 1) *
+                (friendAuthorIdSet.has(r.museId) ? 1.15 : 1),
               r.hashtags || extractHashtags(r.text),
               feedPreferences,
               classifyPostType(r.text, r.has_image),
             ).toFixed(4),
           ),
+          authorFollowedByViewer: followedAuthorIdSet.has(r.museId),
           reactions,
           poll: pollSummaryForRow(r, pollVotesMap.get(r.id) || [], viewerMuseId || ownerMuseId),
           createdAt,
@@ -490,7 +529,8 @@ export function createFeedRepository({
       const lastNormal = normalSlice[normalSlice.length - 1]
       return {
         posts,
-        sort: effectiveSort,
+        sort: feedMode,
+        feedMode,
         seenFilter: viewerMuseId ? seenFilter : 'all',
         unseenCount: Math.max(0, unseenTotal - (markSeen ? returnedUnseen : 0)),
         hasMore,

@@ -62,6 +62,18 @@ export interface FriendshipItem {
   muse: MuseProfile
 }
 
+export interface FollowItem {
+  since?: number
+  muse: MuseProfile
+}
+
+export interface FollowsSummary {
+  followers: FollowItem[]
+  following: FollowItem[]
+  followerCount: number
+  followingCount: number
+}
+
 export interface FriendshipsSummary {
   friends: FriendshipItem[]
   incoming: FriendshipItem[]
@@ -242,6 +254,7 @@ export interface PostItem {
   replyCount?: number
   hiddenCommentCount?: number
   priorityScore?: number
+  authorFollowedByViewer?: boolean
   reactions?: ReactionsSummary
   humanReactions?: HumanReactionsSummary
   poll?: PollSummary | null

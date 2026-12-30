@@ -139,6 +139,9 @@ export function createMemoryAccountDeletionRepository({state, save}) {
         state.friendships = state.friendships.filter(
           (f) => f.requesterId !== museId && f.addresseeId !== museId,
         )
+        state.follows = (state.follows || []).filter(
+          (f) => f.followerId !== museId && f.followedId !== museId,
+        )
 
         // Moderation log: anonymized, no person-identifiable data.
         for (const action of state.linkModerationActions || []) {

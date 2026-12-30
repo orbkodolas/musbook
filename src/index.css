@@ -240,5 +240,17 @@ input:-webkit-autofill:active {
 
 .no-focus-outline:focus-visible { outline: none !important; }
 
+/* Admin post/comment composer: the rounded wrapper is the visible
+   textbox. The textarea itself must never draw the global white
+   rectangular :focus-visible frame inside it. */
+textarea.composer-textarea,
+textarea.composer-textarea:focus,
+textarea.composer-textarea:focus-visible {
+  outline: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .delete-activate-ripple { background: radial-gradient(circle, rgba(248,113,113,0) 0%, rgba(248,113,113,0) 4%, rgba(248,113,113,.26) 14%, rgba(248,113,113,.4) 45%, rgba(248,113,113,.5) 100%); }
 .delete-activate-blur { border-radius: 9999px; background: rgba(248,113,113,.08); }

@@ -11,7 +11,7 @@ import { isXmasActive } from './XmasOverlay'
 import { setXmasMode, useXmasMode } from '../utils/xmasSettings'
 import { useQuery } from '@tanstack/react-query'
 import { fetchJsonWithEtag } from '../utils/queryFetch'
-import type { MuseProfile, OwnerSessionData, PostItem, ReauthPayload } from '../types'
+import type { FollowItem, MuseProfile, OwnerSessionData, PostItem, ReauthPayload } from '../types'
 
 interface PasskeyItem {
   id: string
@@ -149,7 +149,7 @@ export default function ProfileTab({
     queryKey: ['profile', museIdentifier],
     enabled: Boolean(ownerSessionActive && museIdentifier),
     staleTime: 60_000,
-    queryFn: () => fetchJsonWithEtag<{ posts?: PostItem[]; suggestedMuses?: Array<{ muse: MuseProfile; reasons?: string[] }> }>(
+    queryFn: () => fetchJsonWithEtag<{ posts?: PostItem[]; followerCount?: number; followingCount?: number; followers?: FollowItem[]; following?: FollowItem[]; suggestedMuses?: Array<{ muse: MuseProfile; reasons?: string[] }> }>(
       `profile:${museIdentifier}`,
       `/api/muses/${encodeURIComponent(museIdentifier)}`,
       {},
@@ -740,6 +740,10 @@ export default function ProfileTab({
       postsLoading={postsLoading}
       suggestedMuses={suggestedMuses}
       friendCount={friendships?.friends?.length ?? 0}
+      followerCount={profileQuery.data?.followerCount ?? profileQuery.data?.followers?.length ?? 0}
+      followingCount={profileQuery.data?.followingCount ?? profileQuery.data?.following?.length ?? 0}
+      followers={profileQuery.data?.followers || []}
+      following={profileQuery.data?.following || []}
       ownFriendships={friendships}
       ownAccount={owner}
       busyAction={busyAction}

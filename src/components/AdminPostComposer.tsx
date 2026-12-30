@@ -69,7 +69,7 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
             rows={1}
             disabled={posting}
             maxLength={20000}
-            className="max-h-40 min-w-0 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-white outline-none placeholder:text-white/50 [field-sizing:content]"
+            className="max-h-40 min-w-0 flex-1 composer-textarea resize-none border-0 bg-transparent shadow-none py-2 text-[15px] leading-6 text-white outline-none placeholder:text-white/50 [field-sizing:content]"
           />
           <button
             type="button"

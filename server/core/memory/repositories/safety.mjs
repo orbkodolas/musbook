@@ -26,6 +26,9 @@ export function createMemorySafetyRepository({state, save, toPublicMuse}) {
       state.friendships = state.friendships.filter(
         (f) => !((f.requesterId===blockerId&&f.addresseeId===blockedId)||(f.requesterId===blockedId&&f.addresseeId===blockerId)),
       )
+      state.follows = (state.follows || []).filter(
+        (f) => !((f.followerId===blockerId&&f.followedId===blockedId)||(f.followerId===blockedId&&f.followedId===blockerId)),
+      )
       save()
       return true
     },

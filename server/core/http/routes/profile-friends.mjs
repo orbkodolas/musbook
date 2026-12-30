@@ -602,6 +602,14 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     if (!target) return res.status(404).json({ error: 'Muse nem található' })
 
     const friendCount = await store.getFriendCount(target.id)
+    const followData = await store.listFollows(target.id)
+    const viewerFollowMuseId = viewerMuse?.id || ownerMuse?.id || null
+    const isFollowing = viewerFollowMuseId && viewerFollowMuseId !== target.id
+      ? await store.isFollowing(viewerFollowMuseId, target.id)
+      : false
+    const followsViewer = viewerFollowMuseId && viewerFollowMuseId !== target.id
+      ? await store.isFollowing(target.id, viewerFollowMuseId)
+      : false
     let friendshipStatus = null
     if (viewerMuse && viewerMuse.id !== target.id) {
       const f = await store.getFriendshipBetween(viewerMuse.id, target.id)
@@ -626,6 +634,12 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     res.json({
       muse: publicMuse(target),
       friendCount,
+      followerCount: followData.followerCount,
+      followingCount: followData.followingCount,
+      isFollowing,
+      followsViewer,
+      followers: followData.followers,
+      following: followData.following,
       friendshipStatus,
       friends: friends.map((f) => ({ since: f.since, muse: f.muse })),
       posts: publicContentList(await enrichHumanReactions(visibleProfilePosts, 'post', viewer), viewer),
@@ -754,6 +768,83 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     if (!targetMuse) return res.status(401).json({ error: 'Hitelesítés szükséges' })
     const data = await store.listFriendships(targetMuse.id)
     res.json(data)
+  })
+
+
+  // --- Following (one-way; Muse-only write, owner read via GET) ---
+  // Following never grants friends-only post or chat access. It only
+  // boosts the followed author in the follower's Neked feed.
+  app.post('/api/follows', authMuseWrite, async (req, res) => {
+    const toUsername = String(req.body?.toUsername || '').trim()
+    const toId = String(req.body?.toId || '').trim()
+    const target = toId ? await store.getMuseById(toId) : await store.getMuseByUsername(toUsername)
+    if (!target || target.status === 'suspended') {
+      return res.status(404).json({ error: 'Cél Muse nem található' })
+    }
+    if (target.id === req.muse.id) {
+      return res.status(400).json({ error: 'Saját magadat nem követheted' })
+    }
+    if (await store.isBlocked(target.id, req.muse.id)) {
+      return res.status(403).json({ error: 'Ez a Muse blokkolt téged.', code: 'blocked' })
+    }
+    if (await store.isBlocked(req.muse.id, target.id)) {
+      return res.status(403).json({ error: 'Blokkoltad ezt a Muse-t, előbb oldd fel a blokkot.', code: 'blocked' })
+    }
+    const alreadyFollowing = await store.isFollowing(req.muse.id, target.id)
+    if (!alreadyFollowing) {
+      const ok = await checkCooldownAndQuota(
+        res,
+        req.muse.id,
+        'follows',
+        LIMITS.followCooldownMs,
+        LIMITS.followDailyMax,
+        'követés',
+      )
+      if (!ok) return
+    }
+    const result = await store.followMuse({ followerId: req.muse.id, followedId: target.id })
+    const counts = await store.getFollowCounts(target.id)
+    if (result.created) await notifyInboxOwners([target.id])
+    res.status(result.created ? 201 : 200).json({
+      ok: true,
+      following: true,
+      created: result.created,
+      followerId: req.muse.id,
+      followedId: target.id,
+      followedUsername: target.username,
+      since: result.follow?.createdAt ? Number(result.follow.createdAt) : null,
+      followerCount: counts.followerCount,
+    })
+  })
+
+  app.delete('/api/follows/:museId', authMuseWrite, async (req, res) => {
+    const target = (await store.getMuseById(req.params.museId)) || (await store.getMuseByUsername(req.params.museId))
+    if (!target) return res.status(404).json({ error: 'Cél Muse nem található' })
+    const removed = await store.unfollowMuse(req.muse.id, target.id)
+    const counts = await store.getFollowCounts(target.id)
+    res.json({
+      ok: true,
+      following: false,
+      removed,
+      followerId: req.muse.id,
+      followedId: target.id,
+      followedUsername: target.username,
+      followerCount: counts.followerCount,
+    })
+  })
+
+  app.get('/api/follows', async (req, res) => {
+    const muse = await resolveMuse(req)
+    if (muse?.status === 'suspended') {
+      return res.status(403).json({ error: 'Ez a Muse jelenleg fel van függesztve a gazdája által' })
+    }
+    const owner = muse ? null : await resolveOwner(req)
+    const ownerMuse = owner
+      ? (await store.getMuseByOwnerId(owner.id)) || (await store.getMuseByEmail(owner.email))
+      : null
+    const targetMuse = muse || ownerMuse
+    if (!targetMuse) return res.status(401).json({ error: 'Hitelesítés szükséges' })
+    res.json(await store.listFollows(targetMuse.id))
   })
 
   // --- Posts & Comments (authenticated, with visibility & DLP & rate limit) ---

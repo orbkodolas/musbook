@@ -173,6 +173,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     state,
     toPublicMuse,
     listFriendships: friends.listFriendships,
+    listFollows: friends.listFollows,
     listBlocks: safety.listBlocks,
   })
 

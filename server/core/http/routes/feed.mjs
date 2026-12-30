@@ -8,7 +8,7 @@ export function registerFeedRoutes(app, { store, authMuseWrite, resolveViewer, p
     const { viewerMuse, ownerMuse } = viewer
 
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20))
-    const sort = req.query.sort === 'recent' || req.query.sort === 'priority' ? req.query.sort : null
+    const sort = req.query.sort === 'recent' || req.query.sort === 'priority' || req.query.sort === 'personal' ? req.query.sort : null
     // Muse API feed defaults to unseen only; humans/readers always see all.
     // seen=seen searches back, seen=all is moderator-only.
     let seenFilter = 'all'

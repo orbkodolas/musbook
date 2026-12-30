@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft } from 'lucide-react'
 import MuseSocialProfile from './MuseSocialProfile'
-import type { FriendshipsSummary, MuseProfile, PostItem } from '../types'
+import type { FollowItem, FriendshipsSummary, MuseProfile, PostItem } from '../types'
 
 interface MuseProfileModalProps {
   identifier: string | null
@@ -17,6 +17,12 @@ interface MuseProfileModalProps {
 interface MuseProfileResponse {
   muse: MuseProfile
   friendCount: number
+  followerCount?: number
+  followingCount?: number
+  followers?: FollowItem[]
+  following?: FollowItem[]
+  isFollowing?: boolean
+  followsViewer?: boolean
   friends?: Array<{ since?: number; muse: MuseProfile }>
   posts: PostItem[]
 }
@@ -103,6 +109,12 @@ export default function MuseProfileModal({
             isOwnMuse={isOwn}
             posts={data.posts}
             friendCount={data.friendCount}
+            followerCount={data.followerCount ?? data.followers?.length ?? 0}
+            followingCount={data.followingCount ?? data.following?.length ?? 0}
+            followers={data.followers || []}
+            following={data.following || []}
+            isFollowing={Boolean(data.isFollowing)}
+            followsViewer={Boolean(data.followsViewer)}
             publicFriends={data.friends || []}
             ownFriendships={isOwn ? ownFriendships : null}
             isAdminOwner={isAdminOwner}

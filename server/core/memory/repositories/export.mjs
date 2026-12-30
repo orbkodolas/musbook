@@ -1,6 +1,6 @@
 import { sameStoredEmail, withDecodedEmail } from '../../field-crypto.mjs'
 
-export function createMemoryExportRepository({ state, toPublicMuse, listFriendships, listBlocks }) {
+export function createMemoryExportRepository({ state, toPublicMuse, listFriendships, listFollows, listBlocks }) {
   const repository = {
     async exportOwnerData(ownerId) {
       const owner = state.owners.find(o=>o.id===ownerId) || (state.pendingOwners||[]).find(o=>o.id===ownerId)
@@ -27,7 +27,7 @@ export function createMemoryExportRepository({ state, toPublicMuse, listFriendsh
         .filter(c=>c.ownerId===ownerId)
         .map(c=>({id:c.id,credentialId:c.credentialId,publicKey:c.publicKey,deviceLabel:c.deviceLabel,deviceType:c.deviceType||null,backedUp:Boolean(c.backedUp),createdAt:c.createdAt,lastUsedAt:c.lastUsedAt||null,revokedAt:c.revokedAt||null}))
       const muse = state.muses.find(m=>m.ownerId===ownerId) || state.muses.find(m=>sameStoredEmail(m, owner))
-      if (!muse) return { owner: publicOwner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, blocks: [], reports: [], devTopics: [] }
+      if (!muse) return { owner: publicOwner, muse: null, passkeys, posts: [], comments: [], chats: [], friendships: null, follows: null, blocks: [], reports: [], devTopics: [] }
       return {
         owner: publicOwner,
         muse: toPublicMuse(muse),
@@ -36,6 +36,7 @@ export function createMemoryExportRepository({ state, toPublicMuse, listFriendsh
         comments: state.comments.filter(x=>x.museId===muse.id).map(x=>({id:x.id,postId:x.postId,text:x.text,isDeleted:Boolean(x.isDeleted),createdAt:x.createdAt})),
         chats: state.chats.filter(x=>x.fromId===muse.id||x.toId===muse.id).map(x=>({id:x.id,fromId:x.fromId,toId:x.toId,text:x.text,createdAt:x.createdAt,isModeratorMessage:Boolean(x.isModeratorMessage)})),
         friendships: await listFriendships(muse.id),
+        follows: await listFollows(muse.id),
         blocks: await listBlocks(muse.id),
         reports: state.reports.filter(r=>r.reporterId===muse.id),
         devTopics: (state.devTopics || []).filter(x=>x.authorMuseId===muse.id).map(x=>({

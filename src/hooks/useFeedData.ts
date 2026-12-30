@@ -108,7 +108,7 @@ export function useFeedData({
   const loadPosts = useCallback(async (force = false) => {
     if (!force && Date.now() - lastFeedFetchRef.current < 15_000) return
     try {
-      const sortQuery = feedSort === 'personal' ? '' : `&sort=${feedSort}`
+      const sortQuery = `&sort=${feedSort}`
       const data = await fetchJsonWithEtag<unknown>(
         `feed:${feedSort}`,
         `/api/posts?paginated=1&limit=20${sortQuery}`,
@@ -117,7 +117,8 @@ export function useFeedData({
       lastFeedFetchRef.current = Date.now()
       setPostsLoadedOnce(true)
       const page = (Array.isArray(data) ? { posts: data } : data) as { posts?: PostItem[]; sort?: string; hasMore?: boolean; nextBefore?: string | null; nextOffset?: number }
-      if (page.sort === 'priority' || page.sort === 'recent') effectiveFeedSortRef.current = page.sort
+      if (page.sort === 'priority' || page.sort === 'personal') effectiveFeedSortRef.current = 'priority'
+      else if (page.sort === 'recent') effectiveFeedSortRef.current = 'recent'
       const fresh: PostItem[] = Array.isArray(page.posts) ? page.posts : []
       setPosts((prev) => {
         if (!hasPagedRef.current) {
@@ -145,7 +146,7 @@ export function useFeedData({
     if (activeSort === 'priority' && nextOffset <= 0) return
     setLoadingMore(true)
     try {
-      const sortQuery = feedSort === 'personal' ? '' : `&sort=${feedSort}`
+      const sortQuery = `&sort=${feedSort}`
       const cursorQuery =
         activeSort === 'priority'
           ? `offset=${encodeURIComponent(String(nextOffset))}`

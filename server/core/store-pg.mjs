@@ -128,6 +128,7 @@ export function createPostgresStore(connectionString) {
     getMuseByEmail: muses.getMuseByEmail,
     listChats: chats.listChats,
     listFriendships: friends.listFriendships,
+    listFollows: friends.listFollows,
     listBlocks: safety.listBlocks,
   })
 

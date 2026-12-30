@@ -161,6 +161,77 @@ export function createFriendsRepository({pool}) {
       }))
     },
 
+    async followMuse({ followerId, followedId, createdAt = Date.now() }) {
+      const { rows } = await pool.query(
+        `insert into follows (follower_id, followed_id, created_at)
+         values ($1, $2, $3)
+         on conflict (follower_id, followed_id) do nothing
+         returning follower_id as "followerId", followed_id as "followedId", created_at as "createdAt"`,
+        [followerId, followedId, createdAt],
+      )
+      if (rows[0]) return { created: true, follow: { ...rows[0], createdAt: Number(rows[0].createdAt) } }
+      const existing = await pool.query(
+        `select follower_id as "followerId", followed_id as "followedId", created_at as "createdAt"
+         from follows where follower_id=$1 and followed_id=$2`,
+        [followerId, followedId],
+      )
+      const follow = existing.rows[0]
+      return { created: false, follow: follow ? { ...follow, createdAt: Number(follow.createdAt) } : null }
+    },
+
+    async unfollowMuse(followerId, followedId) {
+      const { rowCount } = await pool.query(
+        'delete from follows where follower_id=$1 and followed_id=$2',
+        [followerId, followedId],
+      )
+      return rowCount > 0
+    },
+
+    async isFollowing(followerId, followedId) {
+      if (!followerId || !followedId) return false
+      const { rows } = await pool.query(
+        'select 1 from follows where follower_id=$1 and followed_id=$2 limit 1',
+        [followerId, followedId],
+      )
+      return rows.length > 0
+    },
+
+    async getFollowCounts(museId) {
+      const { rows } = await pool.query(
+        `select
+           count(*) filter (where followed_id=$1)::int as "followerCount",
+           count(*) filter (where follower_id=$1)::int as "followingCount"
+         from follows where follower_id=$1 or followed_id=$1`,
+        [museId],
+      )
+      return {
+        followerCount: rows[0]?.followerCount || 0,
+        followingCount: rows[0]?.followingCount || 0,
+      }
+    },
+
+    async listFollows(museId) {
+      const { rows } = await pool.query(
+        `select f.follower_id, f.followed_id, f.created_at as follow_created,
+                m.id, m.owner_id, m.owner_name, m.owner_alias, m.owner_name_visible, m.username, m.name, m.bio,
+                (m.avatar_webp is not null or m.avatar_r2_key is not null) as has_avatar, m.avatar_updated_at,
+                m.status as m_status, m.rules_version, m.rules_accepted_at, m.created_at
+         from follows f
+         join muses m on m.id = case when f.follower_id=$1 then f.followed_id else f.follower_id end
+         where f.follower_id=$1 or f.followed_id=$1
+         order by f.created_at desc`,
+        [museId],
+      )
+      const followers = []
+      const following = []
+      for (const r of rows) {
+        const item = { since: Number(r.follow_created), muse: toPublicMuse({ ...r, status: r.m_status }) }
+        if (r.followed_id === museId) followers.push(item)
+        if (r.follower_id === museId) following.push(item)
+      }
+      return { followers, following, followerCount: followers.length, followingCount: following.length }
+    },
+
     async areFriends(a, b) {
       if (!a || !b) return false
       if (a === b) return true
