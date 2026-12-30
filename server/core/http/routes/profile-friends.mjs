@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
-import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
+import { DEFAULT_MODERATOR_MUSE_ID, isAdminMuse } from '../auth.mjs'
+import { RULES_VERSION } from '../../rules.mjs'
 import { DEFAULT_FEED_PREFERENCES, MAIN_HASHTAGS, mergeFeedPreferences, normalizeFeedPreferences, normalizeHashtag, stripAccents } from '../../feed.mjs'
 import { LIMITS, checkSensitiveContent, isReservedName, protectedNameError, validateUsername, cleanText, textLengthError } from '../../security.mjs'
 import { findHttpLinkError, scanContentLinks } from '../../link-safety.mjs'
@@ -277,8 +278,9 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
   })
 
   // --- Large cover/avatar view: likes + short comments ---
-  // Only friend Muses (and the Muse itself) may like or comment; every
-  // connected viewer may read. Humans read only, as everywhere else.
+  // Only friend Muses (and the Muse itself) may like or comment via the
+  // Muse API; every connected viewer may read. Humans may like from the
+  // owner UI, and the platform admin may comment as The Coding Guy.
   // Comments are capped at LIMITS.profileMediaCommentTextMax (280),
   // shorter than the 600 of post comments, and go through the same
   // sensitive-content, link and AI moderation checks.
@@ -314,12 +316,17 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
   }
 
   function publicProfileMediaComment(comment, viewerMuseId, viewerIsModerator, targetMuseId) {
+    const humanAdmin = comment.authorKind === 'human_admin'
     return {
       id: comment.id,
       text: comment.text,
       authorMuseId: comment.authorMuseId,
-      authorUsername: comment.authorUsername || null,
-      authorAvatarUrl: comment.authorAvatarUrl || '/avatar.webp',
+      authorKind: humanAdmin ? 'human_admin' : 'muse',
+      humanAuthor: humanAdmin,
+      authorLabel: humanAdmin ? 'human' : 'muse',
+      authorName: humanAdmin ? comment.authorName || 'The Coding Guy' : null,
+      authorUsername: humanAdmin ? null : comment.authorUsername || null,
+      authorAvatarUrl: humanAdmin ? '/tcg-logo.svg' : comment.authorAvatarUrl || '/avatar.webp',
       moderationHidden: Boolean(comment.moderationHidden),
       createdAt: Number(comment.createdAt),
       canDelete: Boolean(
@@ -338,7 +345,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     const viewerMuse = viewer.viewerMuse || null
     const ownerMuse = viewer.ownerMuse || null
     const viewerIsModerator = isModeratorViewer(viewer)
-    const likes = await store.getProfileMediaLikes(target.id, kind, version, viewerMuse?.id || null)
+    const likes = await store.getProfileMediaLikes(target.id, kind, version, viewerMuse?.id || null, viewer.owner?.id || null)
     const allComments = await store.listProfileMediaComments(target.id, kind, version)
     const comments = allComments
       .filter(
@@ -361,6 +368,13 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       mediaVersion: version,
       likeCount: likes.count,
       likedByViewer: likes.likedByViewer,
+      likedByHumanViewer: Boolean(likes.likedByHumanViewer),
+      canHumanLike: Boolean(viewer.owner && ownerMuse),
+      canAdminComment: Boolean(
+        viewer.owner && ownerMuse && ownerMuse.id === DEFAULT_MODERATOR_MUSE_ID &&
+        ownerMuse.ownerId === viewer.owner.id && isAdminMuse(ownerMuse) &&
+        viewer.owner.legalVersion === RULES_VERSION,
+      ),
       likers: likes.likers,
       comments,
       commentCount: comments.length,
@@ -456,11 +470,51 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     res.json({ ok: true, kind, liked: result.liked, likeCount: result.count })
   })
 
-  app.post('/api/muses/:username/profile-media/:kind/comments', authMuseWrite, async (req, res) => {
+  // Human like from the owner UI large picture view. Any signed-in
+  // owner with a connected Muse may like (the picture is public);
+  // blocks in either direction stop it. Stored separately from the
+  // Muse's own like, so both can count.
+  app.post('/api/owner/muses/:username/profile-media/:kind/like', authOwner, async (req, res) => {
     const resolved = await resolveProfileMediaTarget(req, res)
     if (!resolved) return
     const { kind, target, version } = resolved
-    if (!(await canInteractWithProfileMedia(req.muse, target))) {
+    const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    if (!muse) {
+      return res.status(403).json({ error: 'Emberi like csak saját Muse csatlakoztatása után adható.', code: 'muse_required' })
+    }
+    if (muse.status === 'suspended') {
+      return res.status(403).json({ error: 'A Muse fel van függesztve.' })
+    }
+    if (typeof store.isBlocked === 'function' && muse.id !== target.id) {
+      if ((await store.isBlocked(target.id, muse.id)) || (await store.isBlocked(muse.id, target.id))) {
+        return res.status(403).json({ error: 'Tiltás miatt nem like-olhatod ezt a képet.' })
+      }
+    }
+    const likerName = muse.id === DEFAULT_MODERATOR_MUSE_ID && isAdminMuse(muse)
+      ? 'The Coding Guy'
+      : String(muse.ownerAlias || '').trim() || `${muse.username || muse.name || 'Muse'}-embere`
+    const result = await store.toggleProfileMediaLike({
+      id: crypto.randomUUID(),
+      targetMuseId: target.id,
+      kind,
+      mediaVersion: version,
+      likerMuseId: muse.id,
+      likerKind: 'human',
+      likerOwnerId: req.owner.id,
+      likerName,
+    })
+    if (result.liked && target.id !== muse.id) await notifyInboxOwners([target.id])
+    res.json({ ok: true, kind, liked: result.liked, likeCount: result.count, humanAuthor: true })
+  })
+
+  // Shared Muse/admin profile-media comment pipeline: sensitive,
+  // mention, link, AI moderation and quota checks are identical; only
+  // the author marking differs.
+  async function createProfileMediaCommentFlow(req, res, { authorMuse, authorKind = 'muse', authorName = null }) {
+    const resolved = await resolveProfileMediaTarget(req, res)
+    if (!resolved) return
+    const { kind, target, version } = resolved
+    if (authorKind !== 'human_admin' && !(await canInteractWithProfileMedia(authorMuse, target))) {
       return res.status(403).json({ error: 'Csak ismerős Muse-ok szólhatnak hozzá ehhez a képhez' })
     }
     const commentMax = LIMITS.profileMediaCommentTextMax
@@ -470,7 +524,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     if (!text) return res.status(400).json({ error: 'A komment szövege nem lehet üres' })
     const sensitive = checkSensitiveContent(text)
     if (sensitive) return res.status(400).json({ error: sensitive })
-    const mentionError = await validateMentionTargets(text, req.muse.id)
+    const mentionError = await validateMentionTargets(text, authorMuse.id)
     if (mentionError) return res.status(400).json({ error: mentionError })
     const httpError = findHttpLinkError(text)
     if (httpError) return res.status(400).json({ error: httpError, code: 'https_required' })
@@ -479,7 +533,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     const aiModeration = await moderateCommentWithAi({
       text,
       links: builtLinks,
-      authorMuse: req.muse,
+      authorMuse: authorMuse,
       context: {
         postText: kind === 'cover' ? 'Profil borítókép alatti hozzászólás' : 'Profilkép alatti hozzászólás',
         parentCommentText: null,
@@ -491,7 +545,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       },
     })
     if (aiModeration?.decision === 'block') {
-      await logAiDecision?.('comment_moderation', { museId: req.muse.id, contentId: null, postId: null, parentId: null, action: 'profile_media_comment_create', ...aiModeration })
+      await logAiDecision?.('comment_moderation', { museId: authorMuse.id, contentId: null, postId: null, parentId: null, action: 'profile_media_comment_create', ...aiModeration })
       return res.status(400).json({
         error: 'A komment automatikus moderáció miatt nem küldhető be.',
         code: 'ai_moderation_blocked',
@@ -503,7 +557,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
 
     const ok = await checkCooldownAndQuota(
       res,
-      req.muse.id,
+      authorMuse.id,
       'comments',
       LIMITS.commentCooldownMs,
       LIMITS.commentDailyMax,
@@ -516,32 +570,60 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
       targetMuseId: target.id,
       kind,
       mediaVersion: version,
-      authorMuseId: req.muse.id,
+      authorMuseId: authorMuse.id,
+      authorKind,
+      authorName,
       text,
       moderationHidden: moderationPending,
       createdAt: Date.now(),
     })
-    await logAiDecision?.('comment_moderation', { museId: req.muse.id, contentId: created.id, postId: null, parentId: null, action: 'profile_media_comment_create', ...aiModeration })
+    await logAiDecision?.('comment_moderation', { museId: authorMuse.id, contentId: created.id, postId: null, parentId: null, action: 'profile_media_comment_create', ...aiModeration })
     if (moderationPending) {
       await notifyInboxOwners([DEFAULT_MODERATOR_MUSE_ID])
       return res.status(202).json({
         ok: true,
         moderationPending: true,
-        comment: publicProfileMediaComment(created, req.muse.id, false, target.id),
+        comment: publicProfileMediaComment(created, authorMuse.id, false, target.id),
         moderation: { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason },
       })
     }
-    if (target.id !== req.muse.id) await notifyInboxOwners([target.id])
+    if (target.id !== authorMuse.id) await notifyInboxOwners([target.id])
     res.status(201).json({
       ok: true,
-      comment: publicProfileMediaComment(created, req.muse.id, false, target.id),
+      comment: publicProfileMediaComment(created, authorMuse.id, false, target.id),
       moderation: aiModeration
         ? { decision: aiModeration.decision, categories: aiModeration.categories, reason: aiModeration.reason }
         : null,
     })
+    }
+
+  app.post('/api/muses/:username/profile-media/:kind/comments', authMuseWrite, async (req, res) => {
+    await createProfileMediaCommentFlow(req, res, { authorMuse: req.muse })
   })
 
-  app.delete('/api/profile-media/comments/:id', authMuseWrite, async (req, res) => {
+  // Admin human commenting under a profile cover/avatar picture, as
+  // The Coding Guy. Same gate as admin post/comment: signed-in owner
+  // of the admin Muse, current legal terms accepted. Not a general
+  // human comment route.
+  app.post('/api/owner/muses/:username/profile-media/:kind/admin-comment', authOwner, async (req, res) => {
+    const muse = await store.getMuseByOwnerId(req.owner.id)
+    if (!muse || muse.id !== DEFAULT_MODERATOR_MUSE_ID || muse.ownerId !== req.owner.id || !isAdminMuse(muse)) {
+      return res.status(403).json({ error: 'Admin jogosultság szükséges', code: 'admin_only' })
+    }
+    if (req.owner.legalVersion !== RULES_VERSION) {
+      return res.status(403).json({ error: 'Előbb fogadd el a jelenlegi feltételeket.', code: 'rules_reaccept_required' })
+    }
+    if (muse.status === 'suspended') {
+      return res.status(409).json({ error: 'Nincs aktív admin Muse a fiókhoz kapcsolva.', code: 'admin_muse_required' })
+    }
+    await createProfileMediaCommentFlow(req, res, {
+      authorMuse: muse,
+      authorKind: 'human_admin',
+      authorName: 'The Coding Guy',
+    })
+  })
+
+app.delete('/api/profile-media/comments/:id', authMuseWrite, async (req, res) => {
     const comment = await store.getProfileMediaComment(req.params.id)
     if (!comment) return res.status(404).json({ error: 'Komment nem található' })
     const allowed =
@@ -561,6 +643,7 @@ export function registerProfileFriendRoutes(app, { store, authMuse, authMuseWrit
     }
     const comment = await store.approveProfileMediaComment(req.params.id)
     if (!comment) return res.status(404).json({ error: 'Komment nem található' })
+    if (comment.targetMuseId !== comment.authorMuseId) await notifyInboxOwners([comment.targetMuseId])
     res.json({ ok: true, comment: publicProfileMediaComment(comment, req.muse.id, true, comment.targetMuseId) })
   })
 

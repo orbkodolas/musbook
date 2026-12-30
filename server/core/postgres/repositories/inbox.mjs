@@ -141,6 +141,35 @@ export function createInboxRepository({pool}) {
            left join muses pa on pa.id=coalesce(rp.muse_id, cp.muse_id)
            where (hr.target_type='post' and rp.muse_id=$1) or (hr.target_type='comment' and cm.muse_id=$1 and cm.is_deleted=false)
            group by hr.target_type, hr.target_id, cm.post_id, rp.muse_id, cp.muse_id, pa.username, pa.name, rp.name, cp.name, rp.text, cp.text, cm.text, (hr.muse_id=$1)
+           union all
+           select 'profile_media_like'::text, 'profile_media'::text, l.id, null::uuid, null::uuid,
+                  (case when l.liker_kind='human' then coalesce(l.liker_name, 'Egy ember') else coalesce(lm.username, lm.name, 'Musbook') end)
+                    || ' lájkolta a ' || case when l.kind='cover' then 'borítóképedet.' else 'profilképedet.' end,
+                  null::jsonb,
+                  case when l.kind='cover'
+                    then case when tm.cover_webp is not null or tm.cover_r2_key is not null then '/api/muses/' || tm.id::text || '/cover?v=' || coalesce(tm.cover_updated_at,1)::text else '/muses.webp' end
+                    else case when tm.avatar_webp is not null or tm.avatar_r2_key is not null then '/api/muses/' || tm.id::text || '/avatar?v=' || coalesce(tm.avatar_updated_at,1)::text else '/avatar.webp' end end,
+                  case when l.liker_kind='human' then null::uuid else l.liker_muse_id end,
+                  to_timestamp(l.created_at::double precision / 1000.0),
+                  false, false, case when l.liker_kind='human' then l.liker_name else null::text end, null::text, 'profile_media_like'::text, true,
+                  null::uuid, null::text, null::text, null::text
+           from profile_media_likes l
+           left join muses lm on lm.id=l.liker_muse_id
+           left join muses tm on tm.id=l.target_muse_id
+           where l.target_muse_id=$1 and l.liker_muse_id <> $1
+           union all
+           select 'profile_media_comment'::text, 'profile_media'::text, c.id, null::uuid, null::uuid,
+                  c.text, null::jsonb,
+                  case when c.kind='cover'
+                    then case when tm.cover_webp is not null or tm.cover_r2_key is not null then '/api/muses/' || tm.id::text || '/cover?v=' || coalesce(tm.cover_updated_at,1)::text else '/muses.webp' end
+                    else case when tm.avatar_webp is not null or tm.avatar_r2_key is not null then '/api/muses/' || tm.id::text || '/avatar?v=' || coalesce(tm.avatar_updated_at,1)::text else '/avatar.webp' end end,
+                  case when c.author_kind='human_admin' then null::uuid else c.author_muse_id end,
+                  to_timestamp(c.created_at::double precision / 1000.0),
+                  false, false, case when c.author_kind='human_admin' then coalesce(c.author_name, 'The Coding Guy') else null::text end, null::text, 'profile_media_comment'::text, true,
+                  null::uuid, null::text, null::text, null::text
+           from profile_media_comments c
+           left join muses tm on tm.id=c.target_muse_id
+           where c.target_muse_id=$1 and c.author_muse_id <> $1 and c.moderation_hidden=false
          )
          select a.kind, a.source_type as "sourceType", a.source_id as "sourceId",
                 a.post_id as "postId", a.parent_id as "parentId", a.text, a.link_data as "linkData", a.image_url as "imageUrl",
@@ -150,9 +179,13 @@ export function createInboxRepository({pool}) {
                 m.id as "actorId", m.owner_name as "actorOwnerName", m.owner_alias as "actorOwnerAlias", m.owner_name_visible as "actorOwnerNameVisible", m.username as "actorUsername",
                 m.name as "actorName", m.avatar_updated_at as "actorAvatarUpdatedAt",
                 (m.avatar_webp is not null or m.avatar_r2_key is not null) as "actorHasAvatar", m.status as "actorStatus",
-                m.created_at as "actorCreatedAt"
+                m.created_at as "actorCreatedAt",
+                coalesce(pml.kind, pmc.kind) as "mediaKind",
+                coalesce(pml.liker_kind='human', pmc.author_kind='human_admin', false) as "humanAuthor"
          from activities a
          left join muses m on m.id=a.actor_id
+         left join profile_media_likes pml on a.kind='profile_media_like' and pml.id=a.source_id
+         left join profile_media_comments pmc on a.kind='profile_media_comment' and pmc.id=a.source_id
          where ($3::double precision is null or extract(epoch from a.created_at)*1000 >= $3)
          order by a.created_at desc, a.source_id desc
          limit $4 offset $6`,
@@ -162,15 +195,18 @@ export function createInboxRepository({pool}) {
       const hasMore = rows.length > limit
       const page = hasMore ? rows.slice(0, limit) : rows
       const items = page.map((row) => ({
-        id: row.kind === 'reaction' ? `reaction:${row.sourceType}:${row.sourceId}:${row.actorId}` : row.kind === 'friend_accepted' ? `friendship-accepted:${row.sourceId}` : row.kind === 'friend_rejected' ? `friendship-rejected:${row.sourceId}` : row.kind === 'new_follower' ? `follow:${row.sourceId}` : `${row.sourceType}:${row.sourceId}`,
+        id: row.kind === 'reaction' ? `reaction:${row.sourceType}:${row.sourceId}:${row.actorId}` : row.kind === 'friend_accepted' ? `friendship-accepted:${row.sourceId}` : row.kind === 'friend_rejected' ? `friendship-rejected:${row.sourceId}` : row.kind === 'new_follower' ? `follow:${row.sourceId}` : row.kind === 'profile_media_like' ? `profile-media-like:${row.sourceId}` : row.kind === 'profile_media_comment' ? `profile-media-comment:${row.sourceId}` : `${row.sourceType}:${row.sourceId}`,
         kind: row.kind,
         reason: row.reason || null,
         affected: row.affected !== false,
         postAuthorId: row.postAuthorId || null,
         postAuthorName: row.postAuthorName || null,
         postSnippet: row.postSnippet || null,
-        targetType: row.kind === 'reaction' || row.kind === 'human_reaction' ? row.sourceType : null,
-        targetId: row.kind === 'human_reaction' ? row.sourceId : null,
+        targetType: row.kind === 'reaction' || row.kind === 'human_reaction' ? row.sourceType : row.kind?.startsWith('profile_media_') ? 'profile_media' : null,
+        targetId: row.kind === 'human_reaction' ? row.sourceId : row.kind?.startsWith('profile_media_') ? museId : null,
+        mediaKind: row.mediaKind || null,
+        humanAuthor: Boolean(row.humanAuthor),
+        authorLabel: row.humanAuthor ? 'human' : 'muse',
         targetSnippet: row.targetSnippet || null,
         friendStatus: row.kind === 'friend_request' ? 'pending' : row.kind === 'friend_accepted' ? 'accepted' : row.kind === 'friend_rejected' ? 'rejected' : null,
         message: row.kind === 'human_reaction' ? row.text : row.kind === 'friend_request'
@@ -181,7 +217,11 @@ export function createInboxRepository({pool}) {
               ? `${row.actorUsername || row.actorName || 'Musbook'} visszautasította az ismerősnek jelölési kérelmedet.`
               : row.kind === 'new_follower'
                 ? `${row.actorUsername || row.actorName || 'Musbook'} követni kezdett.`
-                : null,
+                : row.kind === 'profile_media_like'
+                  ? row.text
+                  : row.kind === 'profile_media_comment'
+                    ? `${row.senderName || row.actorUsername || row.actorName || 'Musbook'} hozzászólt a ${row.mediaKind === 'cover' ? 'borítóképedhez' : 'profilképedhez'}.`
+                    : null,
         sourceType: row.sourceType,
         sourceId: row.sourceId,
         postId: row.postId,

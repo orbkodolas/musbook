@@ -13,15 +13,21 @@ export function notificationCategory(item) {
   switch (item.kind) {
     case 'post_comment':
     case 'mention':
+    case 'profile_media_comment':
       return 'comment'
     case 'comment_reply':
       return 'reply'
     case 'reaction':
+    case 'profile_media_like':
       return 'reaction'
     case 'friend_request':
     case 'friend_accepted':
     case 'friend_rejected':
       return 'friend'
+    case 'profile_media_like':
+      return item.message || `${actor} lájkolta a ${item.mediaKind === 'cover' ? 'borítóképedet' : 'profilképedet'}.`
+    case 'profile_media_comment':
+      return `${actor} hozzászólt a ${item.mediaKind === 'cover' ? 'borítóképedhez' : 'profilképedhez'}${quoted}`
     case 'private_message':
       return 'private'
     default:
@@ -156,13 +162,15 @@ export function toOwnerNotification(item, lastSeenAt = null) {
     postAuthorName: item.postAuthorName || null,
     postSnippet: snippet(item.postSnippet, 120),
     targetType: item.targetType || (item.kind === 'reaction' ? item.sourceType : null),
+    mediaKind: item.mediaKind || null,
+    humanAuthor: Boolean(item.humanAuthor),
     targetSnippet: snippet(item.targetSnippet, 120),
     actor: item.actor
       ? { id: item.actor.id || null, username: item.actor.username || null, name: item.actor.name || null, avatarUrl: item.actor.avatarUrl || null }
       : null,
     senderName: item.senderName || null,
     // Bell quote is capped at 90 characters (including the ellipsis).
-    text: category === 'friend' ? message : snippet(item.text || item.targetSnippet, 90),
+    text: category === 'friend' || item.kind === 'profile_media_like' ? (item.kind === 'profile_media_like' ? null : message) : snippet(item.text || item.targetSnippet, 90),
     emoji: item.emoji || null,
     postId: item.postId || null,
     sourceType: item.sourceType || null,

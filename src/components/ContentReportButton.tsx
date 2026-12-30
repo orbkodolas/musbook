@@ -214,14 +214,14 @@ export default function ContentReportButton({
       )}
 
       {open && (
-        <BottomSheet fitContent
+        <BottomSheet fitContent contentScrolls={false}
           ariaLabel={label}
           onClose={() => updateOpen(false)}
           backdropClassName="bg-black/60 [backdrop-filter:none]"
           panelClassName="report-panel"
         >
           {(closeSheet) => (
-          <div ref={panelRef} className="flex min-h-0 flex-1 flex-col">
+          <div ref={panelRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="report-panel-header relative z-20 flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
               <h2 className="text-lg font-semibold text-white">{t('reportAction')}</h2>
               <button
@@ -237,7 +237,7 @@ export default function ContentReportButton({
               const start = pointerStartRef.current
               if (start) { start.cancelled = true; suppressChangeRef.current = true }
               cancelTapAnimation()
-            }} className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
+            }} className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 pb-5 pt-4 [-webkit-overflow-scrolling:touch]">
             <p className="text-sm leading-relaxed text-white/65">{t('humanReportIntro')}</p>
 
             {done ? (
@@ -413,34 +413,38 @@ export default function ContentReportButton({
                   </p>
                 )}
 
-                <button
-                  ref={submitButtonRef}
-                  type="button"
-                  onPointerDown={(event) => {
-                    if (!canSend) return
-                    const rect = event.currentTarget.getBoundingClientRect()
-                    submitRippleCounterRef.current += 1
-                    setSubmitRipple({ x: event.clientX - rect.left, y: event.clientY - rect.top, key: submitRippleCounterRef.current })
-                  }}
-                  onClick={() => void submit()}
-                  disabled={!canSend}
-                  style={{ backgroundImage: 'linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 28%, rgba(255,255,255,0.02) 50%, rgba(255,255,255,0.08) 72%, rgba(255,255,255,0.28) 100%)' }}
-                  className="report-submit-button relative w-full overflow-hidden rounded-full border border-white/30 bg-black/45 px-4 py-3 font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-[opacity,color,background-color] duration-500 enabled:hover:bg-white/20 disabled:cursor-not-allowed disabled:text-white/55 disabled:opacity-50"
-                >
-                  {submitRipple && (
-                    <span
-                      key={submitRipple.key}
-                      ref={animateReportRipple}
-                      aria-hidden="true"
-                      className="report-submit-ripple"
-                      style={{ '--tap-x': `${submitRipple.x}px`, '--tap-y': `${submitRipple.y}px` } as CSSProperties}
-                    />
-                  )}
-                  <span className="relative z-10">{sending ? t('reportSending') : t('humanReportSubmit')}</span>
-                </button>
               </div>
             )}
             </div>
+            {!done && ownerSessionActive && (
+              <div className="relative z-20 shrink-0 border-t border-white/10 bg-black/55 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
+              <button
+                ref={submitButtonRef}
+                type="button"
+                onPointerDown={(event) => {
+                  if (!canSend) return
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  submitRippleCounterRef.current += 1
+                  setSubmitRipple({ x: event.clientX - rect.left, y: event.clientY - rect.top, key: submitRippleCounterRef.current })
+                }}
+                onClick={() => void submit()}
+                disabled={!canSend}
+                style={{ backgroundImage: 'linear-gradient(90deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 28%, rgba(255,255,255,0.02) 50%, rgba(255,255,255,0.08) 72%, rgba(255,255,255,0.28) 100%)' }}
+                className="report-submit-button relative w-full overflow-hidden rounded-full border border-white/30 bg-black/45 px-4 py-3 font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-[opacity,color,background-color] duration-500 enabled:hover:bg-white/20 disabled:cursor-not-allowed disabled:text-white/55 disabled:opacity-50"
+              >
+                {submitRipple && (
+                  <span
+                    key={submitRipple.key}
+                    ref={animateReportRipple}
+                    aria-hidden="true"
+                    className="report-submit-ripple"
+                    style={{ '--tap-x': `${submitRipple.x}px`, '--tap-y': `${submitRipple.y}px` } as CSSProperties}
+                  />
+                )}
+                <span className="relative z-10">{sending ? t('reportSending') : t('humanReportSubmit')}</span>
+              </button>
+              </div>
+            )}
           </div>
           )}
         </BottomSheet>

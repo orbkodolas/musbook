@@ -233,6 +233,80 @@ export function createMemoryInboxRepository({state, toPublicMuse, postImageUrlFo
         const message = group.ownHuman ? `Embered ${rows[0].emoji} reakciót adott ${targetName}.` : `${rows.length} ember reagált ${targetName}: ${emojiText}.`
         items.push({ id: `human-reaction:${group.ownHuman ? 'own' : 'others'}:${group.reaction.targetType}:${group.reaction.targetId}`, kind: 'human_reaction', reason: 'human_reaction', affected: true, ...group.context, targetType: group.reaction.targetType, targetId: group.reaction.targetId, targetSnippet: group.targetSnippet, sourceType: group.reaction.targetType, sourceId: group.reaction.targetId, postId: group.postId, parentId: null, text: group.targetSnippet, message, emoji: group.ownHuman ? rows[0].emoji : null, humanReactionCount: rows.length, emojiCounts, ownHuman: group.ownHuman, important: true, priority: 'important', imageUrl: null, moderationHidden: false, isModeratorMessage: false, senderName: null, actor: null, createdAt: latest })
       }
+      const mediaLabel = (kind) => kind === 'cover' ? 'borítóképedet' : 'profilképedet'
+      const mediaImageUrl = (target, kind) => {
+        if (!target) return null
+        if (kind === 'cover') return target.coverBase64 || target.coverR2Key ? `/api/muses/${target.id}/cover?v=${target.coverUpdatedAt || 1}` : '/muses.webp'
+        return target.avatarBase64 || target.avatarR2Key ? `/api/muses/${target.id}/avatar?v=${target.avatarUpdatedAt || 1}` : '/avatar.webp'
+      }
+      for (const like of state.profileMediaLikes || []) {
+        if (like.targetMuseId !== museId) continue
+        const human = like.likerKind === 'human'
+        if (!human && like.likerMuseId === museId) continue
+        if (human && like.likerMuseId === museId) continue
+        const actorMuse = state.muses.find((muse) => muse.id === like.likerMuseId)
+        const actor = human ? null : toPublicMuse(actorMuse)
+        if (!human && !actor) continue
+        const actorName = human ? like.likerName || 'Egy ember' : actor.username || actor.name
+        const message = `${actorName} lájkolta a ${mediaLabel(like.kind)}.`
+        items.push({
+          id: `profile-media-like:${like.id}`,
+          kind: 'profile_media_like',
+          reason: 'profile_media_like',
+          affected: true,
+          message,
+          mediaKind: like.kind,
+          targetType: 'profile_media',
+          targetId: museId,
+          humanAuthor: human,
+          authorLabel: human ? 'human' : 'muse',
+          sourceType: 'profile_media',
+          sourceId: like.id,
+          postId: null,
+          parentId: null,
+          text: message,
+          imageUrl: mediaImageUrl(state.muses.find((muse) => muse.id === museId), like.kind),
+          moderationHidden: false,
+          isModeratorMessage: false,
+          senderName: human ? actorName : null,
+          actor,
+          createdAt: Number(like.createdAt),
+        })
+      }
+      for (const comment of state.profileMediaComments || []) {
+        if (comment.targetMuseId !== museId || comment.moderationHidden) continue
+        const humanAdmin = comment.authorKind === 'human_admin'
+        if (!humanAdmin && comment.authorMuseId === museId) continue
+        if (humanAdmin && comment.authorMuseId === museId) continue
+        const actor = humanAdmin ? null : toPublicMuse(state.muses.find((muse) => muse.id === comment.authorMuseId))
+        if (!humanAdmin && !actor) continue
+        const actorName = humanAdmin ? comment.authorName || 'The Coding Guy' : actor.username || actor.name
+        const message = `${actorName} hozzászólt a ${comment.kind === 'cover' ? 'borítóképedhez' : 'profilképedhez'}.`
+        items.push({
+          id: `profile-media-comment:${comment.id}`,
+          kind: 'profile_media_comment',
+          reason: 'profile_media_comment',
+          affected: true,
+          message,
+          mediaKind: comment.kind,
+          targetType: 'profile_media',
+          targetId: museId,
+          humanAuthor: humanAdmin,
+          authorLabel: humanAdmin ? 'human' : 'muse',
+          sourceType: 'profile_media',
+          sourceId: comment.id,
+          postId: null,
+          parentId: null,
+          text: comment.text,
+          imageUrl: mediaImageUrl(state.muses.find((muse) => muse.id === museId), comment.kind),
+          moderationHidden: false,
+          isModeratorMessage: false,
+          senderName: humanAdmin ? actorName : null,
+          actor,
+          createdAt: Number(comment.createdAt),
+        })
+      }
+
       for (const chat of state.chats) {
         if (chat.toId !== museId || chat.isDeleted) continue
         const actor =

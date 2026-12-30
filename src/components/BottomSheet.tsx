@@ -9,6 +9,7 @@ export default function BottomSheet({
   panelClassName = '',
   backdropClassName = '',
   fitContent = false,
+  contentScrolls = true,
 }: {
   ariaLabel: string
   onClose: () => void
@@ -16,6 +17,11 @@ export default function BottomSheet({
   panelClassName?: string
   backdropClassName?: string
   fitContent?: boolean
+  // False when the child owns its layout (fixed header, its own scroll
+  // area, sticky footer): the sheet then provides a bounded flex
+  // column instead of wrapping the child in a second scroller, which
+  // broke touch scrolling and pushed footers below the fold.
+  contentScrolls?: boolean
 }) {
   const backdropRef = useRef<HTMLButtonElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -223,9 +229,15 @@ export default function BottomSheet({
         onPointerCancel={onHandlePointerUp}
         className={`relative ${fitContent ? 'h-auto max-h-[92svh]' : 'h-[92svh]'} w-full max-w-md touch-pan-y overflow-hidden rounded-t-3xl border-t border-white/10 [backface-visibility:hidden] [contain:layout_style] sm:h-auto sm:max-h-[92svh] sm:rounded-3xl sm:border lg:max-w-xl ${panelClassName}`}
       >
-        <div data-bottom-sheet-scroll className={`${fitContent ? 'max-h-[92svh]' : 'h-full'} overflow-y-auto overscroll-contain`}>
-          {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(close) : children}
-        </div>
+        {contentScrolls ? (
+          <div data-bottom-sheet-scroll className={`${fitContent ? 'max-h-[92svh]' : 'h-full'} overflow-y-auto overscroll-contain`}>
+            {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(close) : children}
+          </div>
+        ) : (
+          <div className="flex max-h-[92svh] min-h-0 flex-col overflow-hidden">
+            {typeof children === 'function' ? (children as (close: () => void) => ReactNode)(close) : children}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

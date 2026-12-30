@@ -18,6 +18,8 @@ export interface OwnerNotification {
   postAuthorName?: string | null
   postSnippet?: string | null
   targetType?: string | null
+  mediaKind?: string | null
+  humanAuthor?: boolean
   targetSnippet?: string | null
   actor: { id: string | null; username: string | null; name: string | null; avatarUrl: string | null } | null
   senderName: string | null
@@ -281,7 +283,9 @@ export default function NotificationsTab({
                   ? t('notification_where_other_post', { name: item.postAuthorName })
                   : ''
               const phrase =
-                item.category === 'friend' && item.kind
+                item.kind === 'profile_media_like' || item.kind === 'profile_media_comment'
+                  ? t(`notification_${item.kind}_${item.mediaKind === 'cover' ? 'cover' : 'avatar'}`)
+                  : item.category === 'friend' && item.kind
                   ? t(`notification_${item.kind}`)
                   : item.category === 'reply'
                     ? t('notification_reply_detail', { where })

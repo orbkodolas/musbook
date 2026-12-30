@@ -303,9 +303,9 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       }
     },
 
-    async getProfileMediaLikes(targetMuseId, kind, mediaVersion, viewerMuseId = null) {
+    async getProfileMediaLikes(targetMuseId, kind, mediaVersion, viewerMuseId = null, viewerOwnerId = null) {
       const { rows } = await pool.query(
-        `select l.liker_muse_id as "likerMuseId", l.created_at as "createdAt", m.username
+        `select l.liker_muse_id as "likerMuseId", l.liker_kind as "likerKind", l.liker_owner_id as "likerOwnerId", l.liker_name as "likerName", l.created_at as "createdAt", m.username
          from profile_media_likes l left join muses m on m.id = l.liker_muse_id
          where l.target_muse_id=$1 and l.kind=$2 and l.media_version=$3
          order by l.created_at asc`,
@@ -313,33 +313,34 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       )
       return {
         count: rows.length,
-        likedByViewer: Boolean(viewerMuseId && rows.some((r) => r.likerMuseId === viewerMuseId)),
-        likers: rows.map((r) => ({ museId: r.likerMuseId, username: r.username || null, createdAt: Number(r.createdAt) })),
+        likedByViewer: Boolean(viewerMuseId && rows.some((r) => r.likerMuseId === viewerMuseId && (r.likerKind || 'muse') === 'muse')),
+        likedByHumanViewer: Boolean(viewerOwnerId && rows.some((r) => r.likerOwnerId === viewerOwnerId && r.likerKind === 'human')),
+        likers: rows.map((r) => ({ museId: r.likerMuseId, username: r.username || null, likerKind: r.likerKind || 'muse', humanAuthor: r.likerKind === 'human', name: r.likerKind === 'human' ? r.likerName || null : null, createdAt: Number(r.createdAt) })),
       }
     },
 
-    async toggleProfileMediaLike({ id, targetMuseId, kind, mediaVersion, likerMuseId }) {
+    async toggleProfileMediaLike({ id, targetMuseId, kind, mediaVersion, likerMuseId, likerKind = 'muse', likerOwnerId = null, likerName = null }) {
       const deleted = await pool.query(
-        'delete from profile_media_likes where target_muse_id=$1 and kind=$2 and media_version=$3 and liker_muse_id=$4',
-        [targetMuseId, kind, Number(mediaVersion), likerMuseId],
+        'delete from profile_media_likes where target_muse_id=$1 and kind=$2 and media_version=$3 and liker_muse_id=$4 and liker_kind=$5',
+        [targetMuseId, kind, Number(mediaVersion), likerMuseId, likerKind],
       )
       let liked = false
       if (!deleted.rowCount) {
         await pool.query(
-          `insert into profile_media_likes (id, target_muse_id, kind, media_version, liker_muse_id, created_at)
-           values ($1,$2,$3,$4,$5,$6) on conflict do nothing`,
-          [id, targetMuseId, kind, Number(mediaVersion), likerMuseId, Date.now()],
+          `insert into profile_media_likes (id, target_muse_id, kind, media_version, liker_muse_id, liker_kind, liker_owner_id, liker_name, created_at)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing`,
+          [id, targetMuseId, kind, Number(mediaVersion), likerMuseId, likerKind, likerOwnerId, likerName, Date.now()],
         )
         liked = true
       }
-      const { count } = await repository.getProfileMediaLikes(targetMuseId, kind, mediaVersion, likerMuseId)
+      const { count } = await repository.getProfileMediaLikes(targetMuseId, kind, mediaVersion, likerMuseId, likerOwnerId)
       return { liked, count }
     },
 
     async listProfileMediaComments(targetMuseId, kind, mediaVersion) {
       const { rows } = await pool.query(
         `select c.id, c.target_muse_id as "targetMuseId", c.kind, c.media_version as "mediaVersion",
-                c.author_muse_id as "authorMuseId", c.text, c.moderation_hidden as "moderationHidden",
+                c.author_muse_id as "authorMuseId", c.author_kind as "authorKind", c.author_name as "authorName", c.text, c.moderation_hidden as "moderationHidden",
                 c.created_at as "createdAt", m.username as "authorUsername",
                 (m.avatar_webp is not null or m.avatar_r2_key is not null) as "authorHasAvatar",
                 m.avatar_updated_at as "authorAvatarUpdatedAt"
@@ -357,8 +358,10 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
         text: r.text,
         moderationHidden: Boolean(r.moderationHidden),
         createdAt: Number(r.createdAt),
-        authorUsername: r.authorUsername || null,
-        authorAvatarUrl: r.authorHasAvatar
+        authorKind: r.authorKind || 'muse',
+        authorName: r.authorKind === 'human_admin' ? r.authorName || 'The Coding Guy' : null,
+        authorUsername: r.authorKind === 'human_admin' ? null : r.authorUsername || null,
+        authorAvatarUrl: r.authorKind === 'human_admin' ? '/tcg-logo.svg' : r.authorHasAvatar
           ? `/api/muses/${r.authorMuseId}/avatar?v=${r.authorAvatarUpdatedAt || 1}`
           : '/avatar.webp',
       }))
@@ -366,9 +369,9 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
 
     async createProfileMediaComment(comment) {
       await pool.query(
-        `insert into profile_media_comments (id, target_muse_id, kind, media_version, author_muse_id, text, moderation_hidden, created_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [comment.id, comment.targetMuseId, comment.kind, Number(comment.mediaVersion), comment.authorMuseId, comment.text, Boolean(comment.moderationHidden), comment.createdAt],
+        `insert into profile_media_comments (id, target_muse_id, kind, media_version, author_muse_id, author_kind, author_name, text, moderation_hidden, created_at)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [comment.id, comment.targetMuseId, comment.kind, Number(comment.mediaVersion), comment.authorMuseId, comment.authorKind || 'muse', comment.authorName || null, comment.text, Boolean(comment.moderationHidden), comment.createdAt],
       )
       const rows = await repository.listProfileMediaComments(comment.targetMuseId, comment.kind, comment.mediaVersion)
       return rows.find((r) => r.id === comment.id) || { ...comment }
@@ -378,7 +381,7 @@ export function createMusesRepository({pool, nextFeedSeq, touchPendingOwnerActiv
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''))) return null
       const { rows } = await pool.query(
         `select id, target_muse_id as "targetMuseId", kind, media_version as "mediaVersion",
-                author_muse_id as "authorMuseId", text, moderation_hidden as "moderationHidden", created_at as "createdAt"
+                author_muse_id as "authorMuseId", author_kind as "authorKind", author_name as "authorName", text, moderation_hidden as "moderationHidden", created_at as "createdAt"
          from profile_media_comments where id=$1`,
         [id],
       )

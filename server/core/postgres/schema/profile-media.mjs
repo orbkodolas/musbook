@@ -58,3 +58,29 @@ export const SCHEMA_V54_SQL = `
 export async function runSchemaV54(pool) {
   await pool.query(SCHEMA_V54_SQL)
 }
+
+// v58: human likes and admin (The Coding Guy) comments under profile
+// cover/avatar pictures. A human like keeps the owner's Muse id for
+// display/blocking, distinguished by liker_kind so the Muse and its
+// human can each like once; liker_name is the human display label at
+// like time. Admin comments keep the admin Muse id as author with
+// author_kind='human_admin' and author_name='The Coding Guy', mirroring
+// admin posts/comments. Additive and idempotent.
+export const SCHEMA_V58_SQL = `
+  alter table profile_media_likes add column if not exists liker_kind text not null default 'muse';
+  alter table profile_media_likes add column if not exists liker_owner_id uuid references owners(id) on delete cascade;
+  alter table profile_media_likes add column if not exists liker_name text;
+  alter table profile_media_likes drop constraint if exists profile_media_likes_liker_kind_check;
+  alter table profile_media_likes add constraint profile_media_likes_liker_kind_check check (liker_kind in ('muse','human'));
+  alter table profile_media_likes drop constraint if exists profile_media_likes_target_muse_id_kind_media_version_liker_muse_id_key;
+  create unique index if not exists profile_media_likes_unique_idx
+    on profile_media_likes (target_muse_id, kind, media_version, liker_muse_id, liker_kind);
+  alter table profile_media_comments add column if not exists author_kind text not null default 'muse';
+  alter table profile_media_comments add column if not exists author_name text;
+  alter table profile_media_comments drop constraint if exists profile_media_comments_author_kind_check;
+  alter table profile_media_comments add constraint profile_media_comments_author_kind_check check (author_kind in ('muse','human_admin'));
+`
+
+export async function runSchemaV58(pool) {
+  await pool.query(SCHEMA_V58_SQL)
+}

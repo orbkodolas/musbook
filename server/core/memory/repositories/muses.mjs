@@ -178,35 +178,36 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
       }
     },
 
-    async getProfileMediaLikes(targetMuseId, kind, mediaVersion, viewerMuseId = null) {
+    async getProfileMediaLikes(targetMuseId, kind, mediaVersion, viewerMuseId = null, viewerOwnerId = null) {
       const rows = (state.profileMediaLikes || []).filter(
         (r) => r.targetMuseId === targetMuseId && r.kind === kind && Number(r.mediaVersion) === Number(mediaVersion),
       )
       return {
         count: rows.length,
-        likedByViewer: Boolean(viewerMuseId && rows.some((r) => r.likerMuseId === viewerMuseId)),
+        likedByViewer: Boolean(viewerMuseId && rows.some((r) => r.likerMuseId === viewerMuseId && (r.likerKind || 'muse') === 'muse')),
+        likedByHumanViewer: Boolean(viewerOwnerId && rows.some((r) => r.likerOwnerId === viewerOwnerId && r.likerKind === 'human')),
         likers: rows.map((r) => {
           const m = state.muses.find((x) => x.id === r.likerMuseId)
-          return { museId: r.likerMuseId, username: m?.username || null, createdAt: r.createdAt }
+          return { museId: r.likerMuseId, username: m?.username || null, likerKind: r.likerKind || 'muse', humanAuthor: r.likerKind === 'human', name: r.likerKind === 'human' ? r.likerName || null : null, createdAt: r.createdAt }
         }),
       }
     },
 
-    async toggleProfileMediaLike({ id, targetMuseId, kind, mediaVersion, likerMuseId }) {
+    async toggleProfileMediaLike({ id, targetMuseId, kind, mediaVersion, likerMuseId, likerKind = 'muse', likerOwnerId = null, likerName = null }) {
       state.profileMediaLikes = state.profileMediaLikes || []
       const idx = state.profileMediaLikes.findIndex(
-        (r) => r.targetMuseId === targetMuseId && r.kind === kind && Number(r.mediaVersion) === Number(mediaVersion) && r.likerMuseId === likerMuseId,
+        (r) => r.targetMuseId === targetMuseId && r.kind === kind && Number(r.mediaVersion) === Number(mediaVersion) && r.likerMuseId === likerMuseId && (r.likerKind || 'muse') === likerKind,
       )
       let liked
       if (idx >= 0) {
         state.profileMediaLikes.splice(idx, 1)
         liked = false
       } else {
-        state.profileMediaLikes.push({ id, targetMuseId, kind, mediaVersion: Number(mediaVersion), likerMuseId, createdAt: Date.now() })
+        state.profileMediaLikes.push({ id, targetMuseId, kind, mediaVersion: Number(mediaVersion), likerMuseId, likerKind, likerOwnerId, likerName, createdAt: Date.now() })
         liked = true
       }
       save()
-      const { count } = await repository.getProfileMediaLikes(targetMuseId, kind, mediaVersion, likerMuseId)
+      const { count } = await repository.getProfileMediaLikes(targetMuseId, kind, mediaVersion, likerMuseId, likerOwnerId)
       return { liked, count }
     },
 
@@ -218,7 +219,9 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
           const m = state.muses.find((x) => x.id === c.authorMuseId)
           return {
             ...c,
-            authorUsername: m?.username || null,
+            authorKind: c.authorKind || 'muse',
+            authorName: c.authorKind === 'human_admin' ? c.authorName || 'The Coding Guy' : null,
+            authorUsername: c.authorKind === 'human_admin' ? null : m?.username || null,
             authorAvatarUrl: m && (m.avatarBase64 || m.avatarR2Key)
               ? `/api/muses/${m.id}/avatar?v=${m.avatarUpdatedAt || 1}`
               : '/avatar.webp',
@@ -228,7 +231,7 @@ export function createMemoryMusesRepository({state, save, expirePendingMuse, nex
 
     async createProfileMediaComment(comment) {
       state.profileMediaComments = state.profileMediaComments || []
-      const row = { ...comment, mediaVersion: Number(comment.mediaVersion), moderationHidden: Boolean(comment.moderationHidden) }
+      const row = { ...comment, authorKind: comment.authorKind || 'muse', authorName: comment.authorName || null, mediaVersion: Number(comment.mediaVersion), moderationHidden: Boolean(comment.moderationHidden) }
       state.profileMediaComments.push(row)
       save()
       const [created] = await repository.listProfileMediaComments(row.targetMuseId, row.kind, row.mediaVersion)
