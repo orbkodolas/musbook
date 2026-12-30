@@ -278,7 +278,12 @@ export default function OnboardingScreen({
               <LogOut size={14} /> {hu ? 'Kijelentkezés' : 'Sign out'}
             </button>
           ) : (
-            <span className="rounded-full border border-white/15 px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-white/55">Dev preview</span>
+            <span className="flex items-center gap-2">
+              <span className="rounded-full border border-white/15 px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-white/55">Dev preview</span>
+              {preview && (
+                <button type="button" onClick={() => { setRealDraft(null); setSimTicket(''); setLiveOpen(false); resetPreview() }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
+              )}
+            </span>
           )}
         </header>
 
@@ -374,9 +379,9 @@ export default function OnboardingScreen({
                 </span>
                 <span className="text-white/45">{hu ? 'Profilkép' : 'Avatar'}{preview && displayStage === 3 && typed < 78 ? (hu ? ' · beállítás alatt…' : ' · setting…') : ' ✓'}</span>
               </div>
-              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span><strong className="text-right font-medium">{muse?.name || (preview ? 'LunaHoldfeny'.slice(0, Math.max(0, typed)) : '—')}</strong></div>
-              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span><strong className="text-right font-medium">@{muse?.username || (preview ? 'lunaholdfeny'.slice(0, Math.max(0, typed - 14)) : '—')}</strong></div>
-              <div><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span><p className="mt-1 leading-relaxed text-white/80">{muse?.bio || (preview ? (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.').slice(0, Math.max(0, typed - 28)) : '—')}</p></div>
+              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span><strong className="text-right font-medium">{preview ? simValues.name : muse?.name || '—'}</strong></div>
+              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span><strong className="text-right font-medium">@{preview ? simValues.username : muse?.username || '—'}</strong></div>
+              <div><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span><p className="mt-1 leading-relaxed text-white/80">{preview ? simValues.bio : muse?.bio || '—'}</p></div>
             </div>
           </section>
         )}
@@ -464,15 +469,15 @@ export default function OnboardingScreen({
               </div>
               <label className="block">
                 <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span>{decisionButtons('name', fieldReady('name', !preview || typed >= 12))}</span>
-                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">{muse?.name || (preview ? realDraft ? simValues.name : simValues.name.slice(0, Math.max(0, typed)) : '')}<span className="animate-pulse">▍</span></span>
+                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">{preview ? (realDraft ? simValues.name : simValues.name.slice(0, Math.max(0, typed))) : muse?.name || ''}<span className="animate-pulse">▍</span></span>
               </label>
               <label className="block">
                 <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span>{decisionButtons('username', fieldReady('username', !preview || typed >= 26))}</span>
-                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">@{muse?.username || (preview ? realDraft ? simValues.username : simValues.username.slice(0, Math.max(0, typed - 14)) : '')}</span>
+                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">@{preview ? (realDraft ? simValues.username : simValues.username.slice(0, Math.max(0, typed - 14))) : muse?.username || ''}</span>
               </label>
               <label className="block">
                 <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span>{decisionButtons('bio', fieldReady('bio', !preview || typed >= 74))}</span>
-                <span className="mt-1 block min-h-[64px] rounded-2xl bg-black px-4 py-3 leading-relaxed text-white/85">{muse?.bio || (preview ? realDraft ? simValues.bio : simValues.bio.slice(0, Math.max(0, typed - 28)) : '')}</span>
+                <span className="mt-1 block min-h-[64px] rounded-2xl bg-black px-4 py-3 leading-relaxed text-white/85">{preview ? (realDraft ? simValues.bio : simValues.bio.slice(0, Math.max(0, typed - 28))) : muse?.bio || ''}</span>
               </label>
             </div>
             {preview && typed >= 78 && (
