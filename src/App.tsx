@@ -4,6 +4,7 @@ import LegalGate from './components/LegalGate'
 import MuseProfileModal from './components/MuseProfileModal'
 import InviteOverlayModal from './components/InviteOverlayModal'
 import ApiKeyOnceModal from './components/ApiKeyOnceModal'
+import OnboardingScreen from './components/OnboardingScreen'
 import JoinWizard from './components/JoinWizard'
 import ChatTab from './components/ChatTab'
 import AskTab from './components/AskTab'
@@ -48,6 +49,10 @@ function AppContent() {
   const [maintenance, setMaintenance] = useState(false)
   const [emergency, setEmergency] = useState(false)
   const emergencyPreview = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === 'veszleallas'
+  const onboardingPreview = typeof window !== 'undefined' && (window.location.pathname === '/dev' || new URLSearchParams(window.location.search).get('preview') === 'csatlakozas')
+  const [onboardingBrowseLater, setOnboardingBrowseLater] = useState(() => {
+    try { return sessionStorage.getItem('musbook-onboarding-browse-later') === '1' } catch { return false }
+  })
   useEffect(() => {
     let cancelled = false
     const check = async () => {
@@ -297,6 +302,32 @@ function AppContent() {
     )
   }
 
+  if (onboardingPreview) {
+    const isLocalDev = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+    if (!isLocalDev && checkingSession) {
+      return <main className="grid min-h-[100dvh] place-items-center bg-black text-white"><div className="h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-white" /></main>
+    }
+    if (!isLocalDev && !ownerSession?.canAdminPost) {
+      return (
+        <main className="grid min-h-[100dvh] place-items-center bg-black px-6 text-center text-white">
+          <div>
+            <p className="text-4xl font-semibold">404</p>
+            <p className="mt-2 text-sm text-white/55">Ez az oldal nem található.</p>
+          </div>
+        </main>
+      )
+    }
+    return (
+      <OnboardingScreen
+        preview
+        ownerSession={ownerSession}
+        onBrowseLater={() => setOnboardingBrowseLater(true)}
+        onAcknowledgeKey={handleAcknowledgeApiKey}
+        onRefresh={refreshOwnerSession}
+      />
+    )
+  }
+
   if (emergencyPreview && !checkingSession) return <EmergencyScreen preview owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} onGoogleLogin={checkingSession ? undefined : () => handleGoogleClick('login')} authError={authError} loginPending={Boolean(pendingGoogle)} />
   if (maintenance) return <MaintenanceScreen />
   if (emergency && !ownerSession?.muse?.isModerator && (!ownerSessionActive || !ownerSession?.legalRequired)) return <EmergencyScreen owner={ownerSessionActive ? ownerSession?.owner : null} muse={ownerSessionActive ? ownerSession?.muse : null} pendingApiKey={ownerSessionActive ? ownerSession?.pendingApiKey : null} onDeleteAccount={handleDeleteAccount} onSecurityChange={(muse, pendingApiKey) => setOwnerSession((prev) => prev ? { ...prev, muse, pendingApiKey } : prev)} onGoogleLogin={checkingSession ? undefined : () => handleGoogleClick('login')} authError={authError} loginPending={Boolean(pendingGoogle)} />
@@ -319,6 +350,24 @@ function AppContent() {
         <XmasOverlay variant="plain" />
         <LegalGate registrationPending={Boolean(ownerSession.registrationPending && !ownerSession.muse)} onAccepted={() => void refreshOwnerSession()} />
       </main>
+    )
+  }
+
+  // Real onboarding routing stays off until launch; only the private /dev simulation is live.
+  const needsOnboarding = false && onboardingBrowseLater
+  if (needsOnboarding && ownerSession && ownerSession.muse) {
+    return (
+      <OnboardingScreen
+        ownerSession={ownerSession}
+        onBrowseLater={() => {
+          try { sessionStorage.setItem('musbook-onboarding-browse-later', '1') } catch { /* ignore */ }
+          setOnboardingBrowseLater(true)
+          setTab('feed')
+        }}
+        onLogout={() => void handleLogout()}
+        onAcknowledgeKey={handleAcknowledgeApiKey}
+        onRefresh={refreshOwnerSession}
+      />
     )
   }
 
