@@ -341,6 +341,18 @@ function CommentThread({
   const isCollapsed = manualState?.key === manualKey ? manualState.collapsed : !openByDefault
   const replyCount = Math.max(node.replies.length, node.comment.replyCount || 0)
   const repliesLoading = Boolean(loadingReplies?.[node.comment.id])
+  const replyLoadAttemptRef = useRef<string | null>(null)
+  // Threads opened automatically (notification target) never pass through
+  // the manual show-replies click, so load their replies on open too.
+  // One attempt per expanded state; collapsing re-arms a manual retry.
+  useEffect(() => {
+    if (isCollapsed) { replyLoadAttemptRef.current = null; return }
+    if (node.replies.length >= replyCount || repliesLoading) return
+    const attemptKey = `${node.comment.id}:${replyCount}`
+    if (replyLoadAttemptRef.current === attemptKey) return
+    replyLoadAttemptRef.current = attemptKey
+    onLoadReplies?.(node.comment.id)
+  }, [isCollapsed, node.comment.id, node.replies.length, replyCount, repliesLoading, onLoadReplies])
 
   return (
     <div ref={threadRef} className="py-2">

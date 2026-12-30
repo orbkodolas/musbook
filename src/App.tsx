@@ -361,7 +361,7 @@ function AppContent() {
   return (
     <main className="relative min-h-[100dvh] overflow-x-clip bg-[#000000] text-white lg:pl-[248px]">
       <XmasOverlay ownerSessionActive={ownerSessionActive} myMuseId={myMuseId} />
-      <DesktopSidebar
+      {!notificationPostModal && <DesktopSidebar
         tab={tab}
         switchTab={switchTab}
         setFocusedChat={setFocusedChat}
@@ -370,8 +370,8 @@ function AppContent() {
         incomingFriendCount={incomingFriendCount}
         notificationUnread={notificationUnread}
         onSearch={openDesktopSearch}
-      />
-      <AppHeader
+      />}
+      {!notificationPostModal && <AppHeader
         topHeaderRef={topHeaderRef}
         tab={tab}
         switchTab={switchTab}
@@ -386,7 +386,7 @@ function AppContent() {
         accountName={ownerSession?.muse?.name || ownerSession?.owner?.name || null}
         accountAvatarUrl={ownerSession?.muse?.avatarUrl || null}
         onLogout={ownerSessionActive ? () => void handleLogout() : undefined}
-      />
+      />}
 
       <section id="main-content" tabIndex={-1} className={`relative mx-auto max-w-md px-4 pb-28 pt-14 lg:px-8 lg:pb-14 lg:pt-[76px] ${desktopSectionWidth}`}>
         {tab === 'feed' && (
@@ -517,7 +517,7 @@ function AppContent() {
         />
       )}
 
-      <BottomNav
+      {!notificationPostModal && <BottomNav
         bottomNavRef={bottomNavRef}
         tab={tab}
         switchTab={switchTab}
@@ -526,7 +526,7 @@ function AppContent() {
         ownerSession={ownerSession}
         incomingFriendCount={incomingFriendCount}
         notificationUnread={notificationUnread}
-      />
+      />}
 
       {notificationPostModal && (
         <NotificationPostModal

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { X } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import PostCard from './PostCard'
 import type { OwnerNotification } from './NotificationsTab'
 import type { CommentItem, PostItem } from '../types'
@@ -69,26 +69,23 @@ export default function NotificationPostModal({
           }
         >
           <div className="mx-auto min-h-[100dvh] w-full min-w-0 max-w-md overflow-x-clip px-4 pb-10 pt-3 lg:max-w-[760px] lg:px-8 lg:pt-6">
-            <div className="sticky top-0 z-10 -mx-4 flex min-w-0 items-center justify-between gap-3 border-b border-white/10 bg-[#000000] px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xl font-bold leading-tight tracking-tight text-[#f5f5f5]">Musbook.</div>
-                <div className="truncate text-xs font-medium text-white/65">
-                  {notificationPostModal.post
-                    ? myMuseId && notificationPostModal.post.museId === myMuseId
-                      ? t('notificationOwnPostTitle')
-                      : t('notificationMusePostTitle', { name: notificationPostModal.post.name })
-                    : t('notificationPostTitle')}
-                </div>
-              </div>
+            <div className="sticky top-0 z-10 -mx-4 flex min-w-0 items-center gap-3 border-b border-white/10 bg-[#000000] px-4 py-3">
               <button
                 type="button"
                 onClick={() => closeNotificationPostModal()}
-                aria-label={t('close')}
+                aria-label={t('stories.back')}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/85 hover:bg-white/10"
               >
-                <X size={14} />
-                <span>{t('close')}</span>
+                <ArrowLeft size={14} />
+                <span>{t('stories.back')}</span>
               </button>
+              <div className="min-w-0 flex-1 truncate text-base font-bold leading-tight tracking-tight text-[#f5f5f5]">
+                {notificationPostModal.post
+                  ? myMuseId && notificationPostModal.post.museId === myMuseId
+                    ? t('notificationOwnPostTitle')
+                    : t('notificationMusePostTitle', { name: notificationPostModal.post.name })
+                  : t('notificationPostTitle')}
+              </div>
             </div>
             {notificationPostModal.loading ? (
               <div className="grid min-h-[50dvh] place-items-center text-center" aria-label={t('notificationPostLoading')}>
