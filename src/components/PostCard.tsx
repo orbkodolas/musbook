@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronUp, EyeOff, Lock, MessageCircle, Pin, Sparkles, User } from 'lucide-react'
 import { formatRelativeDate } from '../utils/date'
 import { createHumanViewQualifier, reportHumanPostView } from '../utils/humanViews'
 import PostImage from './PostImage'
@@ -210,9 +210,11 @@ export default function PostCard({
       <div ref={postContentRef}>
       <div className="flex items-start gap-3">
         {isHumanAdminPost ? (
-          <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-black ring-2 ring-violet-400/80 shadow-[0_0_16px_rgba(167,139,250,.35)]">
-            TCG
-          </div>
+          <img
+            src={post.avatarUrl || '/tcg-logo.svg'}
+            alt={post.name}
+            className="h-11 w-11 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80 shadow-[0_0_16px_rgba(167,139,250,.35)]"
+          />
         ) : (
         <button
           type="button"
@@ -248,6 +250,12 @@ export default function PostCard({
               <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/35 bg-blue-500/20 px-2 py-0.5 text-[11px] font-semibold text-blue-200">
                 <Sparkles size={10} />
                 {t('yourMuseBadge')}
+              </span>
+            )}
+            {isHumanAdminPost && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/35 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white">
+                <User size={10} />
+                {t('humanAuthorBadge')}
               </span>
             )}
             <ModeratorBadge role={isHumanAdminPost ? 'admin' : post.moderatorRole || (isModerator ? 'admin' : null)} template={post.moderatorBadgeTemplate} />

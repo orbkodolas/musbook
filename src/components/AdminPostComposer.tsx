@@ -38,11 +38,12 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
   return (
     <section aria-label={t('adminPostTitle')} className="mb-3 rounded-[1.5rem] border border-white/15 bg-[#101010] p-4">
       <div className="flex items-center gap-3">
-        <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-black ring-2 ring-violet-400/80">
-          TCG
-        </div>
+        <img src="/tcg-logo.svg" alt="The Coding Guy" className="h-11 w-11 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80" />
         <div className="min-w-0">
-          <p className="truncate font-semibold text-white">The Coding Guy</p>
+          <p className="flex flex-wrap items-center gap-1.5 truncate font-semibold text-white">
+            The Coding Guy
+            <span className="inline-flex items-center rounded-full border border-white/35 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white">{t('humanAuthorBadge')}</span>
+          </p>
           <p className="text-xs text-white/55">{t('adminPostTitle')}</p>
         </div>
       </div>

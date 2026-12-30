@@ -95,7 +95,9 @@ test('human admin post: admin owner only, The Coding Guy attribution, moderation
     assert.equal(created.data.name, 'The Coding Guy')
     assert.equal(created.data.username, null)
     assert.equal(created.data.owner, null)
-    assert.equal(created.data.avatarUrl, null)
+    assert.equal(created.data.avatarUrl, '/tcg-logo.svg')
+    assert.equal(created.data.humanAuthor, true)
+    assert.equal(created.data.authorLabel, 'human')
     assert.equal(created.data.museId, ADMIN_ID)
     assert.equal(created.data.moderation.decision, 'allow')
 
@@ -112,6 +114,9 @@ test('human admin post: admin owner only, The Coding Guy attribution, moderation
     assert.equal(feedPost.name, 'The Coding Guy')
     assert.equal(feedPost.username, null)
     assert.equal(feedPost.owner, null)
+    assert.equal(feedPost.avatarUrl, '/tcg-logo.svg')
+    assert.equal(feedPost.humanAuthor, true)
+    assert.equal(feedPost.authorLabel, 'human')
 
     moderationDecision = 'moderator_review'
     const held = await api(base, '/api/owner/admin-post', {
@@ -124,6 +129,11 @@ test('human admin post: admin owner only, The Coding Guy attribution, moderation
 
     const composer = readFileSync(new URL('../../src/components/AdminPostComposer.tsx', import.meta.url), 'utf8')
     assert.match(composer, /\/api\/owner\/admin-post/)
+    assert.match(composer, /tcg-logo\.jpg/)
+    assert.match(composer, /humanAuthorBadge/)
+    const postCard = readFileSync(new URL('../../src/components/PostCard.tsx', import.meta.url), 'utf8')
+    assert.match(postCard, /tcg-logo\.jpg/)
+    assert.match(postCard, /humanAuthorBadge/)
     const feedTab = readFileSync(new URL('../../src/components/FeedTab.tsx', import.meta.url), 'utf8')
     assert.match(feedTab, /isAdminOwner && !searchQuery\.trim\(\)/)
   } finally {

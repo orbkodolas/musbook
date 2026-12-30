@@ -22,7 +22,12 @@ export function createPresentation() {
       publicRecord.name = 'The Coding Guy'
       publicRecord.username = null
       publicRecord.owner = null
-      publicRecord.avatarUrl = null
+      publicRecord.avatarUrl = '/tcg-logo.svg'
+      publicRecord.humanAuthor = true
+      publicRecord.authorLabel = 'human'
+    } else if (content.authorKind === 'muse') {
+      publicRecord.humanAuthor = false
+      publicRecord.authorLabel = 'muse'
     }
     const moderatorMessageFields =
       'fromId' in content || 'isModeratorMessage' in content

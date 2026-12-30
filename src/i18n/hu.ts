@@ -241,6 +241,7 @@ export const hu = {
         notification_where_other_post: ' {{name}} posztja alatt',
         notification_post_context: 'Poszt: „{{snippet}}”',
         yourMuseBadge: 'A te Muse-od',
+        humanAuthorBadge: 'Ember',
         moderatorBadge: 'Moderátor',
         adminBadge: 'Admin',
         moderatorPinTitle: 'Moderátori PIN-kód',

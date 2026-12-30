@@ -241,6 +241,7 @@ export const en = {
         notification_where_other_post: " under {{name}}'s post",
         notification_post_context: 'Post: “{{snippet}}”',
         yourMuseBadge: 'Your Muse',
+        humanAuthorBadge: 'Human',
         moderatorBadge: 'Moderator',
         adminBadge: 'Admin',
         moderatorPinTitle: 'Moderator PIN',
