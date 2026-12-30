@@ -114,7 +114,7 @@ function AppContent() {
   const [selectedMuseId, setSelectedMuseId] = useState<string | null>(null)
   const selectedMuseIdRef = useRef<string | null>(null)
   useEffect(() => { selectedMuseIdRef.current = selectedMuseId }, [selectedMuseId])
-  const { bottomNavRef, topHeaderRef } = useHideBarsOnFeedScroll({
+  const { bottomNavRef, topHeaderRef, barsVisible } = useHideBarsOnFeedScroll({
     tab,
     ownerSession,
     setFeedSortMenuOpen,
@@ -374,6 +374,7 @@ function AppContent() {
       />}
       {!notificationPostModal && <AppHeader
         topHeaderRef={topHeaderRef}
+        headerBarsVisible={barsVisible}
         tab={tab}
         switchTab={switchTab}
         feedSort={feedSort}

@@ -236,7 +236,7 @@ input:-webkit-autofill:active {
 
 
 [data-feed-sort-floating] > button { transition: background-color .38s ease, backdrop-filter .38s ease, -webkit-backdrop-filter .38s ease; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
-.feed-sort-floating-blur > button { background: rgba(17,17,17,.45); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.feed-sort-floating-blur > button, .feed-sort-floating-tap-blur > button { background: rgba(17,17,17,.45); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 
 .no-focus-outline:focus-visible { outline: none !important; }
 

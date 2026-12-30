@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 
 export function useHideBarsOnFeedScroll({
@@ -13,6 +13,7 @@ export function useHideBarsOnFeedScroll({
   const bottomNavRef = useRef<HTMLElement | null>(null)
   const topHeaderRef = useRef<HTMLElement | null>(null)
   const bottomNavVisibleRef = useRef(true)
+  const [barsVisible, setBarsVisible] = useState(true)
 
   useEffect(() => {
     const nav = bottomNavRef.current
@@ -28,6 +29,7 @@ export function useHideBarsOnFeedScroll({
     const setVisible = (visible: boolean) => {
       if (bottomNavVisibleRef.current === visible) return
       bottomNavVisibleRef.current = visible
+      setBarsVisible(visible)
       window.dispatchEvent(new CustomEvent('musbook-bars-visible', { detail: visible }))
       const floatingNavbar = (() => { try { return localStorage.getItem('musbook-navbar-style') !== 'fixed' } catch { return true } })()
       gsap.to(nav, {
@@ -58,7 +60,6 @@ export function useHideBarsOnFeedScroll({
       const currentFeedSortFloating = document.querySelectorAll('[data-feed-sort-floating]')
       currentFeedSortFloating.forEach((element) => {
         element.classList.toggle('feed-sort-floating-blur', !visible)
-        if (floatingNavbar && !visible) window.setTimeout(() => element.classList.remove('feed-sort-floating-blur'), 1260)
         if (!visible) {
           const ripple = element.querySelector('.report-submit-ripple')
           const blur = element.querySelector('.report-option-blur')
@@ -71,6 +72,7 @@ export function useHideBarsOnFeedScroll({
     }
 
     bottomNavVisibleRef.current = true
+    setBarsVisible(true)
     gsap.set(nav, { yPercent: 0 })
     if (header) gsap.set(header, { yPercent: 0 })
     gsap.set(xmasTop, { y: 0 })
@@ -118,5 +120,5 @@ export function useHideBarsOnFeedScroll({
     }
   }, [tab, ownerSession, setFeedSortMenuOpen])
 
-  return { bottomNavRef, topHeaderRef }
+  return { bottomNavRef, topHeaderRef, barsVisible }
 }

@@ -8,6 +8,7 @@ import type { TabId } from '../hooks/useAppNavigation'
 
 export default function AppHeader({
   topHeaderRef,
+  headerBarsVisible,
   tab,
   switchTab,
   feedSort,
@@ -22,6 +23,7 @@ export default function AppHeader({
   onLogout,
 }: {
   topHeaderRef: RefObject<HTMLElement | null>
+  headerBarsVisible: boolean
   tab: TabId
   switchTab: (tab: TabId) => void
   feedSort: FeedSort
@@ -43,7 +45,11 @@ export default function AppHeader({
   const sortBlurRef = useRef<HTMLSpanElement | null>(null)
   const capsuleButtonRef = useRef<HTMLButtonElement | null>(null)
   const capsulePrevWidthRef = useRef<number | null>(null)
+  const capsuleTapBlurTimeoutRef = useRef<number | null>(null)
   const [capsuleToast, setCapsuleToast] = useState<string | null>(null)
+  useEffect(() => () => {
+    if (capsuleTapBlurTimeoutRef.current !== null) window.clearTimeout(capsuleTapBlurTimeoutRef.current)
+  }, [])
   // Feed-only: the story prompt-copy toast morphs this floating filter
   // capsule into the toast instead of overlapping it. Other toasts unchanged.
   useEffect(() => {
@@ -112,7 +118,7 @@ export default function AppHeader({
 
           {tab === 'feed' && (
             <>
-              {createPortal(<div data-feed-sort-floating className="fixed inset-x-0 bottom-[96px] z-[70] flex justify-center will-change-transform">{hamburgerOpen ? <span className="text-[15px] font-semibold text-white">Menü</span> : <>
+              {createPortal(<div data-feed-sort-floating className={`${headerBarsVisible ? '' : 'feed-sort-floating-blur '}fixed inset-x-0 bottom-[96px] z-[70] flex justify-center will-change-transform`}>{hamburgerOpen ? <span className="text-[15px] font-semibold text-white">Menü</span> : <>
                 <button
                   ref={capsuleButtonRef}
                   type="button"
@@ -126,8 +132,12 @@ export default function AppHeader({
                       button.style.setProperty('--tap-x', `${((event.clientX - rect.left) / rect.width) * 100}%`)
                       button.style.setProperty('--tap-y', `${((event.clientY - rect.top) / rect.height) * 100}%`)
                       const wrapper = button.closest('[data-feed-sort-floating]')
-                      wrapper?.classList.add('feed-sort-floating-blur')
-                      window.setTimeout(() => wrapper?.classList.remove('feed-sort-floating-blur'), 1260)
+                      wrapper?.classList.add('feed-sort-floating-tap-blur')
+                      if (capsuleTapBlurTimeoutRef.current !== null) window.clearTimeout(capsuleTapBlurTimeoutRef.current)
+                      capsuleTapBlurTimeoutRef.current = window.setTimeout(() => {
+                        wrapper?.classList.remove('feed-sort-floating-tap-blur')
+                        capsuleTapBlurTimeoutRef.current = null
+                      }, 1260)
                       if (sortRippleRef.current) gsap.fromTo(sortRippleRef.current, { opacity: 1, xPercent: -50, yPercent: -50, scale: 0.02 }, { opacity: 0, xPercent: -50, yPercent: -50, scale: 1, duration: 1.26, ease: 'power2.out', overwrite: 'auto' })
                       if (sortBlurRef.current) gsap.timeline({ overwrite: 'auto' }).to(sortBlurRef.current, { opacity: 1, duration: 0.42, ease: 'power2.out' }, 0.42).to(sortBlurRef.current, { opacity: 0, duration: 0.42, ease: 'power2.inOut' }, 0.84)
                     }
