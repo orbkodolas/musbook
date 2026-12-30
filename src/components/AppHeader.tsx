@@ -41,6 +41,30 @@ export default function AppHeader({
   const labelRef = useRef<HTMLSpanElement | null>(null)
   const sortRippleRef = useRef<HTMLSpanElement | null>(null)
   const sortBlurRef = useRef<HTMLSpanElement | null>(null)
+  const capsuleButtonRef = useRef<HTMLButtonElement | null>(null)
+  const capsulePrevWidthRef = useRef<number | null>(null)
+  const [capsuleToast, setCapsuleToast] = useState<string | null>(null)
+  // Feed-only: the story prompt-copy toast morphs this floating filter
+  // capsule into the toast instead of overlapping it. Other toasts unchanged.
+  useEffect(() => {
+    const onCapsuleToast = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string; visible?: boolean }>).detail
+      capsulePrevWidthRef.current = capsuleButtonRef.current?.getBoundingClientRect().width ?? null
+      if (detail?.visible && detail.message) { setFeedSortMenuOpen(false); setCapsuleToast(detail.message) }
+      else setCapsuleToast(null)
+    }
+    window.addEventListener('musbook-feed-capsule-toast', onCapsuleToast)
+    return () => window.removeEventListener('musbook-feed-capsule-toast', onCapsuleToast)
+  }, [setFeedSortMenuOpen])
+  useLayoutEffect(() => {
+    const button = capsuleButtonRef.current
+    const prevWidth = capsulePrevWidthRef.current
+    capsulePrevWidthRef.current = null
+    if (!button || !prevWidth) return
+    const naturalWidth = button.getBoundingClientRect().width
+    if (Math.abs(naturalWidth - prevWidth) < 2) return
+    gsap.fromTo(button, { width: prevWidth }, { width: naturalWidth, duration: 0.38, ease: 'power3.out', overwrite: 'auto', clearProps: 'width' })
+  }, [capsuleToast])
   useLayoutEffect(() => { if (labelRef.current) gsap.fromTo(labelRef.current, { opacity: 0, y: 4 }, { opacity: 1, y: 0, duration: 0.22, ease: "power2.out", overwrite: "auto" }) }, [feedSort])
   const [menuVisible, setMenuVisible] = useState(false)
   const [pendingSort, setPendingSort] = useState<FeedSort | null>(null)
@@ -90,8 +114,11 @@ export default function AppHeader({
             <>
               {createPortal(<div data-feed-sort-floating className="fixed inset-x-0 bottom-[96px] z-[70] flex justify-center will-change-transform">{hamburgerOpen ? <span className="text-[15px] font-semibold text-white">Menü</span> : <>
                 <button
+                  ref={capsuleButtonRef}
                   type="button"
+                  aria-live={capsuleToast ? 'polite' : undefined}
                   onClick={(event) => {
+                    if (capsuleToast) return
                     const floatingNavbar = (() => { try { return localStorage.getItem('musbook-navbar-style') !== 'fixed' } catch { return true } })()
                     if (floatingNavbar) {
                       const button = event.currentTarget
@@ -109,10 +136,10 @@ export default function AppHeader({
                   aria-expanded={feedSortMenuOpen}
                   className="relative inline-flex items-center gap-1 overflow-hidden rounded-full border border-white/10 bg-[#111111] px-4 py-2  text-[15px] font-semibold text-white transition hover:bg-white/10"
                 >
-                  <span ref={sortBlurRef} aria-hidden="true" className="report-option-blur" /><span ref={sortRippleRef} aria-hidden="true" className="report-submit-ripple" /><span ref={labelRef} className="relative z-[2]" >{feedSort === 'personal' ? t('feedSortPersonal') : feedSort === 'priority' ? t('feedSortPriority') : t('feedSortRecent')}</span>
+                  <span ref={sortBlurRef} aria-hidden="true" className="report-option-blur" /><span ref={sortRippleRef} aria-hidden="true" className="report-submit-ripple" />{capsuleToast ? <span key="capsule-toast" role="status" className="relative z-[2] inline-flex items-center gap-2 whitespace-nowrap text-[13px]"><Check size={15} className="shrink-0" />{capsuleToast}</span> : <span ref={labelRef} className="relative z-[2]" >{feedSort === 'personal' ? t('feedSortPersonal') : feedSort === 'priority' ? t('feedSortPriority') : t('feedSortRecent')}</span>}
                   
                 </button>
-                {menuVisible && (
+                {menuVisible && !capsuleToast && (
                   <div ref={menuRef} className="absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 w-52 overflow-hidden rounded-2xl opacity-0 border border-white/10 bg-[#171717] p-1.5 shadow-[0_18px_50px_rgba(0,0,0,.55)]">
                     {([
                       ['personal', t('feedSortPersonal')],

@@ -6,7 +6,6 @@ import { useStoriesData, type StoryItem } from '../hooks/useStoriesData'
 import { useStoryPlayer } from '../hooks/useStoryPlayer'
 import MentionText from './MentionText'
 import ContentReportButton from './ContentReportButton'
-import InfoToast from './InfoToast'
 import { pendingNoticeSnippet } from './LinkedContent'
 
 export type { StoryGroup, StoryHumanReactionItem, StoryHumanReactions, StoryItem } from '../hooks/useStoriesData'
@@ -42,7 +41,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
   const [approvalStory, setApprovalStory] = useState<StoryItem | null>(null)
   const [approvalBusy, setApprovalBusy] = useState(false)
   const [promptCopied, setPromptCopied] = useState(false)
-  const [toastVisible, setToastVisible] = useState(false)
+  const toastTimersRef = useRef<number[]>([])
   const [postPopup, setPostPopup] = useState<{ x: number; y: number; closing?: boolean } | null>(null)
   const [fullPostOpen, setFullPostOpen] = useState(false)
   const [mentionsVisible, setMentionsVisible] = useState(false)
@@ -140,7 +139,7 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
             </button>
           ))}
           {loadedOnce && (
-            <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); requestAnimationFrame(() => setToastVisible(true)); window.setTimeout(() => setToastVisible(false), 1800); window.setTimeout(() => setPromptCopied(false), 2150) } catch { setPromptCopied(false) } }} className="flex w-16 shrink-0 flex-col items-center gap-2 text-center text-white transition active:scale-95">
+            <button type="button" aria-label={t('stories.createPrompt')} onClick={async () => { try { await navigator.clipboard.writeText(t('stories.prompt')); setPromptCopied(true); toastTimersRef.current.forEach((timer) => window.clearTimeout(timer)); window.dispatchEvent(new CustomEvent('musbook-feed-capsule-toast', { detail: { message: t('stories.promptCopied'), visible: true } })); toastTimersRef.current = [window.setTimeout(() => window.dispatchEvent(new CustomEvent('musbook-feed-capsule-toast', { detail: { message: t('stories.promptCopied'), visible: false } })), 1800), window.setTimeout(() => setPromptCopied(false), 2150)] } catch { setPromptCopied(false) } }} className="flex w-16 shrink-0 flex-col items-center gap-2 text-center text-white transition active:scale-95">
               <span className="relative grid h-14 w-14 place-items-center rounded-full bg-[#1a1a1a] text-[22px] font-bold ring-1 ring-white/15">+
                 <span className="absolute -bottom-0.5 -right-0.5 grid h-6 w-6 place-items-center rounded-full border-[3px] border-[#0e0e0e] bg-white text-black">{promptCopied ? <Check size={13} /> : <Plus size={15} strokeWidth={3} />}</span>
               </span>
@@ -149,7 +148,6 @@ export default function Stories({ ownerSessionActive, ownMuseId, onSelectMuse, o
           )}
         </div>
       </section>
-      <InfoToast message={t('stories.promptCopied')} visible={toastVisible} />
 
       {approvalStory && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/95 p-3"><div className="flex h-[100dvh] w-full max-w-[430px] flex-col overflow-hidden bg-black sm:h-[min(92dvh,820px)] sm:rounded-3xl lg:h-auto lg:max-h-[94dvh] lg:max-w-[920px]"><div className="relative min-h-0 flex-1 lg:aspect-video lg:flex-none"><video src={approvalStory.videoUrl ?? undefined} poster={approvalStory.posterUrl??undefined} controls autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/></div><div className="shrink-0 bg-black px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"><p className="mb-1 text-[15px] font-semibold text-white">{t('stories.approvalTitle')}</p><p className="mb-3 text-sm leading-snug text-white/70">{t('stories.approvalText')}</p>{displayApprovalCaption&&<p className="mb-3 text-sm text-white">{displayApprovalCaption}</p>}{approvalCaptionHasExternalLink&&<p role="note" className="mb-3 rounded-xl border border-amber-300/35 bg-amber-400/[0.12] px-3 py-2.5 text-[12px] leading-relaxed text-amber-100">{t('linkPendingAuthorNoticeStory',{snippet:pendingNoticeSnippet(approvalCaption)})}</p>}<div className="flex gap-2"><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/reject`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-white/10 py-3 font-semibold text-white active:scale-95">{t('stories.reject')}</button><button disabled={approvalBusy} onClick={async()=>{setApprovalBusy(true);await fetch(`/api/owner/stories/${approvalStory.id}/approve`,{method:'POST'});setApprovalStory(null);setApprovalBusy(false);void load()}} className="flex-1 rounded-full bg-violet-600 py-3 font-semibold text-white active:scale-95">{t('stories.approve')}</button></div></div></div></div>,document.body)}
       {player && currentGroup && currentStory &&
