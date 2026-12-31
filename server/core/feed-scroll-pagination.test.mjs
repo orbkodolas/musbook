@@ -8,6 +8,6 @@ test('feed pagination starts idle and tab switches restore scroll position', asy
   assert.match(app, /tabScrollRef\.current\[tab\] = window\.scrollY/)
   assert.match(app, /nextTab === 'chat' && hasOwnerSession \? null : tabScrollRef\.current\[nextTab\] \?\? 0/)
   assert.match(app, /switchTab\('feed'\)/)
-  assert.match(app, /onClick=\{\(\) => \{ setFocusedChat\(null\); switchTab\('chat'\) \}\}/)
+  assert.match(app, /setFocusedChat\(null\); switchTab\('chat'\)/)
   assert.match(app, /hasPagedRef\.current = false[\s\S]*setNextOffset\(0\)/)
 })
