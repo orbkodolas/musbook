@@ -11,7 +11,15 @@ import { useXmasMode } from '../utils/xmasSettings'
  */
 const XMAS_END = new Date(2027, 0, 2, 23, 59, 59, 999).getTime()
 
+/**
+ * Karácsonyi dizájn főkapcsolója.
+ * 2027-01-01: kikapcsolva, kód megmarad.
+ * Visszaaktiválás: állítsd true-ra.
+ */
+export const XMAS_ENABLED = false
+
 export function isXmasActive(now = Date.now()): boolean {
+  if (!XMAS_ENABLED) return false
   if (typeof window !== 'undefined') {
     const param = new URLSearchParams(window.location.search).get('xmas')
     if (param === '1') return true
