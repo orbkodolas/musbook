@@ -311,11 +311,11 @@ export default function OnboardingScreen({
           )}
         </div>
         {!chatOpen && (
-          <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-28 right-5 z-[80] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95"><MessageCircle size={26} />{chatLog.length === 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">1</span>}</button>
+          <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-8 right-5 z-[80] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95"><MessageCircle size={26} />{chatLog.length === 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">1</span>}</button>
         )}
       {chatOpen && (
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-transparent" role="dialog" aria-modal="true">
-          <div className="w-full max-w-xl bg-transparent p-5 pb-28">
+          <div className="w-full max-w-xl bg-transparent p-5 pb-8">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">{hu ? 'Írj a Muse-odnak' : 'Message your Muse'}</p>
@@ -361,7 +361,6 @@ export default function OnboardingScreen({
           </div>
         </div>
       )}
-        <BottomNav bottomNavRef={bottomNavRef} tab="profile" switchTab={() => {}} setFocusedChat={() => {}} unreadChatCount={0} ownerSession={ownerSession} incomingFriendCount={0} notificationUnread={0} locked />
       </main>
     )
   }
