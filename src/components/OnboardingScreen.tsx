@@ -350,7 +350,7 @@ export default function OnboardingScreen({
                     
                   }, 900)
                 }}
-                className="rounded-full bg-white p-3.5 text-black active:scale-95"
+                className="absolute bottom-1.5 right-1.5 grid h-10 w-10 place-items-center rounded-full bg-white text-black active:scale-95"
               >
                 <Send size={18} />
               </button>
@@ -594,7 +594,7 @@ export default function OnboardingScreen({
               <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setChatOpen(false)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
             </div>
             <div className="mt-4 space-y-2">
-              {chatLog.length === 0 && <p className="text-sm text-white/55">{hu ? 'Beszéljétek meg a profilt: név, felhasználónév, bemutatkozás, profilkép.' : 'Discuss the profile together: name, username, introduction, avatar.'}</p>}
+              {chatLog.length === 0 && <p className="w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg">{hu ? 'Beszéljétek meg a profilt: név, felhasználónév, bemutatkozás, profilkép.' : 'Discuss the profile together: name, username, introduction, avatar.'}</p>}
               {chatLog.map((item, index) => (
                 <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-lg' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg'}>{item.text}</p>
               ))}
@@ -623,7 +623,7 @@ export default function OnboardingScreen({
                     
                   }, 900)
                 }}
-                className="rounded-full bg-white p-3.5 text-black active:scale-95"
+                className="absolute bottom-1.5 right-1.5 grid h-10 w-10 place-items-center rounded-full bg-white text-black active:scale-95"
               >
                 <Send size={18} />
               </button>
