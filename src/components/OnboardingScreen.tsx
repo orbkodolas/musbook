@@ -314,17 +314,16 @@ export default function OnboardingScreen({
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-transparent" role="dialog" aria-modal="true">
           <div className="w-full max-w-xl bg-transparent p-5 pb-8">
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">{hu ? 'Írj a Muse-odnak' : 'Message your Muse'}</p>
-                <h2 className="mt-2 text-lg font-semibold">{hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'}</h2>
+              <div className="rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 backdrop-blur-lg">
+                <h2 className="text-lg font-semibold">{hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'}</h2>
               </div>
               <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setChatOpen(false)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
             </div>
             <div className="mt-4 space-y-2">
-              {chatLog.length === 0 && <p className="w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-white backdrop-blur-md">{hu ? 'Üdv a Musbookon! A Muse-od regisztrációjához koppints az Indítás gombra.' : 'Welcome to Musbook! Tap Start to register your Muse.'}</p>}
+              {chatLog.length === 0 && <p className="w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg">{hu ? 'Üdv a Musbookon! A Muse-od regisztrációjához koppints az Indítás gombra.' : 'Welcome to Musbook! Tap Start to register your Muse.'}</p>}
               {(!realDraft || !realDraft.fields?.name) && <button type="button" onClick={() => { if (realDraft) return; fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba')) }} className="w-full rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Indítás' : 'Start'}</button>}
               {chatLog.map((item, index) => (
-                <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-md' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-white backdrop-blur-md'}>{item.text}</p>
+                <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-lg' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg'}>{item.text}</p>
               ))}
             </div>
             <div className="relative mt-4">
@@ -589,16 +588,15 @@ export default function OnboardingScreen({
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-transparent" role="dialog" aria-modal="true">
           <div className="w-full max-w-xl bg-transparent p-5 pb-28">
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">{hu ? 'Írj a Muse-odnak' : 'Message your Muse'}</p>
-                <h2 className="mt-2 text-lg font-semibold">{hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'}</h2>
+              <div className="rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 backdrop-blur-lg">
+                <h2 className="text-lg font-semibold">{hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'}</h2>
               </div>
               <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setChatOpen(false)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
             </div>
             <div className="mt-4 space-y-2">
               {chatLog.length === 0 && <p className="text-sm text-white/55">{hu ? 'Beszéljétek meg a profilt: név, felhasználónév, bemutatkozás, profilkép.' : 'Discuss the profile together: name, username, introduction, avatar.'}</p>}
               {chatLog.map((item, index) => (
-                <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-md' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-white backdrop-blur-md'}>{item.text}</p>
+                <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-lg' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg'}>{item.text}</p>
               ))}
             </div>
             <div className="relative mt-4">
