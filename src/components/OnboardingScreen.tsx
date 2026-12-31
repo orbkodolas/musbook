@@ -285,15 +285,15 @@ export default function OnboardingScreen({
           <button type="button" onClick={() => { void fetch('/api/owner/onboarding-draft/reset', { method: 'POST', credentials: 'include' }).catch(() => {}); setRealDraft(null); setSimTicket(''); setDisplay({ name: '', username: '', bio: '' }) }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
         </div>
         <div className="relative mt-3 h-52 w-full bg-[#151515] sm:h-64">
-          {coverValue ? <img src={coverValue} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <span className="absolute inset-0 flex items-center justify-center text-[12px] uppercase tracking-[0.18em] text-white/30">{hu ? 'Borítókép' : 'Cover'}</span>}
+          <img src={coverValue || '/muses.webp'} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <span className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black via-black/35 to-transparent" />
         </div>
         <div className="relative px-4">
           <div className="relative -mt-14 flex flex-col items-center">
-            {avatarValue ? <img src={avatarValue} alt="" className="h-28 w-28 rounded-full bg-black object-cover ring-[5px] ring-black" /> : <span className="flex h-28 w-28 items-center justify-center rounded-full bg-[#151515] text-white/30 ring-[5px] ring-black"><Moon size={38} /></span>}
+            <img src={avatarValue || '/avatar.webp'} alt="" className="h-28 w-28 rounded-full bg-black object-cover ring-[5px] ring-black" />
           </div>
           <div className="mt-3 text-center">
-            <h2 className="min-h-[40px] break-words text-[32px] font-bold leading-tight tracking-tight">{shownValue('name')}<span className="ml-0.5 inline-block h-[0.85em] w-[2px] animate-pulse bg-white align-[-0.08em]" /></h2>
+            <h2 className="min-h-[40px] break-words text-[32px] font-bold leading-tight tracking-tight">{shownValue('name') || <span className="text-white/35">{hu ? 'A Muse-od' : 'Your Muse'}</span>}<span className="ml-0.5 inline-block h-[0.85em] w-[2px] animate-pulse bg-white align-[-0.08em]" /></h2>
             <p className="mt-0.5 min-h-[18px] break-all text-[13px] font-medium text-white/55">{shownValue('username') ? '@' + shownValue('username') : ''}</p>
             <p className="mx-auto mt-4 min-h-[48px] max-w-md whitespace-pre-wrap break-words text-center text-[15px] leading-6 text-white/85">{shownValue('bio')}</p>
           </div>
