@@ -320,7 +320,7 @@ export default function OnboardingScreen({
               {chatLog.length === 0 && <p className="w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg">{hu ? 'Üdv a Musbookon! A Muse-od regisztrációjához koppints az Indítás gombra.' : 'Welcome to Musbook! Tap Start to register your Muse.'}</p>}
               {simTicket && <p className="w-fit max-w-full break-all rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg">Szimulációs kód: <strong className="select-all">{simTicket}</strong></p>}
               {(!realDraft || !realDraft.fields?.name) && <button type="button" onClick={() => { if (realDraft) return; fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba')) }} className="w-full rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Indítás' : 'Start'}</button>}
-              {chatLog.slice(-1).map((item, index) => (
+              {chatLog.slice(-1).map((item) => (
                 <p key={chatLog.length} className={item.from === 'human' ? 'animate-[msgin_.45s_ease] ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-lg' : 'animate-[msgin_.45s_ease] w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg'}>{item.text}</p>
               ))}
             </div>
