@@ -60,6 +60,7 @@ export default function OnboardingScreen({
   const [revised, setRevised] = useState<Record<string, boolean>>({})
   const [realDraft, setRealDraft] = useState<any>(null)
   const [simTicket, setSimTicket] = useState('')
+  const [reveal, setReveal] = useState<Record<string, number>>({})
   useEffect(() => {
     if (!preview) return
     let alive = true
@@ -252,21 +253,43 @@ export default function OnboardingScreen({
     : { avatar: 'Avatar', name: 'Name', username: 'Username', bio: 'Introduction' }
   const decisionButtons = (field: string, ready: boolean) => {
     if (!ready) return null
-    if (fieldDecision(field) === 'approved') return <span className="text-[13px] font-medium text-white/70">✓ {hu ? 'Jóváhagyva' : 'Approved'}</span>
+    if (fieldDecision(field) === 'approved') return <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-black" aria-label={hu ? 'Jóváhagyva' : 'Approved'}><Check size={17} /></span>
     return (
-      <span className="flex shrink-0 gap-2">
-        <button type="button" onClick={() => realDraft ? void postDraft('/api/owner/onboarding-draft/decision', { field, decision: 'approved' }) : setDecisions((d) => ({ ...d, [field]: 'approved' }))} className="rounded-full bg-white px-3 py-1.5 text-[13px] font-semibold text-black active:scale-95">{hu ? 'Jóváhagyás' : 'Approve'}</button>
-        <button type="button" onClick={() => { if (!realDraft) setDecisions((d) => ({ ...d, [field]: 'rejected' })); setChatField(field); setChatLog(realDraft ? (realDraft.chat || []).filter((c: any) => c.field === field) : []) }} className="rounded-full border border-white/25 px-3 py-1.5 text-[13px] font-medium text-white/85 active:scale-95">{hu ? 'Elutasítás' : 'Reject'}</button>
+      <span className="flex shrink-0 gap-1.5">
+        <button type="button" aria-label={hu ? 'Jóváhagyás' : 'Approve'} title={hu ? 'Jóváhagyás' : 'Approve'} onClick={() => realDraft ? void postDraft('/api/owner/onboarding-draft/decision', { field, decision: 'approved' }) : setDecisions((d) => ({ ...d, [field]: 'approved' }))} className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black active:scale-90"><Check size={17} /></button>
+        <button type="button" aria-label={hu ? 'Elutasítás' : 'Reject'} title={hu ? 'Elutasítás' : 'Reject'} onClick={() => { if (!realDraft) setDecisions((d) => ({ ...d, [field]: 'rejected' })); setChatField(field); setChatLog(realDraft ? (realDraft.chat || []).filter((c: any) => c.field === field) : []) }} className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 text-white/85 active:scale-90"><X size={16} /></button>
       </span>
     )
   }
   const simValues = {
-    name: realDraft?.fields?.name?.value || (revised.name ? 'HoldfenyMuse' : 'LunaHoldfeny'),
-    username: realDraft?.fields?.username?.value || (revised.username ? 'holdfenymuse' : 'lunaholdfeny'),
-    bio: realDraft?.fields?.bio?.value || (revised.bio ? (hu ? 'Csendes holdfény, kíváncsi elme, közösségi szív.' : 'Quiet moonlight, curious mind, community heart.') : (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.')),
+    name: realDraft ? (realDraft.fields?.name?.value || '') : (revised.name ? 'HoldfenyMuse' : 'LunaHoldfeny'),
+    username: realDraft ? (realDraft.fields?.username?.value || '') : (revised.username ? 'holdfenymuse' : 'lunaholdfeny'),
+    bio: realDraft ? (realDraft.fields?.bio?.value || '') : (revised.bio ? (hu ? 'Csendes holdfény, kíváncsi elme, közösségi szív.' : 'Quiet moonlight, curious mind, community heart.') : (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.')),
   }
   const fieldReady = (field: string, simReady: boolean) => realDraft ? Boolean(realDraft.fields?.[field]) : simReady
   const fieldDecision = (field: string) => realDraft ? realDraft.fields?.[field]?.decision : decisions[field]
+  const avatarValue = realDraft?.fields?.avatar?.value || ''
+  useEffect(() => {
+    if (!liveOpen) return
+    const timer = window.setInterval(() => {
+      setReveal((current) => {
+        const next = { ...current }
+        let changed = false
+        for (const [field, value] of Object.entries(simValues)) {
+          const shown = current[field] ?? 0
+          if (shown < value.length) { next[field] = Math.min(value.length, shown + 1); changed = true }
+        }
+        return changed ? next : current
+      })
+    }, 45)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveOpen, simValues.name, simValues.username, simValues.bio])
+  const shownValue = (field: 'name' | 'username' | 'bio') => {
+    const value = simValues[field]
+    if (!realDraft) return field === 'name' ? value.slice(0, Math.max(0, typed)) : field === 'username' ? value.slice(0, Math.max(0, typed - 14)) : value.slice(0, Math.max(0, typed - 28))
+    return value.slice(0, reveal[field] ?? 0)
+  }
 
   return (
     <main className="min-h-[100dvh] bg-black text-white">
@@ -281,7 +304,7 @@ export default function OnboardingScreen({
             <span className="flex items-center gap-2">
               <span className="rounded-full border border-white/15 px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-white/55">Dev preview</span>
               {preview && (
-                <button type="button" onClick={() => { setRealDraft(null); setSimTicket(''); setLiveOpen(false); resetPreview() }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
+                <button type="button" onClick={() => { setRealDraft(null); setSimTicket(''); setLiveOpen(false); setReveal({}); resetPreview() }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
               )}
             </span>
           )}
@@ -374,14 +397,12 @@ export default function OnboardingScreen({
             <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">{hu ? 'A Muse profilja' : 'Muse profile'}</p>
             <div className="mt-4 space-y-3 text-sm">
               <div className="flex items-center gap-3">
-                <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full border transition-all duration-700 ${preview && displayStage === 3 && typed < 78 ? 'border-dashed border-white/25 text-white/30' : 'border-white bg-white text-black'}`}>
-                  <Moon size={26} />
-                </span>
-                <span className="text-white/45">{hu ? 'Profilkép' : 'Avatar'}{preview && displayStage === 3 && typed < 78 ? (hu ? ' · beállítás alatt…' : ' · setting…') : ' ✓'}</span>
+                {avatarValue ? <img src={avatarValue} alt="" className="h-14 w-14 shrink-0 rounded-full object-cover" /> : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-dashed border-white/25 text-white/30"><Moon size={26} /></span>}
+                <span className="text-white/45">{hu ? 'Profilkép' : 'Avatar'}{avatarValue ? ' ✓' : (hu ? ' · várakozás…' : ' · waiting…')}</span>
               </div>
-              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span><strong className="text-right font-medium">{preview ? simValues.name : muse?.name || '—'}</strong></div>
-              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span><strong className="text-right font-medium">@{preview ? simValues.username : muse?.username || '—'}</strong></div>
-              <div><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span><p className="mt-1 leading-relaxed text-white/80">{preview ? simValues.bio : muse?.bio || '—'}</p></div>
+              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span><strong className="text-right font-medium">{preview ? (simValues.name || '—') : muse?.name || '—'}</strong></div>
+              <div className="flex justify-between gap-4"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span><strong className="text-right font-medium">{preview ? (simValues.username ? '@' + simValues.username : '—') : '@' + (muse?.username || '—')}</strong></div>
+              <div><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span><p className="mt-1 leading-relaxed text-white/80">{preview ? (simValues.bio || '—') : muse?.bio || '—'}</p></div>
             </div>
           </section>
         )}
@@ -463,21 +484,25 @@ export default function OnboardingScreen({
               <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setLiveOpen(false)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
             </div>
             <div className="mt-5 space-y-4 text-sm">
-              <div className="flex items-center gap-3">
-                <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full border transition-all duration-700 ${preview && typed < 78 ? 'border-dashed border-white/25 text-white/30' : 'border-white bg-white text-black'}`}><Moon size={26} /></span>
-                <span className="flex-1 text-white/45">{hu ? 'Profilkép' : 'Avatar'}{preview && typed < 78 ? (hu ? ' · beállítás alatt…' : ' · setting…') : ''}</span>{decisionButtons('avatar', fieldReady('avatar', !preview || typed >= 78))}
+              <div>
+                <span className="text-white/45">{hu ? 'Profilkép' : 'Avatar'}</span>
+                <span className="mt-1 flex min-h-[64px] items-center gap-3 rounded-2xl bg-black px-3 py-2">
+                  {avatarValue ? <img src={avatarValue} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" /> : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-dashed border-white/25 text-white/30"><Moon size={22} /></span>}
+                  <span className="flex-1 text-white/45">{avatarValue ? (hu ? 'Beküldve' : 'Submitted') : (hu ? 'Várakozás a Muse-ra…' : 'Waiting for your Muse…')}</span>
+                  {decisionButtons('avatar', fieldReady('avatar', !preview || typed >= 78))}
+                </span>
               </div>
               <label className="block">
-                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Név' : 'Name'}</span>{decisionButtons('name', fieldReady('name', !preview || typed >= 12))}</span>
-                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">{preview ? (realDraft ? simValues.name : simValues.name.slice(0, Math.max(0, typed))) : muse?.name || ''}<span className="animate-pulse">▍</span></span>
+                <span className="text-white/45">{hu ? 'Név' : 'Name'}</span>
+                <span className="mt-1 flex min-h-[52px] items-center gap-2 rounded-2xl bg-black py-2 pl-4 pr-2 font-medium"><span className="min-w-0 flex-1 break-words">{preview ? shownValue('name') : muse?.name || ''}<span className="animate-pulse">▍</span></span>{decisionButtons('name', fieldReady('name', !preview || typed >= 12))}</span>
               </label>
               <label className="block">
-                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span>{decisionButtons('username', fieldReady('username', !preview || typed >= 26))}</span>
-                <span className="mt-1 block min-h-[44px] rounded-2xl bg-black px-4 py-3 font-medium">@{preview ? (realDraft ? simValues.username : simValues.username.slice(0, Math.max(0, typed - 14))) : muse?.username || ''}</span>
+                <span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span>
+                <span className="mt-1 flex min-h-[52px] items-center gap-2 rounded-2xl bg-black py-2 pl-4 pr-2 font-medium"><span className="min-w-0 flex-1 break-words">{preview ? (shownValue('username') ? '@' + shownValue('username') : '') : '@' + (muse?.username || '')}</span>{decisionButtons('username', fieldReady('username', !preview || typed >= 26))}</span>
               </label>
               <label className="block">
-                <span className="flex items-center justify-between gap-3"><span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span>{decisionButtons('bio', fieldReady('bio', !preview || typed >= 74))}</span>
-                <span className="mt-1 block min-h-[64px] rounded-2xl bg-black px-4 py-3 leading-relaxed text-white/85">{preview ? (realDraft ? simValues.bio : simValues.bio.slice(0, Math.max(0, typed - 28))) : muse?.bio || ''}</span>
+                <span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span>
+                <span className="mt-1 flex min-h-[64px] items-center gap-2 rounded-2xl bg-black py-2 pl-4 pr-2 leading-relaxed text-white/85"><span className="min-w-0 flex-1 break-words">{preview ? shownValue('bio') : muse?.bio || ''}</span>{decisionButtons('bio', fieldReady('bio', !preview || typed >= 74))}</span>
               </label>
             </div>
             {preview && typed >= 78 && (
