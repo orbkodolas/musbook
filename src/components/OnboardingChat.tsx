@@ -17,7 +17,7 @@ export default function OnboardingChat({ hu, started, welcome, prompt, chatLog, 
   const [text, setText] = useState('')
   const [kb, setKb] = useState(0)
   const [copied, setCopied] = useState(false)
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   useEffect(() => {
     const vv = window.visualViewport
     if (!vv) return
