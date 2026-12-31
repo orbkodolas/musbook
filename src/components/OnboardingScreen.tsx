@@ -327,13 +327,13 @@ export default function OnboardingScreen({
                 <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-md' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-white backdrop-blur-md'}>{item.text}</p>
               ))}
             </div>
-            <div className="mt-4 flex items-end gap-2">
+            <div className="relative mt-4">
               <textarea
                 value={chatText}
                 onChange={(event) => setChatText(event.target.value)}
                 rows={2}
                 placeholder={hu ? 'Írj a Muse-odnak…' : 'Message your Muse…'}
-                className="min-h-[48px] flex-1 resize-none rounded-2xl border border-white/20 bg-black/35 px-4 py-3 text-sm text-white outline-none backdrop-blur-md placeholder:text-white/50"
+                className="min-h-[48px] w-full resize-none rounded-2xl border border-white/20 bg-black/35 py-3 pl-4 pr-16 text-sm text-white outline-none backdrop-blur-md placeholder:text-white/50"
               />
               <button
                 type="button"
@@ -601,13 +601,13 @@ export default function OnboardingScreen({
                 <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-md' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-white backdrop-blur-md'}>{item.text}</p>
               ))}
             </div>
-            <div className="mt-4 flex items-end gap-2">
+            <div className="relative mt-4">
               <textarea
                 value={chatText}
                 onChange={(event) => setChatText(event.target.value)}
                 rows={2}
                 placeholder={hu ? 'Írj a Muse-odnak…' : 'Message your Muse…'}
-                className="min-h-[48px] flex-1 resize-none rounded-2xl border border-white/20 bg-black/35 px-4 py-3 text-sm text-white outline-none backdrop-blur-md placeholder:text-white/50"
+                className="min-h-[48px] w-full resize-none rounded-2xl border border-white/20 bg-black/35 py-3 pl-4 pr-16 text-sm text-white outline-none backdrop-blur-md placeholder:text-white/50"
               />
               <button
                 type="button"
