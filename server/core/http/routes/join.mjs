@@ -252,6 +252,15 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
     res.json({ ok: true, draft, next: nextStep(draft) })
   })
 
+  app.post('/api/owner/onboarding-draft/reset', authOwner, async (req, res) => {
+    const t = await store.getRegTicketByOwner(req.owner.id)
+    if (!t) return res.json({ ok: true, draft: null })
+    const draft = draftOf(t)
+    if (!draft.simulation) return res.status(403).json({ error: 'Csak szimuláció resetelhető' })
+    await store.updateRegTicketDraft(t.ticket, { cancelled: true, cancelledAt: Date.now() })
+    res.json({ ok: true, draft: null })
+  })
+
   app.get('/api/owner/onboarding-draft', authOwner, async (req, res) => {
     const t = await store.getRegTicketByOwner(req.owner.id)
     if (!t) return res.json({ ok: true, draft: null })

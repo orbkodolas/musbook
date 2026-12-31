@@ -304,7 +304,7 @@ export default function OnboardingScreen({
             <span className="flex items-center gap-2">
               <span className="rounded-full border border-white/15 px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-white/55">Dev preview</span>
               {preview && (
-                <button type="button" onClick={() => { setRealDraft(null); setSimTicket(''); setLiveOpen(false); setReveal({}); resetPreview() }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
+                <button type="button" onClick={() => { void fetch('/api/owner/onboarding-draft/reset', { method: 'POST', credentials: 'include' }).catch(() => {}); setRealDraft(null); setSimTicket(''); setLiveOpen(false); setReveal({}); resetPreview() }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
               )}
             </span>
           )}
