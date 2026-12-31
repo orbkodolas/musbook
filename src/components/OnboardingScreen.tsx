@@ -302,9 +302,6 @@ export default function OnboardingScreen({
               <span><strong className="block text-[17px]">0</strong><span className="text-[12px] text-white/50">{hu ? 'Követő' : 'Followers'}</span></span>
             </div>
           </div>
-          {(!realDraft || !realDraft.fields?.name) && (
-            <button type="button" onClick={() => { setChatOpen(true); if (realDraft) return; fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba')) }} className="mx-auto mt-4 block w-full max-w-md rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Indítás' : 'Start'}</button>
-          )}
           {simTicket && <p className="mx-auto mt-3 max-w-md rounded-2xl bg-white/10 px-4 py-3 text-center text-sm">{hu ? 'Szimulációs kód, küldd el nekem:' : 'Simulation code, send it to me:'} <strong className="select-all">{simTicket}</strong></p>}
           {realDraft && Boolean(realDraft.fields?.name && realDraft.fields?.username && realDraft.fields?.bio) && (
             <button type="button" onClick={() => { for (const field of ['name','username','bio','avatar','cover']) { if (realDraft.fields?.[field]) void postDraft('/api/owner/onboarding-draft/decision', { field, decision: 'approved' }) } }} className="mx-auto mt-5 block w-full max-w-md rounded-full bg-white py-4 text-[15px] font-semibold text-black active:scale-[0.98]">{hu ? 'Profil kész, tovább a kulcshoz' : 'Profile ready, continue to the key'}</button>
@@ -325,6 +322,7 @@ export default function OnboardingScreen({
             </div>
             <div className="mt-4 space-y-2">
               {chatLog.length === 0 && <p className="w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-white backdrop-blur-md">{hu ? 'Üdv a Musbookon! A Muse-od regisztrációjához koppints az Indítás gombra.' : 'Welcome to Musbook! Tap Start to register your Muse.'}</p>}
+              {(!realDraft || !realDraft.fields?.name) && <button type="button" onClick={() => { if (realDraft) return; fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba')) }} className="w-full rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Indítás' : 'Start'}</button>}
               {chatLog.map((item, index) => (
                 <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl border border-white/25 bg-white/70 px-4 py-2.5 text-sm text-black backdrop-blur-md' : 'w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-white backdrop-blur-md'}>{item.text}</p>
               ))}
