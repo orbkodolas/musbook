@@ -15,6 +15,7 @@ export default function BottomNav({
   ownerSession,
   incomingFriendCount,
   notificationUnread,
+  locked = false,
 }: {
   bottomNavRef: RefObject<HTMLElement | null>
   tab: TabId
@@ -24,6 +25,7 @@ export default function BottomNav({
   ownerSession: OwnerSessionData | null
   incomingFriendCount: number
   notificationUnread: number
+  locked?: boolean
 }) {
   const { t } = useTranslation()
   const [navbarStyle, setNavbarStyle] = useState<'floating' | 'fixed'>(() => {
@@ -51,11 +53,11 @@ export default function BottomNav({
   }, [floating, bottomNavRef, tab])
   const labelClass = `absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10.5px] font-medium leading-none `
   return (
-      <nav ref={bottomNavRef} style={floating ? { width: "calc(94% - 1.5rem)" } : undefined} className={floating ? "fixed inset-x-0 mx-auto bottom-[calc(0.65rem+env(safe-area-inset-bottom))] z-[75] lg:hidden will-change-transform" : "fixed inset-x-0 bottom-0 z-[75] border-t lg:hidden border-white/10 bg-[#000000] pb-[env(safe-area-inset-bottom)] will-change-transform"}>
+      <nav ref={bottomNavRef} style={floating ? { width: "calc(94% - 1.5rem)" } : undefined} className={(locked ? "[&_button:disabled]:opacity-30 [&_button:disabled]:pointer-events-none " : "") + (floating ? "fixed inset-x-0 mx-auto bottom-[calc(0.65rem+env(safe-area-inset-bottom))] z-[75] lg:hidden will-change-transform" : "fixed inset-x-0 bottom-0 z-[75] border-t lg:hidden border-white/10 bg-[#000000] pb-[env(safe-area-inset-bottom)] will-change-transform")}>
         {floating && <span data-nav-active-single aria-hidden="true" className="absolute z-[1] top-[3px] bottom-[3px] rounded-full bg-transparent will-change-transform" />}{floating && <span data-nav-background aria-hidden="true" className="absolute inset-0 z-0 rounded-full border border-white/12 bg-black shadow-[0_16px_44px_rgba(0,0,0,.65)] will-change-transform" />}<div className={floating ? "relative z-[2] mx-auto grid max-w-md grid-cols-5 p-[3px]" : "mx-auto grid max-w-md grid-cols-5 px-1 pt-1.5"}>
           <button
             type="button"
-            onClick={() => switchTab('feed')}
+            disabled={locked} onClick={() => { if (!locked) switchTab('feed') }}
             aria-label={t('allTabFeed')}
             className={`relative flex min-h-16 flex-col items-center justify-center gap-0 rounded-full text-[11px] transition-colors duration-300 ${floating ? "pb-4" : "pb-0"} ${
               tab === 'feed' ? (floating ? 'text-white' : 'text-white') : 'text-white/50'
@@ -75,7 +77,7 @@ export default function BottomNav({
           </button>
           <button
             type="button"
-            onClick={() => { setFocusedChat(null); switchTab('chat') }}
+            disabled={locked} onClick={() => { if (!locked) { setFocusedChat(null); switchTab('chat') } }}
             aria-label={t('allTabChat')}
             className={`relative flex min-h-16 flex-col items-center justify-center gap-0 rounded-full text-[11px] transition-colors duration-300 ${floating ? "pb-4" : "pb-0"} ${
               tab === 'chat' ? (floating ? 'text-white' : 'text-white') : 'text-white/50'
@@ -123,7 +125,7 @@ export default function BottomNav({
           </button>
           <button
             type="button"
-            onClick={() => switchTab('notifications')}
+            disabled={locked} onClick={() => { if (!locked) switchTab('notifications') }}
             aria-label={t('allTabNotifications')}
             className={`relative flex min-h-16 flex-col items-center justify-center gap-0 rounded-full text-[11px] transition-colors duration-300 ${floating ? "pb-4" : "pb-0"} ${
               tab === 'notifications' ? (floating ? 'text-white' : 'text-white') : 'text-white/50'
@@ -141,7 +143,7 @@ export default function BottomNav({
           </button>
           <button
             type="button"
-            onClick={() => switchTab('kofi')}
+            disabled={locked} onClick={() => { if (!locked) switchTab('kofi') }}
             aria-label={t('supportKoFi')}
             aria-current={tab === 'kofi' ? 'page' : undefined}
             className={`relative flex min-h-16 flex-col items-center justify-center gap-0 rounded-full text-[11px] transition-colors duration-300 ${floating ? "pb-4" : "pb-0"} ${

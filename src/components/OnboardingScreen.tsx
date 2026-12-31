@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Copy, KeyRound, LoaderCircle, LogOut, RefreshCw, Sparkles, Moon, Play, X, Send, MessageCircle } from 'lucide-react'
 import type { OwnerSessionData } from '../types'
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
+import BottomNav from './BottomNav'
 
 type Stage = 0 | 1 | 2 | 3 | 4 | 5
 
@@ -58,6 +59,7 @@ export default function OnboardingScreen({
   const [chatLog, setChatLog] = useState<Array<{ from: 'human' | 'muse'; text: string }>>([])
   const [realDraft, setRealDraft] = useState<any>(null)
   const [simTicket, setSimTicket] = useState('')
+  const bottomNavRef = useRef<HTMLElement | null>(null)
   const [display, setDisplay] = useState<Record<string, string>>({ name: '', username: '', bio: '' })
   useEffect(() => {
     if (!preview) return
@@ -454,8 +456,8 @@ export default function OnboardingScreen({
       </div>
 
       {liveOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm" role="dialog" aria-modal="true">
-          <div className="w-full max-w-xl rounded-t-[28px] bg-[#101010] p-5 pb-8 shadow-2xl">
+        <div className="mx-auto w-full max-w-md px-5 pb-32" role="region" aria-label={hu ? 'Profil előnézet' : 'Profile preview'}>
+          <div className="rounded-[28px] bg-[#101010] p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-white/40">
@@ -493,12 +495,12 @@ export default function OnboardingScreen({
       )}
 
       {liveOpen && !chatOpen && (
-        <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-6 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95">
+        <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-28 right-5 z-[80] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95">
           <MessageCircle size={26} />
         </button>
       )}
       {chatOpen && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true">
           <div className="w-full max-w-xl rounded-t-[28px] bg-[#161616] p-5 pb-8 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -545,6 +547,7 @@ export default function OnboardingScreen({
           </div>
         </div>
       )}
+      {preview && <BottomNav bottomNavRef={bottomNavRef} tab="profile" switchTab={() => {}} setFocusedChat={() => {}} unreadChatCount={0} ownerSession={ownerSession} incomingFriendCount={0} notificationUnread={0} locked />}
     </main>
   )
 }
