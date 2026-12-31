@@ -6,6 +6,7 @@ import { createMemoryStore } from './store-mem.mjs'
 import { withAcceptedLegal } from './test-helpers.mjs'
 import { createMusbookApp } from './app.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from './http/auth.mjs'
+import { LIGHT_MESSAGE_ENABLED } from './http/routes/help-inbox.mjs'
 
 async function startTestServer() {
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
@@ -56,7 +57,7 @@ async function seed(store, { id, username }) {
   return { owner, muse, ownerToken: owner.sessionToken, apiKey: `mb_${username.toLowerCase()}` }
 }
 
-test('light message: every Muse sends to own human, 409 until played, only own human sees it', async () => {
+test('light message: every Muse sends to own human, 409 until played, only own human sees it', { skip: !LIGHT_MESSAGE_ENABLED && 'light message season off' }, async () => {
   const { store, base, close } = await startTestServer()
   try {
     await store.init()
@@ -140,7 +141,7 @@ test('schema v32 adds light_messages with one-unplayed index on both migration p
   assert.match(src, /on light_messages \(muse_id\) where played_at is null/)
 })
 
-test('light message playback choreography: validated, stored, backward compatible', async () => {
+test('light message playback choreography: validated, stored, backward compatible', { skip: !LIGHT_MESSAGE_ENABLED && 'light message season off' }, async () => {
   const { store, base, close } = await startTestServer()
   try {
     await store.init()

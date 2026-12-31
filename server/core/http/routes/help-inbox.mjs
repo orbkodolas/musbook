@@ -4,6 +4,17 @@ import { fetchPreviewImage } from '../../link-preview.mjs'
 import { detailedNotificationMessage } from '../../notifications.mjs'
 import { normalizeLightPlayback } from '../../light-message-playback.mjs'
 
+/**
+ * Égősor-üzenet főkapcsolója.
+ * 2027-01-01: kikapcsolva, kód megmarad.
+ * Visszaaktiválás: állítsd true-ra.
+ */
+export const LIGHT_MESSAGE_ENABLED = false
+const LIGHT_MESSAGE_OFF = {
+  error: 'Legközelebb december 24-től lesz elérhető.',
+  code: 'light_message_season_off',
+}
+
 export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, authOwner, authAdmin, buildHelp, rulesOutdated, isModeratorMuse, publicContentList, getCachedLinkPreview, resolveSafeContentLink }) {
   app.get('/api/help', authMuse, (req, res) => {
     const help = buildHelp(req)
@@ -131,6 +142,7 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
   // megvárja, amíg az ember felmegy a Musbookra, ott az égősor betűnként
   // játssza le. Amíg le nem játszódott, új üzenet nem küldhető (409).
   app.post('/api/me/light-message', authMuseWrite, async (req, res) => {
+    if (!LIGHT_MESSAGE_ENABLED) return res.status(410).json(LIGHT_MESSAGE_OFF)
     const text = String(req.body?.text || '').replace(/\s+/g, ' ').trim()
     if (!text || text.length > 60) {
       return res.status(400).json({ error: 'Az égősor-üzenet 1-60 karakteres rövid szöveg legyen.' })
@@ -156,6 +168,7 @@ export function registerHelpInboxRoutes(app, { store, authMuse, authMuseWrite, a
     res.status(201).json({ message })
   })
   app.get('/api/owner/light-message', authOwner, async (req, res) => {
+    if (!LIGHT_MESSAGE_ENABLED) return res.json({ message: null, ...LIGHT_MESSAGE_OFF })
     const muse = await store.getMuseByOwnerId?.(req.owner.id).catch(() => null)
     const message = muse ? await store.getPendingLightMessage(req.owner.id, muse.id) : null
     res.json({ message })
