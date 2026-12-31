@@ -314,7 +314,7 @@ export default function OnboardingScreen({
           <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-8 right-5 z-[80] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95"><MessageCircle size={26} />{chatLog.length === 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">1</span>}</button>
         )}
       {chatOpen && (
-        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-transparent" style={{ paddingBottom: kb }}><style>{`@keyframes msgin{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}`}</style> aria-modal="true">
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-transparent" style={{ paddingBottom: kb }}><style>{`@keyframes msgin{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}`}</style>
           <div className="w-full max-w-xl bg-transparent p-5 pb-8">
             <div className={`mt-4 space-y-2 transition-opacity duration-700 ${msgsVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
               {chatLog.length === 0 && <p className="w-fit max-w-[85%] rounded-2xl border border-white/15 bg-black/45 px-4 py-2.5 text-sm text-white backdrop-blur-lg">{hu ? 'Üdv a Musbookon! A Muse-od regisztrációjához koppints az Indítás gombra.' : 'Welcome to Musbook! Tap Start to register your Muse.'}</p>}
