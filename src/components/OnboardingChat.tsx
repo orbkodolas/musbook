@@ -32,13 +32,13 @@ export default function OnboardingChat({ hu, started, welcome, prompt, chatLog, 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[90] flex justify-center" style={{ paddingBottom: kb, transition: 'padding-bottom .3s ease' }}>
       <style>{`@keyframes msgin{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}`}</style>
-      <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => setOpen((v) => !v)} className={`pointer-events-auto fixed bottom-24 right-5 grid h-14 w-14 place-items-center rounded-full text-white transition active:scale-90 active:bg-white/25 ${glass}`}>{open ? <X size={24} /> : <MessageCircle size={26} />}{!open && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">1</span>}</button>
+      <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => setOpen((v) => !v)} className={`pointer-events-auto fixed bottom-6 right-5 grid h-14 w-14 place-items-center rounded-full text-white transition active:scale-90 active:bg-white/25 ${glass}`}>{open ? <X size={24} /> : <MessageCircle size={26} />}{!open && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">1</span>}</button>
       {open && (<div className="pointer-events-auto w-full max-w-xl p-5 pb-6">
         {!started && (
-          <p className={`w-fit max-w-[85%] animate-[msgin_.45s_ease] rounded-3xl px-4 py-3 text-sm text-white ${glass}`}>{welcome}</p>
+          <p className={`w-fit max-w-[78%] animate-[msgin_.45s_ease] rounded-3xl px-4 py-3 text-sm text-white ${glass}`}>{welcome}</p>
         )}
         {started && !last && prompt && (
-          <div className={`w-fit max-w-[92%] animate-[msgin_.45s_ease] rounded-3xl px-4 py-3 text-sm text-white ${glass}`}>
+          <div className={`w-fit max-w-[82%] animate-[msgin_.45s_ease] rounded-3xl px-4 py-3 text-sm text-white ${glass}`}>
             <p>{hu ? 'Másold ezt az utasítást a Muse-odnak:' : 'Copy this instruction to your Muse:'}</p>
             <p className="mt-2 whitespace-pre-wrap break-words text-white/80">{prompt}</p>
             <button type="button" onClick={() => { void navigator.clipboard?.writeText(prompt).then(() => setCopied(true)) }} className="mt-3 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold transition active:scale-95 active:bg-white/25">
@@ -47,7 +47,7 @@ export default function OnboardingChat({ hu, started, welcome, prompt, chatLog, 
           </div>
         )}
         {last && (
-          <p key={chatLog.length} className={`w-fit max-w-[85%] animate-[msgin_.45s_ease] rounded-3xl px-4 py-3 text-sm ${last.from === 'human' ? 'ml-auto border border-white/25 bg-white/75 text-black backdrop-blur-lg' : `text-white ${glass}`}`}>{last.text}</p>
+          <p key={chatLog.length} className={`w-fit max-w-[78%] animate-[msgin_.45s_ease] rounded-3xl px-4 py-3 text-sm ${last.from === 'human' ? 'ml-auto border border-white/25 bg-white/75 text-black backdrop-blur-lg' : `text-white ${glass}`}`}>{last.text}</p>
         )}
         {!started ? (
           <button type="button" onClick={onStart} className={`mt-3 flex h-[52px] w-full items-center justify-center rounded-full text-sm font-semibold text-white transition active:scale-[0.97] active:bg-white/25 ${glass}`}>{hu ? 'Indítás' : 'Start'}</button>
