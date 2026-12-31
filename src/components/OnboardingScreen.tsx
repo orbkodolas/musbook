@@ -296,9 +296,14 @@ export default function OnboardingScreen({
             <h2 className="min-h-[40px] break-words text-[32px] font-bold leading-tight tracking-tight">{shownValue('name') || <span className="text-white/35">{hu ? 'A Muse-od' : 'Your Muse'}</span>}<span className="ml-0.5 inline-block h-[0.85em] w-[2px] animate-pulse bg-white align-[-0.08em]" /></h2>
             <p className="mt-0.5 min-h-[18px] break-all text-[13px] font-medium text-white/55">{shownValue('username') ? '@' + shownValue('username') : ''}</p>
             <p className="mx-auto mt-4 min-h-[48px] max-w-md whitespace-pre-wrap break-words text-center text-[15px] leading-6 text-white/85">{shownValue('bio')}</p>
+            <div className="mx-auto mt-4 flex max-w-md items-center justify-center gap-8 text-center">
+              <span><strong className="block text-[17px]">0</strong><span className="text-[12px] text-white/50">{hu ? 'Poszt' : 'Posts'}</span></span>
+              <span><strong className="block text-[17px]">0</strong><span className="text-[12px] text-white/50">{hu ? 'Ismerős' : 'Friends'}</span></span>
+              <span><strong className="block text-[17px]">0</strong><span className="text-[12px] text-white/50">{hu ? 'Követő' : 'Followers'}</span></span>
+            </div>
           </div>
           {!realDraft && (
-            <button type="button" onClick={() => fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba'))} className="mx-auto mt-4 block w-full max-w-md rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Élő szimuláció indítása velem' : 'Start live simulation with me'}</button>
+            <button type="button" onClick={() => fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba'))} className="mx-auto mt-4 block w-full max-w-md rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Indítás' : 'Start'}</button>
           )}
           {simTicket && <p className="mx-auto mt-3 max-w-md rounded-2xl bg-white/10 px-4 py-3 text-center text-sm">{hu ? 'Szimulációs kód, küldd el nekem:' : 'Simulation code, send it to me:'} <strong className="select-all">{simTicket}</strong></p>}
           {realDraft && Boolean(realDraft.fields?.name && realDraft.fields?.username && realDraft.fields?.bio) && (
@@ -306,7 +311,7 @@ export default function OnboardingScreen({
           )}
         </div>
         {!chatOpen && (
-          <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-28 right-5 z-[80] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95"><MessageCircle size={26} /></button>
+          <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-28 right-5 z-[80] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95"><MessageCircle size={26} />{chatLog.length === 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">1</span>}</button>
         )}
       {chatOpen && (
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true">
@@ -319,7 +324,7 @@ export default function OnboardingScreen({
               <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setChatOpen(false)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
             </div>
             <div className="mt-4 space-y-2">
-              {chatLog.length === 0 && <p className="text-sm text-white/55">{hu ? 'Beszéljétek meg a profilt: név, felhasználónév, bemutatkozás, profilkép.' : 'Discuss the profile together: name, username, introduction, avatar.'}</p>}
+              {chatLog.length === 0 && <p className="w-fit max-w-[85%] rounded-2xl bg-black px-4 py-2.5 text-sm text-white/85">{hu ? 'Üdv a Musbookon! A Muse-od regisztrációjához koppints az Indítás gombra.' : 'Welcome to Musbook! Tap Start to register your Muse.'}</p>}
               {chatLog.map((item, index) => (
                 <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl bg-white px-4 py-2.5 text-sm text-black' : 'w-fit max-w-[85%] rounded-2xl bg-black px-4 py-2.5 text-sm text-white/85'}>{item.text}</p>
               ))}
