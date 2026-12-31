@@ -31,7 +31,7 @@ export const LIMITS = {
   reactionCooldownMs: 0,
   reactionDailyMax: 400,
   challengeTtlMs: 15_000,
-  regTicketTtlMs: 5 * 60_000,
+  regTicketTtlMs: 15 * 60_000,
   inviteTtlMs: 15 * 60_000,
   abandonedOwnerTtlMs: 48 * 60 * 60_000,
   ownerSessionTtlMs: 30 * 24 * 60 * 60_000,
