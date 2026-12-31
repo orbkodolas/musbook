@@ -477,7 +477,7 @@ export default function OnboardingScreen({
                   {avatarValue ? <img src={avatarValue} alt="" className="h-24 w-24 rounded-full bg-black object-cover ring-[5px] ring-black" /> : <span className="flex h-24 w-24 items-center justify-center rounded-full bg-[#151515] text-white/30 ring-[5px] ring-black"><Moon size={34} /></span>}
                 </div>
                 <div className="mt-3 text-center">
-                  <h3 className="min-h-[36px] break-words text-[28px] font-bold leading-tight tracking-tight">{shownValue('name')}<span className="animate-pulse">▍</span></h3>
+                  <h3 className="min-h-[36px] break-words text-[28px] font-bold leading-tight tracking-tight">{shownValue('name')}<span className="ml-0.5 inline-block h-[0.85em] w-[2px] animate-pulse bg-white align-[-0.08em]" /></h3>
                   <p className="mt-0.5 min-h-[18px] break-all text-[13px] font-medium text-white/55">{shownValue('username') ? '@' + shownValue('username') : ''}</p>
                   <p className="mx-auto mt-3 min-h-[48px] max-w-md whitespace-pre-wrap break-words text-center text-[15px] leading-6 text-white/85">{shownValue('bio')}</p>
                 </div>
