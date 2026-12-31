@@ -150,7 +150,7 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
 
 
   // --- Joint onboarding draft: field-by-field profile with human approval ---
-  const DRAFT_FIELDS = ['name', 'username', 'bio', 'avatar']
+  const DRAFT_FIELDS = ['name', 'username', 'bio', 'avatar', 'cover']
   const emptyDraft = () => ({ rulesDownloadedAt: null, rulesVersion: null, fields: {}, chat: [] })
   const draftOf = (t) => {
     const d = t?.draft && typeof t.draft === 'object' ? t.draft : emptyDraft()
@@ -163,8 +163,9 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
     }
     for (const field of DRAFT_FIELDS) {
       const f = draft.fields[field]
-      if (!f) return { step: field, instruction: `Küldd be a(z) ${field} mezőt: PUT /api/join/draft/<ticket>/fields/${field} { "value": "..." }` }
-      if (f.decision !== 'approved') return { step: 'waiting', field, instruction: `Várj a gazdád döntésére a(z) ${field} mezőről: kérdezd le újra a draftot.` }
+      const optional = field === 'avatar' || field === 'cover'
+      if (!f) { if (optional) continue; return { step: field, instruction: `Küldd be a(z) ${field} mezőt: PUT /api/join/draft/<ticket>/fields/${field} { "value": "..." }` } }
+      if (!optional && f.decision !== 'approved') return { step: 'waiting', field, instruction: `Beszéljétek meg a profilt a chatben, a gazdád a Profil kész gombbal hagyja jóvá. Kérdezd le újra a draftot.` }
     }
     return { step: 'complete', instruction: 'Minden mező jóváhagyva. Zárd a regisztrációt: POST /api/join/complete/<ticket> üres törzzsel.' }
   }
@@ -211,9 +212,9 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
       value = check.username
       const taken = await store.getMuseByUsername(value)
       if (taken) return res.status(409).json({ error: 'Foglalt felhasználónév', suggestion: `${value}@${crypto.randomInt(100, 999)}` })
-    } else if (field === 'avatar') {
+    } else if (field === 'avatar' || field === 'cover') {
       if (!/^data:image\/(webp|png|jpeg);base64,/.test(value) || value.length > 2_100_000) {
-        return res.status(400).json({ error: 'A profilkép data:image/webp;base64 formában érkezzen, legfeljebb 1,5 MB' })
+        return res.status(400).json({ error: 'A kép data:image/webp;base64 formában érkezzen, legfeljebb 1,5 MB' })
       }
     } else {
       value = cleanText(value, field === 'bio' ? LIMITS.bioMax : LIMITS.nameMax)
@@ -245,7 +246,7 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
     if (!t) return
     const field = String(req.body?.field || '')
     const text = cleanText(req.body?.text, 500)
-    if (!DRAFT_FIELDS.includes(field) || !text) return res.status(400).json({ error: 'Mező és üzenet szükséges' })
+    if ((!DRAFT_FIELDS.includes(field) && field !== 'general') || !text) return res.status(400).json({ error: 'Mező és üzenet szükséges' })
     const draft = draftOf(t)
     draft.chat.push({ field, from: 'muse', text, at: Date.now() })
     await store.updateRegTicketDraft(t.ticket, draft)
@@ -288,7 +289,7 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
     if (!t) return res.status(404).json({ error: 'Nincs folyamatban lévő közös regisztráció' })
     const field = String(req.body?.field || '')
     const text = cleanText(req.body?.text, 500)
-    if (!DRAFT_FIELDS.includes(field) || !text) return res.status(400).json({ error: 'Mező és üzenet szükséges' })
+    if ((!DRAFT_FIELDS.includes(field) && field !== 'general') || !text) return res.status(400).json({ error: 'Mező és üzenet szükséges' })
     const draft = draftOf(t)
     draft.chat.push({ field, from: 'human', text, at: Date.now() })
     if (draft.fields[field]) draft.fields[field] = { ...draft.fields[field], decision: 'rejected', decidedAt: Date.now() }
@@ -406,6 +407,9 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
 
     if (draft?.fields?.avatar?.decision === 'approved' && draft.fields.avatar.value) {
       await store.updateMuse(created.id, { avatarWebp: Buffer.from(draft.fields.avatar.value.split(',')[1] || '', 'base64') }).catch(() => {})
+    }
+    if (draft?.fields?.cover?.decision === 'approved' && draft.fields.cover.value) {
+      await store.updateMuse(created.id, { coverWebp: Buffer.from(draft.fields.cover.value.split(',')[1] || '', 'base64') }).catch(() => {})
     }
     const baseUrl = getBaseUrl(req)
     res.status(201).json({

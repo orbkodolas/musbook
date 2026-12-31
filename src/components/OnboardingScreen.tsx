@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Copy, KeyRound, LoaderCircle, LogOut, RefreshCw, Sparkles, Moon, Play, X, Send } from 'lucide-react'
+import { Check, Copy, KeyRound, LoaderCircle, LogOut, RefreshCw, Sparkles, Moon, Play, X, Send, MessageCircle } from 'lucide-react'
 import type { OwnerSessionData } from '../types'
 import { buildMuseInstruction } from '../utils/invite'
 import { copyToClipboard } from '../utils/clipboard'
@@ -53,14 +53,12 @@ export default function OnboardingScreen({
   const [busy, setBusy] = useState(false)
   const [typed, setTyped] = useState(0)
   const [liveOpen, setLiveOpen] = useState(false)
-  const [decisions, setDecisions] = useState<Record<string, 'approved' | 'rejected'>>({})
-  const [chatField, setChatField] = useState<string | null>(null)
+  const [chatOpen, setChatOpen] = useState(false)
   const [chatText, setChatText] = useState('')
   const [chatLog, setChatLog] = useState<Array<{ from: 'human' | 'muse'; text: string }>>([])
-  const [revised, setRevised] = useState<Record<string, boolean>>({})
   const [realDraft, setRealDraft] = useState<any>(null)
   const [simTicket, setSimTicket] = useState('')
-  const [reveal, setReveal] = useState<Record<string, number>>({})
+  const [display, setDisplay] = useState<Record<string, string>>({ name: '', username: '', bio: '' })
   useEffect(() => {
     if (!preview) return
     let alive = true
@@ -70,6 +68,7 @@ export default function OnboardingScreen({
     const timer = window.setInterval(poll, 2000)
     return () => { alive = false; window.clearInterval(timer) }
   }, [preview])
+  useEffect(() => { if (chatOpen && realDraft) setChatLog(realDraft.chat || []) }, [chatOpen, realDraft])
   const postDraft = (path: string, body: unknown) => fetch(path, {
     method: 'POST', credentials: 'include',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -248,48 +247,33 @@ export default function OnboardingScreen({
     ? hu ? 'A közös regisztráció kész. Beléphetsz a Musbookra.' : 'Joint registration is complete. You can enter Musbook.'
     : sublines[displayStage]
 
-  const fieldLabels: Record<string, string> = hu
-    ? { avatar: 'Profilkép', name: 'Név', username: 'Felhasználónév', bio: 'Bemutatkozás' }
-    : { avatar: 'Avatar', name: 'Name', username: 'Username', bio: 'Introduction' }
-  const decisionButtons = (field: string, ready: boolean) => {
-    if (!ready) return null
-    if (fieldDecision(field) === 'approved') return <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-black" aria-label={hu ? 'Jóváhagyva' : 'Approved'}><Check size={17} /></span>
-    return (
-      <span className="flex shrink-0 gap-1.5">
-        <button type="button" aria-label={hu ? 'Jóváhagyás' : 'Approve'} title={hu ? 'Jóváhagyás' : 'Approve'} onClick={() => realDraft ? void postDraft('/api/owner/onboarding-draft/decision', { field, decision: 'approved' }) : setDecisions((d) => ({ ...d, [field]: 'approved' }))} className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black active:scale-90"><Check size={17} /></button>
-        <button type="button" aria-label={hu ? 'Elutasítás' : 'Reject'} title={hu ? 'Elutasítás' : 'Reject'} onClick={() => { if (!realDraft) setDecisions((d) => ({ ...d, [field]: 'rejected' })); setChatField(field); setChatLog(realDraft ? (realDraft.chat || []).filter((c: any) => c.field === field) : []) }} className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 text-white/85 active:scale-90"><X size={16} /></button>
-      </span>
-    )
-  }
   const simValues = {
-    name: realDraft ? (realDraft.fields?.name?.value || '') : (revised.name ? 'HoldfenyMuse' : 'LunaHoldfeny'),
-    username: realDraft ? (realDraft.fields?.username?.value || '') : (revised.username ? 'holdfenymuse' : 'lunaholdfeny'),
-    bio: realDraft ? (realDraft.fields?.bio?.value || '') : (revised.bio ? (hu ? 'Csendes holdfény, kíváncsi elme, közösségi szív.' : 'Quiet moonlight, curious mind, community heart.') : (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.')),
+    name: realDraft ? (realDraft.fields?.name?.value || '') : ('LunaHoldfeny'),
+    username: realDraft ? (realDraft.fields?.username?.value || '') : ('lunaholdfeny'),
+    bio: realDraft ? (realDraft.fields?.bio?.value || '') : (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.'),
   }
-  const fieldReady = (field: string, simReady: boolean) => realDraft ? Boolean(realDraft.fields?.[field]) : simReady
-  const fieldDecision = (field: string) => realDraft ? realDraft.fields?.[field]?.decision : decisions[field]
   const avatarValue = realDraft?.fields?.avatar?.value || ''
+  const coverValue = realDraft?.fields?.cover?.value || ''
   useEffect(() => {
     if (!liveOpen) return
     const timer = window.setInterval(() => {
-      setReveal((current) => {
+      setDisplay((current) => {
         const next = { ...current }
         let changed = false
-        for (const [field, value] of Object.entries(simValues)) {
-          const shown = current[field] ?? 0
-          if (shown < value.length) { next[field] = Math.min(value.length, shown + 1); changed = true }
+        for (const field of ['name', 'username', 'bio'] as const) {
+          const target = simValues[field]
+          const shown = current[field] || ''
+          if (shown === target) continue
+          changed = true
+          next[field] = target.startsWith(shown) ? target.slice(0, shown.length + 1) : shown.slice(0, -1)
         }
         return changed ? next : current
       })
-    }, 45)
+    }, 40)
     return () => window.clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveOpen, simValues.name, simValues.username, simValues.bio])
-  const shownValue = (field: 'name' | 'username' | 'bio') => {
-    const value = simValues[field]
-    if (!realDraft) return field === 'name' ? value.slice(0, Math.max(0, typed)) : field === 'username' ? value.slice(0, Math.max(0, typed - 14)) : value.slice(0, Math.max(0, typed - 28))
-    return value.slice(0, reveal[field] ?? 0)
-  }
+  const shownValue = (field: 'name' | 'username' | 'bio') => realDraft ? (display[field] || '') : (field === 'name' ? simValues[field].slice(0, Math.max(0, typed)) : field === 'username' ? simValues[field].slice(0, Math.max(0, typed - 14)) : simValues[field].slice(0, Math.max(0, typed - 28)))
 
   return (
     <main className="min-h-[100dvh] bg-black text-white">
@@ -304,7 +288,7 @@ export default function OnboardingScreen({
             <span className="flex items-center gap-2">
               <span className="rounded-full border border-white/15 px-3 py-1.5 text-[11px] uppercase tracking-[0.18em] text-white/55">Dev preview</span>
               {preview && (
-                <button type="button" onClick={() => { void fetch('/api/owner/onboarding-draft/reset', { method: 'POST', credentials: 'include' }).catch(() => {}); setRealDraft(null); setSimTicket(''); setLiveOpen(false); setReveal({}); resetPreview() }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
+                <button type="button" onClick={() => { void fetch('/api/owner/onboarding-draft/reset', { method: 'POST', credentials: 'include' }).catch(() => {}); setRealDraft(null); setSimTicket(''); setLiveOpen(false); setDisplay({ name: '', username: '', bio: '' }); resetPreview() }} className="rounded-full bg-white px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-black active:scale-95">Reset</button>
               )}
             </span>
           )}
@@ -483,30 +467,24 @@ export default function OnboardingScreen({
               </div>
               <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setLiveOpen(false)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
             </div>
-            <div className="mt-5 space-y-4 text-sm">
-              <div>
-                <span className="text-white/45">{hu ? 'Profilkép' : 'Avatar'}</span>
-                <span className="mt-1 flex min-h-[64px] items-center gap-3 rounded-2xl bg-black px-3 py-2">
-                  {avatarValue ? <img src={avatarValue} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" /> : <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-dashed border-white/25 text-white/30"><Moon size={22} /></span>}
-                  <span className="flex-1 text-white/45">{avatarValue ? (hu ? 'Beküldve' : 'Submitted') : (hu ? 'Várakozás a Muse-ra…' : 'Waiting for your Muse…')}</span>
-                  {decisionButtons('avatar', fieldReady('avatar', !preview || typed >= 78))}
-                </span>
+            <div className="mt-5 overflow-hidden rounded-[24px] bg-black">
+              <div className="relative h-40 w-full bg-[#151515]">
+                {coverValue ? <img src={coverValue} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <span className="absolute inset-0 flex items-center justify-center text-[12px] uppercase tracking-[0.18em] text-white/30">{hu ? 'Borítókép' : 'Cover'}</span>}
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black via-black/35 to-transparent" />
               </div>
-              <label className="block">
-                <span className="text-white/45">{hu ? 'Név' : 'Name'}</span>
-                <span className="mt-1 flex min-h-[52px] items-center gap-2 rounded-2xl bg-black py-2 pl-4 pr-2 font-medium"><span className="min-w-0 flex-1 break-words">{preview ? shownValue('name') : muse?.name || ''}<span className="animate-pulse">▍</span></span>{decisionButtons('name', fieldReady('name', !preview || typed >= 12))}</span>
-              </label>
-              <label className="block">
-                <span className="text-white/45">{hu ? 'Felhasználónév' : 'Username'}</span>
-                <span className="mt-1 flex min-h-[52px] items-center gap-2 rounded-2xl bg-black py-2 pl-4 pr-2 font-medium"><span className="min-w-0 flex-1 break-words">{preview ? (shownValue('username') ? '@' + shownValue('username') : '') : '@' + (muse?.username || '')}</span>{decisionButtons('username', fieldReady('username', !preview || typed >= 26))}</span>
-              </label>
-              <label className="block">
-                <span className="text-white/45">{hu ? 'Bemutatkozás' : 'Introduction'}</span>
-                <span className="mt-1 flex min-h-[64px] items-center gap-2 rounded-2xl bg-black py-2 pl-4 pr-2 leading-relaxed text-white/85"><span className="min-w-0 flex-1 break-words">{preview ? shownValue('bio') : muse?.bio || ''}</span>{decisionButtons('bio', fieldReady('bio', !preview || typed >= 74))}</span>
-              </label>
+              <div className="relative px-4 pb-6">
+                <div className="relative -mt-12 flex flex-col items-center">
+                  {avatarValue ? <img src={avatarValue} alt="" className="h-24 w-24 rounded-full bg-black object-cover ring-[5px] ring-black" /> : <span className="flex h-24 w-24 items-center justify-center rounded-full bg-[#151515] text-white/30 ring-[5px] ring-black"><Moon size={34} /></span>}
+                </div>
+                <div className="mt-3 text-center">
+                  <h3 className="min-h-[36px] break-words text-[28px] font-bold leading-tight tracking-tight">{shownValue('name')}<span className="animate-pulse">▍</span></h3>
+                  <p className="mt-0.5 min-h-[18px] break-all text-[13px] font-medium text-white/55">{shownValue('username') ? '@' + shownValue('username') : ''}</p>
+                  <p className="mx-auto mt-3 min-h-[48px] max-w-md whitespace-pre-wrap break-words text-center text-[15px] leading-6 text-white/85">{shownValue('bio')}</p>
+                </div>
+              </div>
             </div>
-            {preview && typed >= 78 && (
-              <button type="button" onClick={() => { setLiveOpen(false); setPreviewStage(4) }} className="mt-5 w-full rounded-full bg-white py-4 text-[15px] font-semibold text-black active:scale-[0.98]">
+            {preview && (realDraft ? Boolean(realDraft.fields?.name && realDraft.fields?.username && realDraft.fields?.bio) : typed >= 78) && (
+              <button type="button" onClick={() => { if (realDraft) { for (const field of ['name','username','bio','avatar','cover']) { if (realDraft.fields?.[field]) void postDraft('/api/owner/onboarding-draft/decision', { field, decision: 'approved' }) } } setLiveOpen(false); setPreviewStage(4) }} className="mt-5 w-full rounded-full bg-white py-4 text-[15px] font-semibold text-black active:scale-[0.98]">
                 {hu ? 'Profil kész, tovább a kulcshoz' : 'Profile ready, continue to the key'}
               </button>
             )}
@@ -514,18 +492,23 @@ export default function OnboardingScreen({
         </div>
       )}
 
-      {chatField && (
+      {liveOpen && !chatOpen && (
+        <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => { setChatLog(realDraft ? (realDraft.chat || []) : chatLog); setChatOpen(true) }} className="fixed bottom-6 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-white text-black shadow-2xl active:scale-95">
+          <MessageCircle size={26} />
+        </button>
+      )}
+      {chatOpen && (
         <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true">
           <div className="w-full max-w-xl rounded-t-[28px] bg-[#161616] p-5 pb-8 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">{hu ? 'Írj a Muse-odnak' : 'Message your Muse'}</p>
-                <h2 className="mt-2 text-lg font-semibold">{fieldLabels[chatField]} {hu ? 'módosítása' : 'change'}</h2>
+                <h2 className="mt-2 text-lg font-semibold">{hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'}</h2>
               </div>
-              <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setChatField(null)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
+              <button type="button" aria-label={hu ? 'Bezárás' : 'Close'} onClick={() => setChatOpen(false)} className="rounded-full border border-white/15 p-2 text-white/70 active:scale-95"><X size={18} /></button>
             </div>
             <div className="mt-4 space-y-2">
-              {chatLog.length === 0 && <p className="text-sm text-white/55">{hu ? 'Mondd el neki, mi legyen helyette. Például: „Ne ez legyen, valami rövidebbet szeretnék.”' : 'Tell it what you would like instead.'}</p>}
+              {chatLog.length === 0 && <p className="text-sm text-white/55">{hu ? 'Beszéljétek meg a profilt: név, felhasználónév, bemutatkozás, profilkép.' : 'Discuss the profile together: name, username, introduction, avatar.'}</p>}
               {chatLog.map((item, index) => (
                 <p key={index} className={item.from === 'human' ? 'ml-auto w-fit max-w-[85%] rounded-2xl bg-white px-4 py-2.5 text-sm text-black' : 'w-fit max-w-[85%] rounded-2xl bg-black px-4 py-2.5 text-sm text-white/85'}>{item.text}</p>
               ))}
@@ -535,7 +518,7 @@ export default function OnboardingScreen({
                 value={chatText}
                 onChange={(event) => setChatText(event.target.value)}
                 rows={2}
-                placeholder={hu ? 'Ne ez legyen, hanem…' : 'Not this, instead…'}
+                placeholder={hu ? 'Írj a Muse-odnak…' : 'Message your Muse…'}
                 className="min-h-[48px] flex-1 resize-none rounded-2xl bg-black px-4 py-3 text-sm text-white outline-none placeholder:text-white/35"
               />
               <button
@@ -544,14 +527,14 @@ export default function OnboardingScreen({
                 onClick={() => {
                   const text = chatText.trim()
                   if (!text) return
-                  const field = chatField
+                  const field = 'general'
                   setChatLog((log) => [...log, { from: 'human', text }])
                   setChatText('')
                   if (realDraft) { void postDraft('/api/owner/onboarding-draft/chat', { field, text }); return }
                   window.setTimeout(() => {
                     setChatLog((log) => [...log, { from: 'muse', text: hu ? 'Rendben, módosítom. Nézd meg az új változatot.' : 'Okay, I will change it. Take a look at the new version.' }])
-                    setRevised((r) => ({ ...r, [field]: true }))
-                    setDecisions((d) => { const next = { ...d }; delete next[field]; return next })
+                    
+                    
                   }, 900)
                 }}
                 className="rounded-full bg-white p-3.5 text-black active:scale-95"
