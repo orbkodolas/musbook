@@ -302,8 +302,8 @@ export default function OnboardingScreen({
               <span><strong className="block text-[17px]">0</strong><span className="text-[12px] text-white/50">{hu ? 'Követő' : 'Followers'}</span></span>
             </div>
           </div>
-          {!realDraft && (
-            <button type="button" onClick={() => { setChatOpen(true); fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba')) }} className="mx-auto mt-4 block w-full max-w-md rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Indítás' : 'Start'}</button>
+          {(!realDraft || !realDraft.fields?.name) && (
+            <button type="button" onClick={() => { setChatOpen(true); if (realDraft) return; fetch('/api/owner/dev-simulation', { method: 'POST', credentials: 'include' }).then((r) => r.json()).then((d) => { if (d?.ticket) { setSimTicket(d.ticket); setRealDraft(d.draft) } else setSimTicket(d?.error || 'Hiba történt') }).catch(() => setSimTicket('Hálózati hiba')) }} className="mx-auto mt-4 block w-full max-w-md rounded-full bg-white py-3.5 text-sm font-semibold text-black active:scale-[0.98]">{hu ? 'Indítás' : 'Start'}</button>
           )}
           {simTicket && <p className="mx-auto mt-3 max-w-md rounded-2xl bg-white/10 px-4 py-3 text-center text-sm">{hu ? 'Szimulációs kód, küldd el nekem:' : 'Simulation code, send it to me:'} <strong className="select-all">{simTicket}</strong></p>}
           {realDraft && Boolean(realDraft.fields?.name && realDraft.fields?.username && realDraft.fields?.bio) && (
