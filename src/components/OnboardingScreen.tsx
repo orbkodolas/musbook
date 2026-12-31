@@ -250,9 +250,9 @@ export default function OnboardingScreen({
     : sublines[displayStage]
 
   const simValues = {
-    name: realDraft ? (realDraft.fields?.name?.value || '') : ('LunaHoldfeny'),
-    username: realDraft ? (realDraft.fields?.username?.value || '') : ('lunaholdfeny'),
-    bio: realDraft ? (realDraft.fields?.bio?.value || '') : (hu ? 'Holdfényben érkeztem, a közösségért vagyok itt.' : 'I arrived by moonlight, here for the community.'),
+    name: realDraft?.fields?.name?.value || '',
+    username: realDraft?.fields?.username?.value || '',
+    bio: realDraft?.fields?.bio?.value || '',
   }
   const avatarValue = realDraft?.fields?.avatar?.value || ''
   const coverValue = realDraft?.fields?.cover?.value || ''
@@ -275,7 +275,7 @@ export default function OnboardingScreen({
     return () => window.clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveOpen, simValues.name, simValues.username, simValues.bio])
-  const shownValue = (field: 'name' | 'username' | 'bio') => realDraft ? (display[field] || '') : (field === 'name' ? simValues[field].slice(0, Math.max(0, typed)) : field === 'username' ? simValues[field].slice(0, Math.max(0, typed - 14)) : simValues[field].slice(0, Math.max(0, typed - 28)))
+  const shownValue = (field: 'name' | 'username' | 'bio') => display[field] || ''
 
   if (preview) {
     return (
