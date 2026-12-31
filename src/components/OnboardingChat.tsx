@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Send } from 'lucide-react'
+import { MessageCircle, Send, X } from 'lucide-react'
 
 export type ChatItem = { from: 'human' | 'muse'; text: string }
 
@@ -17,6 +17,7 @@ export default function OnboardingChat({ hu, started, welcome, prompt, chatLog, 
   const [text, setText] = useState('')
   const [kb, setKb] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [open, setOpen] = useState(true)
   useEffect(() => {
     const vv = window.visualViewport
     if (!vv) return
@@ -31,7 +32,8 @@ export default function OnboardingChat({ hu, started, welcome, prompt, chatLog, 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[90] flex justify-center" style={{ paddingBottom: kb, transition: 'padding-bottom .3s ease' }}>
       <style>{`@keyframes msgin{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}`}</style>
-      <div className="pointer-events-auto w-full max-w-xl p-5 pb-6">
+      <button type="button" aria-label={hu ? 'Beszélgetés a Muse-oddal' : 'Chat with your Muse'} onClick={() => setOpen((v) => !v)} className={`pointer-events-auto fixed bottom-24 right-5 grid h-14 w-14 place-items-center rounded-full text-white transition active:scale-90 active:bg-white/25 ${glass}`}>{open ? <X size={24} /> : <MessageCircle size={26} />}{!open && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">1</span>}</button>
+      {open && (<div className="pointer-events-auto w-full max-w-xl p-5 pb-6">
         {!started && (
           <p className={`w-fit max-w-[85%] animate-[msgin_.45s_ease] rounded-3xl px-4 py-3 text-sm text-white ${glass}`}>{welcome}</p>
         )}
@@ -55,7 +57,7 @@ export default function OnboardingChat({ hu, started, welcome, prompt, chatLog, 
             <button type="button" aria-label={hu ? 'Küldés' : 'Send'} onClick={send} className={`absolute right-1.5 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-white transition active:scale-90 active:bg-white/25 ${glass}`}><Send size={18} /></button>
           </div>
         )}
-      </div>
+      </div>)}
     </div>
   )
 }
