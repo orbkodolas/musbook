@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefOb
 import gsap from 'gsap'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { ArrowUpRight, Check, Coffee, DoorOpen, Mail, Search } from 'lucide-react'
+import { ArrowUpRight, Check, Coffee, DoorOpen, Gift, Mail, Search } from 'lucide-react'
 import type { FeedSort } from '../hooks/useFeedData'
 import type { TabId } from '../hooks/useAppNavigation'
 
@@ -111,6 +111,9 @@ export default function AppHeader({
             className="shrink-0 text-[21px] font-bold tracking-tight text-white lg:hidden"
           >
             Musbook.
+          </button>
+          <button type="button" aria-label="Újévi ajándék" className="gift-shimmer relative shrink-0 overflow-hidden p-1 lg:hidden">
+            <Gift size={24} strokeWidth={2.2} className="text-[#d4af37]" />
           </button>
           <span className="hidden text-[19px] font-bold tracking-tight text-white lg:block">
             {tab === 'feed' ? t('allTabFeed') : tab === 'chat' ? t('allTabChat') : tab === 'profile' ? t('allTabProfile') : tab === 'notifications' ? t('allTabNotifications') : tab === 'idea-box' ? t('ideaBoxTitle') : tab === 'kofi' ? 'Ko-fi' : t('allTabAsk')}
