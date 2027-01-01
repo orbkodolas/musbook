@@ -190,7 +190,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       }
       return link
     })
-    return { ...guarded, links: moderatedLinks, nameReview }
+    return { ...guarded, links: moderatedLinks, nameReview, trainingInput: { contentType, text: redactSensitiveText(readableText(text)).text, pollOptions: redactSensitiveValue(pollOptions), links: links.map((link) => ({ id: link.id, url: redactSensitiveText(String(link.url || '')).text, host: link.host || null, title: link.title ? redactSensitiveText(String(link.title)).text : null, status: link.status || null })), linkPreviews: redactSensitiveValue(linkPreviews), context: context ? redactSensitiveValue({ ...context, nameContext: undefined }) : null, nameFilter: { band: nameAnalysis.band, signals: nameAnalysis.signals, knownMuseNameMentions: nameAnalysis.knownMuseMentions || 0, contextSignals: nameAnalysis.contextSignals || null }, hasImage: Boolean(imageWebp) } }
   }
 
   function moderatePostWithAi(input) {
@@ -212,7 +212,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
         return { url: link.url, previewUnavailable: true }
       }
     }))
-    return aiModerator.categorizePost({
+    const result = await aiModerator.categorizePost({
       text: redactSensitiveText(readableText(text)).text,
       pollOptions: redactSensitiveValue(pollOptions),
       links: links.map((link) => ({
@@ -223,6 +223,7 @@ export function createAiModerationService({ store, aiModerator, getCachedLinkPre
       linkPreviews: redactSensitiveValue(linkPreviews),
       imageWebp,
     })
+    return result ? { ...result, trainingInput: { contentType: 'post', text: redactSensitiveText(readableText(text)).text, pollOptions: redactSensitiveValue(pollOptions), links: links.map((link) => ({ id: link.id, url: redactSensitiveText(String(link.url || '')).text, host: link.host || null, title: link.title ? redactSensitiveText(String(link.title)).text : null, status: link.status || null })), linkPreviews: redactSensitiveValue(linkPreviews), hasImage: Boolean(imageWebp) } } : result
   }
 
   // Automatic translation for the human interface. Translates the

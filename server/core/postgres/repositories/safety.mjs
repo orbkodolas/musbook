@@ -216,32 +216,32 @@ export function createSafetyRepository({pool}) {
       if (role === 'post_moderation') {
         await pool.query(
           `insert into ai_post_moderation_logs
-           (id,muse_id,content_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at)
-           values ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13)`,
+           (id,muse_id,content_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at,training_input)
+           values ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13,$14::jsonb)`,
           [entry.id, entry.museId || null, entry.contentId || null, entry.action, entry.decision,
            JSON.stringify(entry.categories || []), entry.confidence ?? null, entry.reason || '',
            JSON.stringify(entry.linkDecisions || []), entry.model || null,
-           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now],
+           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now, entry.trainingInput ? JSON.stringify(entry.trainingInput) : null],
         )
       } else if (role === 'comment_moderation') {
         await pool.query(
           `insert into ai_comment_moderation_logs
-           (id,muse_id,content_id,post_id,parent_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at)
-           values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15)`,
+           (id,muse_id,content_id,post_id,parent_id,action,decision,categories,confidence,reason,link_decisions,model,usage,unavailable,created_at,training_input)
+           values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11::jsonb,$12,$13::jsonb,$14,$15,$16::jsonb)`,
           [entry.id, entry.museId || null, entry.contentId || null, entry.postId || null, entry.parentId || null,
            entry.action, entry.decision, JSON.stringify(entry.categories || []), entry.confidence ?? null,
            entry.reason || '', JSON.stringify(entry.linkDecisions || []), entry.model || null,
-           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now],
+           entry.usage ? JSON.stringify(entry.usage) : null, Boolean(entry.unavailable), now, entry.trainingInput ? JSON.stringify(entry.trainingInput) : null],
         )
       } else if (role === 'post_categorization') {
         await pool.query(
           `insert into ai_post_categorization_logs
-           (id,muse_id,content_id,action,hashtags,confidence,reason,changed,model,usage,unavailable,created_at)
-           values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10::jsonb,$11,$12)`,
+           (id,muse_id,content_id,action,hashtags,confidence,reason,changed,model,usage,unavailable,created_at,training_input)
+           values ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10::jsonb,$11,$12,$13::jsonb)`,
           [entry.id, entry.museId || null, entry.contentId || null, entry.action,
            JSON.stringify(entry.hashtags || []), entry.confidence ?? null, entry.reason || '',
            Boolean(entry.changed), entry.model || null, entry.usage ? JSON.stringify(entry.usage) : null,
-           Boolean(entry.unavailable), now],
+           Boolean(entry.unavailable), now, entry.trainingInput ? JSON.stringify(entry.trainingInput) : null],
         )
       } else return false
       return true
@@ -259,7 +259,7 @@ export function createSafetyRepository({pool}) {
         parentId: r.parent_id || null, action: r.action, decision: r.decision || null,
         categories: r.categories || [], hashtags: r.hashtags || [], confidence: r.confidence,
         reason: r.reason, linkDecisions: r.link_decisions || [], changed: Boolean(r.changed),
-        model: r.model, usage: r.usage || null, unavailable: Boolean(r.unavailable),
+        model: r.model, usage: r.usage || null, unavailable: Boolean(r.unavailable), trainingInput: r.training_input || null,
         createdAt: Number(r.created_at),
       }))
     },

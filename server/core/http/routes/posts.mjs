@@ -134,7 +134,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, authOwner, resol
     if (!ok) {
       await deleteR2Objects([storedImage.imageR2Key])
       await logAiDecision('post_moderation', { museId: authorMuse.id, contentId: null, action: 'create_quota_rejected', ...aiModeration })
-      await logAiDecision('post_categorization', { museId: authorMuse.id, contentId: null, action: 'create_quota_rejected', hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null, reason: categorization?.reason || '', changed: false, model: categorization?.model || null, usage: categorization?.usage || null, unavailable: Boolean(categorization?.unavailable) })
+      await logAiDecision('post_categorization', { museId: authorMuse.id, contentId: null, action: 'create_quota_rejected', hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null, reason: categorization?.reason || '', changed: false, model: categorization?.model || null, usage: categorization?.usage || null, unavailable: Boolean(categorization?.unavailable), trainingInput: categorization?.trainingInput || null })
       return
     }
 
@@ -167,7 +167,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, authOwner, resol
       hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null,
       reason: categorization?.reason || '', changed: text !== originalText,
       model: categorization?.model || null, usage: categorization?.usage || null,
-      unavailable: Boolean(categorization?.unavailable),
+      unavailable: Boolean(categorization?.unavailable), trainingInput: categorization?.trainingInput || null,
     })
     let review = null
     if (moderationPending) {
@@ -411,7 +411,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, authOwner, resol
       hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null,
       reason: categorization?.reason || '', changed: text !== originalText,
       model: categorization?.model || null, usage: categorization?.usage || null,
-      unavailable: Boolean(categorization?.unavailable),
+      unavailable: Boolean(categorization?.unavailable), trainingInput: categorization?.trainingInput || null,
     })
     if (
       aiModeration?.decision === 'moderator_review' ||

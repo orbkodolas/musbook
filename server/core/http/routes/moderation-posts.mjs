@@ -33,7 +33,7 @@ export function registerModerationPostRoutes(app, { store, authModerator, authMo
       hashtags: categorization?.hashtags || [], confidence: categorization?.confidence ?? null,
       reason: categorization?.reason || '', changed: text !== String(post.text || ''),
       model: categorization?.model || null, usage: categorization?.usage || null,
-      unavailable: Boolean(categorization?.unavailable),
+      unavailable: Boolean(categorization?.unavailable), trainingInput: categorization?.trainingInput || null,
     })
     res.json({
       post: publicContent(updated),
