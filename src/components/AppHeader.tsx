@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefOb
 import gsap from 'gsap'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { ArrowUpRight, Check, Coffee, DoorOpen, Gift, Mail, Search } from 'lucide-react'
+import { ArrowUpRight, Check, Coffee, DoorOpen, Mail, Search } from 'lucide-react'
 import type { FeedSort } from '../hooks/useFeedData'
 import type { TabId } from '../hooks/useAppNavigation'
 
@@ -112,8 +112,22 @@ export default function AppHeader({
           >
             Musbook.
           </button>
-          <button type="button" aria-label="Újévi ajándék" className="gift-shimmer relative shrink-0 overflow-hidden p-1 lg:hidden">
-            <Gift size={24} strokeWidth={2.2} className="text-[#d4af37]" />
+          <button type="button" aria-label="Újévi ajándék" className="relative shrink-0 p-1 lg:hidden">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <defs>
+                <linearGradient id="gift-gold" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stopColor="#d4af37" />
+                  <stop offset=".42" stopColor="#d4af37" />
+                  <stop offset=".5" stopColor="#ffffff" />
+                  <stop offset=".58" stopColor="#d4af37" />
+                  <stop offset="1" stopColor="#d4af37" />
+                  <animateTransform attributeName="gradientTransform" type="translate" values="-1 0; -1 0; 1 0; 1 0" keyTimes="0; .72; .88; 1" dur="3.5s" repeatCount="indefinite" />
+                </linearGradient>
+              </defs>
+              <g stroke="url(#gift-gold)">
+                <path d="M12 7v14" /><path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /><path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5" /><rect x="3" y="7" width="18" height="4" rx="1" />
+              </g>
+            </svg>
           </button>
           <span className="hidden text-[19px] font-bold tracking-tight text-white lg:block">
             {tab === 'feed' ? t('allTabFeed') : tab === 'chat' ? t('allTabChat') : tab === 'profile' ? t('allTabProfile') : tab === 'notifications' ? t('allTabNotifications') : tab === 'idea-box' ? t('ideaBoxTitle') : tab === 'kofi' ? 'Ko-fi' : t('allTabAsk')}

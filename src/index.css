@@ -41,22 +41,6 @@ html, body {
   to { background-position: -200% 0; }
 }
 
-@keyframes gift-shimmer-run {
-  0%, 72% { transform: translateX(-160%) rotate(20deg); }
-  88%, 100% { transform: translateX(260%) rotate(20deg); }
-}
-.gift-shimmer::after {
-  content: "";
-  position: absolute;
-  top: -8px;
-  bottom: -8px;
-  left: 0;
-  width: 10px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.9), transparent);
-  animation: gift-shimmer-run 3.5s ease-in-out infinite;
-  pointer-events: none;
-}
-
 .skeleton-shimmer {
   background-color: rgba(255, 255, 255, 0.08);
   background-image: linear-gradient(100deg, rgba(255,255,255,0.04) 35%, rgba(255,255,255,0.16) 50%, rgba(255,255,255,0.04) 65%);
