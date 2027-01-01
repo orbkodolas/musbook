@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Send } from 'lucide-react'
 import InfoToast from './InfoToast'
@@ -16,6 +16,8 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
   const [error, setError] = useState<string | null>(null)
   const [pendingText, setPendingText] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [balance, setBalance] = useState<number | null>(null)
+  useEffect(() => { fetch('/api/owner/muscoin',{credentials:'include'}).then(r=>r.json()).then(d=>setBalance(d.balance)).catch(()=>{}) }, [])
 
   const submit = async () => {
     const value = text.trim()
@@ -83,6 +85,7 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
           </button>
         </div>
       </div>
+      {text.trim() && <p className="mt-2 text-xs text-[#f7ef8a]">Költség: {Math.max(1, Math.ceil(text.trim().length / 100))} Muscoin · Egyenleg: {balance ?? '…'}</p>}
       {pendingText && (
         <article aria-busy="true" className="mt-3 flex gap-2.5 opacity-50 transition-opacity">
           <img src="/tcg-logo.svg" alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80" />

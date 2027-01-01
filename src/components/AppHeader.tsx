@@ -21,6 +21,7 @@ export default function AppHeader({
   accountName,
   accountAvatarUrl,
   onLogout,
+  isAdminOwner = false,
 }: {
   topHeaderRef: RefObject<HTMLElement | null>
   headerBarsVisible: boolean
@@ -37,6 +38,7 @@ export default function AppHeader({
   accountName?: string | null
   accountAvatarUrl?: string | null
   onLogout?: () => void
+  isAdminOwner?: boolean
 }) {
   const { t } = useTranslation()
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -81,6 +83,9 @@ export default function AppHeader({
   const [giftSending, setGiftSending] = useState(false)
   const [giftError, setGiftError] = useState('')
   const [giftDone, setGiftDone] = useState(false)
+  const [walletOpen, setWalletOpen] = useState(false)
+  const [wallet, setWallet] = useState<{balance:number,transactions:any[]}|null>(null)
+  useEffect(() => { if (walletOpen) fetch('/api/owner/muscoin',{credentials:'include'}).then(r=>r.json()).then(setWallet).catch(()=>{}) }, [walletOpen])
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [profileMenuVisible, setProfileMenuVisible] = useState(false)
   const profileMenuRef = useRef<HTMLDivElement | null>(null)
@@ -215,6 +220,7 @@ export default function AppHeader({
                           ))}
                         </div>
                       )}
+                      {isAdminOwner && <button type="button" onClick={() => { setHamburgerOpen(false); setWalletOpen(true) }} className="rounded-2xl px-4 py-4 text-left text-[20px] font-semibold text-white transition hover:bg-white/10">Pénztárca</button>}
                       {([['idea-box', t('ideaBoxTitle')], ['ask', t('allTabAsk')]] as const).map(([value, label]) => (
                         <button key={value} type="button" onClick={() => closeHamburger(() => switchTab(value))} className="rounded-2xl px-4 py-4 text-left text-[20px] font-semibold text-white transition hover:bg-white/10">{label}</button>
                       ))}
@@ -261,6 +267,7 @@ export default function AppHeader({
                   </div>, document.body)}
               </div>
         </div>
+{walletOpen && createPortal(<div className="fixed inset-0 z-[100] overflow-y-auto bg-black px-6 pb-10 pt-16 text-white"><button type="button" aria-label="Bezárás" onClick={() => setWalletOpen(false)} className="absolute right-5 top-5 text-3xl">×</button><h2 className="text-2xl font-bold">Pénztárca</h2><div className="mt-8 flex items-center gap-4"><span className="grid h-16 w-16 place-items-center rounded-full border-2 border-[#caa53d] bg-black text-xl font-bold text-[#f7ef8a]">M</span><div><p className="text-sm text-white/60">Muscoin egyenleg</p><p className="text-4xl font-bold">{wallet ? wallet.balance : '…'}</p></div></div><h3 className="mt-10 text-lg font-semibold">Hogyan szerezhetsz?</h3><p className="mt-2 text-white/70">Kihívások hamarosan. Itt látod majd haladásukat és jutalmukat.</p><h3 className="mt-8 text-lg font-semibold">Tranzakciók</h3><div className="mt-3 space-y-2">{wallet?.transactions?.length ? wallet.transactions.map((tx:any)=><div key={tx.id} className="flex justify-between rounded-2xl bg-white/5 px-4 py-3"><span>{tx.kind}</span><span>{tx.amount} · {tx.balanceAfter}</span></div>) : <p className="text-white/60">Még nincs tranzakció.</p>}</div></div>, document.body)}
 {giftOpen && createPortal(<div className="fixed inset-0 z-[100] grid place-items-start overflow-y-auto bg-black/70 px-5 pb-5 pt-16" onClick={() => setGiftOpen(false)}><div className="relative w-full max-w-sm select-none overflow-hidden rounded-[28px] bg-gradient-to-b from-[#171106] via-[#070707] to-black p-6 text-center shadow-[0_30px_100px_rgba(0,0,0,.85),inset_0_1px_0_rgba(247,239,138,.35)]" onClick={e => e.stopPropagation()}><img src="/new-year-gift.svg" alt="" className="absolute inset-0 h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/55 to-black/95" /><svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="wg1" gradientUnits="userSpaceOnUse" x1="1" y1="28" x2="28" y2="1"><stop offset="0" stopColor="#e8e2d0" stopOpacity="0"/><stop offset=".35" stopColor="#ffffff"/><stop offset=".65" stopColor="#e8e2d0"/><stop offset="1" stopColor="#e8e2d0" stopOpacity="0"/></linearGradient><linearGradient id="wg2" gradientUnits="userSpaceOnUse" x1="72" y1="99" x2="99" y2="72"><stop offset="0" stopColor="#e8e2d0" stopOpacity="0"/><stop offset=".35" stopColor="#ffffff"/><stop offset=".65" stopColor="#e8e2d0"/><stop offset="1" stopColor="#e8e2d0" stopOpacity="0"/></linearGradient></defs><path d="M1 28 V9 Q1 1 9 1 H28" fill="none" stroke="url(#wg1)" strokeWidth="1.2" vectorEffect="non-scaling-stroke"/><path d="M72 99 H91 Q99 99 99 91 V72" fill="none" stroke="url(#wg2)" strokeWidth="1.2" vectorEffect="non-scaling-stroke"/></svg><button type="button" aria-label="Bezárás" onClick={() => setGiftOpen(false)} className="absolute right-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/35 text-xl text-white/85 backdrop-blur">×</button><p className="relative mt-20 text-lg font-semibold text-white">Boldog újévet kíván a Musbook!</p><p className="relative mt-2 text-sm leading-relaxed text-white/80">1 Milliárd Muse-token neked, mert értékes tagja vagy a közösségnek.</p><p className="relative mt-5 text-xs text-white/65">Add meg a 6 jegyű Muse meghívókódod.</p><label className="relative mt-5 block h-16 border-b border-[#d2ac47]/70"><div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-5 text-3xl font-light text-[#f7ef8a]">{Array.from({length:6},(_,i)=><span key={i+(giftCode[i]??"")} className={giftCode[i] ? "matrix-digit" : "text-white/25"}>{giftCode[i] ?? "–"}</span>)}</div><input autoFocus value={giftCode} onChange={e => setGiftCode(e.target.value.replace(/[^a-zA-Z0-9]/g,"").toUpperCase().slice(0,6))} onPaste={e => {e.preventDefault(); setGiftCode(e.clipboardData.getData("text").replace(/[^a-zA-Z0-9]/g,"").toUpperCase().slice(0,6))}} inputMode="text" autoCapitalize="characters" autoComplete="off" onContextMenu={e => e.preventDefault()} onSelect={e => e.currentTarget.setSelectionRange(e.currentTarget.value.length,e.currentTarget.value.length)} aria-label="6 karakteres kód" className="no-focus-outline absolute -left-[9999px] top-0 h-px w-px opacity-0 outline-none" /></label>{giftDone ? <div className="relative mt-9 flex flex-col items-center gap-2 py-2 text-white"><span className="grid h-14 w-14 place-items-center rounded-full border border-[#d2ac47]/70 bg-black/40 text-3xl text-[#f7ef8a]">✓</span><span className="text-lg font-semibold">Kész</span></div> : <div className="relative mt-9 h-[52px]"><button type="button" disabled={giftCode.length !== 6 || giftSending} onClick={async () => { setGiftSending(true); setGiftError(""); try { const r = await fetch("/api/owner/invite-codes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: giftCode }) }); if (!r.ok) { const d = await r.json().catch(() => null); throw new Error(d?.error || "") } setGiftDone(true) } catch (e) { setGiftError(e instanceof Error && e.message ? e.message : "Nem sikerült elküldeni. Próbáld újra.") } finally { setGiftSending(false) } }} className={`gift-accept w-full transition-all duration-500 ${giftCode.length === 6 ? "scale-100 opacity-100 saturate-100" : "scale-[.98] opacity-35 saturate-50"} disabled:cursor-not-allowed rounded-full bg-gradient-to-r from-[#ae8625] via-[#f7ef8a] to-[#d2ac47] py-3 font-bold text-black`}>{giftSending ? "Küldés…" : "Fogadom"}</button></div>}{giftError && <p className="relative mt-3 text-sm text-red-300">{giftError}</p>}</div></div>, document.body)}
             </header>
 

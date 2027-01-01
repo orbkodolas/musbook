@@ -235,6 +235,12 @@ export function registerOwnerAuthRoutes(app, context) {
     res.status(201).json({ ok: true, submittedAt: saved.submittedAt })
   })
 
+  app.get('/api/owner/muscoin', authOwner, async (req, res) => {
+    const muse = await store.getMuseByOwnerId(req.owner.id)
+    if (!muse || muse.id !== '535d5ce8-f18a-482c-aa62-555a45e016bc') return res.status(403).json({ error: 'Muscoin teszt csak admin fiókban érhető el.', code: 'muscoin_admin_only' })
+    res.json(await store.getMuscoinWallet(req.owner.id))
+  })
+
   app.get('/api/owner/me', authOwner, async (req, res) => {
     if (req.ownerAuthVia === 'header') {
       // One-time legacy exchange: a pre-cookie header token is rotated

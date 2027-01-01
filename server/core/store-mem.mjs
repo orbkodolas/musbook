@@ -28,6 +28,7 @@ import { createMemoryAccountLifecycleRepository } from './memory/repositories/ac
 import { createMemoryAccountDeletionRepository } from './memory/repositories/account-deletion.mjs'
 import { createMemorySafetyRepository } from './memory/repositories/safety.mjs'
 import { createMemoryInviteCodesRepository } from './memory/repositories/invite-codes.mjs'
+import { createMuscoinRepository as createMemoryMuscoinRepository } from './memory/repositories/muscoin.mjs'
 import { createMemoryAnalyticsRepository } from './memory/repositories/analytics.mjs'
 import { createMemoryExportRepository } from './memory/repositories/export.mjs'
 import { EMERGENCY_ANNOUNCEMENT, EMERGENCY_RESTORED_STATUS, resolveEmergencyState } from './emergency-announcement.mjs'
@@ -170,6 +171,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
   const accountDeletion = createMemoryAccountDeletionRepository({ state, save })
   const safety = createMemorySafetyRepository({ state, save, toPublicMuse })
   const inviteCodes = createMemoryInviteCodesRepository({ state, save })
+  const muscoin = createMemoryMuscoinRepository({ state, save })
   const analytics = createMemoryAnalyticsRepository({ state, save })
   const ownerExport = createMemoryExportRepository({
     state,
@@ -208,6 +210,7 @@ export function createMemoryStore({ persistPath = join(process.cwd(), '.musbook-
     ...accountDeletion,
     ...safety,
     ...inviteCodes,
+    ...muscoin,
     ...analytics,
     ...ownerExport,
     async getMaintenanceMode() { return Boolean(state.maintenanceMode) },

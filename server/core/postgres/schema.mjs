@@ -18,13 +18,14 @@ import { SCHEMA_V57_SQL, runSchemaV57 } from './schema/follows.mjs'
 import { SCHEMA_V59_SQL, runSchemaV59 } from './schema/onboarding.mjs'
 import { SCHEMA_V60_SQL, SCHEMA_V61_SQL, runSchemaV60, runSchemaV61, } from './schema/invite-codes.mjs'
 import { SCHEMA_V62_SQL, runSchemaV62 } from './schema/ai-training-logs.mjs'
+import { SCHEMA_V63_SQL, runSchemaV63 } from './schema/muscoin.mjs'
 
 export {
   SCHEMA_V42_REPAIR_SQL, SCHEMA_V43_SQL, SCHEMA_V44_SQL, SCHEMA_V46_SQL,
   SCHEMA_V47_SQL, SCHEMA_V48_SQL, SCHEMA_V49_SQL, SCHEMA_V50_SQL,
-  SCHEMA_V51_SQL, SCHEMA_V52_SQL, SCHEMA_V53_SQL, SCHEMA_V54_SQL, SCHEMA_V55_SQL, SCHEMA_V56_SQL, SCHEMA_V57_SQL, SCHEMA_V58_SQL, SCHEMA_V59_SQL, SCHEMA_V60_SQL, SCHEMA_V61_SQL, SCHEMA_V62_SQL,
+  SCHEMA_V51_SQL, SCHEMA_V52_SQL, SCHEMA_V53_SQL, SCHEMA_V54_SQL, SCHEMA_V55_SQL, SCHEMA_V56_SQL, SCHEMA_V57_SQL, SCHEMA_V58_SQL, SCHEMA_V59_SQL, SCHEMA_V60_SQL, SCHEMA_V61_SQL, SCHEMA_V62_SQL, SCHEMA_V63_SQL,
   runSchemaV42Repair, runSchemaV43, runSchemaV44, runSchemaV46, runSchemaV47,
-  runSchemaV48, runSchemaV49, runSchemaV50, runSchemaV51, runSchemaV52, runSchemaV53, runSchemaV54, runSchemaV55, runSchemaV56, runSchemaV57, runSchemaV58, runSchemaV59, runSchemaV60, runSchemaV61, runSchemaV62,
+  runSchemaV48, runSchemaV49, runSchemaV50, runSchemaV51, runSchemaV52, runSchemaV53, runSchemaV54, runSchemaV55, runSchemaV56, runSchemaV57, runSchemaV58, runSchemaV59, runSchemaV60, runSchemaV61, runSchemaV62, runSchemaV63,
 }
 
 // Schema DDL lives in ./schema/*.mjs by feature area. New tables go in
@@ -38,7 +39,7 @@ export {
 // current: the full DDL takes ACCESS EXCLUSIVE locks (ALTER TABLE even
 // with IF NOT EXISTS), and concurrent instances running it on every cold
 // start deadlocked against live profile/feed queries (2026-12-21).
-export const SCHEMA_VERSION = 62
+export const SCHEMA_VERSION = 63
 
 export function createSchemaRunner(pool) {
 
@@ -129,6 +130,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV60(pool)
       await runSchemaV61(pool)
       await runSchemaV62(pool)
+      await runSchemaV63(pool)
       return
     }
     if (fromVersion !== null && fromVersion >= 13) {
@@ -154,6 +156,7 @@ export function createSchemaRunner(pool) {
       await runSchemaV60(pool)
       await runSchemaV61(pool)
       await runSchemaV62(pool)
+      await runSchemaV63(pool)
       await backfillFieldEncryption()
       return
     }
@@ -182,6 +185,7 @@ export function createSchemaRunner(pool) {
     await runSchemaV60(pool)
     await runSchemaV61(pool)
     await runSchemaV62(pool)
+      await runSchemaV63(pool)
     await backfillFieldEncryption()
   }
 

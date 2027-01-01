@@ -32,6 +32,7 @@ import { createAccountLifecycleRepository } from './postgres/repositories/accoun
 import { createAccountDeletionRepository } from './postgres/repositories/account-deletion.mjs'
 import { createSafetyRepository } from './postgres/repositories/safety.mjs'
 import { createInviteCodesRepository } from './postgres/repositories/invite-codes.mjs'
+import { createMuscoinRepository } from './postgres/repositories/muscoin.mjs'
 import { createAnalyticsRepository } from './postgres/repositories/analytics.mjs'
 import { createExportRepository } from './postgres/repositories/export.mjs'
 import { createKeyRotationRepository } from './postgres/repositories/key-rotation.mjs'
@@ -122,6 +123,7 @@ export function createPostgresStore(connectionString) {
   const accountDeletion = createAccountDeletionRepository({ pool })
   const safety = createSafetyRepository({ pool })
   const inviteCodes = createInviteCodesRepository({ pool })
+  const muscoin = createMuscoinRepository({ pool })
   const analytics = createAnalyticsRepository({ pool })
   const keyRotation = createKeyRotationRepository({ pool })
   const ownerExport = createExportRepository({
@@ -174,6 +176,7 @@ export function createPostgresStore(connectionString) {
     ...accountDeletion,
     ...safety,
     ...inviteCodes,
+    ...muscoin,
     ...analytics,
     ...ownerExport,
     ...keyRotation,

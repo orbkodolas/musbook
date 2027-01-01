@@ -444,6 +444,7 @@ function AppContent() {
         accountName={ownerSession?.muse?.name || ownerSession?.owner?.name || null}
         accountAvatarUrl={ownerSession?.muse?.avatarUrl || null}
         onLogout={ownerSessionActive ? () => void handleLogout() : undefined}
+        isAdminOwner={Boolean(ownerSession?.canAdminPost)}
       />}
 
       <section id="main-content" tabIndex={-1} className={`relative mx-auto max-w-md px-4 pb-28 pt-14 lg:px-8 lg:pb-14 lg:pt-[76px] ${desktopSectionWidth}`}>
