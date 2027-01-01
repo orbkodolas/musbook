@@ -118,6 +118,7 @@ export default function AppHeader({
           >
             Musbook.
           </button>
+          <span className="gold-foil-text -ml-1 shrink-0 text-[15px] font-bold tracking-tight lg:hidden">2027</span>
           {GIFT_ENABLED && <button type="button" onClick={() => setGiftOpen(true)} aria-label="Újévi ajándék" className="gift-newyear relative flex shrink-0 items-center -ml-2 -mt-0.5 p-0.5 lg:hidden">
             <span className="gift-sparks" aria-hidden="true"><i /><i /><i /><i /><i /></span>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
