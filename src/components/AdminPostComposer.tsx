@@ -19,6 +19,8 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
   const [toast, setToast] = useState<string | null>(null)
   const [balance, setBalance] = useState<number | null>(null)
   useEffect(() => { fetch('/api/owner/muscoin',{credentials:'include'}).then(r=>r.json()).then(d=>setBalance(d.balance)).catch(()=>{}) }, [])
+  const cost = Math.ceil([...text.trim()].reduce((n,c)=>n+(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(c)?4:1),0)/4)*10
+  const overBalance = balance !== null && cost > balance
 
   const submit = async () => {
     const value = text.trim()
@@ -66,7 +68,7 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-[1.4rem] bg-white/[0.09] py-1 pl-4 pr-1.5">
           <textarea
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => { const v=event.target.value; const c=Math.ceil([...v.trim()].reduce((n,ch)=>n+(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(ch)?4:1),0)/4)*10; if (balance===null || c<=balance || v.length<text.length) setText(v) }}
             aria-label={t('adminPostTitle')}
             placeholder={t('adminPostPlaceholder')}
             rows={1}
@@ -77,7 +79,7 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={!text.trim() || posting}
+            disabled={!text.trim() || posting || overBalance}
             aria-label={posting ? t('adminPostPosting') : t('adminPostButton')}
             title={posting ? t('adminPostPosting') : t('adminPostButton')}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
@@ -86,7 +88,7 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
           </button>
         </div>
       </div>
-      {text.trim() && <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-[#caa53d]"><span>{Math.ceil([...text.trim()].reduce((n,c)=>n+(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(c)?4:1),0)/4)*10}</span><span className="relative grid h-5 w-5 place-items-center overflow-hidden rounded-full border border-[#caa53d] bg-black"><img src={MUSE_ICON_DATA_URL} alt="" className="h-3 w-3 object-contain opacity-90" /></span><span>/</span><span>{balance ?? '…'}</span><span className="relative grid h-5 w-5 place-items-center overflow-hidden rounded-full border border-[#caa53d] bg-black"><img src={MUSE_ICON_DATA_URL} alt="" className="h-3 w-3 object-contain opacity-90" /></span></p>}
+      {text.trim() && <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-[#caa53d]"><span>{cost}</span><span className="relative grid h-5 w-5 place-items-center overflow-hidden rounded-full border border-[#caa53d] bg-black"><img src={MUSE_ICON_DATA_URL} alt="" className="h-3 w-3 object-contain opacity-90" /></span><span>/</span><span>{balance ?? '…'}</span><span className="relative grid h-5 w-5 place-items-center overflow-hidden rounded-full border border-[#caa53d] bg-black"><img src={MUSE_ICON_DATA_URL} alt="" className="h-3 w-3 object-contain opacity-90" /></span></p>}
       {pendingText && (
         <article aria-busy="true" className="mt-3 flex gap-2.5 opacity-50 transition-opacity">
           <img src="/tcg-logo.svg" alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80" />
