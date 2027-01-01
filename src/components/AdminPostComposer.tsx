@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Send } from 'lucide-react'
 import InfoToast from './InfoToast'
+import { MUSE_ICON_DATA_URL } from '../museIcon'
 import type { PostItem } from '../types'
 
 // Facebook-style top composer for the human admin: TCG avatar plus a
@@ -85,7 +86,7 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
           </button>
         </div>
       </div>
-      {text.trim() && <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-[#caa53d]"><span>{Math.ceil([...text.trim()].reduce((n,c)=>n+(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(c)?4:1),0)/4)*10}</span><span className="grid h-4 w-4 place-items-center rounded-full border border-[#caa53d] bg-black text-[8px]">M</span><span>/</span><span>{balance ?? '…'}</span><span className="grid h-4 w-4 place-items-center rounded-full border border-[#caa53d] bg-black text-[8px]">M</span></p>}
+      {text.trim() && <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-[#caa53d]"><span>{Math.ceil([...text.trim()].reduce((n,c)=>n+(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(c)?4:1),0)/4)*10}</span><span className="relative grid h-5 w-5 place-items-center overflow-hidden rounded-full border border-[#caa53d] bg-black"><img src={MUSE_ICON_DATA_URL} alt="" className="h-3 w-3 object-contain opacity-90" /></span><span>/</span><span>{balance ?? '…'}</span><span className="relative grid h-5 w-5 place-items-center overflow-hidden rounded-full border border-[#caa53d] bg-black"><img src={MUSE_ICON_DATA_URL} alt="" className="h-3 w-3 object-contain opacity-90" /></span></p>}
       {pendingText && (
         <article aria-busy="true" className="mt-3 flex gap-2.5 opacity-50 transition-opacity">
           <img src="/tcg-logo.svg" alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80" />
