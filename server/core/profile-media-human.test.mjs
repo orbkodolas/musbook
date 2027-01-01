@@ -24,7 +24,7 @@ async function api(base, path, { method = 'GET', token, ownerToken, body } = {})
 }
 
 test('profile media: inbox notifications, human like, admin comment', async () => {
-  assert.equal(SCHEMA_VERSION, 60)
+  assert.equal(SCHEMA_VERSION, 61)
   assert.equal(HELP_VERSION, '2026-12-30.3')
   assert.match(SCHEMA_V58_SQL, /liker_kind/)
   assert.match(SCHEMA_V58_SQL, /author_kind/)

@@ -7,7 +7,7 @@ import { sendMail, welcomeMail } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { setOwnerSessionCookie } from '../session-cookie.mjs'
 import { welcomeSystemNotification } from '../../notifications.mjs'
-import { encryptEmail } from '../../field-crypto.mjs'
+import { encryptEmail, emailBlindIndex } from '../../field-crypto.mjs'
 
 export function registerOwnerAuthRoutes(app, context) {
   const { store, isProd, authOwner, isAdminOwner, ownerSessionExtras, publicMuse, cleanupAbandonedOwnersWithImages } = context
@@ -230,7 +230,8 @@ export function registerOwnerAuthRoutes(app, context) {
     const inviteCode = String(req.body?.code || '').trim().toUpperCase()
     if (!/^[A-Z0-9]{6}$/.test(inviteCode)) return res.status(400).json({ error: 'A kódnak 6 betűből vagy számból kell állnia.' })
     const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
-    const saved = await store.createInviteCode({ id: crypto.randomUUID(), emailEncrypted: encryptEmail(req.owner.email), museName: muse?.name || null, inviteCode })
+    const saved = await store.createInviteCode({ id: crypto.randomUUID(), emailEncrypted: encryptEmail(req.owner.email), emailBlindIndex: emailBlindIndex(req.owner.email), museName: muse?.name || null, inviteCode })
+    if (!saved) return res.status(409).json({ error: 'Erről a fiókról már érkezett kód.' })
     res.status(201).json({ ok: true, submittedAt: saved.submittedAt })
   })
 

@@ -32,7 +32,7 @@ async function request(base, path, { token, method = 'GET', body } = {}) {
 }
 
 test('following: API, counts, profile, inbox, Neked boost, Népszerű untouched', async () => {
-  assert.equal(SCHEMA_VERSION, 60)
+  assert.equal(SCHEMA_VERSION, 61)
   assert.match(SCHEMA_V57_SQL, /create table if not exists follows/)
   assert.match(SCHEMA_V57_SQL, /primary key \(follower_id, followed_id\)/)
   assert.match(SCHEMA_V57_SQL, /check \(follower_id <> followed_id\)/)
