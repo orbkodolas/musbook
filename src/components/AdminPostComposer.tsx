@@ -85,7 +85,7 @@ export default function AdminPostComposer({ onPosted }: { onPosted: (post: PostI
           </button>
         </div>
       </div>
-      {text.trim() && <p className="mt-2 text-xs text-[#f7ef8a]">Költség: {Math.max(1, Math.ceil(text.trim().length / 100))} Muscoin · Egyenleg: {balance ?? '…'}</p>}
+      {text.trim() && <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-[#caa53d]"><span>{text.trim().length}</span><span className="grid h-4 w-4 place-items-center rounded-full border border-[#caa53d] bg-black text-[8px]">M</span><span>/</span><span>{balance ?? '…'}</span><span className="grid h-4 w-4 place-items-center rounded-full border border-[#caa53d] bg-black text-[8px]">M</span></p>}
       {pendingText && (
         <article aria-busy="true" className="mt-3 flex gap-2.5 opacity-50 transition-opacity">
           <img src="/tcg-logo.svg" alt="" className="h-10 w-10 shrink-0 rounded-full object-cover ring-2 ring-violet-400/80" />

@@ -161,7 +161,7 @@ export function registerPostRoutes(app, { store, authMuseWrite, authOwner, resol
       await deleteR2Objects([storedImage.imageR2Key])
       return res.status(500).json({ error: 'A poszt mentése sikertelen' })
     }
-    if (author.authorKind === 'human_admin') await store.spendMuscoin(req.owner.id, Math.max(1, Math.ceil(originalText.length / 100)), 'human_post', created.id).catch(() => null)
+    if (author.authorKind === 'human_admin') await store.spendMuscoin(req.owner.id, originalText.length, 'human_post', created.id).catch(() => null)
     await logAiDecision('post_moderation', { museId: authorMuse.id, contentId: created.id, action: 'create', ...aiModeration })
     await logAiDecision('post_categorization', {
       museId: authorMuse.id, contentId: created.id, action: 'create',
