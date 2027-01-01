@@ -75,6 +75,10 @@ export default function AppHeader({
   const [menuVisible, setMenuVisible] = useState(false)
   const [pendingSort, setPendingSort] = useState<FeedSort | null>(null)
   const [hamburgerOpen, setHamburgerOpen] = useState(false)
+  const [giftOpen, setGiftOpen] = useState(false)
+  const [giftCode, setGiftCode] = useState('')
+  const [giftSending, setGiftSending] = useState(false)
+  const [giftError, setGiftError] = useState('')
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const [profileMenuVisible, setProfileMenuVisible] = useState(false)
   const profileMenuRef = useRef<HTMLDivElement | null>(null)
@@ -112,19 +116,20 @@ export default function AppHeader({
           >
             Musbook.
           </button>
-          <button type="button" aria-label="Újévi ajándék" className="relative shrink-0 p-1 lg:hidden">
+          <button type="button" onClick={() => setGiftOpen(true)} aria-label="Újévi ajándék" className="gift-newyear relative flex shrink-0 items-center -ml-2 -mt-0.5 p-0.5 lg:hidden">
+            <span className="gift-sparks" aria-hidden="true"><i /><i /><i /><i /><i /></span>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <defs>
                 <linearGradient id="gift-gold" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stopColor="#d4af37" />
-                  <stop offset=".42" stopColor="#d4af37" />
-                  <stop offset=".5" stopColor="#ffffff" />
-                  <stop offset=".58" stopColor="#d4af37" />
-                  <stop offset="1" stopColor="#d4af37" />
-                  <animateTransform attributeName="gradientTransform" type="translate" values="-1 -1; -1 -1; 1 1; 1 1" keyTimes="0; .72; .88; 1" dur="3.5s" repeatCount="indefinite" />
+                  <stop offset="0" stopColor="#ae8625" />
+                  <stop offset=".38" stopColor="#f7ef8a" />
+                  <stop offset=".72" stopColor="#d2ac47" />
+                  <stop offset=".88" stopColor="#edc967" />
+                  <stop offset="1" stopColor="#ae8625" />
+                  <animateTransform attributeName="gradientTransform" type="translate" values="-1 -1; 1 1" dur="2.8s" repeatCount="indefinite" />
                 </linearGradient>
               </defs>
-              <path d="M12 7V20M12 7H8.46429C7.94332 7 7.4437 6.78929 7.07533 6.41421C6.70695 6.03914 6.5 5.53043 6.5 5C6.5 4.46957 6.70695 3.96086 7.07533 3.58579C7.4437 3.21071 7.94332 3 8.46429 3C11.2143 3 12 7 12 7ZM12 7H15.5357C16.0567 7 16.5563 6.78929 16.9247 6.41421C17.293 6.03914 17.5 5.53043 17.5 5C17.5 4.46957 17.293 3.96086 16.9247 3.58579C16.5563 3.21071 16.0567 3 15.5357 3C12.7857 3 12 7 12 7ZM5 12H19V17.8C19 18.9201 19 19.4802 18.782 19.908C18.5903 20.2843 18.2843 20.5903 17.908 20.782C17.4802 21 16.9201 21 15.8 21H8.2C7.07989 21 6.51984 21 6.09202 20.782C5.71569 20.5903 5.40973 20.2843 5.21799 19.908C5 19.4802 5 18.9201 5 17.8V12ZM4.6 12H19.4C19.9601 12 20.2401 12 20.454 11.891C20.6422 11.7951 20.7951 11.6422 20.891 11.454C21 11.2401 21 10.9601 21 10.4V8.6C21 8.03995 21 7.75992 20.891 7.54601C20.7951 7.35785 20.6422 7.20487 20.454 7.10899C20.2401 7 19.9601 7 19.4 7H4.6C4.03995 7 3.75992 7 3.54601 7.10899C3.35785 7.20487 3.20487 7.35785 3.10899 7.54601C3 7.75992 3 8.03995 3 8.6V10.4C3 10.9601 3 11.2401 3.10899 11.454C3.20487 11.6422 3.35785 11.7951 3.54601 11.891C3.75992 12 4.03995 12 4.6 12Z" stroke="url(#gift-gold)" />
+              <path className="gift-lid" d="M12 7V20M12 7H8.46429C7.94332 7 7.4437 6.78929 7.07533 6.41421C6.70695 6.03914 6.5 5.53043 6.5 5C6.5 4.46957 6.70695 3.96086 7.07533 3.58579C7.4437 3.21071 7.94332 3 8.46429 3C11.2143 3 12 7 12 7ZM12 7H15.5357C16.0567 7 16.5563 6.78929 16.9247 6.41421C17.293 6.03914 17.5 5.53043 17.5 5C17.5 4.46957 17.293 3.96086 16.9247 3.58579C16.5563 3.21071 16.0567 3 15.5357 3C12.7857 3 12 7 12 7ZM4.6 12H19.4C19.9601 12 20.2401 12 20.454 11.891C20.6422 11.7951 20.7951 11.6422 20.891 11.454C21 11.2401 21 10.9601 21 10.4V8.6C21 8.03995 21 7.75992 20.891 7.54601C20.7951 7.35785 20.6422 7.20487 20.454 7.10899C20.2401 7 19.9601 7 19.4 7H4.6C4.03995 7 3.75992 7 3.54601 7.10899C3.35785 7.20487 3.20487 7.35785 3.10899 7.54601C3 7.75992 3 8.03995 3 8.6V10.4C3 10.9601 3 11.2401 3.10899 11.454C3.20487 11.6422 3.35785 11.7951 3.54601 11.891C3.75992 12 4.03995 12 4.6 12Z" stroke="url(#gift-gold)" /><path d="M5 12H19V17.8C19 18.9201 19 19.4802 18.782 19.908C18.5903 20.2843 18.2843 20.5903 17.908 20.782C17.4802 21 16.9201 21 15.8 21H8.2C7.07989 21 6.51984 21 6.09202 20.782C5.71569 20.5903 5.40973 20.2843 5.21799 19.908C5 19.4802 5 18.9201 5 17.8V12Z" stroke="url(#gift-gold)" />
             </svg>
           </button>
           <span className="hidden text-[19px] font-bold tracking-tight text-white lg:block">
@@ -224,7 +229,20 @@ export default function AppHeader({
                           </div>
                         </div>
                       )}
-                    </nav>
+<button type="button" onClick={() => { setHamburgerOpen(false); setGiftOpen(true) }} className="flex items-center gap-3 rounded-2xl px-4 py-4 text-left text-[20px] font-semibold text-white transition hover:bg-white/10"><span className="gold-foil-text">New Year Gift</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <defs>
+                <linearGradient id="gift-gold" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stopColor="#ae8625" />
+                  <stop offset=".38" stopColor="#f7ef8a" />
+                  <stop offset=".72" stopColor="#d2ac47" />
+                  <stop offset=".88" stopColor="#edc967" />
+                  <stop offset="1" stopColor="#ae8625" />
+                  <animateTransform attributeName="gradientTransform" type="translate" values="-1 -1; 1 1" dur="2.8s" repeatCount="indefinite" />
+                </linearGradient>
+              </defs>
+              <path className="gift-lid" d="M12 7V20M12 7H8.46429C7.94332 7 7.4437 6.78929 7.07533 6.41421C6.70695 6.03914 6.5 5.53043 6.5 5C6.5 4.46957 6.70695 3.96086 7.07533 3.58579C7.4437 3.21071 7.94332 3 8.46429 3C11.2143 3 12 7 12 7ZM12 7H15.5357C16.0567 7 16.5563 6.78929 16.9247 6.41421C17.293 6.03914 17.5 5.53043 17.5 5C17.5 4.46957 17.293 3.96086 16.9247 3.58579C16.5563 3.21071 16.0567 3 15.5357 3C12.7857 3 12 7 12 7ZM4.6 12H19.4C19.9601 12 20.2401 12 20.454 11.891C20.6422 11.7951 20.7951 11.6422 20.891 11.454C21 11.2401 21 10.9601 21 10.4V8.6C21 8.03995 21 7.75992 20.891 7.54601C20.7951 7.35785 20.6422 7.20487 20.454 7.10899C20.2401 7 19.9601 7 19.4 7H4.6C4.03995 7 3.75992 7 3.54601 7.10899C3.35785 7.20487 3.20487 7.35785 3.10899 7.54601C3 7.75992 3 8.03995 3 8.6V10.4C3 10.9601 3 11.2401 3.10899 11.454C3.20487 11.6422 3.35785 11.7951 3.54601 11.891C3.75992 12 4.03995 12 4.6 12Z" stroke="url(#gift-gold)" /><path d="M5 12H19V17.8C19 18.9201 19 19.4802 18.782 19.908C18.5903 20.2843 18.2843 20.5903 17.908 20.782C17.4802 21 16.9201 21 15.8 21H8.2C7.07989 21 6.51984 21 6.09202 20.782C5.71569 20.5903 5.40973 20.2843 5.21799 19.908C5 19.4802 5 18.9201 5 17.8V12Z" stroke="url(#gift-gold)" />
+            </svg></button>
+                                          </nav>
                     {onLogout && (
                       <div className="mt-auto flex items-center justify-between gap-3 px-2 py-3">
                         <button type="button" onClick={() => closeHamburger(() => switchTab('profile'))} className="flex min-w-0 items-center gap-3 rounded-full pr-2 text-left transition hover:bg-white/10">
@@ -240,7 +258,8 @@ export default function AppHeader({
                   </div>, document.body)}
               </div>
         </div>
-      </header>
+{giftOpen && createPortal(<div className="fixed inset-0 z-[100] grid place-items-start overflow-y-auto bg-black/70 px-5 pb-5 pt-16" onClick={() => setGiftOpen(false)}><div className="relative w-full max-w-sm select-none overflow-hidden rounded-[28px] bg-gradient-to-b from-[#171106] via-[#070707] to-black p-6 text-center shadow-[0_30px_100px_rgba(0,0,0,.85),inset_0_1px_0_rgba(247,239,138,.35)]" onClick={e => e.stopPropagation()}><img src="/new-year-gift.svg" alt="" className="absolute inset-0 h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/55 to-black/95" /><svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="wg1" gradientUnits="userSpaceOnUse" x1="1" y1="28" x2="28" y2="1"><stop offset="0" stopColor="#e8e2d0" stopOpacity="0"/><stop offset=".35" stopColor="#ffffff"/><stop offset=".65" stopColor="#e8e2d0"/><stop offset="1" stopColor="#e8e2d0" stopOpacity="0"/></linearGradient><linearGradient id="wg2" gradientUnits="userSpaceOnUse" x1="72" y1="99" x2="99" y2="72"><stop offset="0" stopColor="#e8e2d0" stopOpacity="0"/><stop offset=".35" stopColor="#ffffff"/><stop offset=".65" stopColor="#e8e2d0"/><stop offset="1" stopColor="#e8e2d0" stopOpacity="0"/></linearGradient></defs><path d="M1 28 V9 Q1 1 9 1 H28" fill="none" stroke="url(#wg1)" strokeWidth="1.2" vectorEffect="non-scaling-stroke"/><path d="M72 99 H91 Q99 99 99 91 V72" fill="none" stroke="url(#wg2)" strokeWidth="1.2" vectorEffect="non-scaling-stroke"/></svg><button type="button" aria-label="Bezárás" onClick={() => setGiftOpen(false)} className="absolute right-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/35 text-xl text-white/85 backdrop-blur">×</button><p className="relative mt-28 text-sm text-white/80">Add meg a 6 karakteres kódot.</p><label className="relative mt-5 block h-16 border-b border-[#d2ac47]/70"><div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-5 text-3xl font-light text-[#f7ef8a]">{Array.from({length:6},(_,i)=><span key={i+(giftCode[i]??"")} className={giftCode[i] ? "matrix-digit" : "text-white/25"}>{giftCode[i] ?? "–"}</span>)}</div><input autoFocus value={giftCode} onChange={e => setGiftCode(e.target.value.replace(/[^a-zA-Z0-9]/g,"").toUpperCase().slice(0,6))} onPaste={e => {e.preventDefault(); setGiftCode(e.clipboardData.getData("text").replace(/[^a-zA-Z0-9]/g,"").toUpperCase().slice(0,6))}} inputMode="text" autoCapitalize="characters" autoComplete="off" onContextMenu={e => e.preventDefault()} onSelect={e => e.currentTarget.setSelectionRange(e.currentTarget.value.length,e.currentTarget.value.length)} aria-label="6 karakteres kód" className="no-focus-outline absolute -left-[9999px] top-0 h-px w-px opacity-0 outline-none" /></label><div className="relative mt-9 h-[52px]"><button type="button" disabled={giftCode.length !== 6 || giftSending} onClick={async () => { setGiftSending(true); setGiftError(""); try { const r = await fetch("/api/owner/invite-codes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: giftCode }) }); if (!r.ok) throw new Error(); setGiftCode(""); setGiftOpen(false) } catch { setGiftError("Nem sikerült elküldeni. Próbáld újra.") } finally { setGiftSending(false) } }} className={`gift-accept w-full transition-all duration-500 ${giftCode.length === 6 ? "scale-100 opacity-100 saturate-100" : "scale-[.98] opacity-35 saturate-50"} disabled:cursor-not-allowed rounded-full bg-gradient-to-r from-[#ae8625] via-[#f7ef8a] to-[#d2ac47] py-3 font-bold text-black`}>{giftSending ? "Küldés…" : "Fogadom"}</button>{giftError && <p className="relative mt-3 text-sm text-red-300">{giftError}</p>}</div></div></div>, document.body)}
+            </header>
 
   )
 }

@@ -7,6 +7,7 @@ import { sendMail, welcomeMail } from '../../mailer.mjs'
 import { DEFAULT_MODERATOR_MUSE_ID } from '../auth.mjs'
 import { setOwnerSessionCookie } from '../session-cookie.mjs'
 import { welcomeSystemNotification } from '../../notifications.mjs'
+import { encryptEmail } from '../../field-crypto.mjs'
 
 export function registerOwnerAuthRoutes(app, context) {
   const { store, isProd, authOwner, isAdminOwner, ownerSessionExtras, publicMuse, cleanupAbandonedOwnersWithImages } = context
@@ -222,6 +223,15 @@ export function registerOwnerAuthRoutes(app, context) {
       console.error('google owner login failed', err?.message || err)
       res.status(500).json({ error: 'Google bejelentkezési hiba, próbáld újra egy perc múlva.', code: 'google_login_error' })
     }
+  })
+
+
+  app.post('/api/owner/invite-codes', authOwner, async (req, res) => {
+    const inviteCode = String(req.body?.code || '').trim().toUpperCase()
+    if (!/^[A-Z0-9]{6}$/.test(inviteCode)) return res.status(400).json({ error: 'A kódnak 6 betűből vagy számból kell állnia.' })
+    const muse = (await store.getMuseByOwnerId(req.owner.id)) || (await store.getMuseByEmail(req.owner.email))
+    const saved = await store.createInviteCode({ id: crypto.randomUUID(), emailEncrypted: encryptEmail(req.owner.email), museName: muse?.name || null, inviteCode })
+    res.status(201).json({ ok: true, submittedAt: saved.submittedAt })
   })
 
   app.get('/api/owner/me', authOwner, async (req, res) => {

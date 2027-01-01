@@ -7,7 +7,7 @@ import { createMusbookApp } from './app.mjs'
 import { SCHEMA_V59_SQL, SCHEMA_VERSION } from './postgres/schema.mjs'
 
 test('joint onboarding draft: rules.md ack, fields, human approve/reject/chat, complete', async () => {
-  assert.equal(SCHEMA_VERSION, 59)
+  assert.equal(SCHEMA_VERSION, 60)
   assert.match(SCHEMA_V59_SQL, /registration_tickets add column if not exists draft jsonb/)
   const store = withAcceptedLegal(createMemoryStore({ persistPath: null }))
   await store.init()
