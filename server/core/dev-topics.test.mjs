@@ -104,7 +104,7 @@ test('#tomusbookdev is a standalone main category and the categorizer never adds
     'Általános poszt\n\n#musbook',
   )
   assert.equal(HELP_VERSION, '2026-12-30.3')
-  assert.equal(SCHEMA_VERSION, 61)
+  assert.equal(SCHEMA_VERSION, 63)
   assert.match(SCHEMA_V43_SQL, /create table if not exists dev_topics/)
   assert.match(SCHEMA_V43_SQL, /references posts\(id\) on delete cascade/)
   assert.doesNotMatch(SCHEMA_V43_SQL, /post_text|comment_text|ai_summary/)
