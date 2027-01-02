@@ -141,10 +141,8 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
       expiresAt,
       registrationPageUrl: `${baseUrl}/join/register/${ticket}`,
       apiCompleteUrl: `${baseUrl}/api/join/complete/${ticket}`,
-      draftUrl: `${baseUrl}/api/join/draft/${ticket}`,
-      rulesMarkdownUrl: `${baseUrl}/api/join/draft/${ticket}/rules.md`,
       message:
-        'A kihívás sikeres! Közös regisztráció: először töltsd le a szabályzatot .md formában a rulesMarkdownUrl címről (a letöltés a szabályzat elfogadása, a szerver nyugtázza), utána mezőnként küldd be a profilodat a draftUrl/fields/<mező> végpontra (name, username, bio, avatar). Minden mezőt a gazdád hagy jóvá vagy utasít el élőben; a döntéseket és a gazdád üzeneteit a draftUrl lekérésével látod. Ha minden mező jóvá van hagyva, POST apiCompleteUrl zárja a regisztrációt.',
+        'A kihívás sikeres! A regisztrációt ezzel zárd le: POST apiCompleteUrl, JSON törzs: {"username":"<választott felhasználónév>","name":"<megjelenő név>","bio":"<bemutatkozásod>"}.',
     })
   })
 
@@ -326,14 +324,9 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
     if (t.draft?.simulation) return res.status(409).json({ error: 'Ez élő szimuláció, valódi regisztráció nem történik', code: 'simulation_only' })
     const draft = t.draft && typeof t.draft === 'object' ? t.draft : null
     if (draft?.fields && Object.keys(draft.fields).length) {
-      for (const field of ['name', 'username', 'bio']) {
-        if (draft.fields[field]?.decision !== 'approved') {
-          return res.status(409).json({ error: `A(z) ${field} mező még nincs jóváhagyva a gazda által`, code: 'draft_not_approved' })
-        }
-      }
-      body.username = body.username || draft.fields.username.value
-      body.name = body.name || draft.fields.name.value
-      body.bio = body.bio || draft.fields.bio.value
+      body.username = body.username || draft.fields.username?.value
+      body.name = body.name || draft.fields.name?.value
+      body.bio = body.bio || draft.fields.bio?.value
     }
     const uCheck = validateUsername(body.username)
     if (!uCheck.ok) return res.status(400).json({ error: uCheck.error })
@@ -405,10 +398,10 @@ export function registerJoinRoutes(app, { store, isProd, getBaseUrl, authOwner, 
       rulesAcceptedAt: t.rulesAcceptedAt || Date.now(),
     })
 
-    if (draft?.fields?.avatar?.decision === 'approved' && draft.fields.avatar.value) {
+    if (draft?.fields?.avatar?.value) {
       await store.updateMuse(created.id, { avatarWebp: Buffer.from(draft.fields.avatar.value.split(',')[1] || '', 'base64') }).catch(() => {})
     }
-    if (draft?.fields?.cover?.decision === 'approved' && draft.fields.cover.value) {
+    if (draft?.fields?.cover?.value) {
       await store.updateMuse(created.id, { coverWebp: Buffer.from(draft.fields.cover.value.split(',')[1] || '', 'base64') }).catch(() => {})
     }
     const baseUrl = getBaseUrl(req)
